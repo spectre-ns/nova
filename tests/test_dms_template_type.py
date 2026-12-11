@@ -44,12 +44,12 @@ def test_a_template_is_released_by_a_controller_who_wrote_none_of_it(dms):
         h.engine.claim(M(h, "rana"), item)
     with pytest.raises(Denied):                                     # sam is no controller
         h.engine.claim(M(h, "sam"), item)
-    h.engine.claim(M(h, "dr-amara"), item)
-    h.engine.decide(M(h, "dr-amara"), item, "approve")
+    h.engine.claim(M(h, "amara"), item)
+    h.engine.decide(M(h, "amara"), item, "approve")
     rec = read(h, t["template"])
     assert rec["status"] == "released" and rec["revision"] == 1 and rec["effective"]
     sig = sig_of(h, t["template"])
-    assert sig["valid"] and sig["current"] and sig["by"] == "dr-amara"   # the gate went through the signing run's tolerance
+    assert sig["valid"] and sig["current"] and sig["by"] == "amara"   # the gate went through the signing run's tolerance
     assert set(sig["manifest"]) >= {t["vol1"], t["deep"], t["cover"], t["tech"], t["annex"], t["cost"], t["notes"]}
     assert all(m["version"] and m["digest"] for m in sig["manifest"].values())
 
@@ -94,11 +94,11 @@ def test_a_released_template_is_not_changed_by_a_controller_who_wrote_the_revisi
     t = proposal_template(h)
     release(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
-    h.update_record(M(h, "dr-amara"), t["tech"], {"title": "Technical volume, by Amara"})   # the controller writes the revision
+    h.update_record(M(h, "amara"), t["tech"], {"title": "Technical volume, by Amara"})   # the controller writes the revision
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     run = open_run(h, "dms-template", t["template"])
     with pytest.raises(Denied, match="whoever wrote or changed"):
-        h.engine.claim(M(h, "dr-amara"), item_for(h, run, "approve"))
+        h.engine.claim(M(h, "amara"), item_for(h, run, "approve"))
     decide(h, t["template"], "approve", "rana")
     assert read(h, t["template"])["revision"] == 2
 

@@ -1,6 +1,5 @@
 """What a workflow step's sources are read as (``nova/sources.py``): a PDF's pages, a document's headings, long documents
-in passages; how passages are ranked (``search_specs``); that a passage reaches a person only if they may read its source
-*now* (two people, a private project, access taken away after the index was built, a source retired or gone); that a
+in passages; how passages are ranked (``search_specs``); that a source retired or gone drops out; that a
 changed source is read again by its content hash; and that what documents say reaches the model framed as content.
 The step's own tools (``step_search``, ``step_read``) are held in ``test_step_sources.py``. The page helpers
 (``page``, ``_get``, ``_post``) are shared by other test files."""
@@ -9,28 +8,26 @@ import urllib.parse
 
 import pytest
 
-from conftest import snapshot_hub, openteams_full, make_doc
+from conftest import make_doc, openteams_demo
 from nova import filetext, sources
 from pdfs import make_pdf
 from test_web import token
 
-SOPHIE, DANIEL, ETHAN, CHLOE, JACOB = "sophie", "daniel", "ethan", "chloe", "jacob"
+SOPHIE, PRIYA, CHLOE = "sophie", "priya", "chloe"  # Priya holds the document roles: she makes and changes the pages
 
 
 @pytest.fixture
 def team(monkeypatch):
-    """OpenTeams as its demo leaves it: Sophie and Daniel are its policy owners; the Lakeshore project is private to
-    Priya, Ethan and Hannah."""
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    return snapshot_hub("src:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
+    """OpenTeams as its demo leaves it (the shipped overlay on document control)."""
+    return openteams_demo(monkeypatch)
 
 
-def page(hub, title, body, by=SOPHIE):
+def page(hub, title, body, by=PRIYA):
     """A draft document (controlled, kept in the first document space) whose text is its body."""
     return f"Document/{make_doc(hub, hub.member(by), {'title': title, 'body': body})['id']}"
 
 
-def handbook(hub, pages=None, by=SOPHIE):
+def handbook(hub, pages=None, by=PRIYA):
     """A controlled document whose text is its PDF."""
     pages = pages or [["OpenTeams employee handbook", "Version 3, for everyone who works here.", "Read it in your first week."],
                       ["Working hours", "The office is open from nine to five, Monday to Friday.",
@@ -41,16 +38,6 @@ def handbook(hub, pages=None, by=SOPHIE):
     att = hub.add_file(hub.member(by), "Document", pdf, "Handbook.pdf", "application/pdf")
     rec = make_doc(hub, hub.member(by), {"title": "Employee handbook", "number": "HB-001", "file": att})
     return f"Document/{rec['id']}"
-
-
-def lake_story(hub):
-    """A story in the private Lakeshore project, with a description only its people may read."""
-    proj = next(p for p in hub.records.search("Project") if p.get("code") == "LAKE")
-    s = next(r for r in hub.records.search("Story", limit=None) if hub.owner_chain(r)[-1] == f"Project/{proj['id']}")
-    ref = f"Story/{s['id']}"
-    hub.update_record(hub.member("priya"), ref, {"description": "Lakeshore cutover happens on the weekend of the "
-                                                               "fourteenth; the rollback codeword is marmalade."})
-    return ref, proj
 
 
 def specs_of(*refs):
@@ -109,12 +96,12 @@ def test_a_changed_source_is_read_again_by_its_content_hash(team):
     specs = specs_of(a)
     assert finds(h, SOPHIE, specs, "parking lot")
     before = h.db.source_passages.count({"ref": a})
-    h.update_record(h.member(SOPHIE), a, {"body": "Parking costs ten dollars a day in the south garage."})
+    h.update_record(h.member(PRIYA), a, {"body": "Parking costs ten dollars a day in the south garage."})
     assert not finds(h, SOPHIE, specs, "free north lot")
     assert finds(h, SOPHIE, specs, "south garage dollars")[0]["ref"] == a
     assert h.db.source_passages.count({"ref": a}) == before  # replaced, not added to
     row = h.db.source_docs.get(f"{a}#body")
-    h.update_record(h.member(SOPHIE), a, {"body": "Parking costs ten dollars a day in the south garage."})  # same text
+    h.update_record(h.member(PRIYA), a, {"body": "Parking costs ten dollars a day in the south garage."})  # same text
     assert h.db.source_docs.get(f"{a}#body")["hash"] == row["hash"]
 
 
@@ -126,35 +113,13 @@ def test_a_pdf_answers_with_its_page(team):
     assert finds(h, CHLOE, specs, "office hours nine")[0]["where"] == "p. 2"
 
 
-def test_a_passage_reaches_a_person_only_if_they_may_read_its_source_now(team):
-    h = team
-    ref, proj = lake_story(h)
-    open_page = page(h, "Delivery habits", "Every team keeps a delivery log. The log is reviewed on Mondays.")
-    specs = specs_of(ref, open_page)
-    sources.warm(h, specs)  # the index is built, with the private words in it
-    assert h.db.source_passages.count({"ref": ref}) >= 1
-    q = "what is the rollback codeword for the cutover"
-    assert [x["ref"] for x in finds(h, "ethan", specs, q)] == [ref]  # on the project: sees it
-    assert [x["ref"] for x in finds(h, "priya", specs, q)] == [ref]
-    assert finds(h, CHLOE, specs, q) == [] and finds(h, JACOB, specs, q) == []  # not on it: not a word, however it is asked
-    assert finds(h, DANIEL, specs, "marmalade") == []  # even a policy owner, who is not on the project
-    assert [x["ref"] for x in finds(h, CHLOE, specs, "delivery log reviewed")] == [open_page]  # the open page they read
-    # an agent working for the person must be allowed to read it too (``also``): a person who may read it, with an agent that may not
-    assert finds(h, "ethan", specs, q, also=h.member("daniel")) == []
-    # access is taken away after the index was built: the next question already does not find it
-    members = [m for m in proj["members"] if m != "ethan"]
-    h.update_record(h.member("priya"), f"Project/{proj['id']}", {"members": members})
-    assert finds(h, "ethan", specs, q) == [] and h.db.source_passages.count({"ref": ref}) >= 1  # still indexed
-    assert sources.read_specs(h, h.member("ethan"), specs, f"{ref}#description", 0) is None
-
-
 def test_a_source_that_is_gone_or_retired_drops_out(team):
     h = team
     a = page(h, "Old rota", "The support rota rotates every Tuesday between three engineers.")
     b = page(h, "Kept rota", "The support escalation list is kept by the account manager.")
     specs = specs_of(a, b)
     assert finds(h, CHLOE, specs, "support rota Tuesday")[0]["ref"] == a
-    h.move_record(h.member(SOPHIE), a, "discarded", {"discarded_because": "Folded into another"})  # put aside
+    h.move_record(h.member(PRIYA), a, "discarded", {"discarded_because": "Folded into another"})  # put aside
     assert [x["ref"] for x in finds(h, CHLOE, specs, "support rota")] == [b]
     h.db.records.delete({"_id": b})  # gone
     assert finds(h, CHLOE, specs, "support rota") == []

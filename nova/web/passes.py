@@ -1,7 +1,7 @@
 """The passes of a record whose lifecycle loops, and what a person signs over.
 
-A record's own workflow walks it one pass per run (a revision returned and revised, a CAPA found not effective, a
-change order rejected): each run's ``ctx.run.previous`` is the pass before. Here, generically, for any record type:
+A record's own workflow walks it one pass per run (a revision returned and revised, an action found not effective, a
+request rejected): each run's ``ctx.run.previous`` is the pass before. Here, generically, for any record type:
 
 - which pass a run is, the pass before and after it, and how the pass before ended (who decided what, when, and
   their comment), for the item and run pages;
@@ -365,7 +365,7 @@ class PassPages:
             if run:
                 wf = wf_of(run)
                 return f"the {e(wf.title if wf else run['workflow_id'])} workflow"
-            return e(m["name"]) if m else "Nova"
+            return e(m["name"]) if m else e(self.hub.actor_words(actor) or "Nova")   # clock work: by its module's words
 
         def short(t):
             """Its words, each line cut at 160 characters, a dozen lines at most (a table's rows, a list's values)."""

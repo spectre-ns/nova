@@ -10,7 +10,7 @@ import re
 
 from nova import markup
 from nova.web import assets
-from test_projects_board import _measure
+from measure_page import _measure
 
 HEAD = ["Topic", "Title", "Agency", "Closes", "Fit", "Recommended", "Assignee", "Proposal"]
 ROWS = [["DEMO-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-1|ABC-1]]"],

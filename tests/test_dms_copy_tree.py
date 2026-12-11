@@ -262,10 +262,10 @@ def test_from_folder_does_not_reuse_a_template_another_run_made(dms):
     _, first = from_folder(h, ref(src), "Shared template", where=into, who="rana")
     h.update_record(M(h, "rana"), first["template"], {"status": "review"})           # it has moved on: not a draft any more
     with pytest.raises(Invalid) as e:
-        from_folder(h, ref(src), "Shared template", where=into, who="dr-amara")
+        from_folder(h, ref(src), "Shared template", where=into, who="amara")
     assert "A template called Shared template is already there" in " ".join(e.value.problems)
     assert len(h.records.search("Template", limit=None)) == 1
-    _, own = from_folder(h, ref(src), "Another template", where=into, who="dr-amara")
+    _, own = from_folder(h, ref(src), "Another template", where=into, who="amara")
     assert own["template"] != first["template"] and read(h, own["template"])["status"] == "draft"
 
 

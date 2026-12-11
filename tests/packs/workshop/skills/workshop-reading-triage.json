@@ -1,0 +1,32 @@
+{
+  "id": "workshop-reading-triage",
+  "title": "Sort an incoming reading",
+  "instructions": [
+    "Sort the incoming result so it reaches the technician in the right queue. Use the meter's own flag and reference range:",
+    "normal, abnormal, or critical. You may raise the category (e.g. a value just inside the range that is far from the",
+    "customer's previous results is worth calling abnormal), never lower it below the meter's flag. Give the comparison with",
+    "earlier results of the same test, if any. You do not interpret the result in service.",
+    "The flag is kept as the meter sent it (a word, or a code such as H or LL); what it says is in flag.band. When that is",
+    "unknown (no flag, or one that could not be read), sort from the reference range and the earlier results: a technician",
+    "reviews the result whatever you say, and it cannot be filed as normal.",
+    ""
+  ],
+  "output": [
+    {
+      "name": "category",
+      "type": "choice",
+      "choices": ["normal", "abnormal", "critical"],
+      "required": true
+    },
+    {
+      "name": "previous",
+      "type": "string",
+      "help": "earlier values of the same test, with dates"
+    },
+    {
+      "name": "rationale",
+      "type": "text",
+      "required": true
+    }
+  ]
+}

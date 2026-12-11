@@ -51,7 +51,7 @@ RECAP = {"kind": "recap", "title": "One complaint, start to finish", "columns": 
 
 EXAMPLES = {
     "problem": PROBLEM,
-    # the same card timed to the overview's scene 1 as it is spoken (ten sentences), with its deadline at the right
+    # the same card timed to a scene of ten sentences as it is spoken, with its deadline at the right
     "problem-clock": {**PROBLEM, "clock": "30 days", "clock_at": 4, "reveal": [5, 6, 7, 8], "foot_at": 9},
     "map": MAP,
     "recap": RECAP,
@@ -60,8 +60,7 @@ EXAMPLES = {
                 "from": "Complaint handling", "to": "Corrective action"},
     "close": {"kind": "close"},
     "title": {"kind": "title", "title": "One core, packs and modules",
-              "lines": ["The same core runs an accounting office.",
-                        ["Written to ISO 13485 and 21 CFR 820. You validate it for your own use.", "small"]]},
+              "lines": [["Written to ISO 13485 and 21 CFR 820. You validate it for your own use.", "small"]]},
 }
 # what is spoken over an example, where the series fixes it: the close's line, as the build splits it
 SPOKEN = {"close": ["Schooner.", "Agents prepare.", "People decide...", "Schooner does the rest."]}

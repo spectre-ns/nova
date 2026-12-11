@@ -1,0 +1,25 @@
+{
+  "id": "workshop-slot-proposal",
+  "title": "Propose an appointment slot",
+  "instructions": [
+    "Pick one free slot for the customer from the allowed values. Respect what the customer asked for: preferred days or",
+    "times and a preferred technician, when given. When the request is urgent, take the earliest slot. When the customer",
+    "already has a technician at this organization (their general practitioner in the registration), prefer that technician.",
+    "You see contact details and the calendar only; you do not see, and must not ask for, service details.",
+    ""
+  ],
+  "output": [
+    {
+      "name": "slot",
+      "type": "choice",
+      "choices_from": "provider_free-slots",
+      "required": true,
+      "help": "the chosen slot"
+    },
+    {
+      "name": "why",
+      "type": "string",
+      "help": "one sentence: why this slot"
+    }
+  ]
+}

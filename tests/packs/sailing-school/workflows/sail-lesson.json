@@ -1,0 +1,54 @@
+{
+  "remark": "The portal's one kind: a sailor asks for a lesson, and a coach books it.",
+  "id": "sail-lesson",
+  "title": "Book a lesson",
+  "record": "Lesson",
+  "summary": "A sailor asks for a lesson; a coach books it.",
+  "trigger": {
+    "starters": ["sail-desk", "sail-lead", "sail-online"]
+  },
+  "new_record": {
+    "asked": "{{run.today}}",
+    "stage": "asked"
+  },
+  "start": {
+    "to": "asked"
+  },
+  "state": [
+    {
+      "id": "asked",
+      "label": "Asked",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "book",
+          "title": "Book the lesson",
+          "kind": "task",
+          "role": "sail-coach",
+          "persons_only": true,
+          "fields": [
+            {
+              "name": "when",
+              "label": "When",
+              "type": "string",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "booked",
+      "label": "Booked",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "booked",
+      "label": "Booked",
+      "from": "asked",
+      "to": "booked"
+    }
+  ]
+}

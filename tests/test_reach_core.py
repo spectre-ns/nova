@@ -15,11 +15,11 @@ from nova.records import LocalRecordStore
 
 CLIENT = """id = "Client"
 label = "Client"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [members]
 field = "people"
-override = ["clinic-nurse"]
+override = ["workshop-assistant"]
 restricted = "private"
 [[field]]
 name = "name"
@@ -37,7 +37,7 @@ type = "boolean"
 ENGAGEMENT = """id = "Engagement"
 label = "Engagement"
 abstract = true
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{title}"
 key = "ENG"
 [access]
@@ -63,7 +63,7 @@ type = "markdown"
 AUDIT = 'id = "Audit"\nextends = "Engagement"\nlabel = "Audit"\n'
 MEMO = """id = "Memo"
 label = "Memo"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 part_of = "audit"
 title = "{text}"
 [[field]]
@@ -77,7 +77,7 @@ required = true
 """
 PLAIN = """id = "Plain"
 label = "Plain"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -91,7 +91,7 @@ def _in_force(hub, src: str):
     import tomllib
     tid = tomllib.loads(src)["id"]
     p = hub.propose("type", M(hub, "rana"), src, "scopes")
-    hub.approve(M(hub, "dr-amara"), "type", tid, p["version"])
+    hub.approve(M(hub, "amara"), "type", tid, p["version"])
     return hub.record_type(tid)
 
 
@@ -109,14 +109,14 @@ def _parse_refused(src: str) -> list[str]:
 
 def _world(hub):
     """Clients Acme (private; Amara, Rana and the scribe agent are in it), Bolt (private; Liam) and Cove (open; Amara),
-    an audit under each of Acme and Bolt with a memo on Acme's, a plain record, and Noor (a nurse: the override role)."""
+    an audit under each of Acme and Bolt with a memo on Acme's, a plain record, and Noor (an assistant: the override role)."""
     for src in TYPES:
         _in_force(hub, src)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
-    acme = hub.create_record(amara, "Client", {"name": "Acme", "people": ["dr-amara", "rana", "scribe-agent"],
+    amara, liam = M(hub, "amara"), M(hub, "liam")
+    acme = hub.create_record(amara, "Client", {"name": "Acme", "people": ["amara", "rana", "scribe-agent"],
                                                "private": True})
-    bolt = hub.create_record(liam, "Client", {"name": "Bolt", "people": ["dr-liam"], "private": True})
-    cove = hub.create_record(amara, "Client", {"name": "Cove", "people": ["dr-amara"], "private": False})
+    bolt = hub.create_record(liam, "Client", {"name": "Bolt", "people": ["liam"], "private": True})
+    cove = hub.create_record(amara, "Client", {"name": "Cove", "people": ["amara"], "private": False})
     refs = {k: f"Client/{v['id']}" for k, v in (("acme", acme), ("bolt", bolt), ("cove", cove))}
     for k in ("acme", "bolt", "cove"):
         who = liam if k == "bolt" else amara
@@ -142,7 +142,7 @@ def test_a_scope_record_lists_members_and_what_falls_under_it_keeps_the_scope_in
     under a scope has the scope's ref in ``scope``, and a part has its owner's, all written with the record."""
     refs = _world(hub)
     acme = _row(hub, refs["acme"])
-    assert acme["scope"] == refs["acme"] and acme["scope_members"] == ["dr-amara", "rana", "scribe-agent"]
+    assert acme["scope"] == refs["acme"] and acme["scope_members"] == ["amara", "rana", "scribe-agent"]
     assert acme["scope_closed"] is True and _row(hub, refs["cove"])["scope_closed"] is False
     assert _row(hub, refs["audit_acme"])["scope"] == refs["acme"] and "scope_members" not in _row(hub, refs["audit_acme"])
     assert _row(hub, refs["memo"])["scope"] == refs["acme"]  # a part: its owner's
@@ -156,14 +156,14 @@ def test_a_member_of_a_scope_sees_its_records_and_a_reader_who_is_not_a_member_d
     and is not in the scope is refused by address in words, and the refusal is on the track with the record and the scope's
     type, never its name."""
     refs = _world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     assert hub.read_record(amara, refs["audit_acme"])["title"] == "Audit of acme"
     with pytest.raises(Denied) as e:
         hub.read_record(liam, refs["audit_acme"])
     assert str(e.value) == ("You are not a member of this client, so you may not open this audit. Ask someone on the "
                             "client to add you.")
     (event,) = _denied(hub, refs["audit_acme"])
-    assert event["actor"] == "dr-liam" and event["data"]["scope"] == "Client"
+    assert event["actor"] == "liam" and event["data"]["scope"] == "Client"
     assert "Acme" not in str(event) and refs["acme"] not in str(event)  # never the scope's name or ref
     assert hub.read_record(liam, refs["plain"])["title"] == "Open to all"  # an unscoped record: as ever
     assert hub.read_record(liam, refs["audit_cove"])["title"] == "Audit of cove"  # an open scope: every reader
@@ -187,7 +187,7 @@ def test_the_scope_record_is_hidden_from_non_members_and_a_part_follows_its_owne
     record in a scope is a stub with no key, no title fields and no scope, named neutrally; a part is as far out of
     reach as its owner."""
     refs = _world(hub)
-    liam, amara = M(hub, "dr-liam"), M(hub, "dr-amara")
+    liam, amara = M(hub, "liam"), M(hub, "amara")
     with pytest.raises(Denied, match="You are not a member of this client, so you may not open this client"):
         hub.read_record(liam, refs["acme"])
     stub = hub.redact(liam, hub.records.read(*refs["audit_acme"].split("/")))
@@ -207,16 +207,16 @@ def test_the_filter_keeps_exactly_what_the_record_check_keeps(hub):
     ``keeps_from`` leaves in reach: one reading, two ways of asking, never two answers."""
     refs = _world(hub)
     every = {r["_id"] for r in hub.db.records.find({}, fields=["_id"])}
-    for who in ("dr-amara", "dr-liam", "noor", "rana", "scribe-agent", "clinical-admin-agent", "jo"):
+    for who in ("amara", "liam", "noor", "rana", "scribe-agent", "service-admin-agent", "jo"):
         reach = hub.reach(M(hub, who))
         flt = reach.filter()
         got = {r["_id"] for r in hub.db.records.find(flt or {}, fields=["_id"])}
         want = {ref for ref in every if not reach.keeps_from(ref)}
         assert got == want, who
-    liam = hub.reach(M(hub, "dr-liam")).filter()
+    liam = hub.reach(M(hub, "liam")).filter()
     in_reach = {r["_id"] for r in hub.db.records.find({"$and": [liam, {"type": {"$in": ["Client", "Audit", "Memo"]}}]})}
     assert in_reach == {refs["bolt"], refs["cove"], refs["audit_bolt"], refs["audit_cove"]}
-    assert hub.reach(M(hub, "dr-liam")).filter(["Plain"]) is None  # a query about an unscoped type is not limited
+    assert hub.reach(M(hub, "liam")).filter(["Plain"]) is None  # a query about an unscoped type is not limited
 
 
 def test_the_filter_is_one_condition_on_the_scope_column(hub):
@@ -224,21 +224,21 @@ def test_the_filter_is_one_condition_on_the_scope_column(hub):
     scopes the member is in, in one ``$in``, with no ``$or`` of null and the rest (the planner reads the index on type
     and filters, a walk down every record of the type), and none on type."""
     refs = _world(hub)
-    flt = hub.reach(M(hub, "dr-liam")).filter(["Audit"])
+    flt = hub.reach(M(hub, "liam")).filter(["Audit"])
     assert set(flt) == {"scope"} and set(flt["scope"]) == {"$in"}, flt
     assert flt["scope"]["$in"][0] is None and {refs["bolt"], refs["cove"]} <= set(flt["scope"]["$in"])
     assert refs["acme"] not in flt["scope"]["$in"]
-    assert "type" not in json.dumps(hub.reach(M(hub, "dr-liam")).filter())
+    assert "type" not in json.dumps(hub.reach(M(hub, "liam")).filter())
 
 
 def test_the_filter_names_the_scopes_not_in_when_they_are_fewer(hub):
     """Rule 1 (performance): with many open scopes, the fragment lists the few closed ones the member is not in
     (``$nin``) instead of the many they reach (``$in``); the two give the same records."""
     refs = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     for i in range(210):
-        hub.create_record(amara, "Client", {"name": f"Open {i}", "people": ["dr-amara"], "private": False})
-    liam = M(hub, "dr-liam")
+        hub.create_record(amara, "Client", {"name": f"Open {i}", "people": ["amara"], "private": False})
+    liam = M(hub, "liam")
     flt = hub.reach(liam).filter(["Audit"])
     assert flt == {"scope": {"$nin": [refs["acme"]]}}
     got = {r["_id"] for r in hub.db.records.find({"$and": [flt, {"type": "Audit"}]}, fields=["_id"])}
@@ -249,7 +249,7 @@ def test_a_record_naming_a_scope_that_is_gone_is_hidden_the_same_in_every_form(h
     """A record whose scope row is gone is out of reach: ``keeps_from`` (a ref and a record), the ``$in`` form of the
     filter and the ``$nin`` form (a member of many scopes) all say so, for a person and not for automation."""
     refs = _world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.db.records.delete({"_id": refs["cove"]})  # Cove is gone; its audit still names it
     audit = refs["audit_cove"]
     every = {r["_id"] for r in hub.db.records.find({}, fields=["_id"])}
@@ -261,7 +261,7 @@ def test_a_record_naming_a_scope_that_is_gone_is_hidden_the_same_in_every_form(h
     assert not hub.reach(AUTOMATION).keeps_from(audit) and hub.reach(AUTOMATION).filter() is None
     # the same with so many open scopes that the filter names the ones left out (``$nin``)
     for i in range(210):
-        hub.create_record(amara, "Client", {"name": f"Open {i}", "people": ["dr-amara"], "private": False})
+        hub.create_record(amara, "Client", {"name": f"Open {i}", "people": ["amara"], "private": False})
     every = {r["_id"] for r in hub.db.records.find({}, fields=["_id"])}
     for who in (liam, amara):
         reach = hub.reach(who)
@@ -277,7 +277,7 @@ def test_rows_are_given_their_scope_columns_before_anyone_is_served_from_them(hu
     approving the type (in its transaction), and for the ways that do not approve (a module installed or upgraded, a pack
     upgrade, a start after the types changed) ``Hub._scopes_ready``, which runs ``give_scopes`` once for the plan in force."""
     refs = _world(hub)
-    liam = M(hub, "dr-liam")
+    liam = M(hub, "liam")
     want = hub.reach(liam).filter()
     assert hub.db.get_setting("records_scoped")  # approving a scoped type kept what the columns were written for
     # the columns are gone, as on a hub whose types were put in force without ``give_scopes`` (or never were)
@@ -299,15 +299,15 @@ def test_a_record_made_or_changed_by_a_non_member_is_refused_and_automation_is_n
     """Rule 5: a person cannot add to, change or move a record in a scope they are not in, in words and on the track;
     nothing is written. The hub's own automation is not limited."""
     refs = _world(hub)
-    liam, amara = M(hub, "dr-liam"), M(hub, "dr-amara")
+    liam, amara = M(hub, "liam"), M(hub, "amara")
     versions = hub.db.record_versions.count({})
-    with pytest.raises(Denied, match="Dr. Liam Fraser may not add an audit to a client they are not a member of."):
+    with pytest.raises(Denied, match="Liam Fraser may not add an audit to a client they are not a member of."):
         hub.create_record(liam, "Audit", {"title": "Sneak", "client": {"reference": refs["acme"]}})
-    with pytest.raises(Denied, match="Dr. Liam Fraser may not add a memo to a client they are not a member of."):
+    with pytest.raises(Denied, match="Liam Fraser may not add a memo to a client they are not a member of."):
         hub.create_record(liam, "Memo", {"text": "Sneak", "audit": {"reference": refs["audit_acme"]}})
-    with pytest.raises(Denied, match="Dr. Liam Fraser may not change this audit: not a member of the client."):
+    with pytest.raises(Denied, match="Liam Fraser may not change this audit: not a member of the client."):
         hub.update_record(liam, refs["audit_acme"], {"title": "Mine now"})
-    with pytest.raises(Denied, match="Dr. Liam Fraser may not change this client: not a member of the client."):
+    with pytest.raises(Denied, match="Liam Fraser may not change this client: not a member of the client."):
         hub.update_record(liam, refs["acme"], {"name": "Mine now"})
     assert hub.db.record_versions.count({}) == versions
     assert hub.records.read(*refs["audit_acme"].split("/"))["title"] == "Audit of acme"
@@ -322,10 +322,10 @@ def test_a_record_moved_to_another_scope_follows_its_members_and_needs_reach_to_
     """Rule 4: moving a record to another scope needs reach to the one it leaves and the one it enters; its row and its
     parts' rows follow, in the write; who is in the new scope sees it and who was in the old one no longer does."""
     refs = _world(hub)
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
-    with pytest.raises(Denied, match="Dr. Amara Okafor may not move this audit to another client: not a member of it."):
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
+    with pytest.raises(Denied, match="Amara Okafor may not move this audit to another client: not a member of it."):
         hub.update_record(amara, refs["audit_acme"], {"client": {"reference": refs["bolt"]}})
-    with pytest.raises(Denied, match="Dr. Liam Fraser may not change this audit: not a member of the client."):
+    with pytest.raises(Denied, match="Liam Fraser may not change this audit: not a member of the client."):
         hub.update_record(liam, refs["audit_acme"], {"client": {"reference": refs["bolt"]}})
     assert _row(hub, refs["audit_acme"])["scope"] == refs["acme"]
     memo_versions = hub.db.record_versions.count({"type": "Memo"})
@@ -345,32 +345,32 @@ def test_members_changed_in_one_write_rewrite_no_scoped_record_and_the_next_requ
     time), the removed ids reach ``_scope_members_changed`` in that write's transaction, and a member added or removed
     is in or out on their next request, with nothing kept between requests."""
     refs = _world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     seen = []
     hub._scope_members_changed = lambda actor, rec, removed: seen.append((actor["id"], rec["name"], removed))
     audit = _row(hub, refs["audit_acme"])
     before = hub.reach(liam)  # one built before: a request's own
     assert before.keeps_from(refs["audit_acme"])
-    hub.update_record(amara, refs["acme"], {"people": ["dr-amara", "rana", "scribe-agent", "dr-liam"]})
+    hub.update_record(amara, refs["acme"], {"people": ["amara", "rana", "scribe-agent", "liam"]})
     assert seen == []
     after = _row(hub, refs["audit_acme"])
     assert (after["version"], after["updated_at"]) == (audit["version"], audit["updated_at"])
     assert hub.read_record(liam, refs["audit_acme"])["title"] == "Audit of acme"  # the next request
-    hub.update_record(amara, refs["acme"], {"people": ["dr-amara", "rana"]})
-    assert seen == [("dr-amara", "Acme", ["scribe-agent", "dr-liam"])]
+    hub.update_record(amara, refs["acme"], {"people": ["amara", "rana"]})
+    assert seen == [("amara", "Acme", ["scribe-agent", "liam"])]
     with pytest.raises(Denied):
         hub.read_record(liam, refs["audit_acme"])
-    assert _row(hub, refs["acme"])["scope_members"] == ["dr-amara", "rana"]
+    assert _row(hub, refs["acme"])["scope_members"] == ["amara", "rana"]
 
 
 def test_the_last_member_of_a_limited_scope_leaves_only_with_an_override_role(hub):
     """Rule 5: taking the last member off a limited scope is refused ("a client needs at least one member") unless the
     writer holds an override role; an open scope may be emptied."""
     refs = _world(hub)
-    liam, amara, noor = M(hub, "dr-liam"), M(hub, "dr-amara"), M(hub, "noor")
+    liam, amara, noor = M(hub, "liam"), M(hub, "amara"), M(hub, "noor")
     with pytest.raises(Invalid, match="a client needs at least one member: add someone before taking the last one off"):
         hub.update_record(liam, refs["bolt"], {"people": []})
-    assert _row(hub, refs["bolt"])["scope_members"] == ["dr-liam"]
+    assert _row(hub, refs["bolt"])["scope_members"] == ["liam"]
     hub.update_record(amara, refs["cove"], {"people": []})  # open: nobody is kept out by an empty list
     hub.update_record(noor, refs["bolt"], {"people": []})
     assert _row(hub, refs["bolt"])["scope_members"] == []
@@ -382,24 +382,24 @@ def test_a_member_field_of_a_record_in_a_limited_scope_names_only_its_members(hu
     """Rule 6 (the writing side): a member field on a record in a limited scope (a reviewer) names a member of the
     scope or who holds the override role; a record in an open scope names anyone unless the scope lists its members (then only them); what the record already named is kept."""
     refs = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     with pytest.raises(Invalid) as e:
-        hub.update_record(amara, refs["audit_acme"], {"reviewer": "dr-liam"})
-    assert e.value.problems == ["Reviewer: Dr. Liam Fraser is not a member of this client, so cannot be picked"]
+        hub.update_record(amara, refs["audit_acme"], {"reviewer": "liam"})
+    assert e.value.problems == ["Reviewer: Liam Fraser is not a member of this client, so cannot be picked"]
     hub.update_record(amara, refs["audit_acme"], {"reviewer": "rana"})  # a member
     hub.update_record(amara, refs["audit_acme"], {"reviewer": "noor"})  # an override holder
     hub.update_record(amara, refs["audit_acme"], {"reviewer": "scribe-agent"})  # an agent in the list
     with pytest.raises(Invalid, match="has problems") as e:
-        hub.update_record(amara, refs["audit_acme"], {"reviewer": "clinical-admin-agent"})
+        hub.update_record(amara, refs["audit_acme"], {"reviewer": "service-admin-agent"})
     assert "not a member of this client" in e.value.problems[0]
     # an open scope that lists its members names only them too (who reads it is not who is named); one that lists no one
     # names anyone
     with pytest.raises(Invalid) as e:
-        hub.update_record(amara, refs["audit_cove"], {"reviewer": "dr-liam"})
-    assert e.value.problems == ["Reviewer: Dr. Liam Fraser is not a member of this client, so cannot be picked"]
-    hub.update_record(amara, refs["audit_cove"], {"reviewer": "dr-amara"})
+        hub.update_record(amara, refs["audit_cove"], {"reviewer": "liam"})
+    assert e.value.problems == ["Reviewer: Liam Fraser is not a member of this client, so cannot be picked"]
+    hub.update_record(amara, refs["audit_cove"], {"reviewer": "amara"})
     hub.update_record(amara, refs["cove"], {"people": []})
-    hub.update_record(amara, refs["audit_cove"], {"reviewer": "dr-liam"})
+    hub.update_record(amara, refs["audit_cove"], {"reviewer": "liam"})
     hub.update_record(amara, refs["audit_acme"], {"title": "Still named"})  # an agent already there stays
 
 
@@ -407,13 +407,13 @@ def test_an_agent_not_in_the_list_gets_a_stub_and_one_in_it_the_record(hub):
     """Rule 7 (the core of it): an agent is a member like a person: listed it reaches, not listed it is kept out,
     and an override role works for it as for a person."""
     refs = _world(hub)
-    scribe, admin = M(hub, "scribe-agent"), M(hub, "clinical-admin-agent")
+    scribe, admin = M(hub, "scribe-agent"), M(hub, "service-admin-agent")
     rec = hub.records.read(*refs["audit_acme"].split("/"))
     assert hub.redact(scribe, rec)["title"] == "Audit of acme"
     assert hub.redact(admin, rec)["meta"]["withheld"]["scope"] is True
     hub.add_member(M(hub, "rana"), {"id": "sweeper", "kind": "agent", "name": "Sweeper", "sponsor": "noor",
-                                    "roles": ["clinic-nurse"]})
-    hub.approve_roles(M(hub, "dr-amara"), "sweeper")
+                                    "roles": ["workshop-assistant"]})
+    hub.approve_roles(M(hub, "amara"), "sweeper")
     assert hub.redact(M(hub, "sweeper"), rec)["title"] == "Audit of acme"
 
 
@@ -421,7 +421,7 @@ def test_a_directive_and_reach_both_apply_and_kept_from_asks_both(hub):
     """Rule 8: ``kept_from`` is a subject's directive or reach: a record in reach is not kept, one out of reach is,
     whatever a directive says, and a ref that names nothing is kept from no one."""
     refs = _world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     assert not hub.kept_from(amara, refs["audit_acme"]) and hub.kept_from(liam, refs["audit_acme"])
     assert not hub.kept_from(liam, refs["plain"]) and not hub.kept_from(liam, None)
     assert not hub.kept_from(AUTOMATION, refs["audit_acme"])
@@ -434,12 +434,12 @@ def test_a_type_change_with_no_scope_hides_nothing_and_a_limited_scope_limits_at
     ``restricted`` field only a scope with it true is limited, so nothing hides on upgrade; making one limited
     limits it at once; a column that disagrees with its record is a problem of ``verify`` until ``give_scopes``
     writes it again."""
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
-    plain_client = CLIENT.replace('[members]\nfield = "people"\noverride = ["clinic-nurse"]\nrestricted = "private"\n', "")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
+    plain_client = CLIENT.replace('[members]\nfield = "people"\noverride = ["workshop-assistant"]\nrestricted = "private"\n', "")
     plain_engagement = ENGAGEMENT.replace('[access]\nscope = "client"\n', "")
     for src in (plain_client, plain_engagement, AUDIT, MEMO):
         _in_force(hub, src)
-    old = hub.create_record(amara, "Client", {"name": "Old", "people": ["dr-amara"]})
+    old = hub.create_record(amara, "Client", {"name": "Old", "people": ["amara"]})
     audit = hub.create_record(amara, "Audit", {"title": "Before", "client": {"reference": f"Client/{old['id']}"}})
     memo = hub.create_record(amara, "Memo", {"text": "Before", "audit": {"reference": f"Audit/{audit['id']}"}})
     audit_ref = f"Audit/{audit['id']}"
@@ -462,7 +462,7 @@ def test_a_type_change_with_no_scope_hides_nothing_and_a_limited_scope_limits_at
     assert hub.records.give_scopes() == 1 and hub.scope_problems() == []
     assert _row(hub, audit_ref)["scope"] == f"Client/{old['id']}"
     hub.db.records.update({"_id": f"Client/{old['id']}"}, {"$unset": {"scope": "", "scope_members": "", "scope_closed": ""}})
-    assert hub.records.give_scopes(chunk=2) == 1 and _row(hub, f"Client/{old['id']}")["scope_members"] == ["dr-amara"]
+    assert hub.records.give_scopes(chunk=2) == 1 and _row(hub, f"Client/{old['id']}")["scope_members"] == ["amara"]
     assert hub.verify()["ok"]
 
 
@@ -470,7 +470,7 @@ def test_a_record_that_names_no_scope_is_open_to_its_readers(hub):
     """Rule 10: a record of a scoped type that names no scope (made before the field was required) is open to every
     reader of its data class."""
     refs = _world(hub)
-    liam = M(hub, "dr-liam")
+    liam = M(hub, "liam")
     rec = {"resourceType": "Audit", "id": "loose", "title": "No client"}
     assert hub.reach(liam).scope_of(rec) is None and not hub.reach(liam).keeps_from(rec)
     assert hub.redact(liam, rec) == rec
@@ -510,9 +510,9 @@ def test_a_scope_lists_its_members_in_a_member_field_that_holds_a_list(hub):
         "members.field: name the field that lists its members ('crowd' is not one of its fields")
     assert _parse_refused(CLIENT.replace('restricted = "private"', 'restricted = "name"')) == [
         "members.restricted: name is string; it is a yes or no (boolean) of one value"]
-    assert _parse_refused(CLIENT.replace('override = ["clinic-nurse"]', 'override = "clinic-nurse"')) == [
+    assert _parse_refused(CLIENT.replace('override = ["workshop-assistant"]', 'override = "workshop-assistant"')) == [
         'members.override: a list of the roles that reach every record of the type, each once, e.g. ["auditor"]']
-    assert _refused(hub, CLIENT.replace('["clinic-nurse"]', '["clinic-nurse", "ghost"]')) == ["members.override: there is no role 'ghost'"]
+    assert _refused(hub, CLIENT.replace('["workshop-assistant"]', '["workshop-assistant", "ghost"]')) == ["members.override: there is no role 'ghost'"]
 
 
 def test_a_scope_is_never_under_a_scope_and_a_part_takes_its_owners_scope(hub):
@@ -536,10 +536,10 @@ def test_a_scope_is_never_under_a_scope_and_a_part_takes_its_owners_scope(hub):
 
 
 def test_scopes_work_in_nova_s_own_store_only(hub, monkeypatch):
-    """Check: an organization whose records are in a FHIR server (a store with no ``give_scopes``) cannot filter in the
+    """Check: an organization whose records are in a store of another kind (one with no ``give_scopes``) cannot filter in the
     query, so a type with ``[members]`` or ``[access]`` is refused there."""
     monkeypatch.delattr(LocalRecordStore, "give_scopes")
-    expect = ("a scope ([members], [access]): this organization keeps its records in a store of their own (a FHIR server), "
+    expect = ("a scope ([members], [access]): this organization keeps its records in a store of their own, "
               "which cannot be filtered by who is in a record: a type is scoped only in Nova's own store")
     assert expect in _refused(hub, CLIENT)
     assert hub.propose("type", M(hub, "rana"), PLAIN)  # an unscoped type is fine anywhere
@@ -551,25 +551,25 @@ def test_no_portal_kind_is_about_a_record_in_a_scope(hub):
     docs = {"Engagement": ENGAGEMENT, "Audit": AUDIT, "Plain": PLAIN}
     pack = types.SimpleNamespace(all_parts=lambda: [types.SimpleNamespace(type_sources=docs)])
     ab = {"type": "Audit", "when": "true", "input": "audit"}
-    out = portal.about_problems("kinds.visit", ab, pack, ["Patient"], {"audit": {"type": "reference"}}, set())
+    out = portal.about_problems("kinds.visit", ab, pack, ["Customer"], {"audit": {"type": "reference"}}, set())
     assert out == ["kinds.visit.about.type: a Audit falls under a scope ([members] or [access]): a person on the portal is "
                    "no member of one, so a kind is never about it"]
-    out = portal.checklist_problems("checklists.x", {"label": "x", "type": "Audit", "items": "i"}, pack, ["Patient"])
+    out = portal.checklist_problems("checklists.x", {"label": "x", "type": "Audit", "items": "i"}, pack, ["Customer"])
     assert out[-1] == ("checklists.x.type: a Audit falls under a scope ([members] or [access]): a person on the portal is "
                        "no member of one, so a checklist is never about it") or any("falls under a scope" in o for o in out)
     ab["type"] = "Plain"
     assert not any("falls under a scope" in o for o in portal.about_problems(
-        "kinds.visit", ab, pack, ["Patient"], {"audit": {"type": "reference"}}, set()))
+        "kinds.visit", ab, pack, ["Customer"], {"audit": {"type": "reference"}}, set()))
 
 
 def test_without_a_restricted_field_every_scope_is_limited_and_none_may_list_nobody(hub):
     """Check: a scope type with no ``restricted`` field limits every record; making a type that way is refused while
     a record of it lists no member (it would be seen only by an override role)."""
-    amara = M(hub, "dr-amara")
-    plain_client = CLIENT.replace('[members]\nfield = "people"\noverride = ["clinic-nurse"]\nrestricted = "private"\n', "")
+    amara = M(hub, "amara")
+    plain_client = CLIENT.replace('[members]\nfield = "people"\noverride = ["workshop-assistant"]\nrestricted = "private"\n', "")
     _in_force(hub, plain_client)
     hub.create_record(amara, "Client", {"name": "Nobody's", "people": []})
-    hub.create_record(amara, "Client", {"name": "Somebody's", "people": ["dr-amara"]})
+    hub.create_record(amara, "Client", {"name": "Somebody's", "people": ["amara"]})
     all_limited = CLIENT.replace('restricted = "private"\n', "")
     (problem,) = _refused(hub, all_limited)
     assert problem.startswith("members: without a field that says which are limited (restricted), every client is "
@@ -579,7 +579,7 @@ def test_without_a_restricted_field_every_scope_is_limited_and_none_may_list_nob
 
 TICKET = """id = "Ticket"
 label = "Ticket"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{code}: {summary}"
 unique = ["code"]
 [access]
@@ -603,7 +603,7 @@ def test_a_clash_on_a_unique_value_names_the_other_record_only_to_who_reaches_it
     no title and no link (the other record is out of reach). One they reach is named as before."""
     refs = _world(hub)
     _in_force(hub, TICKET)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.create_record(amara, "Ticket", {"code": "T-1", "summary": "Hush money", "client": {"reference": refs["acme"]}})
     with pytest.raises(Invalid, match="not unique") as e:
         hub.create_record(liam, "Ticket", {"code": "t-1 ", "client": {"reference": refs["bolt"]}})
@@ -624,7 +624,7 @@ def test_a_clash_on_a_unique_value_names_the_other_record_only_to_who_reaches_it
 # ------------------------------------------------------------------------------ write checks name no record out of reach
 SQUAD = """id = "Squad"
 label = "Squad"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [members]
 field = "people"
@@ -650,11 +650,11 @@ type = "boolean"
 def _squads(hub):
     """Squad Alfa (code ALFA, private; Amara), Bravo (BETA, private; Liam), Open (OPEN, not private; Liam)."""
     _in_force(hub, SQUAD)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     return (amara, liam,
-            hub.create_record(amara, "Squad", {"name": "Alfa", "code": "ALFA", "people": ["dr-amara"], "private": True}),
-            hub.create_record(liam, "Squad", {"name": "Bravo", "code": "BETA", "people": ["dr-liam"], "private": True}),
-            hub.create_record(liam, "Squad", {"name": "Open", "code": "OPEN", "people": ["dr-liam"], "private": False}))
+            hub.create_record(amara, "Squad", {"name": "Alfa", "code": "ALFA", "people": ["amara"], "private": True}),
+            hub.create_record(liam, "Squad", {"name": "Bravo", "code": "BETA", "people": ["liam"], "private": True}),
+            hub.create_record(liam, "Squad", {"name": "Open", "code": "OPEN", "people": ["liam"], "private": False}))
 
 
 def test_a_key_code_held_by_a_scope_out_of_reach_is_only_said_to_be_taken(hub):
@@ -663,7 +663,7 @@ def test_a_key_code_held_by_a_scope_out_of_reach_is_only_said_to_be_taken(hub):
     amara, liam, alfa, bravo, _ = _squads(hub)
     ref = f"Squad/{alfa['id']}"
     for change in (lambda: hub.update_record(amara, ref, {"code": "BETA"}),
-                   lambda: hub.create_record(amara, "Squad", {"name": "New", "code": "BETA", "people": ["dr-amara"]})):
+                   lambda: hub.create_record(amara, "Squad", {"name": "New", "code": "BETA", "people": ["amara"]})):
         with pytest.raises(Invalid) as e:
             change()
         assert e.value.problems == ["Code: BETA is already taken"], e.value.problems
@@ -705,7 +705,7 @@ def test_a_claim_on_a_code_a_scope_out_of_reach_holds_says_only_that_it_is_taken
 
 CRATE = """id = "Crate"
 label = "Crate"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -715,7 +715,7 @@ name = "site"
 """
 PARCEL = """id = "Parcel"
 label = "Parcel"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [access]
 scope = "squad"
@@ -744,7 +744,7 @@ def test_a_shared_field_held_by_records_out_of_reach_does_not_name_them(hub):
     amara, liam, alfa, bravo, _ = _squads(hub)
     _in_force(hub, CRATE)
     _in_force(hub, PARCEL)
-    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["dr-liam", "dr-amara"]})  # amara is in both for now
+    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["liam", "amara"]})  # amara is in both for now
     crate = hub.create_record(amara, "Crate", {"name": "C", "site": "north"})
     cref = f"Crate/{crate['id']}"
     ref = {"reference": cref}
@@ -752,7 +752,7 @@ def test_a_shared_field_held_by_records_out_of_reach_does_not_name_them(hub):
                                         "squad": {"reference": f"Squad/{alfa['id']}"}})
     hub.create_record(amara, "Parcel", {"name": "Secret", "site": "north", "crate": ref,
                                         "squad": {"reference": f"Squad/{bravo['id']}"}})
-    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["dr-liam"]})  # and now not
+    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["liam"]})  # and now not
     with pytest.raises(Invalid) as e:
         hub.update_record(amara, cref, {"site": "south"})
     (said,) = e.value.problems
@@ -769,7 +769,7 @@ def test_a_shared_field_held_by_records_out_of_reach_does_not_name_them(hub):
 
 NODE = """id = "Node"
 label = "Node"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [access]
 scope = "squad"
@@ -796,7 +796,7 @@ def test_a_loop_through_records_out_of_reach_names_them_neutrally(hub):
     amara, liam, alfa, bravo, _ = _squads(hub)
     _in_force(hub, NODE)
     sq = lambda s: {"reference": f"Squad/{s['id']}"}  # noqa: E731
-    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["dr-liam", "dr-amara"]})
+    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["liam", "amara"]})
     a = hub.create_record(amara, "Node", {"name": "Ay", "squad": sq(alfa)})
     b = hub.create_record(amara, "Node", {"name": "Bee", "squad": sq(alfa)})
     h = hub.create_record(amara, "Node", {"name": "Hidden", "squad": sq(bravo), "next": {"reference": f"Node/{a['id']}"}})
@@ -804,7 +804,7 @@ def test_a_loop_through_records_out_of_reach_names_them_neutrally(hub):
     with pytest.raises(Invalid) as e:  # the loop is Ay → Bee → Hidden → Ay while she is in both
         hub.update_record(amara, f"Node/{a['id']}", {"next": {"reference": f"Node/{b['id']}"}})
     assert "Hidden" in e.value.problems[0], e.value.problems
-    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["dr-liam"]})
+    hub.update_record(liam, f"Squad/{bravo['id']}", {"people": ["liam"]})
     with pytest.raises(Invalid) as e:
         hub.update_record(amara, f"Node/{a['id']}", {"next": {"reference": f"Node/{b['id']}"}})
     assert e.value.problems == ["Node: Leads to would lead back to itself: Ay → Bee → a record you are not a member "
@@ -820,7 +820,7 @@ def test_an_id_taken_by_a_record_out_of_reach_is_only_said_to_be_taken(hub):
     the writer typed it, so the answer "taken" tells them nothing a unique value does not; the type is what was cheap
     to leave out.)"""
     refs = _world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     taken = refs["audit_bolt"].split("/", 1)[1]
     mine = refs["audit_acme"].split("/", 1)[1]
     new = lambda who, rid, k: hub.create_record(who, "Audit", {"id": rid, "title": "Again",  # noqa: E731

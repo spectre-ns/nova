@@ -427,12 +427,12 @@ def test_the_outside_client_in_a_transaction_that_is_undone_still_leaves_its_eve
 
 def test_a_web_agent_of_a_pack_does_not_reach_the_outside(reach, monkeypatch):
     team = openteams_demo(monkeypatch)
-    researcher = team.member("projects-researcher")
-    assert team.is_web_agent(researcher)  # the pack lists it
+    analyst = team.member("sbir-analyst")
+    assert team.is_web_agent(analyst)  # the pack lists it
     with pytest.raises(Denied, match="only answers"):
-        _client(team, reach, actor=researcher)
+        _client(team, reach, actor=analyst)
     assert reach.hits == [] and _calls(team) == []
-    assert _client(team, reach, actor=team.member("projects-agent"))  # an agent that works is not refused
+    assert _client(team, reach, actor=team.member("priya"))  # a person is not refused
 
 
 # ------------------------------------------------------------------------------------------------------ the pins

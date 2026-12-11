@@ -92,7 +92,7 @@ them): each gets a child item of the run's item, assigned to them when they hold
 done when every one of them has done theirs. Its output is ``each``: one answer per person (with ``person``).
 
 A ``wait`` step does nothing until ``until`` holds, checked again whenever a record changes. With ``for_each`` it
-waits until ``until`` holds for every item (over ``each`` and ``each_record``), e.g. until every document a CAPA
+waits until ``until`` holds for every item (over ``each`` and ``each_record``), e.g. until every document a change
 revised is approved again. Its ``role``, if given, gets a notice saying what the work waits for. Its output is
 ``waited_for``: the items it waited on. ``timeout = "2d"`` ends a wait on ``until`` anyway after that long; its output's
 ``timed_out`` says which way it ended (``when = "chase.timed_out"``). A wait may instead wait for a time: ``for = "3d"``,
@@ -887,7 +887,7 @@ def parse(source: str, catalog=None) -> Workflow:
 
 def _on_cancel(raw, ids: set, problems: list) -> list[Step]:
     """``[[on_cancel]]``: what happens when a run is cancelled, in the same transaction (a cancelled renewal tells
-    the patient and the physician). Each is an action with its params, as an automation step's, and an optional
+    the client and the manager). Each is an action with its params, as an automation step's, and an optional
     ``when``; placeholders read the run, the record and ``cancel`` (``cancel.reason``, ``cancel.by``). An action that
     fails refuses the cancel, so nobody is left untold."""
     out: list[Step] = []

@@ -1,0 +1,22 @@
+{
+  "id": "workshop-referral-letter",
+  "title": "Draft a referral letter",
+  "instructions": [
+    "Draft a referral letter to the specialist for the technician to sign. Include the reason for referral as the technician",
+    "gave it, relevant history, current parts, hazards and recent results from the history. Keep it to one page.",
+    "Do not add reasons, findings or urgency the technician did not give.",
+    ""
+  ],
+  "output": [
+    {
+      "name": "letter",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "attachments",
+      "type": "list",
+      "help": "history items to send with the letter, as Type/id"
+    }
+  ]
+}

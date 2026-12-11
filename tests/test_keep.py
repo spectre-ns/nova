@@ -86,7 +86,7 @@ def test_compose_takes_the_title_from_the_first_heading_and_notes_where_it_came_
     assert title == "Real words here" and "# not a title" in body
     title, _ = keep.compose("**Bold** start " + "word " * 40, **args)                  # marks off, cut at 80
     assert title.startswith("Bold start word") and len(title) <= 80 and title.endswith("word")
-    long = "The researcher found that the quarterly accounting close takes eleven days at most firms surveyed"
+    long = "The researcher found that the quarterly release review takes eleven days at most firms surveyed"
     title, _ = keep.compose(long + ", and three at the best.", **args)           # cut at a word, not mid-word
     assert len(title) <= 80 and long.startswith(title) and long[len(title)] == " " and not title.endswith(",")
     title, _ = keep.compose("Short answer: yes, it can be done. More words follow after that.", **args)

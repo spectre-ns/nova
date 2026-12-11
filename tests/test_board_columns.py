@@ -24,8 +24,8 @@ def _wrong(hub, **more):
 
 
 def _jobs_in(hub, **by_status):
-    """Jobs written by a physician, each moved to its state by the hub (a state a move leads to, not an initial one)."""
-    amara, out = M(hub, "dr-amara"), {}
+    """Jobs written by a technician, each moved to its state by the hub (a state a move leads to, not an initial one)."""
+    amara, out = M(hub, "amara"), {}
     for status, n in by_status.items():
         for i in range(n):
             rec = hub.create_record(amara, "Job", {"title": f"{status} {i + 1}"})
@@ -35,7 +35,7 @@ def _jobs_in(hub, **by_status):
     return out
 
 
-def _page(hub, who="dr-amara", **more):
+def _page(hub, who="amara", **more):
     one, wrong = _board(**more)
     assert not wrong, wrong
     me = M(hub, who)
@@ -128,7 +128,7 @@ def test_a_board_without_columns_has_a_column_for_each_state_cards_can_be_in(hub
 def test_the_states_of_a_board_are_those_its_cards_follow_not_every_value_the_type_takes(hub):
     """The one helper a board reads them from: the workflow's states, those people move a record to by hand and
     those the cards are in; a value only the type lists is not a column."""
-    amara, rana = M(hub, "dr-amara"), M(hub, "rana")
+    amara, rana = M(hub, "amara"), M(hub, "rana")
     src = JOB.format(top="").replace('"cancelled"]', '"cancelled", "parked"]')
     p = hub.propose("type", rana, src, "parked")
     hub.approve(amara, "type", "Job", p["version"])
@@ -191,7 +191,7 @@ def test_a_column_within_its_limit_says_how_many_of_how_many_and_is_not_marked(h
 
 def test_a_limit_is_never_enforced_a_card_may_still_be_dragged_into_a_full_column(hub):
     _jobs(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     jobs = _jobs_in(hub, doing=3, open=1)
     columns = [{"label": "Doing", "states": ["doing"], "wip": 3}, {"states": ["open"]}]
     page = _page(hub, column=columns)
@@ -319,7 +319,7 @@ def test_a_drop_on_a_column_of_several_states_goes_to_the_first_it_may_reach_an_
 
 # ------------------------------------------------------------------------------------------ increment by a decimal
 HOURS = '''id = "Sheet"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "title"
 [[field]]
@@ -343,8 +343,8 @@ def _bump(hub, ref, **params):
 @pytest.fixture
 def sheet(hub):
     p = hub.propose("type", M(hub, "rana"), HOURS, "sheet")
-    hub.approve(M(hub, "dr-amara"), "type", "Sheet", p["version"])
-    rec = hub.create_record(M(hub, "dr-amara"), "Sheet", {"title": "T", "hours": "2.25", "count": 4})
+    hub.approve(M(hub, "amara"), "type", "Sheet", p["version"])
+    rec = hub.create_record(M(hub, "amara"), "Sheet", {"title": "T", "hours": "2.25", "count": 4})
     return hub, f"Sheet/{rec['id']}"
 
 
@@ -368,7 +368,7 @@ def test_an_increment_still_adds_whole_numbers_as_it_did(sheet):
 
 def test_an_increment_from_nothing_starts_at_the_amount(sheet):
     hub, ref = sheet
-    empty = hub.create_record(M(hub, "dr-amara"), "Sheet", {"title": "Blank"})
+    empty = hub.create_record(M(hub, "amara"), "Sheet", {"title": "Blank"})
     got = _bump(hub, f"Sheet/{empty['id']}", increment={"hours": 1.5})
     assert got["hours"] == Decimal("1.50")
 

@@ -12,13 +12,26 @@ from types import SimpleNamespace
 
 import pytest
 
-from nova import internet, web_access
+from conftest import M
+from nova import internet, mcp, web_access
 from nova.engine import Engine
-from test_internet_isolation import RESEARCHER, call_tool, internet_on, team  # noqa: F401 - fixtures
+from test_internet_isolation import WEB as RESEARCHER, internet_on, team  # noqa: F401 - fixtures
 from test_web_work import BOT, Items
 
 PAGE = "\n".join(f"Line {n:04d} of the long plan, which says what each stage does." for n in range(320))
 MORE = re.compile(r"\n\[characters (\d+)-(\d+) of (\d+); more remains: fetch again with start=(\d+)\]$")
+
+
+def call_tool(h, mid, name, args, *, cid="t1", person="ethan", pages=None, room=None):
+    """One internet tool call as the agent's tool list names it, run by ``web_access.run`` (the track has it as the
+    agent's); ``pages`` is the step visit's held pages. The tool must be one the agent is given; its arguments are
+    checked against its schema first."""
+    agent = M(h, mid)
+    (spec,) = [t for t in web_access.internet_tools(h, agent) if t["name"] == name]
+    problems = mcp.check_args(spec["schema"], args)   # as ``Engine.internet`` checks them
+    if problems:
+        return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
+    return web_access.run(h, agent, M(h, person), cid, spec, args, 1, room=room, pages=pages)
 
 
 @pytest.fixture

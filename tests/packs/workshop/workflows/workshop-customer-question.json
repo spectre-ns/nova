@@ -1,0 +1,429 @@
+{
+  "id": "workshop-customer-question",
+  "title": "Customer question",
+  "record": "Communication",
+  "summary": [
+    "One message, from received to closed: the customer's message is this workflow's record, about the customer, and where",
+    "it is in its handling is where the work is. Screened as it arrives, it waits with whoever answers it: an assistant to call",
+    "the customer now, an agent drafting a reply, the front desk checking that reply, or an assistant answering it. Answered, it",
+    "is closed. Each message is its own record and its own run: a new question while another waits is never folded into it.",
+    "",
+    "A customer writes in with a question. Code screens it first for red flags (smoke or fire, gas leak, stroke",
+    "signs...): a flagged message goes straight to an assistant to call the customer within 30 minutes. Every customer is told",
+    "at once that messages are not read around the clock and to call the emergency number if anyone is in danger. Only a message that is plainly",
+    "about paperwork and names nothing like a sign may get an agent's draft; anything else, including a warning sign",
+    "the customer denies (\"no smoke or fire\"), goes to an assistant within hours. For a routine message the service admin agent drafts a reply from an injected prompt (the",
+    "workshop-customer-reply-draft block) and a person at the front desk reads it and signs before it goes out. A service question,",
+    "or a draft the front desk will not send, goes to an assistant, and the assistant's answer is sent. No message is dropped.",
+    ""
+  ],
+  "trigger": {
+    "remark": [
+      "one_open_per: the same submission twice (a double press, two people typing in one call)...",
+      "one_open_same: ...with the same words...",
+      "one_open_within: ...a moment ago starts one; any other message is its own"
+    ],
+    "starters": [
+      "workshop-front-desk",
+      "workshop-assistant",
+      "workshop-technician",
+      "workshop-customer-portal"
+    ],
+    "event": "customer.question",
+    "one_open_per": "subject",
+    "one_open_same": ["input.question"],
+    "one_open_within": "10m"
+  },
+  "new_record": {
+    "remark": "Started on the customer (the portal, the desk), the run files the message on the history and handles it.",
+    "status": "in-progress",
+    "direction": "in",
+    "channel": "portal",
+    "subject": "Customer question",
+    "body": "{{input.question}}",
+    "handling": "received"
+  },
+  "input": [
+    {
+      "remark": [
+        "Written as the message's states (where it waits, and the work done there) and the edges between them (what the",
+        "person working it chose, with the automations that run on the way). See nova/states.py."
+      ],
+      "name": "question",
+      "type": "text",
+      "label": "The customer's message",
+      "required": true
+    }
+  ],
+  "start": {
+    "remark": [
+      "Received: screened by code for red flags, and the customer told at once what to do in an emergency. A red flag goes",
+      "to an assistant to call now; a message plainly about paperwork to an agent's draft; anything else to an assistant."
+    ],
+    "to": "with-assistant",
+    "label": "Received",
+    "do": [
+      {
+        "id": "screen",
+        "title": "Screen the message for red flags",
+        "block": "workshop-customer-message-screen",
+        "params": {
+          "question": "{{input.question}}"
+        }
+      },
+      {
+        "id": "safety-net",
+        "title": "Tell the customer what to do in an emergency",
+        "action": "message.send",
+        "params": {
+          "channel": "customer-portal",
+          "to": "{{run.subject}}",
+          "subject": "We have your message",
+          "body": "{{screen.advice}}"
+        }
+      },
+      {
+        "id": "routine",
+        "title": "Have a reply drafted (paperwork only)",
+        "when": "screen.routine == true",
+        "to": "drafting"
+      },
+      {
+        "remark": "last, so a red flag wins over anything else the screen said",
+        "id": "red-flag",
+        "title": "Have an assistant call now (red flag)",
+        "when": "screen.red_flag == true",
+        "to": "to-call"
+      }
+    ]
+  },
+  "state": [
+    {
+      "remark": "a red flag: an assistant calls now",
+      "id": "to-call",
+      "label": "To call now",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "urgent",
+          "title": "Call the customer now (red flag)",
+          "kind": "task",
+          "role": "workshop-assistant",
+          "persons_only": true,
+          "priority": "urgent",
+          "due": "30m",
+          "escalate_to": "workshop-technician",
+          "context": [
+            "record:workshop-demographics",
+            "record:workshop-service",
+            "input.question",
+            "screen"
+          ],
+          "instructions": [
+            "The message may describe an emergency. Call the customer now. Advise the emergency number or the fire department if",
+            "needed, or book them in today. Write down what you did."
+          ],
+          "fields": [
+            {
+              "name": "notes",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "Nobody reached: a technician decides. Reached, the message is answered; otherwise it is closed with what they did.",
+      "id": "not-reached",
+      "label": "Could not reach",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "not-reached",
+          "title": "The assistant could not reach the customer (red flag)",
+          "kind": "task",
+          "role": "workshop-technician",
+          "persons_only": true,
+          "priority": "urgent",
+          "due": "30m",
+          "escalate_to": "workshop-director",
+          "context": [
+            "input.question",
+            "screen",
+            "urgent",
+            "record:workshop-demographics",
+            "record:workshop-service"
+          ],
+          "instructions": [
+            "The customer's message may describe an emergency and an assistant could not reach them. Decide what happens",
+            "now: try again, call their emergency contact, or ask for a welfare check. Write down what you did."
+          ],
+          "fields": [
+            {
+              "name": "notes",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "paperwork: an agent drafts, the front desk checks and sends",
+      "id": "drafting",
+      "label": "Reply being drafted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "draft",
+          "title": "Draft a reply",
+          "kind": "task",
+          "role": "workshop-service-assistant",
+          "people_role": "workshop-assistant",
+          "due": "1d",
+          "escalate_to": "workshop-assistant",
+          "block": "workshop-customer-reply-draft",
+          "context": ["record:workshop-demographics", "input.question"],
+          "params": {
+            "question": "{{input.question}}",
+            "tone": "warm"
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-check",
+      "label": "Reply to check",
+      "tone": "active",
+      "work": [
+        {
+          "id": "review",
+          "title": "Check and send the reply",
+          "kind": "gate",
+          "role": "workshop-front-desk",
+          "signer": "person",
+          "meaning": "I have read this reply and it may go to the customer",
+          "due": "1d",
+          "escalate_to": "workshop-assistant",
+          "context": ["input.question", "draft.reply"],
+          "instructions": [
+            "Read the customer's message first, then the drafted reply. Send it only if the message is an",
+            "administrative question and the reply says nothing service. If the message describes any sign, or anything",
+            "sounds urgent, choose needs-a-technician: an assistant answers the customer instead."
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "anything else: an assistant answers",
+      "id": "with-assistant",
+      "label": "With an assistant",
+      "tone": "active",
+      "work": [
+        {
+          "id": "technician",
+          "title": "Answer a service question",
+          "kind": "task",
+          "role": "workshop-assistant",
+          "persons_only": true,
+          "due": "4h",
+          "escalate_to": "workshop-technician",
+          "context": [
+            "input.question",
+            "screen",
+            "record:workshop-demographics",
+            "record:workshop-service",
+            "draft.reply"
+          ],
+          "instructions": [
+            "The customer's question needs service judgement. Read their message for anything urgent first: if",
+            "it may be an emergency, call them now. Then write the answer they will receive, or book them in and say so."
+          ],
+          "fields": [
+            {
+              "name": "answer",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "answered, then closed",
+      "id": "answered",
+      "label": "Answered",
+      "tone": "done",
+      "work": [
+        {
+          "id": "close",
+          "title": "Close the message",
+          "kind": "automation",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "completed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "closed",
+      "label": "Closed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "sent-to-emergency",
+      "label": "Sent to the emergency service",
+      "from": "to-call",
+      "to": "answered"
+    },
+    {
+      "id": "booked-today",
+      "label": "Booked today",
+      "from": "to-call",
+      "to": "answered"
+    },
+    {
+      "id": "advised",
+      "label": "Advised",
+      "from": "to-call",
+      "to": "answered"
+    },
+    {
+      "id": "could-not-reach",
+      "label": "Could not reach",
+      "from": "to-call",
+      "to": "not-reached"
+    },
+    {
+      "id": "reached-the-customer",
+      "label": "Reached the customer",
+      "from": "not-reached",
+      "to": "answered"
+    },
+    {
+      "id": "called-emergency-contact",
+      "label": "Called their emergency contact",
+      "from": "not-reached",
+      "to": "closed",
+      "do": [
+        {
+          "id": "close-emergency-contact",
+          "title": "Close the message",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "completed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "welfare-check",
+      "label": "Asked for a welfare check",
+      "from": "not-reached",
+      "to": "closed",
+      "do": [
+        {
+          "id": "close-welfare-check",
+          "title": "Close the message",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "completed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-further-action",
+      "label": "Nothing more to do",
+      "from": "not-reached",
+      "to": "closed",
+      "do": [
+        {
+          "id": "close-no-further-action",
+          "title": "Close the message",
+          "action": "record.update",
+          "params": {
+            "set": {
+              "status": "completed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": "A draft the agent says needs a technician goes to an assistant instead of the front desk.",
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "drafting",
+      "to": "to-check",
+      "do": [
+        {
+          "id": "needs-technician",
+          "title": "Pass it to an assistant",
+          "when": "draft.needs_technician == true",
+          "to": "with-assistant"
+        }
+      ]
+    },
+    {
+      "id": "send",
+      "label": "Send",
+      "from": "to-check",
+      "to": "answered",
+      "do": [
+        {
+          "id": "send",
+          "title": "Send the reply",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your question",
+            "body": "{{draft.reply}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "needs-a-technician",
+      "label": "Needs a technician",
+      "from": "to-check",
+      "to": "with-assistant"
+    },
+    {
+      "id": "answer",
+      "label": "Answered",
+      "from": "with-assistant",
+      "to": "answered",
+      "do": [
+        {
+          "id": "send-answer",
+          "title": "Send the assistant's answer",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your question",
+            "body": "{{technician.answer}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "closed",
+      "label": "Closed",
+      "from": "answered",
+      "to": "closed"
+    }
+  ]
+}

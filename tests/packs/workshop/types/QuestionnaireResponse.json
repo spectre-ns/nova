@@ -1,0 +1,80 @@
+{
+  "remark": [
+    "A completed intake form.",
+    "A registration (a person asking to join the organization) is walked by the new-customer intake until it is accepted,",
+    "waitlisted or declined; any other form starts nothing."
+  ],
+  "id": "QuestionnaireResponse",
+  "key": "INT",
+  "label": "Intake form",
+  "plural": "Intake forms",
+  "data_class": "workshop-intake",
+  "strict": true,
+  "date": "authored",
+  "active": "record.status != 'entered-in-error'",
+  "order": 95,
+  "summary": "A completed intake form.",
+  "part_of": "subject",
+  "workflow": {
+    "id": "workshop-new-customer-intake",
+    "when": "record.registration == 'received'"
+  },
+  "field": [
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["in-progress", "completed", "amended", "entered-in-error", "stopped"],
+      "required": true
+    },
+    {
+      "name": "subject",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "questionnaire",
+      "type": "string",
+      "help": "which form, e.g. new-customer-intake"
+    },
+    {
+      "name": "authored",
+      "label": "Completed",
+      "type": "datetime"
+    },
+    {
+      "name": "source",
+      "type": "reference",
+      "target": ["Customer", "RelatedPerson", "Practitioner"],
+      "rel": "source"
+    },
+    {
+      "name": "item",
+      "label": "Answers",
+      "type": "list",
+      "help": "[{linkId, answer: [{valueString | valueBoolean | ...}]}]"
+    },
+    {
+      "name": "registration",
+      "label": "Registration",
+      "type": "choice",
+      "choices": ["received", "checked", "accepted", "waitlisted", "declined", "withdrawn"],
+      "help": "on a registration form only: where the organization's intake of the person is"
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "The registration: its states and the moves between them are the new-customer intake's (written as states and edges),",
+      "not listed here. A registration whose intake is cancelled is withdrawn (the person stays inactive: never taken in",
+      "silently)."
+    ],
+    "field": "registration",
+    "initial": "received",
+    "abandoned": {
+      "received": "withdrawn",
+      "checked": "withdrawn"
+    }
+  }
+}

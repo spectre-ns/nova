@@ -111,7 +111,7 @@ def test_a_hosted_model_the_pack_does_not_list_is_refused_until_a_second_policy_
     pack or by a second policy owner. A profile naming one the pack does not list is a proposal, never in force
     before a second owner approves it; the approval lists the model for that agent (provider and region from the
     backend), the track says who asked and who approved (never the key), and only then may the gateway use it."""
-    rana, amara, agent = M(hub, "rana"), M(hub, "dr-amara"), "scheduling-agent"
+    rana, amara, agent = M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     gw = hub.models = gateway(hub)
     with pytest.raises(NotAllowed, match="does not list it for scheduling-agent"):
         gw.backend(OPUS, M(hub, agent))
@@ -128,9 +128,9 @@ def test_a_hosted_model_the_pack_does_not_list_is_refused_until_a_second_policy_
     with pytest.raises(NotAllowed, match="does not list it for intake-agent"):  # for this agent alone
         gw.backend(OPUS, M(hub, "intake-agent"))
     ev = hub.db.events.find_one({"action": "agent.hosted_listed"})
-    assert ev["subject"] == f"member:{agent}" and ev["actor"] == "dr-amara" and ev["data"] == {
+    assert ev["subject"] == f"member:{agent}" and ev["actor"] == "amara" and ev["data"] == {
         "spec": OPUS, "provider": "Anthropic", "region": "us", "version": out["version"], "asked_by": "rana",
-        "approved_by": "dr-amara"}
+        "approved_by": "amara"}
     assert hub.db.events.count({"action": "agent.hosted_listed"}) == 1 and hub.track.verify()["ok"]
     assert KEY not in json.dumps(list(hub.db.events.find({})), default=str)
     # it is the organization's listing now, and the hub tells a runner away from it
@@ -145,7 +145,7 @@ def test_a_model_the_pack_lists_needs_no_listing_and_one_the_server_cannot_use_i
     """A model the pack lists for the agent is approved as before (no listing of the organization's own); with hosted
     models off, or the key missing, a profile naming an unlisted one is refused, saying what is missing; a model off
     the premises whose provider the gateway does not know is listed by the pack alone."""
-    rana, amara, agent = M(hub, "rana"), M(hub, "dr-amara"), "scheduling-agent"
+    rana, amara, agent = M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     gw = hub.models = gateway(hub, allow=False)
     with pytest.raises(Invalid, match=r"does not list it for scheduling-agent.*not allowed on this server"):
         hub.propose_agent_profile(rana, agent, {"model": OPUS})
@@ -214,7 +214,7 @@ def test_asking_for_a_hosted_model_on_the_form_waits_for_a_second_policy_owner_a
     """Posting the form with a hosted model proposes it; the page a second policy owner opens says approving lists the
     model for the agent and where its work goes; approving puts it in force and lists it."""
     _form(hub, server, api)
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
+    rana, amara = token(hub, "rana"), token(hub, "amara")
     code, _ = call(server, "POST", "/team/scheduling-agent/profile", rana,
                    form={"model": OPUS, "max_risk": "low", "note": "better drafts"})
     assert code in (200, 303)

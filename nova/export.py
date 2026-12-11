@@ -1,11 +1,10 @@
-"""Records out of the hub, in standard formats: what another clinic's system, a spreadsheet or a word processor reads.
+"""Records out of the hub, in standard formats: what another system, a spreadsheet or a word processor reads.
 
-    one record      FHIR R4 JSON (a type with ``standard = "fhir-r4"``), else JSON in the hub's own shape;
-                    an OpenDocument text (.odt) of its fields as a labelled table; a print view (the browser saves PDF)
-    a list          CSV and an OpenDocument spreadsheet (.ods) of the columns the list shows; FHIR NDJSON (Bulk Data:
-                    one resource a line) for a FHIR type; a print view
-    a subject's     a FHIR ``Bundle`` (type ``collection``) of the subject, its parts and the records linked to it: the
-    file            access-request and transfer-of-care export; the same as a document (.odt) or a print view
+    one record      JSON in the hub's own shape; an OpenDocument text (.odt) of its fields as a labelled table; a print
+                    view (the browser saves PDF)
+    a list          CSV and an OpenDocument spreadsheet (.ods) of the columns the list shows; a print view
+    a subject's     JSON of the subject, its parts and the records linked to it: the access-request and transfer
+    file            export; the same as a document (.odt) or a print view
 
 The rules are the hub's, whatever the format:
 
@@ -34,16 +33,11 @@ from .db import utcnow
 from .hub import Invalid, NotFound
 from . import decimals
 
-FHIR = "fhir-r4"
 ODT = "application/vnd.oasis.opendocument.text"
 ODS = "application/vnd.oasis.opendocument.spreadsheet"
 
 # format -> (its name in plain words, Content-Type, file extension, what it is for)
 FORMATS = {
-    "fhir": ("FHIR (for another system that reads it)", "application/fhir+json", "json",
-             "FHIR R4 JSON, the standard these records are exchanged in"),
-    "ndjson": ("FHIR bulk data (.ndjson)", "application/fhir+ndjson", "ndjson",
-               "One FHIR resource a line, as FHIR Bulk Data exports them"),
     "json": ("JSON (for another system)", "application/json", "json", "The record as Nova keeps it"),
     "csv": ("CSV", "text/csv; charset=utf-8", "csv", "Plain rows and columns, for any spreadsheet"),
     "ods": ("Spreadsheet (.ods)", ODS, "ods", "Opens in LibreOffice, Excel or Google Sheets"),
@@ -53,20 +47,14 @@ FORMATS = {
 }
 
 
-def is_fhir(rt) -> bool:
-    return bool(rt is not None and getattr(rt, "standard", None) == FHIR)
-
-
 def offered(hub, rtype: str, scope: str) -> list[str]:
-    """The formats a record (``record``), a list (``list``) or a subject's file (``file``) of this type exports to.
-    A type that is not a FHIR resource offers no FHIR format."""
-    fhir = is_fhir(hub.record_type_for_reading(rtype))
+    """The formats a record (``record``), a list (``list``) or a subject's file (``file``) of this type exports to."""
     if scope == "record":
-        return (["fhir"] if fhir else ["json"]) + ["odt", "print"]
+        return ["json", "odt", "print"]
     if scope == "list":
-        return ["csv", "ods"] + (["ndjson"] if fhir else []) + ["print"]
+        return ["csv", "ods", "print"]
     if scope == "file":
-        return (["fhir"] if fhir else ["json"]) + ["odt", "print"]
+        return ["json", "odt", "print"]
     raise ValueError(scope)
 
 
@@ -77,7 +65,6 @@ class Export:
     filename: str
     count: int        # records in it
     left_out: int     # records the member may not read, left out
-    other: int = 0    # records left out of a FHIR export because their type is not a FHIR resource
 
     @property
     def content_type(self) -> str:
@@ -87,23 +74,15 @@ class Export:
         how = "inline" if self.format == "print" else "attachment"
         h = {"Content-Type": self.content_type, "Content-Disposition": f'{how}; filename="{self.filename}"',
              "X-Records": str(self.count), "X-Left-Out": str(self.left_out)}
-        if self.other:  # in the file, but not FHIR resources: in the document and print versions
-            h["X-Not-Fhir"] = str(self.other)
         if self.format == "print":  # the record's words, escaped; a style and the Print button, nothing fetched
             h["Content-Security-Policy"] = ("default-src 'none'; style-src 'unsafe-inline'; "
                                             "script-src 'unsafe-inline'; img-src data:")
         return h
 
 
-def left_out_words(n: int, other: int = 0) -> str:
-    """'2 records you may not read were left out.' (and those of types that are not FHIR resources)."""
-    out = []
-    if n:
-        out.append(f"{n} record{'s' if n != 1 else ''} you may not read {'were' if n != 1 else 'was'} left out.")
-    if other:
-        out.append(f"{other} record{'s' if other != 1 else ''} of a kind that is not a FHIR resource "
-                   f"{'are' if other != 1 else 'is'} in the document and print versions only.")
-    return " ".join(out)
+def left_out_words(n: int) -> str:
+    """'2 records you may not read were left out.'"""
+    return f"{n} record{'s' if n != 1 else ''} you may not read {'were' if n != 1 else 'was'} left out." if n else ""
 
 
 def safe_filename(base: str, ext: str) -> str:
@@ -121,112 +100,16 @@ def csv_cell(v) -> str:
     return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
-# ================================================================================================ FHIR
-def _walk(value, parts: list[str], fn):
-    """``value`` with ``fn`` applied to what is at ``parts`` (keys, list positions, ``*`` for every item)."""
-    if not parts:
-        return fn(value)
-    head, rest = parts[0], parts[1:]
-    if isinstance(value, list):
-        if head == "*":
-            return [_walk(x, rest, fn) for x in value]
-        if head.isdigit() and int(head) < len(value):
-            out = list(value)
-            out[int(head)] = _walk(value[int(head)], rest, fn)
-            return out
-        return value
-    if isinstance(value, dict) and head in value:
-        return {**value, head: _walk(value[head], rest, fn)}
-    return value
-
-
-def fhir_resource(hub, rt, rec: dict) -> dict:
-    """A record as a FHIR R4 resource: its own elements (the keys its fields declare), ``resourceType``, ``id`` and
-    ``meta.versionId``/``meta.lastUpdated``; references as ``{"reference": "Type/id"}``, a member as a reference to
-    the organization's member type, a file the hub keeps as an Attachment (its name, type and size)."""
-    if not is_fhir(rt):
-        raise Invalid(f"{rt.label if rt else rec.get('resourceType')} records are not FHIR resources")
-    keys = {f["path"].split(".")[0] for f in rt.fields}
-    out = {"resourceType": rt.id, "id": rec.get("id")}
-    meta = {k: (rec.get("meta") or {}).get(k) for k in ("versionId", "lastUpdated") if (rec.get("meta") or {}).get(k)}
-    gone = visibility.withheld(rec)
-    if gone:  # FHIR's own word for it: the resource was redacted (and the reader is told why)
-        meta["security"] = [{"system": "http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
-                             "code": "REDACTED", "display": gone["note"]}]
-    if meta:
-        out["meta"] = meta
-    out.update({k: v for k, v in rec.items() if k in keys and not k.startswith("_") and v not in (None, "", [], {})})
-    member_type = hub.member_ref_type()
-
-    def as_ref(v):
-        if isinstance(v, str) and schema.REF_TEXT.fullmatch(v):
-            return {"reference": v}
-        return v
-
-    def as_member(v):
-        if isinstance(v, str) and v:
-            return {"reference": f"{member_type}/{v.removeprefix('member:')}"}
-        return v
-
-    def as_number(v):  # FHIR's decimal is a JSON number: the same value (15 digits at most), its trailing zeros gone
-        return float(v) if isinstance(v, decimals.Decimal) else v
-
-    def as_attachment(v):
-        if isinstance(v, dict) and "blob" in v:
-            return {k: x for k, x in (("contentType", v.get("contentType")), ("title", v.get("name")),
-                                     ("size", v.get("size"))) if x not in (None, "")}
-        return v
-    own = [k for k in list(out) if k not in ("resourceType", "id", "meta") and not schema.FHIR_ELEMENT.fullmatch(k)]
-    for f in rt.fields + rt.cells():
-        fn = {"reference": as_ref, "member": as_member, "attachment": as_attachment, "decimal": as_number}.get(f["type"])
-        if fn:
-            parts = f["path"].split(".")
-            if parts[0] in out:
-                out = _walk(out, parts, lambda v, fn=fn: [fn(x) for x in v] if isinstance(v, list) else fn(v))
-    if own:  # the organization's own fields (plan_code): FHIR keeps them as extensions, never as unknown elements
-        tables = {f["path"] for f in rt.fields if f["type"] == "table"}
-        ext = []
-        for k in own:
-            v = out.pop(k)
-            if k in tables and isinstance(v, list):  # a table: one extension for each row, its cells inside it
-                ext += [{"url": f"urn:nova:{rt.id}:{k}",
-                         "extension": [{"url": c, **_extension_value(x)} for c, x in row.items()
-                                       if x not in (None, "", [], {})]}
-                        for row in v if isinstance(row, dict)]
-            else:
-                ext.append({"url": f"urn:nova:{rt.id}:{k}", **_extension_value(v)})
-        out["extension"] = list(out.get("extension") or []) + ext
-    return out
-
-
-def _extension_value(v) -> dict:
-    """An extension's value, typed as FHIR types it: a reference (an owner) as a Reference, a yes/no as a boolean, a
-    number as a decimal, anything else as text."""
-    if isinstance(v, dict) and set(v) <= {"reference", "display"} and v.get("reference"):
-        return {"valueReference": v}
-    if isinstance(v, bool):
-        return {"valueBoolean": v}
-    if isinstance(v, (int, float, decimals.Decimal)):
-        return {"valueDecimal": float(v) if isinstance(v, decimals.Decimal) else v}
-    return {"valueString": v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=decimals.jsonable)}
-
-
+# ================================================================================================ JSON
 def plain_json(rec: dict) -> dict:
-    """A record of a type that is not a FHIR resource, as the hub keeps it (its type, id and version too)."""
+    """A record as the hub keeps it (its type, id and version too)."""
     meta = rec.get("meta") or {}
     return {"resourceType": rec.get("resourceType"), "id": rec.get("id"),
             **({"meta": {k: meta[k] for k in ("versionId", "lastUpdated", "withheld") if k in meta}} if meta else {}),
             **{k: v for k, v in rec.items() if k not in schema.RESERVED and not k.startswith("_")}}
 
 
-def bundle(resources: list[dict]) -> dict:
-    """A FHIR Bundle of type ``collection``: resources kept together, to be read, not a transaction to apply."""
-    return {"resourceType": "Bundle", "type": "collection", "timestamp": _fhir_instant(utcnow()),
-            "meta": {"lastUpdated": _fhir_instant(utcnow())},
-            "entry": [{"fullUrl": f"{r['resourceType']}/{r['id']}", "resource": r} for r in resources]}
-
-
-def _fhir_instant(at: str) -> str:
+def _instant(at: str) -> str:
     return at if "T" in at else at + "T00:00:00Z"
 
 
@@ -528,8 +411,6 @@ def _log(hub, member, refs: list[str], fmt: str, *, what: str | None = None, dat
 def _check_format(fmt: str, allowed: list[str], what: str) -> None:
     if fmt not in allowed:
         names = ", ".join(allowed)
-        if fmt in ("fhir", "ndjson"):
-            raise Invalid(f"{what} is not a FHIR resource, so it has no FHIR export; it exports to {names}")
         raise Invalid(f"{what} exports to {names}, not {fmt!r}")
 
 
@@ -551,9 +432,7 @@ def record(hub, member, ref: str, fmt: str) -> Export:
     rec = hub.read_record(member, ref)  # without the fields they may not read; refused when out of their reach
     rec = _framed(hub, member, [rec])[0]
     base = f"{rtype}-{rid}"
-    if fmt == "fhir":
-        body = json.dumps(fhir_resource(hub, rt, rec), indent=1, ensure_ascii=False, default=decimals.jsonable).encode()
-    elif fmt == "json":
+    if fmt == "json":
         body = json.dumps(plain_json(rec), indent=1, ensure_ascii=False, default=decimals.jsonable).encode()
     else:
         title = hub.title(rec)
@@ -566,7 +445,7 @@ def record(hub, member, ref: str, fmt: str) -> Export:
 def _framed(hub, member: dict, recs: list[dict]) -> list[dict]:
     """The records as the member is given them in a file: an agent's kept words, written after the agent read outside
     ones, framed as content to read (``keep.framed_for``); for a person, the records themselves, so their files are
-    byte for byte as before. The frame is text, so it goes into every format that carries the field (json, FHIR, csv,
+    byte for byte as before. The frame is text, so it goes into every format that carries the field (json, csv,
     ods, print and document alike)."""
     if member.get("kind") != "agent":
         return recs
@@ -635,20 +514,15 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     left = (hub.db.records.count({"type": {"$in": hub.family(rtype)}}) - hub.count_records(member, rtype)) if every else 0
     refs = [f"{r.get('resourceType') or rtype}/{r['id']}" for r in recs]
     stamp = utcnow()[:10]
-    if fmt == "ndjson":
-        own = {t: hub.record_type_for_reading(t) or rt for t in {r.get("resourceType") or rtype for r in recs}}
-        body = "".join(json.dumps(fhir_resource(hub, own[r.get("resourceType") or rtype], r), ensure_ascii=False,
-                                  default=decimals.jsonable) + "\n" for r in recs).encode()
+    header, rows = list_table(hub, member, rt, recs)
+    if fmt == "csv":
+        body = csv_bytes(header, rows)
+    elif fmt == "ods":
+        body = ods(rt.plural, header, rows)
     else:
-        header, rows = list_table(hub, member, rt, recs)
-        if fmt == "csv":
-            body = csv_bytes(header, rows)
-        elif fmt == "ods":
-            body = ods(rt.plural, header, rows)
-        else:
-            what = rt.plural + (f' matching "{text}"' if text and not every else "")
-            body = print_html(rt.plural, [("h1", what), ("note", f"{len(recs)} records. {_stamp(hub, member)}"),
-                                          ("table", header, rows)]).encode()
+        what = rt.plural + (f' matching "{text}"' if text and not every else "")
+        body = print_html(rt.plural, [("h1", what), ("note", f"{len(recs)} records. {_stamp(hub, member)}"),
+                                      ("table", header, rows)]).encode()
     _log(hub, member, refs, fmt, what=f"records:{rtype}",
          data={"type": rtype, "bulk": every, **({"search": text} if text and not every else {}), "left_out": left})
     return Export(body, fmt, safe_filename(f"{rtype}-{'all' if every else 'list'}-{stamp}", FORMATS[fmt][2]),
@@ -718,8 +592,7 @@ def gather(hub, member, ref: str) -> tuple[list[dict], int]:
 
 
 def subject_file(hub, member, ref: str, fmt: str) -> Export:
-    """A subject's whole file (``gather``): a FHIR Bundle (``$everything``), or a document or print view of every
-    record in it. In a FHIR Bundle, records whose type is not a FHIR resource are counted and left to the others."""
+    """A subject's whole file (``gather``): JSON, or a document or print view of every record in it."""
     rtype, _, rid = ref.partition("/")
     rt = hub.record_type_for_reading(rtype)
     if rt is None:
@@ -727,18 +600,7 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
     _check_format(fmt, offered(hub, rtype, "file"), f"{a_label(rt)}'s file")
     recs, hidden = gather(hub, member, ref)
     recs = _framed(hub, member, recs)
-    other = 0
-    if fmt == "fhir":
-        res = []
-        for r in recs:
-            t = hub.record_type_for_reading(r["resourceType"])
-            if is_fhir(t):
-                res.append(fhir_resource(hub, t, r))
-            else:
-                other += 1
-        kept = [f"{r['resourceType']}/{r['id']}" for r in res]
-        body = json.dumps(bundle(res), indent=1, ensure_ascii=False, default=decimals.jsonable).encode()
-    elif fmt == "json":
+    if fmt == "json":
         kept = [f"{r['resourceType']}/{r['id']}" for r in recs]
         body = json.dumps({"subject": ref, "records": [plain_json(r) for r in recs]}, indent=1,
                           ensure_ascii=False, default=decimals.jsonable).encode()
@@ -758,15 +620,13 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
                        ("kv", record_rows(hub, member, t, r))]
         body = odt(title, blocks) if fmt == "odt" else print_html(title, blocks).encode()
     _log(hub, member, kept, fmt, what=ref, data={"type": rtype, "scope": "file", "left_out": hidden,
-                                                 "not_fhir": other,
                                                  "withheld": sum(1 for r in recs if visibility.withheld(r))})
-    return Export(body, fmt, safe_filename(f"{rtype}-{rid}-file", FORMATS[fmt][2]), len(kept), hidden, other)
+    return Export(body, fmt, safe_filename(f"{rtype}-{rid}-file", FORMATS[fmt][2]), len(kept), hidden)
 
 
 def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict]:
-    """The whole hub, for a policy owner: one file per record type the owner may read (FHIR NDJSON for a FHIR type,
-    JSON lines in the hub's own shape for the others; or ``csv``), and a manifest in the shape of a FHIR Bulk Data
-    export's. Types the owner may not read are left out and counted."""
+    """The whole hub, for a policy owner: one file per record type the owner may read (JSON lines in the hub's own
+    shape, or ``csv``), and a manifest. Types the owner may not read are left out and counted."""
     hub.require(member, "policy_owner", "organization:main", "export the whole organization (a bulk export)")
     if fmt not in ("ndjson", "csv"):
         raise Invalid("the whole organization exports as ndjson or csv")
@@ -792,12 +652,12 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
             name, body = f"{t}.csv", csv_bytes(header, rows)
         else:
             name = f"{t}.ndjson"
-            body = "".join(json.dumps(fhir_resource(hub, rt, r) if is_fhir(rt) else plain_json(r),
-                                      ensure_ascii=False, default=decimals.jsonable) + "\n" for r in recs).encode()
+            body = "".join(json.dumps(plain_json(r), ensure_ascii=False, default=decimals.jsonable) + "\n"
+                           for r in recs).encode()
         files[safe_filename(name.rsplit(".", 1)[0], name.rsplit(".", 1)[1])] = body
-        output.append({"type": t, "url": name, "count": len(recs), "fhir": is_fhir(rt)})
+        output.append({"type": t, "url": name, "count": len(recs)})
         refs += [f"{t}/{r['id']}" for r in recs]
-    manifest = {"transactionTime": _fhir_instant(utcnow()), "requiresAccessToken": False, "output": output,
+    manifest = {"transactionTime": _instant(utcnow()), "requiresAccessToken": False, "output": output,
                 "error": [], "left_out": left_out, "exported_by": member["id"],
                 "organization": hub.organization.get("name")}
     _log(hub, member, refs, fmt, what="records:*", data={"bulk": True, "scope": "hub",
@@ -806,6 +666,6 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     return files, manifest
 
 
-__all__ = ["FORMATS", "Export", "offered", "is_fhir", "fhir_resource", "bundle", "record", "records_list",
+__all__ = ["FORMATS", "Export", "offered", "record", "records_list",
            "subject_file", "gather", "everything", "csv_cell", "safe_filename", "odt", "ods", "print_html",
            "left_out_words"]

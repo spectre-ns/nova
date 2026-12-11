@@ -1,0 +1,1360 @@
+{
+  "id": "workshop-appointment-request",
+  "title": "Appointment request",
+  "record": "Visit",
+  "summary": [
+    "One visit, from open to closed: the visit record is this workflow's, and its status is where the work is. Asked for",
+    "(requested), it is read by an assistant or called back, booked (planned), checked in (arrived), seen (in progress), its",
+    "note drafted, edited and signed, and completed (finished); or it is cancelled, or the customer does not come (noshow).",
+    "A visit booked straight on the calendar starts here already booked; a walk-in starts checked in.",
+    "",
+    "A customer asks for an appointment. A slot is proposed from the calendar and booked, and the customer is told.",
+    "Code screens the customer's reason for red flags first, as it does every customer message: a red flag, a warning sign",
+    "the customer mentions, or a request marked urgent goes to an assistant to call back within the hour, and a red flag also",
+    "tells the customer at once to call the emergency number if anyone is in danger (every customer is told the inbox is not watched around the",
+    "clock). Only a request about paperwork or a check-up (screened as routine) goes straight to the scheduler; any other",
+    "reason is read by an assistant first, who sends it on for a slot or calls and books it. The assistant books the urgent ones. A customer the assistant could not reach goes to a technician. The scheduler sees the calendar and contact details,",
+    "never the history.",
+    "",
+    "The front desk books from the calendar through this workflow too: they pick the slot and what the visit is for, and",
+    "ask the customer why they are coming. The same screen runs first. A red flag, an unclear reason or a request marked",
+    "urgent is not booked: it goes to an assistant to call back, with the slot the desk had picked. Only a plainly routine",
+    "reason (paperwork, a check-up) is booked in the slot they picked at once; any other reason is read by an assistant first,",
+    "who books that slot, asks for a sooner one, or calls the customer. If the screen itself cannot run, an assistant calls the",
+    "customer back: no reason goes unread because the screen failed.",
+    "",
+    "Once the customer is checked in and the visit started on the visit's own page, the technician ends it with the",
+    "transcript. The scribe agent drafts the note; the technician edits it and signs it, and only then is the visit completed",
+    "and the note filed in the history. Signing also makes the visit's charge, a record of its own that billing codes from",
+    "the technician's fault codes and submits (the workshop-visit-claim workflow): the visit does not wait for it. Routine",
+    "claims are submitted by the billing agent; anything else waits for billing staff. A customer marked as a no-show is told, under the",
+    "organization's missed-appointment policy, and so is a booking cancelled with less than a day's notice: a visit missed or",
+    "cancelled late is the visit's own work, not a workflow of its own.",
+    "",
+    "A visit a technician asked for (because of a result, a call that reached nobody, a reorder) that is not held goes back",
+    "to a technician: missed, cancelled by the customer or by the organization, or its request cancelled before it was booked,",
+    "a follow-up of its own is started about the same result for the one who asked, who decides what happens now. The",
+    "visit still closes; what it was booked for is not lost with it.",
+    "",
+    "A visit filed after the fact (a call, a visit at home) is a visit made under way (in progress): it is documented,",
+    "signed, completed and billed like any other.",
+    "",
+    "Written as the visit's states (where it waits, and the work done there) and the edges between them (what the person",
+    "working it chose, with the automations that run on the way): see nova/states.py.",
+    ""
+  ],
+  "trigger": {
+    "remark": [
+      "one_open_per: the same submission twice (a double press, two people taking one call) starts one:",
+      "one_open_same: ...the same reason...",
+      "one_open_within: ...a moment ago. Any other request is a new concern: its own visit, always screened",
+      "one_open_while: ...and not booked yet"
+    ],
+    "starters": [
+      "workshop-front-desk",
+      "workshop-scheduler",
+      "workshop-assistant",
+      "workshop-technician",
+      "workshop-customer-portal"
+    ],
+    "event": "appointment.requested",
+    "one_open_per": "subject",
+    "one_open_same": ["input.reason"],
+    "one_open_within": "10m",
+    "one_open_while": "record.status in ['requested', 'reading', 'callback', 'not-reached']"
+  },
+  "new_record": {
+    "remark": [
+      "Started on the customer (the portal, the front desk taking a call), the run asks for the visit: it is made at once,",
+      "requested, on the customer's history, and this run works it from then on."
+    ],
+    "status": "requested",
+    "class": {
+      "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+      "code": "AMB",
+      "display": "ambulatory"
+    },
+    "reason_text": "{{input.reason}}",
+    "booking_reason": "{{input.kind}}",
+    "urgency": "{{input.urgency}}",
+    "requested_by": "{{run.started_by}}",
+    "because_of": "{{input.because_of}}"
+  },
+  "input": [
+    {
+      "name": "reason",
+      "label": "Why the customer is coming",
+      "type": "string",
+      "required": true,
+      "help": "in the customer's words, as much as they want to say; an assistant reads it first unless it is plainly paperwork or a check-up"
+    },
+    {
+      "name": "kind",
+      "label": "Visit for",
+      "type": "choice",
+      "choices": [
+        "check-up",
+        "follow-up",
+        "new-concern",
+        "parts-reorder",
+        "test-results",
+        "forms",
+        "calibration",
+        "pre-delivery",
+        "first-service",
+        "consulting",
+        "procedure"
+      ],
+      "help": "what the visit is for, as everyone who books may see it (the reason stays with the service team)"
+    },
+    {
+      "remark": "hidden: filled by the calendar when the front desk picks a slot, never typed",
+      "name": "slot",
+      "type": "string",
+      "hidden": true,
+      "help": "the slot the front desk picked on the calendar: booked at once only for a plainly routine reason"
+    },
+    {
+      "name": "urgency",
+      "label": "How soon",
+      "type": "choice",
+      "choices": ["routine", "soon", "urgent"],
+      "default": "routine",
+      "required": true
+    },
+    {
+      "remark": "hidden: set by the workflow that asks for the visit (a reviewed result, a reorder), never typed",
+      "name": "because_of",
+      "label": "Because of",
+      "type": "reference",
+      "target": ["Reading", "Fault", "PartsOrder"],
+      "hidden": true,
+      "help": "the result, problem or parts order the visit was asked for"
+    },
+    {
+      "remark": "hidden: set by the workflow that asks for the visit: who decided the customer should be seen, never typed",
+      "name": "asked_by",
+      "label": "Asked for by",
+      "type": "member",
+      "hidden": true,
+      "help": "the technician who asked for the visit: if it is not held, what happens now is theirs to decide"
+    },
+    {
+      "name": "preferences",
+      "type": "string",
+      "help": "days, times or technician the customer prefers"
+    }
+  ],
+  "start": {
+    "remark": [
+      "Asked for: screened by code for red flags, and the customer told at once what to do in an emergency. A request marked",
+      "urgent, a red flag or a reason the screen is unsure of goes to an assistant to call back; one plainly about paperwork or a",
+      "check-up goes to the scheduler (or, from a slot the front desk picked, is booked in it at once); anything else is",
+      "read by an assistant first. If the screen cannot run, an assistant calls back: no reason goes unread because the screen failed.",
+      "A visit that starts booked (the calendar), checked in (a walk-in) or under way (filed after the fact) is not screened."
+    ],
+    "to": "reading",
+    "label": "Asked for",
+    "do": [
+      {
+        "id": "booked-already",
+        "title": "Booked on the calendar: wait for the visit",
+        "when": "run.start_state == 'planned'",
+        "to": "planned"
+      },
+      {
+        "id": "walked-in",
+        "title": "A walk-in: wait for the visit to start",
+        "when": "run.start_state == 'arrived'",
+        "to": "arrived"
+      },
+      {
+        "id": "under-way",
+        "title": "Filed under way: end and document it",
+        "when": "run.start_state == 'in-progress'",
+        "to": "in-progress"
+      },
+      {
+        "remark": "on_fail: fail closed: an assistant calls the customer back",
+        "id": "screen",
+        "title": "Screen the reason for red flags",
+        "when": "run.start_state == 'requested'",
+        "block": "workshop-customer-message-screen",
+        "on_fail": "callback",
+        "params": {
+          "question": "{{input.reason}}"
+        }
+      },
+      {
+        "id": "safety-net",
+        "title": "Tell the customer what to do in an emergency",
+        "when": "run.start_state == 'requested' and (input.slot == null or screen.red_flag == true or screen.unsure == true)",
+        "action": "message.send",
+        "params": {
+          "channel": "customer-portal",
+          "to": "{{run.subject}}",
+          "subject": "We have your request",
+          "body": "{{screen.advice}}"
+        }
+      },
+      {
+        "remark": [
+          "from a slot the front desk picked: booked at once only for a plainly routine reason",
+          "action: the core's: written through the Booking fields a visit keeps"
+        ],
+        "id": "book-chosen",
+        "title": "Book the slot the front desk picked",
+        "when": "run.start_state == 'requested' and input.slot != null and input.urgency != 'urgent' and screen.red_flag == false and screen.unsure == false and screen.routine == true",
+        "action": "booking.book",
+        "params": {
+          "remark": [
+            "ref: the visit asked for: it is booked, the same record",
+            "defaults: a booked visit"
+          ],
+          "ref": "{{run.record}}",
+          "slot": "{{input.slot}}",
+          "subject": "{{run.subject}}",
+          "reason": "{{input.reason}}",
+          "kind": "{{input.kind}}",
+          "priority": "{{input.urgency}}",
+          "defaults": {
+            "status": "planned",
+            "class": {
+              "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+              "code": "AMB",
+              "display": "ambulatory"
+            }
+          }
+        }
+      },
+      {
+        "id": "confirm-chosen",
+        "title": "Confirm the booking with the customer",
+        "when": "book-chosen != null",
+        "action": "message.send",
+        "params": {
+          "channel": "customer-portal",
+          "to": "{{run.subject}}",
+          "subject": "Your appointment",
+          "body": "You are booked on {{book-chosen.when}} with {{book-chosen.member_name}} at Fairhaven Repair Workshop. Reply to change or cancel."
+        }
+      },
+      {
+        "id": "booked-at-once",
+        "title": "Booked: wait for the visit",
+        "when": "book-chosen.reference != null",
+        "to": "planned"
+      },
+      {
+        "id": "to-book",
+        "title": "Have a slot proposed (paperwork or a check-up)",
+        "when": "run.start_state == 'requested' and input.slot == null and input.urgency != 'urgent' and screen.red_flag == false and screen.unsure == false and screen.routine == true",
+        "to": "requested"
+      },
+      {
+        "remark": "last, so an urgent request or a red flag wins over anything else the screen said",
+        "id": "call-back",
+        "title": "Have an assistant call back (urgent, a red flag, or unsure)",
+        "when": "run.start_state == 'requested' and (input.urgency == 'urgent' or screen.red_flag == true or screen.unsure == true)",
+        "to": "callback"
+      }
+    ]
+  },
+  "state": [
+    {
+      "remark": "any other reason: an assistant reads it before a slot is booked",
+      "id": "reading",
+      "label": "Being read",
+      "tone": "waiting",
+      "help": "an assistant reads the reason before a slot is booked",
+      "work": [
+        {
+          "id": "triage",
+          "title": "Read the reason before a slot is booked",
+          "kind": "task",
+          "role": "workshop-assistant",
+          "due": "4h",
+          "escalate_to": "workshop-technician",
+          "persons_only": true,
+          "context": [
+            "input.reason",
+            "input.urgency",
+            "input.slot",
+            "screen",
+            "record:workshop-demographics",
+            "record:workshop-service"
+          ],
+          "instructions": [
+            "The customer's reason is not plainly paperwork or a check-up, so no slot is booked until an assistant has",
+            "read it. Decide: an ordinary slot is fine (the slot the front desk picked, if it picked one, is booked; otherwise one",
+            "is proposed and booked), or they need to be seen sooner (the scheduler proposes a sooner slot), or spoken to first,",
+            "in which case call them and book them yourself."
+          ],
+          "fields": [
+            {
+              "name": "note_for_scheduler",
+              "type": "string",
+              "help": "what the scheduler needs to know (length of visit, which technician); no service details"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "urgent, a red flag, or the screen could not run: an assistant calls back within the hour",
+      "id": "callback",
+      "label": "To call back",
+      "tone": "attention",
+      "help": "an assistant calls the customer back within the hour",
+      "work": [
+        {
+          "id": "assistant-call",
+          "title": "Call the customer back (urgent request)",
+          "kind": "task",
+          "role": "workshop-assistant",
+          "priority": "urgent",
+          "due": "1h",
+          "escalate_to": "workshop-technician",
+          "persons_only": true,
+          "context": [
+            "input.reason",
+            "input.kind",
+            "input.slot",
+            "screen",
+            "record:workshop-demographics",
+            "record:workshop-service"
+          ],
+          "instructions": [
+            "The customer's request was marked urgent, or their words may describe an emergency (see the screen),",
+            "or the red-flag screen could not run (no screen is shown): read the reason yourself.",
+            "Call them now. Advise the emergency number or the fire department if needed, or book them in yourself (you pick the slot next):",
+            "no slot is proposed automatically for a request that comes to you, and a slot the front desk picked (input.slot) was",
+            "not booked. Handled on the phone, the request is closed without a visit. If you cannot reach them, say so: a",
+            "technician decides what to do next."
+          ],
+          "fields": [
+            {
+              "name": "advice",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "Nobody reached: a technician decides. Reaching the customer completes the request; otherwise it is closed (cancelled).",
+      "id": "not-reached",
+      "label": "Not reached",
+      "tone": "attention",
+      "help": "the assistant could not reach the customer: a technician decides what happens now",
+      "work": [
+        {
+          "id": "not-reached",
+          "title": "The assistant could not reach the customer",
+          "kind": "task",
+          "role": "workshop-technician",
+          "persons_only": true,
+          "priority": "urgent",
+          "due": "1h",
+          "escalate_to": "workshop-director",
+          "context": [
+            "input.reason",
+            "screen",
+            "assistant-call",
+            "record:workshop-demographics",
+            "record:workshop-service"
+          ],
+          "instructions": [
+            "An assistant tried to call this customer about an urgent request and could not reach them. Decide what",
+            "happens now: try again, call their emergency contact, or ask for a welfare check. Write down what you did."
+          ],
+          "fields": [
+            {
+              "name": "notes",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "to book: the scheduler proposes a slot, or the assistant who called (or said she would) picks one",
+      "id": "requested",
+      "label": "Requested",
+      "tone": "waiting",
+      "help": "asked for, no time yet: a slot is picked and booked",
+      "work": [
+        {
+          "id": "propose",
+          "title": "Propose a slot",
+          "kind": "task",
+          "role": "workshop-scheduler",
+          "due": "1d",
+          "escalate_to": "workshop-front-desk",
+          "skill": "workshop-slot-proposal",
+          "when": "assistant-call.outcome != 'book-a-visit' and triage.outcome != 'i-will-call-and-book'",
+          "context": [
+            "record:workshop-demographics",
+            "provider:free-slots",
+            "input.urgency",
+            "input.preferences",
+            "screen.admin_reason",
+            "triage.outcome",
+            "triage.note_for_scheduler"
+          ]
+        },
+        {
+          "remark": "A request an assistant called about, or said she would call and book: she picks the slot herself.",
+          "id": "assistant-book",
+          "title": "Book the visit",
+          "kind": "task",
+          "role": "workshop-assistant",
+          "due": "1d",
+          "escalate_to": "workshop-technician",
+          "skill": "workshop-slot-proposal",
+          "when": "assistant-call.outcome == 'book-a-visit' or triage.outcome == 'i-will-call-and-book'",
+          "persons_only": true,
+          "context": [
+            "record:workshop-demographics",
+            "provider:free-slots",
+            "input.urgency",
+            "input.preferences",
+            "input.reason"
+          ]
+        }
+      ]
+    },
+    {
+      "remark": "booked: the visit's own page checks the customer in and starts the visit; the run waits on them",
+      "id": "planned",
+      "label": "Booked",
+      "tone": "waiting",
+      "help": "waiting for the customer to be checked in and the visit started on this page",
+      "work": [
+        {
+          "id": "checked-in",
+          "title": "Wait for the customer to be checked in",
+          "kind": "wait",
+          "until": "record.status in ['arrived', 'triaged', 'in-progress', 'onleave', 'finished', 'cancelled', 'noshow', 'entered-in-error']"
+        },
+        {
+          "remark": "moves: an assistant takes the vitals first: still waiting for the visit to start",
+          "id": "seen",
+          "title": "Wait for the visit to start",
+          "kind": "wait",
+          "until": "record.status in ['in-progress', 'onleave', 'finished', 'cancelled', 'noshow', 'entered-in-error']",
+          "moves": ["triaged"]
+        }
+      ]
+    },
+    {
+      "remark": "A walk-in: checked in already, with no booking to miss; the run waits for the visit to start.",
+      "id": "arrived",
+      "label": "Checked in",
+      "tone": "active",
+      "help": "a walk-in: waiting for the visit to start on this page",
+      "work": [
+        {
+          "id": "walk-in-seen",
+          "title": "Wait for the visit to start",
+          "kind": "wait",
+          "until": "record.status in ['in-progress', 'onleave', 'finished', 'cancelled', 'entered-in-error']",
+          "moves": ["triaged"]
+        }
+      ]
+    },
+    {
+      "remark": "seen: the technician ends the visit with the transcript",
+      "id": "in-progress",
+      "label": "In progress",
+      "tone": "active",
+      "help": "the visit is under way: the technician ends it with the transcript",
+      "work": [
+        {
+          "remark": "moves: the technician steps out and back while the visit is open",
+          "id": "end",
+          "title": "End the visit",
+          "kind": "task",
+          "role": "workshop-technician",
+          "due": "1d",
+          "escalate_to": "workshop-director",
+          "persons_only": true,
+          "moves": ["onleave", "in-progress"],
+          "context": ["record:workshop-service", "input.reason"],
+          "instructions": [
+            "The visit is under way. When it ends, give the transcript (or your notes of it), what kind of visit it",
+            "was and how long it took: the scribe agent drafts the note from it, for you to edit and sign."
+          ],
+          "fields": [
+            {
+              "name": "transcript",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "visit_type",
+              "type": "choice",
+              "choices": ["minor", "complete", "consulting"],
+              "default": "minor"
+            },
+            {
+              "name": "minutes",
+              "type": "number",
+              "default": 15
+            },
+            {
+              "name": "start",
+              "type": "datetime",
+              "help": "when the visit started (default: its length before it was signed)"
+            },
+            {
+              "name": "end",
+              "type": "datetime",
+              "help": "when the visit ended"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drafting",
+      "label": "Note being drafted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "draft",
+          "title": "Draft the note",
+          "kind": "task",
+          "role": "workshop-documentation-assistant",
+          "due": "1d",
+          "escalate_to": "workshop-manager",
+          "people_role": "workshop-technician",
+          "skill": "workshop-visit-note-draft",
+          "risk": "medium",
+          "context": ["record:workshop-service", "record:workshop-intake", "end.transcript"]
+        }
+      ]
+    },
+    {
+      "id": "editing",
+      "label": "Note being edited",
+      "tone": "active",
+      "work": [
+        {
+          "id": "edit",
+          "title": "Edit the note",
+          "kind": "task",
+          "role": "workshop-technician",
+          "due": "3d",
+          "escalate_to": "workshop-director",
+          "review_of": "draft",
+          "persons_only": true,
+          "context": ["record:workshop-service", "end.transcript"],
+          "instructions": "Correct the draft. You are its author once you sign.",
+          "fields": [
+            {
+              "name": "subjective",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "objective",
+              "type": "text"
+            },
+            {
+              "name": "assessment",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "plan",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "follow_up",
+              "type": "string",
+              "help": "when the customer should come back, as you told them"
+            },
+            {
+              "name": "fault_codes",
+              "type": "list",
+              "required": true,
+              "help": "fault code codes for billing, e.g. 401"
+            },
+            {
+              "name": "referrals",
+              "label": "Refer to",
+              "type": "list",
+              "help": "specialties to refer the customer to, one per line: once you sign, each is a referral of its own"
+            },
+            {
+              "name": "parts_orders",
+              "label": "Order",
+              "type": "list",
+              "help": "one part per line, with its setting and directions: once you sign, each is a parts order of its own, written for you to check and issue"
+            },
+            {
+              "name": "meter_orders",
+              "label": "Order meter tests",
+              "type": "list",
+              "help": "one test per line (e.g. CBC, Humidity): once you sign, each is a meter order of its own, sent with the signed note"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "signing",
+      "label": "Note to sign",
+      "tone": "active",
+      "work": [
+        {
+          "id": "sign",
+          "title": "Sign the note",
+          "kind": "gate",
+          "role": "workshop-technician",
+          "due": "3d",
+          "escalate_to": "workshop-director",
+          "signer": "person",
+          "meaning": "I reviewed this note and it is accurate",
+          "meanings_if_did": {
+            "edit": "I am the author of this note and it is accurate"
+          },
+          "meanings": {
+            "discard": "I discard this draft note"
+          },
+          "context": ["edit"]
+        }
+      ]
+    },
+    {
+      "remark": [
+        "Once the technician has written it, the visit is completed; a visit that needs none (the wrong customer's transcript)",
+        "stays Completed: no note, with their reason on the track."
+      ],
+      "id": "undocumented",
+      "label": "Completed: no note",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "write-note",
+          "title": "Write the note for this visit",
+          "kind": "task",
+          "role": "workshop-technician",
+          "assign_to": "{{sign.by}}",
+          "due": "3d",
+          "escalate_to": "workshop-director",
+          "persons_only": true,
+          "context": ["record:workshop-service", "end.transcript", "sign"],
+          "instructions": [
+            "You discarded the draft note, so this visit has no note. Write the visit note on the customer's history",
+            "(a new visit note, linked to this visit), then say so here. If the visit needs no note (the transcript was another",
+            "customer's, the visit did not take place as booked), say why: the visit stays Completed: no note."
+          ],
+          "fields": [
+            {
+              "name": "why",
+              "type": "string",
+              "help": "why the visit needs no note (only then)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finished",
+      "label": "Completed",
+      "tone": "done"
+    },
+    {
+      "id": "cancelled",
+      "label": "Cancelled",
+      "tone": "ended"
+    },
+    {
+      "id": "noshow",
+      "label": "No-show",
+      "tone": "ended"
+    },
+    {
+      "id": "entered-in-error",
+      "label": "Entered in error",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "book-a-slot",
+      "label": "An ordinary slot is fine",
+      "from": "reading",
+      "to": "requested",
+      "help": "the slot the front desk picked is booked; otherwise the scheduler proposes one",
+      "do": [
+        {
+          "id": "book-slot",
+          "title": "Book the slot the front desk picked",
+          "when": "input.slot != null",
+          "action": "booking.book",
+          "params": {
+            "ref": "{{run.record}}",
+            "slot": "{{input.slot}}",
+            "subject": "{{run.subject}}",
+            "reason": "{{input.reason}}",
+            "kind": "{{input.kind}}",
+            "priority": "{{input.urgency}}",
+            "defaults": {
+              "status": "planned",
+              "class": {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+                "code": "AMB",
+                "display": "ambulatory"
+              }
+            }
+          }
+        },
+        {
+          "id": "confirm-slot",
+          "title": "Confirm the booking with the customer",
+          "when": "book-slot != null",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your appointment",
+            "body": "You are booked on {{book-slot.when}} with {{book-slot.member_name}} at Fairhaven Repair Workshop. Reply to change or cancel."
+          }
+        },
+        {
+          "id": "slot-booked",
+          "title": "Booked: wait for the visit",
+          "when": "book-slot.reference != null",
+          "to": "planned"
+        }
+      ]
+    },
+    {
+      "id": "book-it-soon",
+      "label": "Book it soon",
+      "from": "reading",
+      "to": "requested",
+      "help": "the scheduler proposes a sooner slot"
+    },
+    {
+      "id": "i-will-call-and-book",
+      "label": "I will call and book",
+      "from": "reading",
+      "to": "requested",
+      "help": "you call the customer and pick the slot yourself next"
+    },
+    {
+      "id": "book-a-visit",
+      "label": "Reached: book a visit",
+      "from": "callback",
+      "to": "requested",
+      "help": "you pick the slot next"
+    },
+    {
+      "remark": "Handled on the phone: a contact that took place, so the request is completed, not cancelled.",
+      "id": "customer-reached",
+      "label": "Reached: handled on the phone",
+      "from": "callback",
+      "to": "finished"
+    },
+    {
+      "id": "could-not-reach",
+      "label": "Could not reach",
+      "from": "callback",
+      "to": "not-reached"
+    },
+    {
+      "id": "reached-the-customer",
+      "label": "I reached the customer",
+      "from": "not-reached",
+      "to": "finished"
+    },
+    {
+      "id": "called-emergency-contact",
+      "label": "Called their emergency contact",
+      "from": "not-reached",
+      "to": "cancelled"
+    },
+    {
+      "id": "welfare-check",
+      "label": "Asked for a welfare check",
+      "from": "not-reached",
+      "to": "cancelled"
+    },
+    {
+      "id": "no-further-action",
+      "label": "No further action",
+      "from": "not-reached",
+      "to": "cancelled"
+    },
+    {
+      "id": "booked",
+      "label": "Booked",
+      "from": "requested",
+      "to": "planned",
+      "do": [
+        {
+          "id": "book",
+          "title": "Book the visit",
+          "action": "booking.book",
+          "params": {
+            "remark": "defaults: a booked visit",
+            "ref": "{{run.record}}",
+            "slot": "{{propose.slot}}{{assistant-book.slot}}",
+            "subject": "{{run.subject}}",
+            "reason": "{{input.reason}}",
+            "kind": "{{input.kind}}",
+            "priority": "{{input.urgency}}",
+            "defaults": {
+              "status": "planned",
+              "class": {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+                "code": "AMB",
+                "display": "ambulatory"
+              }
+            }
+          }
+        },
+        {
+          "id": "confirm",
+          "title": "Confirm with the customer",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your appointment",
+            "body": "You are booked on {{book.when}} with {{book.member_name}} at Fairhaven Repair Workshop. Reply to change or cancel."
+          }
+        },
+        {
+          "remark": [
+            "A slot proposed later (not the one picked on the calendar, which is said back at once): whoever took the request is",
+            "told on the board, with the visit to open. No reason, nothing service: the time and the technician."
+          ],
+          "id": "tell-booked",
+          "title": "Tell whoever took the request that it is booked",
+          "action": "workshop.notice-send",
+          "params": {
+            "to": "{{run.started_by}}",
+            "text": "Booked for {{book.when}} with {{book.member_name}}",
+            "link": "{{book.reference}}"
+          }
+        },
+        {
+          "remark": [
+            "the record moves on once the slot is booked (the booking gives it its time); a slot taken in the meantime leaves it",
+            "here, with the failure told to the organization"
+          ],
+          "id": "on-the-calendar",
+          "title": "Booked: wait for the visit",
+          "when": "book.reference != null",
+          "to": "planned"
+        }
+      ]
+    },
+    {
+      "id": "booked-in-error",
+      "label": "Entered in error",
+      "from": "planned",
+      "to": "entered-in-error",
+      "when": "record.status == 'entered-in-error'"
+    },
+    {
+      "remark": [
+        "Missed (a no-show) or cancelled, before the visit started or after checking in: the policy counts the customer's",
+        "earlier missed appointments in the year before this one (no-shows and late cancellations).",
+        "",
+        "Cancelled by the customer: late (less than the policy's notice before the time it was booked for), the customer is",
+        "told under the missed-appointment policy; with notice, nothing is due and nothing is sent. The notice is worked out",
+        "from when it was cancelled (the check-in wait's end) to the time it was booked for. One cancelled after checking in",
+        "(the customer left before being seen) is late: the wait ended at the check-in, two hours before at most.",
+        "Cancelled by the organization, no policy applies: the customer is told and asked to rebook."
+      ],
+      "id": "not-held",
+      "label": "Missed or cancelled",
+      "from": "planned",
+      "to": "cancelled",
+      "when": "record.status in ['cancelled', 'noshow']",
+      "do": [
+        {
+          "id": "missed-before",
+          "title": "Count the customer's missed appointments this year",
+          "when": "record.status == 'noshow' or (record.status == 'cancelled' and record.cancelled_by != 'practice')",
+          "action": "workshop.visits-missed",
+          "params": {
+            "visit": "{{run.record}}"
+          }
+        },
+        {
+          "id": "no-show",
+          "title": "Apply the missed-appointment policy",
+          "when": "record.status == 'noshow'",
+          "block": "workshop-missed-appointment-fee",
+          "params": {
+            "notice_hours": 0,
+            "missed_this_year": "{{missed-before.count}}",
+            "fee": 50
+          }
+        },
+        {
+          "id": "tell-missed",
+          "title": "Tell the customer",
+          "when": "record.status == 'noshow'",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your missed appointment",
+            "body": "We missed you at your appointment. {{no-show.reason}}. Amount due: ${{no-show.amount}}. Reply to rebook."
+          }
+        },
+        {
+          "id": "late-cancel",
+          "title": "Apply the missed-appointment policy to a cancellation",
+          "when": "record.status == 'cancelled' and record.cancelled_by != 'practice'",
+          "block": "workshop-missed-appointment-fee",
+          "params": {
+            "starts": "{{record.plannedStartDate}}",
+            "cancelled_at": "{{checked-in.ended_at}}",
+            "missed_this_year": "{{missed-before.count}}",
+            "fee": 50
+          }
+        },
+        {
+          "id": "mark-late-cancel",
+          "title": "Mark the visit cancelled late",
+          "when": "late-cancel.late == true",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "cancelled_late": true
+            }
+          }
+        },
+        {
+          "id": "tell-late-cancel",
+          "title": "Tell the customer about the late cancellation",
+          "when": "late-cancel.late == true",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your cancelled appointment",
+            "body": "Your appointment was cancelled with less than 24 hours' notice. {{late-cancel.reason}}. Amount due: ${{late-cancel.amount}}. Reply to rebook."
+          }
+        },
+        {
+          "id": "tell-practice-cancelled",
+          "title": "Tell the customer the organization cancelled",
+          "when": "record.status == 'cancelled' and record.cancelled_by == 'practice'",
+          "action": "message.send",
+          "params": {
+            "channel": "customer-portal",
+            "to": "{{run.subject}}",
+            "subject": "Your appointment is cancelled",
+            "body": "We are sorry: we had to cancel your appointment on {{record.plannedStartDate}}. There is no charge. Reply to rebook."
+          }
+        },
+        {
+          "remark": [
+            "A visit a technician asked for (to follow up a result, a call that reached nobody, a reorder) goes back to a technician",
+            "when it is not held, whoever cancelled it and whether or not the policy applies: a follow-up of its own, about the",
+            "same result, for the one who asked (any technician, if the request does not say who or they are no longer here)."
+          ],
+          "id": "not-held-how",
+          "title": "Note how the visit ended",
+          "when": "(input.because_of != null and input.because_of != '') or (input.asked_by != null and input.asked_by != '')",
+          "action": "workshop.visit-not-held",
+          "params": {
+            "visit": "{{run.record}}",
+            "urgency": "{{input.urgency}}"
+          }
+        },
+        {
+          "id": "not-held-follow-up",
+          "title": "Ask the technician who asked for the visit what happens now",
+          "when": "(input.because_of != null and input.because_of != '') or (input.asked_by != null and input.asked_by != '')",
+          "action": "workflow.start",
+          "params": {
+            "workflow": "workshop-customer-follow-up",
+            "record": "{{run.subject}}",
+            "input": {
+              "what": "Visit not held ({{not-held-how.how}}): {{input.reason}}",
+              "urgency": "{{not-held-how.urgency}}",
+              "because_of": "{{input.because_of}}",
+              "visit": "{{run.record}}",
+              "visit_reason": "{{input.reason}}",
+              "asked_by": "{{input.asked_by}}",
+              "note": "{{not-held-how.words}}"
+            }
+          }
+        },
+        {
+          "remark": "a no-show stays a no-show",
+          "id": "missed",
+          "title": "Keep it a no-show",
+          "when": "record.status == 'noshow'",
+          "to": "noshow"
+        }
+      ]
+    },
+    {
+      "id": "started",
+      "label": "Visit started",
+      "from": "planned",
+      "to": "in-progress"
+    },
+    {
+      "id": "walk-in-in-error",
+      "label": "Entered in error",
+      "from": "arrived",
+      "to": "entered-in-error",
+      "when": "record.status == 'entered-in-error'"
+    },
+    {
+      "id": "walk-in-left",
+      "label": "Left before being seen",
+      "from": "arrived",
+      "to": "cancelled",
+      "when": "record.status == 'cancelled'"
+    },
+    {
+      "id": "walk-in-started",
+      "label": "Visit started",
+      "from": "arrived",
+      "to": "in-progress"
+    },
+    {
+      "id": "ended",
+      "label": "Visit ended",
+      "from": "in-progress",
+      "to": "drafting"
+    },
+    {
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "drafting",
+      "to": "editing"
+    },
+    {
+      "id": "edited",
+      "label": "Edited",
+      "from": "editing",
+      "to": "signing"
+    },
+    {
+      "remark": [
+        "Signed: the visit is completed, with when it took place; the note is filed, what it orders is made, and its charge is",
+        "made for billing to code and submit (a record of its own: the visit does not wait for it)."
+      ],
+      "id": "sign",
+      "label": "Sign",
+      "from": "signing",
+      "to": "finished",
+      "do": [
+        {
+          "id": "timing",
+          "title": "Note the time of the visit",
+          "action": "workshop.clock-now",
+          "params": {
+            "start": "{{end.start}}",
+            "end": "{{end.end}}",
+            "minutes": "{{end.minutes}}"
+          }
+        },
+        {
+          "id": "finish",
+          "title": "Complete the visit",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "remark": "participant: who ran the visit, not the reviewer",
+              "participant": [
+                {
+                  "individual": {
+                    "reference": "Practitioner/{{end.by}}"
+                  }
+                }
+              ],
+              "type": [
+                {
+                  "text": "{{end.visit_type}}"
+                }
+              ],
+              "period": {
+                "start": "{{timing.start}}",
+                "end": "{{timing.end}}"
+              },
+              "length": {
+                "value": "{{end.minutes}}",
+                "unit": "min"
+              },
+              "fault": [
+                {
+                  "condition": [
+                    {
+                      "concept": {
+                        "text": "fault code {{edit.fault_codes}}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "file-note",
+          "title": "File the note in the history",
+          "action": "record.create",
+          "params": {
+            "remark": "attest: the note filed is the one the technician signed: its signature shows on the note",
+            "type": "Composition",
+            "attest": "sign",
+            "data": {
+              "remark": [
+                "author: who wrote the note (edited the draft)",
+                "who signed it, with what their signature means (the reviewer: \"I reviewed this note\"; the author: \"I am the author\")"
+              ],
+              "status": "final",
+              "type": {
+                "text": "Visit note"
+              },
+              "title": "Visit note",
+              "date": "{{timing.now}}",
+              "subject": {
+                "reference": "{{run.subject}}"
+              },
+              "encounter": {
+                "reference": "{{run.record}}"
+              },
+              "author": [
+                {
+                  "reference": "Practitioner/{{edit.by}}"
+                }
+              ],
+              "attester": [
+                {
+                  "mode": {
+                    "coding": [
+                      {
+                        "system": "https://fairhaven.example/codes/attestation-mode",
+                        "code": "legal"
+                      }
+                    ],
+                    "text": "{{sign.meaning}}"
+                  },
+                  "time": "{{timing.now}}",
+                  "party": {
+                    "reference": "Practitioner/{{sign.by}}"
+                  }
+                }
+              ],
+              "section": [
+                {
+                  "title": "Subjective",
+                  "text": "{{edit.subjective}}"
+                },
+                {
+                  "title": "Objective",
+                  "text": "{{edit.objective}}"
+                },
+                {
+                  "title": "Assessment",
+                  "text": "{{edit.assessment}}"
+                },
+                {
+                  "title": "Plan",
+                  "text": "{{edit.plan}}"
+                },
+                {
+                  "title": "Follow-up",
+                  "text": "{{edit.follow_up}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "remark": [
+            "Each referral written in the note is a record of its own (a sub-record of the visit, about the same customer), walked",
+            "by the referral workflow from draft to the specialist's report. The visit does not wait for them."
+          ],
+          "id": "refer",
+          "title": "Make the referrals in the note",
+          "for_each": "{{edit.referrals}}",
+          "action": "record.child",
+          "params": {
+            "type": "ServiceRequest",
+            "data": {
+              "status": "draft",
+              "intent": "order",
+              "priority": "routine",
+              "kind": "referral",
+              "referral_to": "{{each}}",
+              "reason_text": "{{edit.assessment}}"
+            },
+            "input": {
+              "specialty": "{{each}}",
+              "reason": "{{edit.assessment}}",
+              "urgency": "routine"
+            }
+          }
+        },
+        {
+          "remark": [
+            "Each parts order written in the note is a parts order of its own (a sub-record of the visit), written (draft) for",
+            "the technician to check and issue on its page: the note's signature does not issue a parts order."
+          ],
+          "id": "order",
+          "title": "Write the parts orders in the note",
+          "for_each": "{{edit.parts_orders}}",
+          "action": "record.child",
+          "params": {
+            "type": "PartsOrder",
+            "data": {
+              "status": "draft",
+              "intent": "order",
+              "part": "{{each}}",
+              "requester": "Practitioner/{{edit.by}}",
+              "reason_text": "{{edit.assessment}}"
+            }
+          }
+        },
+        {
+          "remark": [
+            "Each reading ordered in the signed note is a meter order of its own (a sub-record of the visit), sent: the note it is",
+            "ordered in is signed."
+          ],
+          "id": "order-meters",
+          "title": "Order the meter tests in the note",
+          "for_each": "{{edit.meter_orders}}",
+          "action": "record.child",
+          "params": {
+            "type": "ServiceRequest",
+            "data": {
+              "status": "active",
+              "intent": "order",
+              "priority": "routine",
+              "kind": "reading-test",
+              "referral_to": "{{each}}",
+              "requester": "Practitioner/{{edit.by}}",
+              "reason_text": "{{edit.assessment}}"
+            }
+          }
+        },
+        {
+          "remark": [
+            "The visit's charge: a sub-record of the visit, planned until billing codes it and submits the claim (the",
+            "workshop-visit-claim workflow walks it). Billing is given what the visit summary says, never the note."
+          ],
+          "id": "bill",
+          "title": "Make the visit's charge for billing",
+          "action": "record.child",
+          "params": {
+            "type": "ChargeItem",
+            "data": {
+              "status": "planned",
+              "code": {
+                "text": "{{end.visit_type}} visit"
+              },
+              "occurrenceDateTime": "{{timing.now}}"
+            },
+            "input": {
+              "visit_type": "{{end.visit_type}}",
+              "minutes": "{{end.minutes}}",
+              "fault_codes": "{{edit.fault_codes}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "remark": [
+        "Discarded: the visit still took place, so it is never left in progress, but it is not plain Completed either: it is",
+        "Completed: no note, flagged for the technician, who is asked to write the note on the visit (a task on their work, due",
+        "like the edit). No note is filed and the visit is not billed from the discarded draft."
+      ],
+      "id": "discard",
+      "label": "Discard",
+      "from": "signing",
+      "to": "undocumented",
+      "do": [
+        {
+          "id": "tell-discarded",
+          "title": "Tell the technician the visit has no note",
+          "action": "workshop.notice-send",
+          "params": {
+            "to": "{{sign.by}}",
+            "text": "You discarded the draft note: this visit has no note (Completed: no note). Write one on the visit.",
+            "link": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "i-wrote-it-on-the-visit",
+      "label": "I wrote it on the visit",
+      "from": "undocumented",
+      "to": "finished"
+    },
+    {
+      "id": "no-note-needed",
+      "label": "No note needed",
+      "from": "undocumented",
+      "to": "undocumented"
+    }
+  ],
+  "on_cancel": [
+    {
+      "remark": [
+        "Its work cancelled before the visit was held (the request never booked, or the booking dropped with its run): a visit",
+        "a technician asked for goes back to them all the same, as when it is missed. A visit that took place is not chased."
+      ],
+      "id": "cancelled-follow-up",
+      "title": "Ask the technician who asked for the visit what happens now",
+      "when": "((input.because_of != null and input.because_of != '') or (input.asked_by != null and input.asked_by != '')) and record.status in ['requested', 'reading', 'callback', 'not-reached', 'planned'] and input.urgency != 'urgent'",
+      "action": "workflow.start",
+      "params": {
+        "workflow": "workshop-customer-follow-up",
+        "record": "{{run.subject}}",
+        "input": {
+          "what": "Visit not held (its request was cancelled): {{input.reason}}",
+          "urgency": "routine",
+          "because_of": "{{input.because_of}}",
+          "visit": "{{run.record}}",
+          "visit_reason": "{{input.reason}}",
+          "asked_by": "{{input.asked_by}}",
+          "note": "The visit was not held: its request was cancelled by {{cancel.by}} ({{cancel.reason}})."
+        }
+      }
+    },
+    {
+      "id": "cancelled-follow-up-now",
+      "title": "Ask the technician who asked for the visit what happens now (urgent)",
+      "when": "((input.because_of != null and input.because_of != '') or (input.asked_by != null and input.asked_by != '')) and record.status in ['requested', 'reading', 'callback', 'not-reached', 'planned'] and input.urgency == 'urgent'",
+      "action": "workflow.start",
+      "params": {
+        "workflow": "workshop-customer-follow-up",
+        "record": "{{run.subject}}",
+        "input": {
+          "what": "Visit not held (its request was cancelled): {{input.reason}}",
+          "urgency": "urgent",
+          "because_of": "{{input.because_of}}",
+          "visit": "{{run.record}}",
+          "visit_reason": "{{input.reason}}",
+          "asked_by": "{{input.asked_by}}",
+          "note": "The visit was not held: its request was cancelled by {{cancel.by}} ({{cancel.reason}})."
+        }
+      }
+    }
+  ]
+}

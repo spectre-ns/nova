@@ -22,8 +22,8 @@ from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
 
 # A block's wall clock is longer here: the parallel suite on every core can take more than the hub's few seconds just
-# to start the block's interpreter, and a block that overran fails closed (a clinic request then goes to a
-# nurse's call-back), failing a test that is about something else. Its CPU allowance is longer too: when the machine is
+# to start the block's interpreter, and a block that overran fails closed (a workshop request then goes to an
+# assistant's call-back), failing a test that is about something else. Its CPU allowance is longer too: when the machine is
 # short of memory, the time the kernel spends finding pages for the interpreter is charged to the block, and a 0.05 s
 # block was stopped for it. The CPU limit still stops a block that runs away.
 sandbox.CPU_SECONDS = max(sandbox.CPU_SECONDS, 10)
@@ -39,11 +39,6 @@ sandbox.run_code = _run_code_unhurried
 
 def quiet(*_):
     pass
-
-
-def acct(hub):
-    """The accounting module's own code (its pack.py), as the hub loaded it."""
-    return next(m.module for m in hub.pack.modules if m.id == "accounting")
 
 
 # Tests run against a MongoDB replica set: NOVA_TEST_DATABASE, else a one-node set on 127.0.0.1:27118
@@ -269,38 +264,51 @@ def _as_built(h, modules) -> None:
 
 
 
-def clinic_overlay(dest: Path | None = None, requires=("clinic>=1", "correspondence>=1")) -> str:
-    """The path of Harbourview as a clinic with only ``requires`` (by default the clinic module and the correspondence
-    module it shares messages with): overlays/harbourview as it is (its settings, people, agents, portal, calendar and
-    demo), without the other modules it runs. A minimal clinic for tests that want nothing else installed. Written once
-    into a directory named for what it holds, shared by every test process, or into ``dest`` (a directory the test
-    owns and may edit: its ``clinic-only/`` is the overlay)."""
+_WORKSHOP: dict = {}
+
+
+def workshop_overlay(dest: Path | None = None, requires=()) -> str:
+    """The path of the workshop (tests/packs/workshop) as an overlay with only ``requires`` (by default no module): the
+    test-only organization of a repair workshop (customers, visits, readings, parts orders, technicians, messages), never
+    shipped, with its settings, people, agents, portal, calendar and demo, and no module of its own: the types,
+    workflows, skills, blocks and code are the overlay's. A minimal organization for tests that want nothing else
+    installed. Written once into a directory named for what it holds,
+    shared by every test process, or into ``dest`` (a directory the test owns and may edit: its ``workshop/`` is the
+    overlay). A requirement named ``workshop`` is ignored: the workshop is the overlay itself."""
     import hashlib
-    import re
     import shutil
     import tempfile
-    src = Path(__file__).resolve().parent.parent / "overlays" / "harbourview"
+    src = Path(__file__).resolve().parent / "packs" / "workshop"
+    requires = tuple(r for r in requires if re.split(r"[<>=!~]", r)[0].strip() != "workshop")
+    shared = dest is None
+    if shared and requires in _WORKSHOP:
+        return _WORKSHOP[requires]
     data = remarks.raw((src / "pack.json").read_text())
     assert "requires" in data
     data["requires"] = list(requires)
     text = remarks.dumps(data)
-    demo = (src / "scripts" / "demo.py").read_text()
     shared = dest is None
     if shared:
-        key = hashlib.sha256((text + demo).encode()).hexdigest()[:16]
-        dest = Path(tempfile.gettempdir()) / "nova-test-overlays" / f"clinic-only-{key}"
-    d = Path(dest) / "clinic-only"
+        h = hashlib.sha256(text.encode())
+        for p in sorted(src.rglob("*")):
+            if p.is_file() and p.name != "pack.json" and "__pycache__" not in p.parts:
+                h.update(str(p.relative_to(src)).encode() + b"\0" + p.read_bytes())
+        dest = Path(tempfile.gettempdir()) / "nova-test-overlays" / f"workshop-{h.hexdigest()[:16]}"
+    d = Path(dest) / "workshop"
     if shared and (d / "pack.json").exists():
+        _WORKSHOP[requires] = str(d)
         return str(d)
     d.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=d.parent))
-    (stage / "scripts").mkdir()
+    shutil.rmtree(stage)
+    shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__"))
     (stage / "pack.json").write_text(text)
-    (stage / "scripts" / "demo.py").write_text(demo)
     try:
         os.rename(stage, d)
     except OSError:  # another process wrote the same bytes first
         shutil.rmtree(stage, ignore_errors=True)
+    if shared:
+        _WORKSHOP[requires] = str(d)
     return str(d)
 
 
@@ -398,43 +406,19 @@ def snapshot_onto(h, key: str, build, modules=()):
     return copy.deepcopy(got[1])
 
 
-_FULL: list = []
-
-
-def openteams_full() -> str:
-    """The OpenTeams overlay as it was with everything on (project management, document control, relationships, the GitHub connector,
-    the researcher and the reviewer), for the tests of those modules that reach them through an organization like it. The shipped
-    overlay is its SBIR work and its agencies only; this is built once per process in a temporary directory named
-    ``openteams`` (its scripts name themselves by it) from the shipped files with the delta in tests/packs/openteams-full laid
-    over them, so the SBIR files are the shipped ones."""
-    if not _FULL:
-        import atexit
-        import shutil
-        import tempfile
-        root = Path(tempfile.mkdtemp(prefix="nova-openteams-full-"))
-        atexit.register(shutil.rmtree, root, True)
-        here = Path(__file__).parent
-        dest = root / "overlays" / "openteams"
-        keep = shutil.ignore_patterns("__pycache__")
-        shutil.copytree(here.parent / "overlays" / "openteams", dest, ignore=keep)
-        shutil.copytree(here / "packs" / "openteams-full", dest, dirs_exist_ok=True, ignore=keep)
-        _FULL.append(str(dest))
-    return _FULL[0]
-
-
 def openteams_demo(monkeypatch):
-    """OpenTeams with everything on (``openteams_full``) as its demo leaves it, under the one snapshot key ``pm:openteams``: every file that wants it calls
-    this, so whichever runs first on a worker builds the same demo (no internet switch in the environment, no tool
-    list kept from an earlier test)."""
+    """The shipped OpenTeams overlay (SBIR on dms) as its demo leaves it, under the one snapshot key ``openteams:sbir-demo``
+    (the SBIR tests' own): every file that wants it calls this, so whichever runs first on a worker builds the same demo (no
+    internet switch in the environment, no tool list kept from an earlier test)."""
     from nova import web_access
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("pm:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
+    return snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
 
 
 def _demo(h):
-    h.install(clinic_overlay(), demo=True)
+    h.install(workshop_overlay(), demo=True)
 
 
 def _worked(h):
@@ -465,10 +449,10 @@ def hub(monkeypatch, request):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
     if "worked" in request.fixturenames:  # the test wants the worked hub: copy that one, and worked() returns it
-        h = snapshot_hub("worked", clinic_overlay(), _worked)
+        h = snapshot_hub("worked", workshop_overlay(), _worked)
         h._test_worked = True
         return h
-    return snapshot_hub("demo", clinic_overlay(), _demo)
+    return snapshot_hub("demo", workshop_overlay(), _demo)
 
 
 @pytest.fixture
@@ -583,14 +567,14 @@ def run_of(hub, workflow_id):
 
 def visit_run(hub):
     """The demo's documented visit (Priya's): the appointment run whose visit has ended and is being written up."""
-    runs = [r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == "clinic-appointment-request"
+    runs = [r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == "workshop-appointment-request"
             and r["steps"].get("end", {}).get("state") == "done"]
     assert runs, "no visit being documented"
     return runs[-1]
 
 
 def claim_run(hub, run):
-    """The visit's charge (a ChargeItem the signed visit made) and its clinic-visit-claim run: billing works on it."""
+    """The visit's charge (a ChargeItem the signed visit made) and its workshop-visit-claim run: billing works on it."""
     ref = hub.engine.run(run["id"])["record"]
     kids = [k for k in hub.engine.children_of(ref) if k["ref"].startswith("ChargeItem/")]
     assert kids and kids[-1]["run"], f"no charge for {ref}"
@@ -605,7 +589,7 @@ def item_for(hub, run, step_id, status=("open", "claimed")):
 
 
 def follow_up_run(hub, run):
-    """The follow-up (a Task, walked by clinic-patient-follow-up) a lab result's review asked for: its run."""
+    """The follow-up (a Task, walked by workshop-customer-follow-up) a reading's review asked for: its run."""
     ref = hub.engine.run(run["id"])["record"]
     tasks = [t for t in hub.records.search("Task", limit=None) if (t.get("focus") or {}).get("reference") == ref]
     assert tasks, f"no follow-up for {ref}"
@@ -636,11 +620,11 @@ id = "kits"
 name = "Kits"
 description = "Kits and what they are made of."
 
-[grants.clinic-practice-manager]
+[grants.workshop-manager]
 read = ["kits"]
 write = ["kits"]
 
-[grants.clinic-nurse]
+[grants.workshop-assistant]
 read = ["kits"]
 '''
 
@@ -695,7 +679,7 @@ def kit_module(hub, monkeypatch, tmp_path):
     (d / "kits" / "module.toml").write_text(KIT_MODULE)
     (d / "kits" / "types" / "Kit.toml").write_text(KIT_TYPE)
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
-    hub.approve_module_code(M(hub, "dr-amara"), "kits")
+    hub.approve_module_code(M(hub, "amara"), "kits")
     hub.install_module(M(hub, "rana"), "kits")
     return hub.record_type("Kit")
 

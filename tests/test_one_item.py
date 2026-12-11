@@ -11,7 +11,7 @@ FIELD = '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
 
 
 def _task(sid, title, extra=""):
-    return f'[[state.work]]\nid = "{sid}"\ntitle = "{title}"\nkind = "task"\nrole = "clinic-physician"\n{extra}{FIELD}'
+    return f'[[state.work]]\nid = "{sid}"\ntitle = "{title}"\nkind = "task"\nrole = "workshop-technician"\n{extra}{FIELD}'
 
 
 def _walk(*stops):
@@ -24,15 +24,15 @@ def _walk(*stops):
 
 
 def _install(hub, wid, steps, inputs=""):
-    src = f'id = "{wid}"\ntitle = "Walk check"\nrecord = "Patient"\n[trigger]\nstarters = ["clinic-front-desk"]\n{inputs}{steps}'
+    src = f'id = "{wid}"\ntitle = "Walk check"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n{inputs}{steps}'
     p = hub.propose_workflow(M(hub, "jo"), src, "one item")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
     return wid
 
 
 def _pat(hub):
-    """What the run is about: a Patient has no lifecycle, so the run keeps where it is itself."""
-    return "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    """What the run is about: a Customer has no lifecycle, so the run keeps where it is itself."""
+    return "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
 
 
 def _people(item):
@@ -50,8 +50,8 @@ def test_one_item_walks_the_steps_keeping_its_key_and_history(hub):
     first = item_for(hub, run, "a")
     assert first == hub.engine.run(run["id"])["item"]
     it = _item(hub, first)
-    assert it["title"] == run["title"] and it["step_title"] == "Write it" and it["role"] == "clinic-physician"
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    assert it["title"] == run["title"] and it["step_title"] == "Write it" and it["role"] == "workshop-technician"
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.engine.claim(amara, first)
     hub.engine.complete(amara, first, {"done": True})
     assert item_for(hub, run, "b") == first                 # the same item moved on, not a new one per step
@@ -59,14 +59,14 @@ def test_one_item_walks_the_steps_keeping_its_key_and_history(hub):
     assert it["step_title"] == "Check it" and it["claimed_by"] is None and it["status"] == "open"
     # the record's moves along the edges are in it too, done by the workflow
     assert [h["step"] for h in it["history"]] == ["start--to", "a", "on-1--to", "b"]
-    assert [(h["step"], h["by"]) for h in _people(it)] == [("a", "dr-amara"), ("b", None)]
+    assert [(h["step"], h["by"]) for h in _people(it)] == [("a", "amara"), ("b", None)]
     assert _people(it)[0]["taken_at"] and _people(it)[0]["done_at"]
     assert not hub.engine.eligibility(amara, it)[0]          # separation of duties, from the item's history
     hub.engine.claim(liam, first)
     hub.engine.complete(liam, first, {"done": True})
     it = _item(hub, first)
     assert it["status"] == "done" and hub.engine.run(run["id"])["status"] == "completed"
-    assert [h["by"] for h in _people(it)] == ["dr-amara", "dr-liam"]
+    assert [h["by"] for h in _people(it)] == ["amara", "liam"]
     assert hub.db.items.count({"run_id": run["id"], "kind": {"$nin": ["notice", "hold"]}}) == 1
 
 
@@ -75,9 +75,9 @@ def test_separation_of_duties_survives_a_reassignment(hub):
     wid = _install(hub, "walk-sod", _walk(_task("a", "Write it"), _task("b", "Check it", 'not_by = ["a"]\n')))
     run = hub.engine.start(M(hub, "jo"), wid, record=_pat(hub))
     iid = item_for(hub, run, "a")
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     hub.engine.claim(amara, iid)
-    hub.engine.take_over(M(hub, "rana"), iid, "away today", to="dr-liam")
+    hub.engine.take_over(M(hub, "rana"), iid, "away today", to="liam")
     hub.engine.complete(liam, iid, {"done": True})
     assert not hub.engine.eligibility(liam, _item(hub, iid))[0]
     assert hub.engine.eligibility(amara, _item(hub, iid))[0]
@@ -88,7 +88,7 @@ def test_steps_side_by_side_are_child_items_and_the_item_waits_on_them(hub):
                                           _task("d", "Join")))
     run = hub.engine.start(M(hub, "jo"), wid, record=_pat(hub))
     top = item_for(hub, run, "a")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     hub.engine.complete(amara, top, {"done": True})
     parent = _item(hub, top)
     assert parent["status"] == "waiting" and parent["waiting"] == "waiting on 2 of 2"
@@ -110,16 +110,16 @@ def test_steps_side_by_side_are_child_items_and_the_item_waits_on_them(hub):
 def test_a_task_once_per_person_is_a_child_item_each(hub):
     wid = _install(hub, "walk-each", _walk(_task("a", "Each look", extra='for_each = "{{input.who}}"\n')),
                    inputs='[[input]]\nname = "who"\ntype = "list"\n')
-    run = hub.engine.start(M(hub, "jo"), wid, record=_pat(hub), inputs={"who": ["dr-amara", "dr-liam"]})
+    run = hub.engine.start(M(hub, "jo"), wid, record=_pat(hub), inputs={"who": ["amara", "liam"]})
     top = hub.engine.run(run["id"])["item"]
     kids = hub.db.items.find({"parent_id": top}, sort="n")
-    assert sorted(k["assignee"] for k in kids) == ["dr-amara", "dr-liam"]
+    assert sorted(k["assignee"] for k in kids) == ["amara", "liam"]
     assert _item(hub, top)["waiting"] == "waiting on 2 of 2"
     for k in kids:
         hub.engine.complete(M(hub, k["assignee"]), k["_id"], {"done": True})
     run = hub.engine.run(run["id"])
     assert run["status"] == "completed"
-    assert sorted(x["person"] for x in run["ctx"]["a"]["each"]) == ["dr-amara", "dr-liam"]
+    assert sorted(x["person"] for x in run["ctx"]["a"]["each"]) == ["amara", "liam"]
 
 
 def test_a_wait_shows_on_the_item_and_is_in_no_ones_list(hub):
@@ -128,9 +128,9 @@ def test_a_wait_shows_on_the_item_and_is_in_no_ones_list(hub):
                                           _task("b", "After")))
     run = hub.engine.start(M(hub, "jo"), wid, record=_pat(hub))
     iid = item_for(hub, run, "a")
-    hub.engine.complete(M(hub, "dr-amara"), iid, {"done": True})
+    hub.engine.complete(M(hub, "amara"), iid, {"done": True})
     it = _item(hub, iid)
     assert it["status"] == "waiting" and it["waiting"].startswith("waiting until ") and it["step_title"] == "Cool off"
     assert it["role"] is None and it["claimed_by"] is None
     with pytest.raises(Denied):
-        hub.engine.claim(M(hub, "dr-liam"), iid)
+        hub.engine.claim(M(hub, "liam"), iid)

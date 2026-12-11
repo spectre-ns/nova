@@ -1,0 +1,169 @@
+{
+  "remark": [
+    "A customer's consent directive (PIPEDA lets a customer limit or revoke consent to the collection, use or disclosure of",
+    "their personal information). While it is active, what it names is withheld from everyone it does not allow,",
+    "everywhere (the core's Restriction): the history says \"information withheld at the customer's request\". A technician or",
+    "assistant may open it in an emergency, giving a reason that the privacy officer reviews.",
+    "Only the privacy officer (the workshop manager: grants.manager writes \"workshop-privacy\") records or changes one.",
+    "A directive the customer asks for (requested) is walked by its own workflow until it is in force or refused; one the",
+    "privacy officer records straight away (active) starts none."
+  ],
+  "id": "Consent",
+  "key": "CONS",
+  "label": "Consent directive",
+  "plural": "Consent directives",
+  "data_class": "workshop-privacy",
+  "extends": "Restriction",
+  "strict": true,
+  "date": "received",
+  "title": "Consent directive[ of {received}][ ({status})]",
+  "active": "record.status == 'active'",
+  "order": 5,
+  "part_of": "customer",
+  "summary": "A customer's limit on who sees what of their file: what is withheld, and who is still allowed.",
+  "workflow": {
+    "id": "workshop-privacy-request",
+    "when": "record.status == 'requested'"
+  },
+  "base": {
+    "subject": "customer",
+    "classes": "withhold_classes",
+    "types": "withhold_types",
+    "records": "withhold_records",
+    "members": "allow_members",
+    "roles": "allow_roles",
+    "active": {
+      "when": "record.status == 'active'"
+    },
+    "reason": "request"
+  },
+  "field": [
+    {
+      "name": "customer",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["requested", "active", "refused", "withdrawn"],
+      "required": true,
+      "help": "requested: asked for, not yet in force; withdrawn: the customer lifted it; what it withheld is seen again as the roles allow"
+    },
+    {
+      "name": "received",
+      "label": "Asked on",
+      "type": "date",
+      "required": true
+    },
+    {
+      "name": "request",
+      "label": "What the customer asked",
+      "type": "text",
+      "required": true,
+      "help": "in the customer's words: what they want withheld, and from whom"
+    },
+    {
+      "name": "withhold_classes",
+      "label": "Withhold these kinds of information",
+      "type": "list",
+      "help": "one a line: service, intake, visits, correspondence, billing (visits: bookings and their reasons)"
+    },
+    {
+      "name": "withhold_types",
+      "label": "Withhold these kinds of record",
+      "type": "list",
+      "advanced": true,
+      "help": "one a line, by type: Reading (results), Composition (notes), Fault (problems), InspectionReport"
+    },
+    {
+      "name": "withhold_records",
+      "label": "Withhold these records",
+      "path": "withhold_records.*",
+      "type": "reference",
+      "target": [
+        "Reading",
+        "Composition",
+        "Fault",
+        "InspectionReport",
+        "PartsOrder",
+        "InstalledPart",
+        "Hazard",
+        "Calibration",
+        "ServiceRequest",
+        "Visit",
+        "Communication",
+        "QuestionnaireResponse",
+        "Task"
+      ],
+      "help": "particular records of the customer's file"
+    },
+    {
+      "name": "allow_members",
+      "label": "Still allowed: people",
+      "path": "allow_members.*",
+      "type": "reference",
+      "target": ["Practitioner"],
+      "help": "who still sees what is withheld (the customer's own technician, say)"
+    },
+    {
+      "name": "allow_roles",
+      "label": "Still allowed: roles",
+      "type": "list",
+      "help": "one a line: technician, assistant ... (everyone holding the role still sees it)"
+    },
+    {
+      "name": "told",
+      "label": "What the customer was told",
+      "type": "text",
+      "help": "that the people caring for them may not see it, and what that can mean for their care"
+    }
+  ],
+  "screen": [
+    {
+      "id": "directive",
+      "on": ["create", "edit"],
+      "fields": [
+        "customer",
+        "status",
+        "received",
+        "request",
+        "withhold_classes",
+        "withhold_records",
+        "withhold_types",
+        "allow_members",
+        "allow_roles",
+        "told"
+      ]
+    }
+  ],
+  "lifecycle": {
+    "remark": [
+      "The workshop-privacy-request workflow (written as states and edges) reviews a request and puts it in force or refuses it: its",
+      "moves are the workflow's, not listed here. The privacy officer lifts one in force (and may put a lifted one back). A",
+      "request whose work is cancelled is withdrawn, never silently refused or put in force.",
+      "starts: the privacy officer records one the customer signed on paper straight in force"
+    ],
+    "field": "status",
+    "initial": "requested",
+    "starts": ["active"],
+    "abandoned": {
+      "requested": "withdrawn"
+    },
+    "transition": [
+      {
+        "from": ["active"],
+        "to": "withdrawn",
+        "label": "Lift"
+      },
+      {
+        "from": ["withdrawn"],
+        "to": "active",
+        "label": "Put back in force"
+      }
+    ]
+  }
+}

@@ -28,9 +28,9 @@ def _firm_with_the_role(tmp_path, monkeypatch):
     hub, mods = _firm_with(tmp_path, monkeypatch)
     _tiny(mods, "tiny-a")
     _with_a_role(mods)
-    hub.approve_module_code(M(hub, "dr-amara"), "tiny-a")
+    hub.approve_module_code(M(hub, "amara"), "tiny-a")
     hub.install_module(M(hub, "rana"), "tiny-a")
-    keeper = next(m["id"] for m in hub.members("person") if m["id"] not in ("rana", "dr-amara"))
+    keeper = next(m["id"] for m in hub.members("person") if m["id"] not in ("rana", "amara"))
     hub.set_roles(M(hub, "rana"), keeper, [*hub.member(keeper)["roles"], ROLE])
     assert ROLE in hub.member(keeper)["roles"]
     return hub, mods, keeper

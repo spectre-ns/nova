@@ -44,7 +44,7 @@ def test_every_shipped_workflow_round_trips(path):
 
 
 def test_the_export_maps_each_kind_of_step():
-    wf = wfmod.parse((ROOT / "modules/clinic/workflows/clinic-prescription-renewal.json").read_text())
+    wf = wfmod.parse((ROOT / "tests/packs/workshop/workflows/workshop-parts-reorder.json").read_text())
     root = ET.fromstring(bpmn.export_bpmn(wf))
     proc = root.find(B + "process")
     assert proc.find(f"{B}userTask[@id='decide']") is not None          # a decision
@@ -52,18 +52,49 @@ def test_the_export_maps_each_kind_of_step():
     # two steps follow the same outcome, so the split is inclusive (every step whose condition holds runs)
     assert proc.find(f"{B}inclusiveGateway[@id='Gateway_split_decide']") is not None
     cond = [f.find(B + "conditionExpression").text for f in proc.iter(B + "sequenceFlow")
-            if f.get("targetRef") == "renew--to"]  # the renew edge's move, which the lookup follows
-    assert cond == ["decide.outcome == 'renew'"]
+            if f.get("targetRef") == "reorder--to"]  # the reorder edge's move, which the lookup follows
+    assert cond == ["decide.outcome == 'reorder'"]
     due = proc.find(f"{B}boundaryEvent[@attachedToRef='decide']")
     assert due.get("cancelActivity") == "false" and due.find(f"{B}timerEventDefinition/{B}timeDuration").text == "P2D"
     lanes = {ln.get("name") for ln in proc.iter(B + "lane")}
-    assert {"Clinic physician", "Clinic clinical assistant", "Automatic"} <= lanes
+    assert {"Workshop technician", "Workshop service assistant", "Automatic"} <= lanes
     start = proc.find(f"{B}startEvent[@id='Start_event']/{B}messageEventDefinition")
     msg = root.find(f"{B}message[@id='{start.get('messageRef')}']")
-    assert msg.get("name") == "renewal.requested"
-    capa = ET.fromstring(bpmn.export_bpmn(wfmod.parse((ROOT / "modules/qms/workflows/qms-capa.json").read_text())))
-    wait = capa.find(f"{B}process/{B}intermediateCatchEvent[@id='documents-approved']")
+    assert msg.get("name") == "reorder.requested"
+    held = ET.fromstring(bpmn.export_bpmn(wfmod.parse(WAIT_EACH)))
+    wait = held.find(f"{B}process/{B}intermediateCatchEvent[@id='documents-approved']")
     assert "each_record.status == 'released'" in wait.find(f"{B}conditionalEventDefinition/{B}condition").text
+
+
+# A state whose only work is a wait over linked records: the wait is a conditional catch event on what each must reach
+WAIT_EACH = """id = "release"
+title = "Release"
+record = "PartsOrder"
+
+[trigger]
+starters = ["workshop-technician"]
+
+[start]
+to = "actions"
+
+[[state]]
+id = "actions"
+[[state.work]]
+id = "documents-approved"
+title = "Wait until every linked document is released"
+kind = "wait"
+role = "workshop-technician"
+for_each = "{{record.documents}}"
+until = "each_record.status == 'released' or each_record.status == 'superseded'"
+
+[[state]]
+id = "done"
+
+[[edge]]
+id = "ready"
+from = "actions"
+to = "done"
+"""
 
 
 def test_schedules_and_durations_convert_both_ways():
@@ -76,13 +107,13 @@ def test_schedules_and_durations_convert_both_ways():
 
 
 # An ordinary workflow: two states with a person's work, a decision between two edges, automations on the edges
-RENEWAL = """id = "renewal"
-title = "Renewal"
-summary = "A renewal is prepared, then a physician decides on it."
-record = "MedicationRequest"
+REORDER = """id = "reorder"
+title = "Reorder"
+summary = "A reorder is prepared, then a technician decides on it."
+record = "PartsOrder"
 
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 
 [start]
 to = "requested"
@@ -91,23 +122,23 @@ to = "requested"
 id = "requested"
 [[state.work]]
 id = "prepare"
-title = "Prepare the renewal"
-role = "clinic-clinical-assistant"
+title = "Prepare the reorder"
+role = "workshop-service-assistant"
 due = "1d"
-skill = "clinic-renewal-prep"
+skill = "workshop-reorder-prep"
 
 [[state]]
 id = "deciding"
 [[state.work]]
 id = "decide"
-title = "Decide on the renewal"
+title = "Decide on the reorder"
 kind = "gate"
-role = "clinic-physician"
+role = "workshop-technician"
 signer = "person"
-meaning = "I authorize this renewal"
+meaning = "I authorize this reorder"
 
 [[state]]
-id = "renewed"
+id = "reordered"
 
 [[state]]
 id = "declined"
@@ -118,12 +149,12 @@ from = "requested"
 to = "deciding"
 
 [[edge]]
-id = "renew"
+id = "reorder"
 from = "deciding"
-to = "renewed"
+to = "reordered"
 [[edge.do]]
-id = "prescribe"
-title = "Write the prescription"
+id = "order"
+title = "Write the parts order"
 action = "record.update"
 [edge.do.params.set]
 intent = "order"
@@ -134,41 +165,41 @@ from = "deciding"
 to = "declined"
 [[edge.do]]
 id = "tell-declined"
-title = "Tell the patient"
+title = "Tell the customer"
 action = "message.send"
 [edge.do.params]
-channel = "patient-portal"
+channel = "customer-portal"
 to = "{{run.subject}}"
-subject = "Your renewal request"
-body = "Not renewed."
+subject = "Your reorder request"
+body = "Not reordered."
 """
 
 # A workflow that only acts: its [start] has automations, and it has no states and no edges
-SWEEP = """id = "renewals-due"
-title = "Renewals that have come due"
-record = "MedicationRequest"
+SWEEP = """id = "reorders-due"
+title = "Reorders that have come due"
+record = "PartsOrder"
 
 [trigger]
 schedule = "daily 07:00"
-for_each = "MedicationRequest"
+for_each = "PartsOrder"
 where = "record.status == 'active'"
 
 [start]
-label = "The renewal came due"
+label = "The reorder came due"
 [[start.do]]
 id = "remind"
-title = "Remind the patient"
+title = "Remind the customer"
 action = "message.send"
 [start.do.params]
-channel = "patient-portal"
+channel = "customer-portal"
 to = "{{run.subject}}"
-body = "Your prescription is due for renewal."
+body = "Your parts order is due for reorder."
 """
 
 # One state and no edge: the entry's automation runs, and the record ends where it entered
-NOTED = """id = "renewal-noted"
-title = "Note a renewal request"
-record = "MedicationRequest"
+NOTED = """id = "reorder-noted"
+title = "Note a reorder request"
+record = "PartsOrder"
 
 [start]
 to = "noted"
@@ -176,7 +207,7 @@ to = "noted"
 id = "note"
 action = "record.update"
 [start.do.params.set]
-note = "A renewal was asked for"
+note = "A reorder was asked for"
 
 [[state]]
 id = "noted"
@@ -189,7 +220,7 @@ def _exported(src) -> tuple[ET.Element, ET.Element]:
     return root, root.find(B + "process")
 
 
-@pytest.mark.parametrize("src", [RENEWAL, SWEEP, NOTED], ids=["states-and-edges", "only-acts", "one-state-no-edge"])
+@pytest.mark.parametrize("src", [REORDER, SWEEP, NOTED], ids=["states-and-edges", "only-acts", "one-state-no-edge"])
 def test_a_file_we_exported_read_back_unchanged_gives_the_same_workflow(src):
     wf = wfmod.parse(src)
     out = bpmn.import_bpmn(bpmn.export_bpmn(wf))
@@ -201,20 +232,20 @@ def test_a_file_we_exported_read_back_unchanged_gives_the_same_workflow(src):
 def test_a_diagram_changed_in_another_tool_brings_back_its_title_summary_and_trigger():
     """What a BPMN tool may change: the process's name (the title), its documentation (the summary) and its start
     events (a timer start is the schedule, a message start the event). The states and edges stay the extension's."""
-    was = remarks.loads(RENEWAL)
-    root, proc = _exported(RENEWAL)
-    proc.set("name", "Renewal of a prescription")
-    proc.find(B + "documentation").text = "A physician decides on each renewal."
+    was = remarks.loads(REORDER)
+    root, proc = _exported(REORDER)
+    proc.set("name", "Reorder of a parts order")
+    proc.find(B + "documentation").text = "A technician decides on each reorder."
     timer = ET.SubElement(ET.SubElement(proc, B + "startEvent", {"id": "nightly"}), B + "timerEventDefinition")
     ET.SubElement(timer, B + "timeCycle").text = "R/2026-01-05T07:00:00/P1D"
-    ET.SubElement(root, B + "message", {"id": "asked", "name": "renewal.requested"})
+    ET.SubElement(root, B + "message", {"id": "asked", "name": "reorder.requested"})
     ET.SubElement(ET.SubElement(proc, B + "startEvent", {"id": "on-asked"}), B + "messageEventDefinition",
                   {"messageRef": "asked"})
     out = bpmn.import_bpmn(ET.tostring(root))
     doc = remarks.loads(out.source)
     assert out.problems == []
-    assert doc["title"] == "Renewal of a prescription" and doc["summary"] == "A physician decides on each renewal."
-    assert doc["trigger"] == {"starters": ["clinic-physician"], "schedule": "daily 07:00", "event": "renewal.requested"}
+    assert doc["title"] == "Reorder of a parts order" and doc["summary"] == "A technician decides on each reorder."
+    assert doc["trigger"] == {"starters": ["workshop-technician"], "schedule": "daily 07:00", "event": "reorder.requested"}
     assert {k: doc[k] for k in WRITTEN} == {k: was[k] for k in WRITTEN}
 
     root, proc = _exported(SWEEP)   # a schedule changed in the tool, then one a workflow cannot keep, then none
@@ -232,18 +263,18 @@ def test_a_diagram_never_brings_back_its_steps():
     """The steps come from the states and edges. A task renamed, moved to another lane, given another condition or
     due time, or written in another place in the file changes nothing; tasks added or removed are reported, and the
     states and edges are still the extension's."""
-    was = remarks.loads(RENEWAL)
+    was = remarks.loads(REORDER)
     said = "steps added or removed in the diagram are not imported"
-    root, proc = _exported(RENEWAL)
+    root, proc = _exported(REORDER)
     prepare = proc.find(f"{B}userTask[@id='prepare']")
-    prepare.set("name", "Get the renewal ready")
+    prepare.set("name", "Get the reorder ready")
     for f in proc.iter(B + "sequenceFlow"):
         if f.get("targetRef") == "tell-declined":
             f.find(B + "conditionExpression").text = "decide.outcome in ['decline']"
     lanes = {ln.get("name"): ln for ln in proc.iter(B + "lane")}
-    ref = next(r for r in lanes["Clinic clinical assistant"] if r.text == "prepare")
-    lanes["Clinic clinical assistant"].remove(ref)
-    lanes["Clinic physician"].append(ref)
+    ref = next(r for r in lanes["Workshop service assistant"] if r.text == "prepare")
+    lanes["Workshop service assistant"].remove(ref)
+    lanes["Workshop technician"].append(ref)
     proc.find(f"{B}boundaryEvent[@attachedToRef='prepare']/{B}timerEventDefinition/{B}timeDuration").text = "PT8H"
     proc.remove(prepare)
     proc.append(prepare)   # a tool may write the tasks in another order: none was added or removed
@@ -251,39 +282,39 @@ def test_a_diagram_never_brings_back_its_steps():
     assert not any(said in p for p in out.problems)
     assert remarks.loads(out.source) == was
     step = wfmod.parse(out.source).step("prepare")
-    assert (step.title, step.role, step.due) == ("Prepare the renewal", "clinic-clinical-assistant", "1d")
+    assert (step.title, step.role, step.due) == ("Prepare the reorder", "workshop-service-assistant", "1d")
     assert wfmod.parse(out.source).step("tell-declined").when == "decide.outcome == 'decline'"
 
-    ET.SubElement(proc, B + "userTask", {"id": "Activity_1", "name": "Call the patient"})  # drawn in the tool
+    ET.SubElement(proc, B + "userTask", {"id": "Activity_1", "name": "Call the customer"})  # drawn in the tool
     out = bpmn.import_bpmn(ET.tostring(root))
     assert any(said in p for p in out.problems)
     assert remarks.loads(out.source) == was
 
-    root, proc = _exported(RENEWAL)
-    proc.remove(proc.find(f"{B}serviceTask[@id='prescribe']"))
+    root, proc = _exported(REORDER)
+    proc.remove(proc.find(f"{B}serviceTask[@id='order']"))
     out = bpmn.import_bpmn(ET.tostring(root))
     assert any(said in p for p in out.problems)
-    assert remarks.loads(out.source) == was and wfmod.parse(out.source).step("prescribe").action == "record.update"
+    assert remarks.loads(out.source) == was and wfmod.parse(out.source).step("order").action == "record.update"
 
 
 def test_what_a_tool_added_that_a_workflow_has_no_place_for_is_named():
     """A sub-process, a data object, a second pool, a message flow and a start on a signal drawn into a file we
     exported are named in words and left out, never guessed at; the workflow comes back as it was."""
-    root, proc = _exported(RENEWAL)
+    root, proc = _exported(REORDER)
     appeal = ET.SubElement(proc, B + "subProcess", {"id": "sp", "name": "Appeal"})
     ET.SubElement(appeal, B + "task", {"id": "inner", "name": "Inner"})
-    ET.SubElement(proc, B + "dataObjectReference", {"id": "chart", "name": "The chart"})
+    ET.SubElement(proc, B + "dataObjectReference", {"id": "history", "name": "The history"})
     recall = ET.SubElement(proc, B + "startEvent", {"id": "recall", "name": "Recall"})
     ET.SubElement(recall, B + "signalEventDefinition")
     collab = root.find(B + "collaboration")
-    ET.SubElement(collab, B + "participant", {"id": "p2", "name": "Pharmacy"})
-    ET.SubElement(collab, B + "messageFlow", {"id": "mf1", "sourceRef": "prescribe", "targetRef": "p2"})
+    ET.SubElement(collab, B + "participant", {"id": "p2", "name": "Supplier"})
+    ET.SubElement(collab, B + "messageFlow", {"id": "mf1", "sourceRef": "order", "targetRef": "p2"})
     out = bpmn.import_bpmn(ET.tostring(root))
     text = "\n".join(out.problems)
-    for words in ("'Appeal' is a sub-process", "'The chart' is a data object", "'Recall' starts on a signal",
+    for words in ("'Appeal' is a sub-process", "'The history' is a data object", "'Recall' starts on a signal",
                   "several pools", "Message flows"):
         assert words in text, words
-    assert remarks.loads(out.source) == remarks.loads(RENEWAL)
+    assert remarks.loads(out.source) == remarks.loads(REORDER)
 
 
 FOREIGN = """<?xml version="1.0" encoding="UTF-8"?>
@@ -344,12 +375,12 @@ def test_a_file_from_another_tool_is_refused_with_its_tasks_by_lane():
 def test_a_file_we_exported_that_lost_its_states_and_edges_is_refused_too():
     """A tool that drops what it does not know, or a file whose extension holds no states and edges, leaves only a
     diagram: it is refused like any other, never read back as steps."""
-    root, proc = _exported(RENEWAL)
+    root, proc = _exported(REORDER)
     ext = proc.find(f"{B}extensionElements/{{{bpmn.PH}}}workflow")
     ext.text = json.dumps({k: v for k, v in json.loads(ext.text).items() if k not in WRITTEN})
     with pytest.raises(bpmn.BpmnError, match="states and the edges between them") as err:
         bpmn.import_bpmn(ET.tostring(root))
-    assert "Clinic clinical assistant: Prepare the renewal" in err.value.problems
+    assert "Workshop service assistant: Prepare the reorder" in err.value.problems
     proc.remove(proc.find(B + "extensionElements"))
     with pytest.raises(bpmn.BpmnError, match="states and the edges between them"):
         bpmn.import_bpmn(ET.tostring(root))
@@ -367,10 +398,10 @@ def test_the_refusal_names_only_so_many_tasks_each_on_one_plain_line():
     assert f"The file holds {many} tasks" in said[1] and "And 440 more, not listed here." in said
     assert sum(p.count("Task ") for p in said) == bpmn.LISTED
     with pytest.raises(bpmn.BpmnError) as err:  # a name with line breaks, a direction override and no end
-        bpmn.import_bpmn(_foreign('<bpmn:task id="t" name="Call&#10;the  patient&#x202E; now"/>'
+        bpmn.import_bpmn(_foreign('<bpmn:task id="t" name="Call&#10;the  customer&#x202E; now"/>'
                                   f'<bpmn:task id="u" name="{"very " * 100}long"/><bpmn:task id="v"/>'))
     names = err.value.problems[2]
-    assert names.startswith("In no lane: Call the patient now, very very ") and names.endswith("..., v")
+    assert names.startswith("In no lane: Call the customer now, very very ") and names.endswith("..., v")
     assert names.isprintable() and len(names) < 200
 
 
@@ -427,8 +458,8 @@ def test_download_and_import_only_propose(hub):
     needs a different policy owner to approve, as for any edit."""
     app = App(hub, dev=False)
     rana = M(hub, "rana")
-    before = hub.workflow("clinic-referral")[1]["version"]
-    dl = app.page_workflow_bpmn({"me": rana, "query": {}, "path": "/workflows/clinic-referral/bpmn"}, "clinic-referral")
+    before = hub.workflow("workshop-referral")[1]["version"]
+    dl = app.page_workflow_bpmn({"me": rana, "query": {}, "path": "/workflows/workshop-referral/bpmn"}, "workshop-referral")
     assert isinstance(dl, Download) and "attachment" in dl[0]["Content-Disposition"]
     root = ET.fromstring(dl[1])
     root.find(f"{B}process").set("name", "Referral to a specialist, again")   # a real change: a changed title
@@ -436,13 +467,13 @@ def test_download_and_import_only_propose(hub):
     req = {**_upload(data), "me": rana}
     page = app.post_import_bpmn(req)
     assert "Imported from BPMN" in page and 'id="wf-editor"' in page and "Referral to a specialist, again" in page
-    assert hub.workflow("clinic-referral")[1]["version"] == before  # nothing installed
-    assert not [v for v in hub.versions("clinic-referral") if v["status"] == "proposed"]
+    assert hub.workflow("workshop-referral")[1]["version"] == before  # nothing installed
+    assert not [v for v in hub.versions("workshop-referral") if v["status"] == "proposed"]
     source = bpmn.import_bpmn(data, hub.pack).source
     out = hub.propose_workflow(rana, source, "imported from BPMN")
     with pytest.raises(Denied):
-        hub.approve_workflow(rana, "clinic-referral", out["version"])  # the proposer never approves
-    assert hub.workflow("clinic-referral")[1]["version"] == before
+        hub.approve_workflow(rana, "workshop-referral", out["version"])  # the proposer never approves
+    assert hub.workflow("workshop-referral")[1]["version"] == before
     with pytest.raises(Invalid):
         app.post_import_bpmn({**_upload(BILLION_LAUGHS.encode()), "me": rana})
     req = {**_upload(FOREIGN.encode(), "claims.bpmn"), "me": rana}
@@ -454,19 +485,19 @@ def test_download_and_import_only_propose(hub):
 
 def test_the_command_line_prints_json_or_proposes(hub, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
-    cli.main(["workflow", "export-bpmn", "clinic-referral"])
+    cli.main(["workflow", "export-bpmn", "workshop-referral"])
     xml = capsys.readouterr().out
     f = tmp_path / "referral.bpmn"
     f.write_text(xml.replace('name="Referral to a specialist"', 'name="Referral to a specialist, again"'))
-    before = hub.workflow("clinic-referral")[1]["version"]
+    before = hub.workflow("workshop-referral")[1]["version"]
     cli.main(["workflow", "import-bpmn", str(f)])
     toml_out = capsys.readouterr().out
     assert wfmod.parse(toml_out).title == "Referral to a specialist, again"
-    assert hub.workflow("clinic-referral")[1]["version"] == before
+    assert hub.workflow("workshop-referral")[1]["version"] == before
     cli.main(["workflow", "import-bpmn", str(f), "--propose", "--as", "rana"])
-    assert "proposed clinic-referral" in capsys.readouterr().out
-    assert hub.workflow("clinic-referral")[1]["version"] == before  # proposed, not in force
-    assert [v for v in hub.versions("clinic-referral") if v["status"] == "proposed"]
+    assert "proposed workshop-referral" in capsys.readouterr().out
+    assert hub.workflow("workshop-referral")[1]["version"] == before  # proposed, not in force
+    assert [v for v in hub.versions("workshop-referral") if v["status"] == "proposed"]
     g = tmp_path / "claims.bpmn"
     g.write_text(FOREIGN)
     with pytest.raises(SystemExit, match="error: A workflow here is written as its record's states and the edges"):

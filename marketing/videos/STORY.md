@@ -30,7 +30,7 @@ The series' closing line says it in three beats, one for each actor:
 > Agents prepare. People decide. Nova does the rest.
 
 "The rest" is what the videos must make visible: routing each step to a named person, opening the records the next
-step needs, working out deadlines, holding stock, asking readers, counting figures, chasing what is late, and writing
+step needs, working out deadlines, asking readers, counting figures, chasing what is late, and writing
 the audit trail.
 
 ## The seven beats of every video
@@ -59,8 +59,8 @@ For each state of the workflow, in order, three things are said and shown:
 Tie each to the pain it removes, in passing: "nobody forwarded it", "no one had to remember the date", "nothing is
 typed twice". Say it once per kind of automation, not at every step.
 
-A workflow that hands over to another one (a complaint opens reports; an audit opens a CAPA; a change order opens a
-document for revision) is followed through that one too, to its end, unless another video walks it. Then show the
+A workflow that hands over to another one (a complaint opens reports; an approved revision asks its readers) is
+followed through that one too, to its end, unless another video walks it. Then show the
 hand-over, say which video carries on, and return when it is done.
 
 What can't be waited for on camera (thirty days, a year) is shown from demo records whose dates have already come,
@@ -82,14 +82,14 @@ never by pretending the time passed.
 - **For the ear.** Short sentences, contractions, "you". An ellipsis where a speaker would pause. Don't read the
   screen aloud; say why it matters. Never quote what an agent wrote: its words change from take to take.
 - **Pace.** At most 2.5 words a second, and each scene's words fit its shots. A complete walk takes the time it
-  takes: the overview aims for 4 to 5 minutes, the others for 3.5 to 6. If a walk runs past 6 minutes, say so in the
+  takes: 3.5 to 6 minutes. If a walk runs past 6 minutes, say so in the
   script's open questions and propose a split.
 - **Claims.** Every claim keeps its "backed by" entry. "Written to ISO 13485 and 21 CFR 820"; never compliant,
   certified, validated or approved. Agents never sign. Fictional names only. Nothing is regulatory advice.
 - **Spoken forms** go in brackets the first time, as FORMAT.md says. How the voice says a word is the
   pipeline's to settle (its word list); a name it keeps getting wrong is replaced, not respelt.
 
-The voice to match is the overview's narration (scripts/overview.md): read it before writing.
+The voice to match is the dms video's narration (scripts/dms.md): read it before writing.
 
 ## What is on screen
 
@@ -99,7 +99,7 @@ The voice to match is the overview's narration (scripts/overview.md): read it be
 |---|---|---|---|
 | `[Agent at work]` | violet | an agent read, sorted, drafted or suggested | "The agent read it first" |
 | `[Person decides]` | teal | a named person decided, and signed where it is a signature | "Omar decides, and signs" |
-| `[Automation]` | blue | the hub did this by itself when the work moved: opened a record, set a date, routed work, told someone, held stock, counted | "The hub opened both reports" |
+| `[Automation]` | blue | the hub did this by itself when the work moved: opened a record, set a date, routed work, told someone, counted | "The hub opened both reports" |
 | `[Rule]` | amber | something the hub checks or refuses, whoever asks | "Never signed by whoever investigated" |
 
 `[Automation]` is new. Use it on the "After “...”" lists, on due dates the hub worked out, on work that is already
@@ -196,24 +196,10 @@ workflow's own rules (a 30-day deadline).
 - **Bugs are fixed, not filmed.** A page that reads wrong on camera is reported with the steps that show it. It is
   fixed in the product before the final recording, or framed out when that is honest.
 
-## The eight videos
+## The videos
 
 Each brief gives the problem to open on, the workflows to walk from first state to last, and the automation to make
 visible. The script's author walks it on a scratch hub first and writes what the hub really does.
-
-### 1. overview: one complaint, start to finish
-- **For:** an owner or operations lead at a small regulated business, first time seeing Nova.
-- **Problem:** a therapist is burned by a device and calls its maker. A clock starts: write it down, work out how
-  serious it is, decide whether the regulator is told, file within thirty days. Today that is four inboxes, a
-  spreadsheet and whoever remembers to chase.
-- **Walk:** Complaint handling (md-complaint), Received to Closed, with its adverse event reports (md-adverse-event)
-  from Drafting to Filed. Close with a corrective action, so the hub opens the CAPA.
-- **Automation to show:** the workflow starts on Create; the agent reads first; its sponsor is told; the next step is
-  already in a named person's list with its due date; one signature opens a report for each regulator, works out each
-  deadline from the day received, sends the investigation on and hands the drafts to the agent; the complaint waits by
-  itself until every report is filed, then moves to closing; closing opens the CAPA; late work goes to management;
-  the track.
-- **Then:** one core, packs and modules, in one short scene.
 
 ### 2. medical-device: the pack
 - **For:** quality and regulatory leads at small device makers.
@@ -227,42 +213,6 @@ visible. The script's author walks it on a scratch hub first and writes what the
   release only once every acceptance test passed; the record pins the document revisions it was built to; calibration
   that falls due is sent to production each morning.
 
-### 3. plm: design inputs you can trace
-- **For:** design, quality and regulatory leads who keep design inputs in a spreadsheet.
-- **Problem:** a spreadsheet of requirements can't say who approved a row, whether anyone verified it, or what changed
-  after approval. The trace matrix is built by hand the week before the audit.
-- **Walk:** one requirement from Draft to Verified (plm-requirement, plm-verification), then a change order from
-  Raised to Implemented (plm-change), with the changed document's own revision through document control.
-- **Automation to show:** the approved revision is numbered; a planned verification names itself on each requirement;
-  passing it marks them verified; an approved change holds what it names and opens its documents for revision; the
-  change moves on by itself once every document is approved; release puts the requirements back at their next
-  revision; the Trace view is the matrix, never built by hand.
-
-### 4. inventory: from the supplier to the shelf, and off it
-- **For:** quality and operations leads at small regulated manufacturers.
-- **Problem:** a part fails in the field. Which lot? How many are on the shelf, and who has stopped anyone using them?
-  Who approved the supplier, and was the lot tested? Today the answers are in a spreadsheet, a binder and a memory.
-- **Walk:** supplier approval (inventory-supplier), an order (inventory-purchase) from Draft to Complete, its delivery
-  (inventory-receive, inventory-result) from Draft to Released, and the bad lot's nonconformance
-  (inventory-nonconformance) from Open to Closed.
-- **Automation to show:** every move reads the policy in force; an order is checked and its lines frozen; a delivery
-  is checked against its order and waits in inspection; each result is judged against its limits; release is offered
-  only when every required test passed; the order completes by itself; a nonconformance holds its stock at once; the
-  signed disposition is carried out by the hub; expired lots and lapsing supplier approvals come round each morning.
-  One beat near the end: the same module, at a lower level, runs a clinic's stockroom.
-
-### 5. qms: after the audit
-- **For:** quality and regulatory managers who run audits, CAPAs and management reviews by hand.
-- **Problem:** the audit isn't the hard part. What follows is: each finding becomes a row in a tracker, someone has to
-  chase it, someone else has to check it worked, and twice a year someone builds the management review from five
-  sources.
-- **Walk:** an internal audit (qms-audit) from Planned to Closed; the CAPA it opens (qms-capa) from Open to Closed,
-  with the affected document's revision; a management review (qms-management-review) from Preparing to Approved.
-- **Automation to show:** closing the audit opens a CAPA for each nonconformity and plans the next audit; agreeing the
-  plan opens the affected documents for revision; the CAPA moves on by itself when they are approved; verification
-  goes to someone who did not do the work; the review counts its own figures and lays out the inputs the standard
-  lists.
-
 ### 6. dms: the right version, read by the right people
 - **For:** a quality or operations lead who keeps procedures on a shared drive and chases signatures by email.
 - **Problem:** which version is in force, and who has read it? Today it is a folder of files with "final" in their
@@ -274,15 +224,3 @@ visible. The script's author walks it on a scratch hub first and writes what the
   and asks everyone who must read it, each with a record and a due date of their own; an unread copy of the old
   revision is withdrawn; overdue reading is chased each morning; a year on, the review comes round to the owner.
 
-### 8. crm: from a first question to a client
-- **For:** partners and office managers at a small accounting firm.
-- **Problem:** an enquiry sits in a shared inbox until a partner has time to read it, work out what it is and write
-  back. Follow-ups live in a spreadsheet. A won client is typed in again. And a marketing email without consent is
-  against the law.
-- **Walk:** an enquiry (crm-enquiry) from New to Won, and what Won opens; a follow-up (crm-follow-up) from its date
-  coming round to sent, and one the hub refuses, to its end; a lapsing consent (crm-consent-expiry), where the demo
-  allows.
-- **Automation to show:** the portal files the enquiry and starts its work; the agent reads it, matches it and drafts
-  a reply; the reply goes through the outbox only if they may be written to; Won opens the client and the engagement;
-  follow-up dates come round each morning, go to whoever owns the relationship, with a draft ready; a refused send
-  comes back to its owner.

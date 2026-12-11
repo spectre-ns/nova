@@ -1,0 +1,52 @@
+{
+  "remark": [
+    "Someone related to a customer: a parent, a substitute decision-maker, a caregiver.",
+    "key: RELP, as the workshop's records were numbered when it was copied"
+  ],
+  "id": "RelatedPerson",
+  "key": "RELP",
+  "label": "Related person",
+  "plural": "Related people",
+  "data_class": "workshop-demographics",
+  "strict": true,
+  "date": "period",
+  "active": "record.active != false",
+  "order": 115,
+  "summary": "Someone related to a customer: a parent, a substitute decision-maker, a caregiver.",
+  "part_of": "customer",
+  "field": [
+    {
+      "name": "customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "active",
+      "type": "boolean"
+    },
+    {
+      "name": "relationship",
+      "type": "list",
+      "help": "CodeableConcept list, e.g. [{text: \"Daughter\"}] or substitute decision-maker"
+    },
+    {
+      "name": "name",
+      "type": "list"
+    },
+    {
+      "name": "telecom",
+      "label": "Phone and email",
+      "type": "list"
+    },
+    {
+      "name": "address",
+      "type": "list"
+    },
+    {
+      "name": "period",
+      "type": "object"
+    }
+  ]
+}

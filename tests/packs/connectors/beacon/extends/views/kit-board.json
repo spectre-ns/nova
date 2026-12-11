@@ -1,0 +1,12 @@
+{
+  "widget": [
+    {
+      "remark": "What the beacon connector adds to the kit's widget board: the widgets by where their beacon stands.",
+      "kind": "chart",
+      "title": "Widgets by beacon state",
+      "type": "Widget",
+      "group_by": "beacon_state",
+      "empty": "No beacon heard yet."
+    }
+  ]
+}

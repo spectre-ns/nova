@@ -17,7 +17,7 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
 
 It gets the base organization's roles, views and skills and each required module's definitions, and replaces what it
 has itself: a type, workflow, skill, block or view by its id. An overlay builds on the base organization only, never
-on another overlay. Two clinics on the clinic module can choose different modules.
+on another overlay. Two organizations on the same module can choose different modules.
 
 An overlay may also say a module's type's ``key``, ``label``, ``plural`` and ``summary`` (``[types.<TypeId>]``) without
 replacing the type (``_apply_type_words``): the organization chooses its own record keys and words for what a module brings.
@@ -141,8 +141,8 @@ class Pack:
     byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
-    requires: list = field(default_factory=list)  # modules this one builds on (a CAPA points at a controlled Document)
-    requires_version: dict = field(default_factory=dict)  # the least version of each it needs ("inventory>=6"): id → "6"
+    requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
+    requires_version: dict = field(default_factory=dict)  # the least version of each it needs ("dms>=24"): id → "24"
     extensions: dict = field(default_factory=dict)  # (kind, id) -> TOML that adds to another part's type or view
     portal: dict = field(default_factory=dict)      # [portal]: the online booking portal (``nova/portal.py``)
     models: dict = field(default_factory=dict)      # [[models.hosted]]: models off the premises, and who may use them
@@ -211,7 +211,7 @@ class Pack:
         """Record types whose references name a member of the organization (``Practitioner/<member id>``)."""
         return set(self.organization.get("member_types", ["Member"])) | {"Member"}
 
-    # --- the subjects: who or what the organization's work is about (a patient; a client and a matter; a customer and a
+    # --- the subjects: who or what the organization's work is about (a client and a matter; a customer and a
     # product). Each has its own pages; the first is the main one, where the top bar searches.
     @property
     def subject(self) -> dict:
@@ -233,30 +233,40 @@ class Pack:
         None, and the core shows the type's ``fact = true`` fields. A module answers for the subject types it
         defines and the organization for the rest, so the first answer wins. ``today`` (the organization's date) and
         ``is_a`` (the hub's) go to a ``facts`` that takes them."""
-        for part in [*self.modules, self]:
-            fn = getattr(part.module, "facts", None) if part.module else None
-            if fn:
-                try:
-                    found = fn(rec, **taken(fn, today=today, is_a=is_a))
-                    if found is not None:
-                        return found
-                except Exception:  # cosmetic, like summaries
-                    pass
+        for fn in self._code_fns("facts"):
+            try:
+                found = fn(rec, **taken(fn, today=today, is_a=is_a))
+                if found is not None:
+                    return found
+            except Exception:  # cosmetic, like summaries
+                pass
         return None
 
     def summarize(self, rec: dict, is_a=None) -> str | None:
         """A record's name, when a module's or the organization's code gives one (``summarize``); else None, and the
         core names it from its type's ``title``. ``is_a`` (the hub's) goes to a ``summarize`` that takes it."""
-        for part in [*self.modules, self]:  # a module summarizes its own types; the organization the rest
-            fn = getattr(part.module, "summarize", None) if part.module else None
-            if fn:
-                try:
-                    text = fn(rec, **taken(fn, is_a=is_a))
-                    if text:
-                        return text
-                except Exception:  # a summary is cosmetic; never let it break a page
-                    pass
+        for fn in self._code_fns("summarize"):  # a module summarizes its own types; the organization the rest
+            try:
+                text = fn(rec, **taken(fn, is_a=is_a))
+                if text:
+                    return text
+            except Exception:  # a summary is cosmetic; never let it break a page
+                pass
         return None
+
+    def _code_fns(self, name: str) -> list:
+        """The ``facts`` or ``summarize`` functions of the code, each module's first, then the organization's own: its
+        pack's code, and the scripts of an overlay (a script may define either one)."""
+        fns = []
+        for part in [*self.modules, self]:
+            fn = getattr(part.module, name, None) if part.module else None
+            if fn:
+                fns.append(fn)
+        for script in vars(self.scripts).values() if self.scripts is not None else ():
+            fn = getattr(script, name, None)
+            if callable(fn):
+                fns.append(fn)
+        return fns
 
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (roles, skills, actions, data classes exist)."""
@@ -493,7 +503,7 @@ def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = N
     return mod
 
 
-# The first part of every address the core serves: a subject's path is none of these (``/patients`` is the pack's to
+# The first part of every address the core serves: a subject's path is none of these (``/clients`` is the pack's to
 # name, ``/records`` is not). tests/test_neutral_pack.py holds this to the web app's routes.
 TOP_SEGMENTS = frozenset({
     "", "access", "api", "blocks", "board", "create", "define", "items", "login", "logout", "me", "modules", "notices",
@@ -504,7 +514,7 @@ SUBJECT_ICONS = ("people", "records", "list", "board", "team", "module")
 
 
 def _subjects(doc: dict, kind: str = "organization") -> list[dict]:
-    """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Patient"``,
+    """Who and what the organization's work is about. The pack says so (``[[subjects]]``, each with ``type = "Matter"``,
     ``"Client"``, ``"Product"``): the core assumes no profession, and not that there is only one, or any: an organization
     whose work is not about a person or a thing names none (a team that only keeps documents, for one), and its records are found at
     ``/records``."""
@@ -597,7 +607,7 @@ def _extensions(d: Path) -> dict:
             def link_table(k, v):  # a type's [links]: links.budget = ["Document"], or one with its own table
                 return kind == "type" and k == "links" and isinstance(v, dict) and v and all(
                     isinstance(x, dict) or (isinstance(x, list) and all(isinstance(t, str) for t in x)) for x in v.values())
-            def also_table(k, v):  # a type's [also]: keys the type leaves unset (standard, active, workflow, lifecycle...)
+            def also_table(k, v):  # a type's [also]: keys the type leaves unset (active, workflow, lifecycle...)
                 return kind == "type" and k == "also" and isinstance(v, dict) and bool(v)
             bad = [k for k, v in doc.items()
                    if not (additions(v) or link_table(k, v) or also_table(k, v)
@@ -750,8 +760,8 @@ def _layer_doc(d: Path, kind: str) -> dict:
 
 
 def older_table_name(doc: dict, where: str) -> dict:
-    """An overlay written before the word changed says ``[practice]`` (and ``[practice.<module>]``, ``[[practice.qms.
-    review_figures]]``) where it now says ``[organization]``: the older name is read as the new one. Both in one file
+    """An overlay written before the word changed says ``[practice]`` (and ``[practice.<module>]`` with a
+    module's settings) where it now says ``[organization]``: the older name is read as the new one. Both in one file
     is refused, since which one holds the settings would be a guess."""
     if "practice" in doc:
         if "organization" in doc:
@@ -1623,13 +1633,13 @@ def module_reasons(pack: Pack, installed: list[str]) -> dict[str, list[tuple[str
 
 
 def needs_words(m: Pack) -> list[str]:
-    """What a module builds on, as its module.json says it: "dms", "inventory 6 or later"."""
+    """What a module builds on, as its module.json says it: "dms", "dms 24 or later"."""
     return [f"{r} {m.requires_version[r]} or later" if r in m.requires_version else r for r in m.requires]
 
 
 def too_old(m: Pack, versions: dict) -> list[str]:
     """Of what ``m`` builds on, those installed at a version older than it needs (``versions``: id → version), each
-    as "inventory 5 (needs 6 or later)"."""
+    as "dms 23 (needs 24 or later)"."""
     return [f"{r} {versions[r]} (needs {want} or later)" for r, want in m.requires_version.items()
             if r in versions and version_key(versions[r]) < version_key(want)]
 

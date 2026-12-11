@@ -16,7 +16,7 @@ from nova.web.server import App
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CHORE = '''id = "Chore"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{title}"
 {top}
 [[field]]
@@ -44,7 +44,7 @@ label = "Waiting"
 id = "take"
 title = "Take it up"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -60,7 +60,7 @@ label = "Working"
 id = "do"
 title = "Do it"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -77,7 +77,7 @@ label = "Finished"
 
 @pytest.fixture
 def chores(hub):
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, CHORE_FLOW, "chores")["version"])
@@ -86,10 +86,10 @@ def chores(hub):
 
 
 def _chore(hub, title="Sweep"):
-    return f"Chore/{hub.create_record(M(hub, 'dr-amara'), 'Chore', {'title': title})['id']}"
+    return f"Chore/{hub.create_record(M(hub, 'amara'), 'Chore', {'title': title})['id']}"
 
 
-def _board(hub, who="dr-amara"):
+def _board(hub, who="amara"):
     """The board of chores by status, as ``who`` is shown it."""
     one, wrong = viewmod.widget({"kind": "board", "type": "Chore", "group_by": "status"}, 0)
     assert not wrong, wrong
@@ -114,13 +114,13 @@ def test_a_card_moved_by_its_workflow_s_edges_offers_the_dialog_of_each_edge_the
     assert got["how"] == "screen" and got["label"] == "Start it…"
     assert got["href"].split("?")[0] == f"/items/{item['id']}/answer"
     assert urllib.parse.parse_qs(got["href"].split("?")[1]) == {"_back": ["/views/t"]}  # its one way on: no outcome to say
-    assert _moves(_board(hub, "jo"), ref) is None  # a clinic-front-desk member is not who the step is for: a card, no moves
+    assert _moves(_board(hub, "jo"), ref) is None  # a workshop-front-desk member is not who the step is for: a card, no moves
 
 
 def test_the_dialog_of_an_edge_makes_the_move_when_it_is_submitted_and_the_card_waits_where_it_is_until_then(chores, server):
     hub = chores
     ref = _chore(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     href = _moves(_board(hub), ref)["working"]["href"]
     code, dialog = call(server, "GET", href, amara)
     assert code == 200 and "Take it up" in dialog and 'action="/items/' in dialog
@@ -153,7 +153,7 @@ def _where(server, path, tok, form):
 def test_a_board_move_to_list_without_the_script_goes_to_the_edge_s_dialog_and_moves_nothing_itself(chores, server):
     hub = chores
     ref = _chore(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     href = _moves(_board(hub), ref)["working"]["href"]
     code, where = _where(server, f"/records/{ref}/move", amara, {"to": "working", "_ask": "1", "_back": "/views/t"})
     assert code == 303 and where == href  # the same dialog the drag opens
@@ -178,7 +178,7 @@ def test_in_a_browser_a_drag_to_an_edge_s_column_opens_its_dialog_cancelling_lea
     ref = _chore(hub)
     page = _board(hub)
     href = _moves(page, ref)["working"]["href"]
-    code, dialog = call(server, "GET", href, token(hub, "dr-amara"))
+    code, dialog = call(server, "GET", href, token(hub, "amara"))
     assert code == 200
     script = """
     const out = [], calls = [], DIALOG = %s;

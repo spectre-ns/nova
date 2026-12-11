@@ -1,0 +1,101 @@
+{
+  "remark": [
+    "A small consulting office, to show the core knows nothing about any one trade. Fictional; a test-only organization (never",
+    "shipped). An overlay on the base organization with no module of its own. Its stand-in answer is scripts/standins.py."
+  ],
+  "base": "base",
+  "requires": [],
+  "organization": {
+    "requires_core": "1",
+    "id": "northwind",
+    "kind": "consulting",
+    "name": "Northwind Consulting",
+    "jurisdiction": "Nova Scotia, Canada",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "partner"
+  },
+  "subjects": [
+    {
+      "type": "Client",
+      "label": "Client",
+      "plural": "Clients",
+      "path": "clients",
+      "registered_event": "client.signed-up",
+      "register_label": "Start onboarding"
+    }
+  ],
+  "roles": [
+    {
+      "id": "partner",
+      "name": "Partner",
+      "description": "Signs reports and owns the organization's procedures."
+    },
+    {
+      "id": "analyst",
+      "name": "Analyst",
+      "description": "Prepares reports from the client's time entries."
+    },
+    {
+      "id": "reception",
+      "name": "Reception",
+      "description": "Books meetings and answers the phone."
+    }
+  ],
+  "data_classes": [
+    {
+      "id": "profile",
+      "name": "Client profile",
+      "record_types": ["Client", "Meeting", "Complaint"]
+    },
+    {
+      "id": "work",
+      "name": "Work records and reports",
+      "record_types": ["TimeEntry", "Report"]
+    },
+    {
+      "id": "billing",
+      "name": "Invoices",
+      "record_types": ["Invoice"]
+    }
+  ],
+  "grants": {
+    "partner": {
+      "write": ["profile", "work", "billing"],
+      "read": [],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "analyst": {
+      "read": ["profile", "work"]
+    },
+    "reception": {
+      "write": ["profile"]
+    }
+  },
+  "members": [
+    {
+      "id": "lee",
+      "name": "Lee Marsh",
+      "roles": ["partner"],
+      "owner": true
+    },
+    {
+      "id": "kim",
+      "name": "Kim Doucette",
+      "roles": ["reception"]
+    },
+    {
+      "id": "report-agent",
+      "kind": "agent",
+      "name": "Report agent",
+      "sponsor": "lee",
+      "roles": ["analyst"],
+      "profile": {
+        "model": "standin",
+        "max_risk": "medium",
+        "skills": ["office-report-prep"]
+      }
+    }
+  ]
+}

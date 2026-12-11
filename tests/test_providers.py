@@ -1,12 +1,11 @@
 """A module's data providers (its pack.py PROVIDERS) are loaded however the hub is made: from an overlay that lists the
 module, from a module installed later, in a hub that starts afterwards; and a step that reads one that is not loaded
 says why in words (never a bare TypeError)."""
-import shutil
 from pathlib import Path
 
 import pytest
 
-from conftest import M, clinic_overlay
+from conftest import M, workshop_overlay
 
 MODULE_TOML = '''[module]
 requires_core = "1.0"
@@ -24,10 +23,10 @@ PROVIDERS = {"shelf-levels": provide_levels}
 FLOW = '''id = "shelf-check"
 title = "Check the shelf"
 summary = "One task that reads the module's data provider."
-record = "Patient"
+record = "Customer"
 
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 
 [start]
 to = "open"
@@ -42,7 +41,7 @@ tone = "active"
 id = "look"
 title = "Look at the levels"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 persons_only = true
 context = ["provider:shelf-levels"]
 instructions = "Read the levels."
@@ -66,7 +65,7 @@ tone = "done"
 
 @pytest.fixture
 def shelf(tmp_path, monkeypatch):
-    """A module of its own, in a modules directory the test may edit; and a clinic overlay that requires it."""
+    """A module of its own, in a modules directory the test may edit; and a workshop overlay that requires it."""
     from nova import pack as packmod
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
@@ -78,15 +77,15 @@ def shelf(tmp_path, monkeypatch):
     (mods / "shelf" / "pack.py").write_text(PACK_PY)
     (mods / "shelf" / "workflows" / "shelf-check.toml").write_text(FLOW)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    overlay = Path(clinic_overlay(tmp_path, requires=("clinic>=1", "correspondence>=1", "shelf")))
+    overlay = Path(workshop_overlay(tmp_path, requires=("shelf",)))
     return mods / "shelf", overlay
 
 
 def _look(hub):
-    """The task of the module's workflow, open for a physician, and the member who may do it."""
+    """The task of the module's workflow, open for a technician, and the member who may do it."""
     from conftest import item_for
-    who = M(hub, "dr-amara")
-    run = hub.engine.start(who, "shelf-check", record="Patient/" + hub.records.search("Patient")[0]["id"])
+    who = M(hub, "amara")
+    run = hub.engine.start(who, "shelf-check", record="Customer/" + hub.records.search("Customer")[0]["id"])
     hub.engine.run(run["id"])
     return who, item_for(hub, run, "look")
 
@@ -110,11 +109,11 @@ def test_a_module_installed_later_brings_its_providers(shelf, tmp_path):
     that starts afterwards."""
     from nova.hub import Hub
     state = tmp_path / "state"
-    overlay = clinic_overlay()
+    overlay = workshop_overlay()
     hub = Hub(state, pack=overlay)
     hub.install(overlay, demo=True)
     assert "shelf-levels" not in hub.pack.providers
-    hub.approve_module_code(M(hub, "dr-amara"), "shelf")
+    hub.approve_module_code(M(hub, "amara"), "shelf")
     hub.install_module(M(hub, "rana"), "shelf")
     assert "shelf-levels" in hub.pack.providers
     assert "shelf-levels" in Hub(state).pack.providers
@@ -149,97 +148,15 @@ def test_a_provider_no_part_has_is_named_as_missing(shelf, tmp_path):
     assert "shelf-levels" in hub.provider_missing("shelf-nothing")
 
 
-# ------------------------------------------------------------------------------------- the real route, on a demo
-def _served_demo(tmp_path, monkeypatch):
-    """The harbourview demo, set up as `nova init --overlay harbourview --demo` does and then opened as `serve` opens it
-    (a hub on the state alone, no pack named), with a server on a free port. Returns the hub, its address and a token
-    for a project lead."""
-    import threading
-    from http.server import ThreadingHTTPServer
-    from nova.hub import Hub
-    from nova.web.server import App, make_handler
-    from test_web import token
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    state = tmp_path / "state"
-    Hub(state, pack="harbourview").install("harbourview", demo=True)
-    return state, Hub, App, make_handler, token, ThreadingHTTPServer, threading
-
-
-def _open(hub, App, make_handler, ThreadingHTTPServer, threading):
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    return httpd
-
-
-def test_the_record_page_of_a_sprint_with_open_work_opens_on_a_demo_served_as_serve_serves_it(tmp_path, monkeypatch):
-    """The 500 seen on a demo hub: GET on the page of a sprint with open work. The project-management module's providers are in
-    the hub opened on the state, and the page shows the work (its sprint choice reads project-management-sprints)."""
-    from test_web import call
-    state, Hub, App, make_handler, token, Server, threading = _served_demo(tmp_path, monkeypatch)
-    hub = Hub(state)
-    assert not hub.module_problems, hub.module_problems
-    assert {"project-management-sprints", "project-management-sprint-issues"} <= set(hub.pack.providers)
-    sprint = next(r for r in hub.records.search("Sprint", limit=None) if r.get("status") == "active")
-    ref = f"Sprint/{sprint['id']}"
-    run = next(r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "project-management-sprint" and r["status"] == "running")
-    from conftest import item_for
-    # The demo has two projects and the private one's sprint comes first: its work is assigned to that project's lead,
-    # and the lead of the other project is not in reach of it. Act as whoever the work is assigned to.
-    lead = hub.db.items.find_one({"id": item_for(hub, run, "complete")})["assignee"]
-    assert lead in {m["id"] for m in hub.active_holders("project-management-lead") if m["kind"] == "person"}
-    ctx = hub.engine.context(M(hub, lead), item_for(hub, run, "complete"))
-    assert "provider:project-management-sprints" in ctx["context"]
-    httpd = _open(hub, App, make_handler, Server, threading)
-    try:
-        code, page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/records/{ref}", token(hub, lead))
-    finally:
-        httpd.shutdown()
-    assert code == 200 and "Complete the sprint" in page
-
-
-def test_the_record_page_of_a_sprint_whose_module_changed_opens_and_says_why(tmp_path, monkeypatch):
-    """The module's pack.py changed after it was approved (a demo set up before an upgrade of Nova): it does not run,
-    so its providers are not loaded. The page still opens (200), and says in words which module and what to do; the
-    hub's start says so too."""
-    import shutil
-    from nova import pack as packmod
-    from nova.hub import ProviderMissing
-    from test_web import call
-    mods = tmp_path / "modules"
-    shutil.copytree(packmod.MODULES_DIR, mods, ignore=shutil.ignore_patterns("__pycache__"))
-    monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    state, Hub, App, make_handler, token, Server, threading = _served_demo(tmp_path, monkeypatch)
-    (mods / "project-management" / "pack.py").write_text((mods / "project-management" / "pack.py").read_text() + "\n# changed since\n")
-    hub = Hub(state)
-    assert "project-management" in hub.module_problems and "project-management-sprints" not in hub.pack.providers
-    sprint = next(r for r in hub.records.search("Sprint", limit=None) if r.get("status") == "active")
-    ref = f"Sprint/{sprint['id']}"
-    run = next(r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "project-management-sprint" and r["status"] == "running")
-    from conftest import item_for
-    # The demo has two projects and the private one's sprint comes first: its work is assigned to that project's lead,
-    # and the lead of the other project is not in reach of it. Act as whoever the work is assigned to.
-    lead = hub.db.items.find_one({"id": item_for(hub, run, "complete")})["assignee"]
-    assert lead in {m["id"] for m in hub.active_holders("project-management-lead") if m["kind"] == "person"}
-    with pytest.raises(ProviderMissing, match="data provider 'project-management-sprints' is not loaded: the project-management module"):
-        hub.engine.context(M(hub, lead), item_for(hub, run, "complete"))
-    httpd = _open(hub, App, make_handler, Server, threading)
-    try:
-        code, page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/records/{ref}", token(hub, lead))
-    finally:
-        httpd.shutdown()
-    assert code == 200 and "the project-management module is not running" in page and "reviews and upgrades it" in page
-
-
-def test_the_command_line_says_a_module_is_not_running_when_it_opens_the_hub(tmp_path, monkeypatch, capsys):
+def test_the_command_line_says_a_module_is_not_running_when_it_opens_the_hub(shelf, tmp_path, capsys):
     """verify, agents and serve open the hub through build_hub: a module whose code is not running is said on stderr."""
-    from nova import cli, pack as packmod
-    import shutil
-    mods = tmp_path / "modules"
-    shutil.copytree(packmod.MODULES_DIR, mods, ignore=shutil.ignore_patterns("__pycache__"))
-    monkeypatch.setattr(packmod, "MODULES_DIR", mods)
-    state, Hub, *_ = _served_demo(tmp_path, monkeypatch)
-    (mods / "project-management" / "pack.py").write_text((mods / "project-management" / "pack.py").read_text() + "\n# changed since\n")
+    from nova import cli
+    from nova.hub import Hub
+    code, overlay = shelf
+    state = tmp_path / "state"
+    Hub(state, pack=str(overlay)).install(str(overlay), demo=True)
+    (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
     capsys.readouterr()
     cli.main(["--state", str(state), "verify"])
     err = capsys.readouterr().err
-    assert "warning: the project-management module is not running" in err and "reviews and upgrades it" in err
+    assert "warning: the shelf module is not running" in err and "reviews and upgrades it" in err

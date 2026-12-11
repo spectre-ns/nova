@@ -8,18 +8,18 @@ from test_mcp import call as mcall, enable
 from test_rules import _in_force
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
-ISSUE = ('id = "Thing"\nabstract = true\ndata_class = "clinic-clinical"\nkey = "THG"\ntitle = "{name}"\n'
+ISSUE = ('id = "Thing"\nabstract = true\ndata_class = "workshop-service"\nkey = "THG"\ntitle = "{name}"\n'
          '[[field]]\nname = "name"\nrequired = true\n[[field]]\nname = "extra"\n')
 STORY = 'id = "Tale"\nextends = "Thing"\n[[field]]\nname = "points"\n'
 BUG = 'id = "Glitch"\nextends = "Thing"\n[[field]]\nname = "severity"\nrequired = true\n'
-LONE = 'id = "Lone"\ndata_class = "clinic-clinical"\n[[field]]\nname = "name"\n'
+LONE = 'id = "Lone"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n'
 
 
 @pytest.fixture
 def family(hub):
     for src in (ISSUE, STORY, BUG, LONE):
         _in_force(hub, src)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     rec = hub.create_record(amara, "Tale", {"name": "Fix login", "extra": "e", "points": "3"})
     return hub, amara, rec
 
@@ -56,13 +56,13 @@ def test_change_kind_needs_write_access(family):
 def test_an_outside_agent_changes_kind_over_mcp(family):
     hub, amara, rec = family
     enable(hub, "organization")
-    jo = M(hub, "dr-amara")
+    jo = M(hub, "amara")
     names = {t["name"] for t in mcp.tools(hub, "organization", jo)}
     assert {"change_kind_tale", "change_kind_glitch"} <= names
     ver = rec["meta"]["versionId"]
-    out = mcall(hub, "organization", "dr-amara", "change_kind_tale", {"id": rec["id"], "version": ver, "to": "Glitch"})
+    out = mcall(hub, "organization", "amara", "change_kind_tale", {"id": rec["id"], "version": ver, "to": "Glitch"})
     assert out["isError"]  # severity is required
-    out = mcall(hub, "organization", "dr-amara", "change_kind_tale",
+    out = mcall(hub, "organization", "amara", "change_kind_tale",
                 {"id": rec["id"], "version": ver, "to": "Glitch", "fields": {"severity": "low"}})
     assert not out["isError"], out
     assert hub.records.read("Glitch", rec["id"])["severity"] == "low"
@@ -70,7 +70,7 @@ def test_an_outside_agent_changes_kind_over_mcp(family):
 
 def test_change_kind_from_the_record_page(hub, server, family):
     hub, amara, rec = family
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     code, page = call(server, "GET", f"/records/Tale/{rec['id']}", tok)
     assert code == 200 and f"/records/Tale/{rec['id']}/kind" in page
     code, dialog = call(server, "GET", f"/records/Tale/{rec['id']}/kind", tok)

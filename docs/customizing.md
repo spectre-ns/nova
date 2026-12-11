@@ -1,6 +1,6 @@
 # Customizing Nova
 
-The core knows nothing about any one business. What makes a Nova install a clinic, an accounting office or your own organization
+The core knows nothing about any one business. What makes a Nova install a software company, a research lab or your own organization
 is a set of **definitions**: JSON that says what you keep records of, how work moves, who may do what, and what
 agents know how to do. You customize Nova by changing definitions, not by changing the core.
 
@@ -20,8 +20,8 @@ There are four ways to customize, from least effort to most. Start at the top an
 Two things hold at every level:
 
 - **A change is a proposal.** One policy owner proposes it and a different one approves it, after seeing the diff.
-  That is true in the browser, on the command line and for files on disk. The demo clinic has two policy owners,
-  Rana and Dr. Amara, so you can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
+  That is true in the browser, on the command line and for files on disk. The demo organization has two policy owners,
+  Sophie and Daniel, so you can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
@@ -73,8 +73,8 @@ used at all is the server's own switch, which whoever looks after the server tur
   models off the premises may be used at all (`NOVA_ALLOW_EXTERNAL_MODELS`, which Settings says in words but whoever looks
   after the server turns on).
 
-To try it on the demo: sign in as Rana, open **Workflows**, choose a workflow and **Edit workflow**. Change a step's
-role or add a task, and save. Then sign in as Dr. Amara and approve it. Runs that had already started finish on the
+To try it on the demo: sign in as Sophie, open **Workflows**, choose a workflow and **Edit workflow**. Change a step's
+role or add a task, and save. Then sign in as Daniel and approve it. Runs that had already started finish on the
 version they started with.
 
 The editors check a definition as you type and list every problem in words. [Writing workflows](workflows.md) is the
@@ -82,36 +82,34 @@ reference for what a workflow can say.
 
 ## 2. Your own organization: an overlay
 
-Nova is built in layers: the core, the **modules** (a domain or a capability: accounting, the clinic, project
-management, document control...), the **base organization** every organization starts from, and your **overlay** on top. No
+Nova is built in layers: the core, the **modules** (a domain or a capability:
+document control, the wiki...), the **base organization** every organization starts from, and your **overlay** on top. No
 module is an organization by itself, and none is installed unless an organization asks for it.
 
 An **overlay** is one organization. It names the base organization (`"base": "base"`, shipped with Nova, with no types of its
 own) and the modules it requires, and brings its own name, people, agents, settings, portal and demo data. It is how one
-clinic or one office gets its own name, people and modules. An overlay normally lives in its own repository, not in
+company or one office gets its own name, people and modules. An overlay normally lives in its own repository, not in
 Nova's: `overlays/` here holds examples and demos, which you can read and copy:
 
 | Overlay (in `overlays/`) | What it is |
 |---|---|
-| `harbourview` | one family clinic. It requires the `clinic` module ([clinic.md](clinic.md): visits, lab results, renewals, referrals, claims) and `correspondence`, with document control, quality, stock and projects, and brings its own people, agents, portal, calendar and demo (`scripts/demo.py`) |
-| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). Project management, document control, relationships and the GitHub connector were left out of it for now; the tests keep the organization with them (`tests/packs/openteams-full`) |
-| `tidewater` | one fictional accounting firm (its people, agents, portal, client numbers `TW-0001` and demo) over the accounting module (personal tax, bookkeeping, corporate year-end, GST/HST, payroll, and compilation, review and audit engagements; `docs/accounting.md`), the crm module (its clients) and the correspondence module; its agents work on the firm's own model in Canada |
+| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). It runs on document control (`dms`); relationships were left out of it for now |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
-runs (id and least version), installed first, and `Patient` is a type the clinic module brings:
+runs (id and least version), installed first, and `Client` is a type of its own (`northside/types/Client.json`):
 
 ```json
 {
   "base": "base",
-  "requires": ["clinic>=1", "correspondence>=1", "dms>=15", "crm>=14"],
+  "requires": ["dms>=15"],
   "organization": {
     "id": "northside",
-    "name": "Northside Family Practice",
+    "name": "Northside Design",
     "timezone": "America/Toronto"
   },
   "subjects": [
     {
-      "type": "Patient"
+      "type": "Client"
     }
   ]
 }
@@ -138,17 +136,17 @@ What an overlay may say:
 - **`organization` keys replace the base's one at a time.** Name what differs and leave the rest.
 - **Any other top-level key replaces the base's whole.** If you write `members`, you write every member; the
   same goes for `roles`, `data_classes` and `grants.*`.
-- **A definition replaces a module's or the base's by its id.** Put `workflows/lab-result.json`,
-  `skills/clinic-intake-review.json`, a type, a block or a view in the overlay's directory, and it is used in place of
+- **A definition replaces a module's or the base's by its id.** Put `workflows/client-review.json`,
+  `skills/client-brief.json`, a type, a block or a view in the overlay's directory, and it is used in place of
   the file with that id. A file with a new id is added.
 - **Words for a module's types and roles, without replacing them.** `types.<TypeId>` says a type's `key`, `label`,
   `plural`, `summary` and number pattern (`number`); `role_words.<role id>` a role's `name` and `description`
   ([Overlays and modules](overlays.md)).
-- **A type of its own can be a kind of one a module brings.** `types/Farmer.json` with `"extends": "Individual"` adds a
-  kind of individual: it has every field, check and lifecycle of `Individual` (and of `Client` above it), adds its
+- **A type of its own can be a kind of one a module brings.** `types/Farmer.json` with `"extends": "Client"` adds a
+  kind of individual: it has every field, check and lifecycle of `Individual` (and of `Client` above it, the overlay's own types), adds its
   own fields, and is filed, listed, searched and worked on wherever an individual is. See
   [A kind of another type](#a-kind-of-another-type).
-- **Connectors attach by name.** `"connectors": ["github"]`, with its settings under `connectors.github`: a connector
+- **Connectors attach by name.** `"connectors": ["mailbox"]`, with its settings under `connectors.mailbox`: a connector
   comes from outside Nova and is not a module.
 - **Code goes in `scripts/`.** An overlay has no `pack.py` or `lib/`. `scripts/demo.py` (the demo data, `demo(hub)`),
   `scripts/upgrades.py` (what a new version does to stored records) and any other script are code like a module's,
@@ -175,72 +173,13 @@ Useful `organization` settings:
 | `name`, `timezone`, `jurisdiction`, `data_residency` | who the organization is, and whose clock "today" follows |
 | `escalation_role` | who gets work nobody else can take, and events no workflow took |
 | `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
-| `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give tax advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
+| `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
-| `organization.<module>` | what a module the organization runs does for it; see the module's own settings, such as qms's below |
-| `connectors.github` | an overlay's table for the github connector (not under `organization`): `api`, the NAMES of the environment variables holding its read and write tokens (`read_env`, `write_env`), `poll_seconds`, `stand_in` (true only in a demo: no call is made to GitHub, and the poll reads nothing), `connectors.github.repo` (a repository and the project its pull requests belong to) and `connectors.github.logins` (a GitHub login and the member it is), and for the review agent `review_env`, `review_max_lines`, `review_max_files`, `review_per_hour` and `"review": "comment"` on a repository; see [docs/github.md](github.md) |
-| `organization.crm` | with the crm module: `services`, the services an enquiry may be about (`{value, label}`; the agent picks one or `other`), and `organization.crm.won`, what a won enquiry opens, in order: `id`, `type`, `when` (over `record`, the enquiry) and `values` (the new record's fields, with `{{record.<field>}}`, `{{enquiry.who}}`, `{{enquiry.consent}}`, `{{enquiry.services}}`, `{{enquiry.year}}`, `{{enquiry.reference}}`, `{{run.today}}` and an earlier one's `{{<id>.reference}}`). Of rules with the same `id`, the first whose `when` holds is opened; Became points at the first record opened, and each starts its own workflow. With none, Became is picked by hand. An accounting overlay (tidewater) opens a `Business` or an `Individual` and the service's `Engagement` |
+| `organization.<module>` | what a module the organization runs does for it; see the module's own settings |
+| `connectors.<id>` | an overlay's table of settings for a connector it attaches (not under `organization`), pinned with its other settings: what the connector's own code reads (`connectors.settings(hub.pack, "<id>")`), such as a `mailbox` connector's `folders` and the NAME of the environment variable that holds its password (`read_env`), never the value itself; the connector's own documentation lists them |
 
 A module's settings sit under its id, so an overlay inherits them with the rest of `organization`, and they change by a
-reviewed overlay upgrade. The quality module's management reviews count CAPAs and audits; `organization.qms.review_figures`
-names more records for them to count:
-
-```json
-{
-  "organization": {
-    "qms": {
-      "review_figures": [
-        {
-          "type": "Complaint",
-          "topic": "complaints",
-          "measure": "complaints received"
-        },
-        {
-          "type": "AdverseEventReport",
-          "topic": "regulatory-reporting",
-          "measure": "adverse event reports filed",
-          "date": "submitted_on",
-          "by": ["regulator"]
-        }
-      ]
-    }
-  }
-}
-```
-
-Each item has a `type`; a `topic` of a review's figures (complaints, regulatory-reporting, product...); a `measure`, its words
-(else the type's plural: "complaints received in the period"); a `date`, the date field that puts a record in the period
-(else the type's own date, or the day it was made), so a report not yet filed is not counted; and `by`, the choice fields to
-count them by too (else the state each is in now, in its words: "..., now: Investigation"), which gives "..., regulator: FDA"
-by the field's words for each value. A type the organization does not have is passed over. An organization that names none gets the CAPA and audit figures alone.
-
-`review_inputs_required` names the inputs every management review covers, by the topics of a review's inputs. A review
-being prepared starts with a row for each, what it showed left to write, and it is not recorded as held until each
-says what it showed; the refusal names those that do not, in words. An organization that names none gets no rows laid out,
-and its reviews are held to the rows they have. An organization built on ISO 13485 can name the twelve inputs its clause 5.6.2 asks for:
-
-```json
-{
-  "organization": {
-    "qms": {
-      "review_inputs_required": [
-        "feedback",
-        "complaints",
-        "regulatory-reporting",
-        "audits",
-        "processes",
-        "product",
-        "corrective-action",
-        "preventive-action",
-        "previous-reviews",
-        "changes",
-        "recommendations",
-        "regulatory-requirements"
-      ]
-    }
-  }
-}
-```
+reviewed overlay upgrade.
 
 ## 3. Agents: who they are and what they may do
 
@@ -263,9 +202,9 @@ highest risk, the thinking level and the skills are proposed as a profile a seco
 line:
 
 ```sh
-nova member add filing-agent "Filing agent" --kind agent --sponsor dr-amara --as rana
-nova member profile filing-agent --model ollama/qwen3.5:4b --max-risk low --skill clinic-intake-review --as rana
-nova member approve-profile filing-agent 2 --as dr-amara
+nova member add filing-agent "Filing agent" --kind agent --sponsor daniel --as sophie
+nova member profile filing-agent --model ollama/qwen3.5:4b --max-risk low --skill client-brief --as sophie
+nova member approve-profile filing-agent 2 --as daniel
 ```
 
 On the agent's page under **Team**, the model is picked from the models Nova can reach now, in groups:
@@ -301,9 +240,9 @@ module:
 
 ```json
 {
-  "id": "return-prep",
-  "title": "Prepare a personal return",
-  "instructions": "Total the client's slips into a draft return. Do not file anything.",
+  "id": "client-brief",
+  "title": "Prepare a client brief",
+  "instructions": "Total what the client has asked for into a draft brief. Do not send anything.",
   "output": [
     {
       "name": "income",
@@ -315,11 +254,11 @@ module:
 ```
 
 The answer is checked against the output fields exactly like a form a person fills in. A task in a workflow asks for
-the skill with `"skill": "return-prep"`, and any member with the role and the skill may take it: a person or an agent.
+the skill with `"skill": "client-brief"`, and any member with the role and the skill may take it: a person or an agent.
 
 For checks a schema cannot express, a module's `pack.py` (or an overlay's script) adds a **guard** for the skill: a Python function that
-returns the problems with an answer, whoever gave it. In the clinic module, a guard refuses a claim whose amount does
-not match the fee schedule.
+returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
+not match the price list.
 
 ### Mentioning an agent
 
@@ -338,24 +277,25 @@ Nova has no chat of its own. To talk with an agent, use Tapas's chat: it reaches
 (`direct_writes`) and the lifecycle's `by` allow over MCP. To change how an agent behaves, change its profile or skills,
 which are reviewed and approved.
 
-**The `openteams` overlay's models** (as the OpenTeams organization with everything on had them: `tests/packs/openteams-full`; the shipped overlay now lists the SBIR analyst alone, and says `"files": true` for it: by the owner's decision of 2026-12-10 it reads the company's released documents through Anthropic, so their words go there; without that line a hosted agent is given no file, and says so when its sources hold some). The organization decided on hosted Claude for three agents, listed in the overlay's
-`models.hosted` table: the researcher (`projects-researcher`, which plans as well), the assistant and the pull request
-reviewer, all on `anthropic/claude-opus-5-5`. The project agent stays on Nova's
-default model. The server must allow it too. The demo builds with no key (it needs no model), but to run these agents,
+**The `openteams` overlay's model.** The organization decided on hosted Claude for its SBIR analyst agent (`sbir-analyst`),
+listed in the overlay's `models.hosted` table on `anthropic/claude-opus-5-5`, with `"files": true`: by the owner's decision
+of 2026-12-10 it reads the company's released documents through Anthropic, so their words go there; without that line a
+hosted agent is given no file, and says so when its sources hold some. The server must allow it too. The demo builds with
+no key (it needs no model), but to run the agent,
 start the server with the key in its environment and the flag set, for example
 `set -a; . ~/.config/nova/anthropic.env; set +a; NOVA_ALLOW_EXTERNAL_MODELS=1 nova serve` (the file holds
-`ANTHROPIC_API_KEY`; never put its value in an overlay or a repository). Without the flag, a workflow step one of these agents has goes to a person, saying its
+`ANTHROPIC_API_KEY`; never put its value in an overlay or a repository). Without the flag, a workflow step the agent has goes to a person, saying its
 model is not one the organization allows and naming `NOVA_ALLOW_EXTERNAL_MODELS=1`; without the key it says its model is not set
 up on this server and names `ANTHROPIC_API_KEY`. Nothing is sent and no other model answers in its place.
 
-**A pull request reviewer, as the same overlay has one.** `pr-reviewer` reads a pull request through GitHub's own MCP server
-(its five read tools only), and has no web search or page fetch (`internet.only`, see "Internet access" below). It writes
-nothing in Nova. The same agent, with the module's role and skill, is the review agent of docs/github.md.
+**A web agent limited to one tool, as the same overlay has one.** The SBIR analyst fetches a page only at an address it was
+given or has seen, and has no web search (`internet.only`, see "Internet access" below). It writes nothing in Nova: a
+person reads each draft it makes and decides.
 
 ### Internet access: an agent that reads words from outside the organization
 
 An agent can be given the internet: a web search, pages read by their address, and the tools of outside MCP servers the
-organization has approved. What comes back from the web, and any text a stranger wrote (a pull request, say), is not to be
+organization has approved. What comes back from the web, and any text a stranger wrote (an SBIR topic's description, say), is not to be
 trusted, so the rule is this: **an agent that reads words from outside the organization writes no record, sends nothing and
 starts nothing.** In a workflow it may be given a step, and its answer is only that step's output,
 a draft: the workflow must lead the draft to a person's own decision (a task only a person does, or a signed decision that is
@@ -422,8 +362,8 @@ It takes two keys, as for a model off the premises:
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
 a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
 refused and put on the track (`agent.internet`, status `refused`). Use it for an agent that reads one outside source and must
-not carry what it read into a search or an address: the pull request reviewer of the OpenTeams organization with everything on (`tests/packs/openteams-full`) has GitHub's own server alone, so
-what it reads of a private repository cannot leave in a query. The agent must be in `internet.agents`, its list is never
+not carry what it read into a search or an address: the SBIR analyst of `overlays/openteams` has `fetch` alone, so
+what it reads of the company's documents cannot leave in a search query. The agent must be in `internet.agents`, its list is never
 empty, and each `mcp:` name must be an approved server that lists it. An agent not named keeps all that the overlay gives it.
 
 **Answering a mention: `internet.comments` (core 1.18).** A web agent is not offered in the `@` list and is not mentioned:
@@ -487,9 +427,8 @@ that step's one edge: a draft and a redraft may each have one), and each paramet
 placeholder over the draft. If it fails, it falls to a state for a person only whose work lists the draft in its context, so
 the person who gets it is shown what the agent wrote and can send it by hand. It is listed to the policy owners who approve
 the workflow, and wherever owners approve a module or the overlay: the module's page on the web, `nova module review`,
-`nova module plan` and `nova overlay review` show them before anyone signs, and install and upgrade say them again. The github
-module's review of a pull request is one use; the openteams example overlay writes each SBIR draft and redraft into the
-record's own Word file with one (a person then keeps it, asks again or drops it).
+`nova module plan` and `nova overlay review` show them before anyone signs, and install and upgrade say them again. The
+openteams example overlay writes each SBIR draft and redraft into the record's own Word file with one (a person then keeps it, asks again or drops it).
 
 An overlay or module that breaks the rule is refused when it is loaded, saying why: a web agent whose roles write, administer or start a
 workflow, or whose profile has `direct_writes`; work given to it that does not lead its draft to a person; an
@@ -584,12 +523,12 @@ record, and the search box opens it. It need not be unique: of several, the one 
 find. A string field with `"rank": true` keeps a record's place in a list people arrange by dragging (see Manual order
 in [overlays](overlays.md)). A `member` field names a person: its picker offers only active people, and a write that puts an agent or a
 service there is refused. Add `"agents": true` to a field an agent may be chosen for too (a drafter, say), and
-`"roles": ["relationship-manager"]` to one only holders of a role may be named in (an enquiry's owner): its picker
+`"roles": ["coach"]` to one only holders of a role may be named in (a lesson request's owner): its picker
 offers only them, and a create, an edit or a step's answer naming anyone else is refused (someone kept from before,
 who has since left the role, still saves). A `choice` whose list is the organization's own setting takes it from a
-module's provider (`"choices_from": "crm-services"`, a name in a `pack.py`'s `PROVIDERS`, in place of `choices` and
+module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, in place of `choices` and
 `labels`): the form offers that list, a new value outside it is refused, every page says a value by the provider's
-label, and a value kept from before (a service since dropped) still saves. A type's `flag` names a field shown
+label, and a value kept from before (a course since dropped) still saves. A type's `flag` names a field shown
 beside each of its records in a list (a test's result, a lot's status): a choice there reads in its words, in the tone
 its field's `tones` give it (`"tones": { "pass": "done", "fail": "attention" }`, one of waiting, active, attention, done
 and ended, as a lifecycle's `tones`), else as a state of that word reads (available is done, quarantined wants
@@ -652,13 +591,13 @@ told so if they open a record by its address, and finds nothing of it in lists, 
 ### A kind of another type
 
 `extends` can also name a type of the Nova install: a module's or your own. The type is then a kind of that one
-(`types/Farmer.json`, in an overlay that requires the accounting module; `Individual` is itself a kind of `Client`, and
-the `sin` field is `Individual`'s, narrowed: write only what changes):
+(`types/Farmer.json`; `Client` is the overlay's own type, and
+its `email` field is narrowed here: write only what changes):
 
 ```json
 {
   "id": "Farmer",
-  "extends": "Individual",
+  "extends": "Client",
   "label": "Farmer",
   "field": [
     {
@@ -666,7 +605,7 @@ the `sin` field is `Individual`'s, narrowed: write only what changes):
       "label": "Farm"
     },
     {
-      "name": "sin",
+      "name": "email",
       "required": true
     }
   ]
@@ -675,11 +614,11 @@ the `sin` field is `Individual`'s, narrowed: write only what changes):
 
 - It has everything of the types above it, and only adds fields, checks and links, or narrows a field (required,
   fewer choices, tighter bounds). Its data class, lifecycle, `base` and numbering are theirs. Its workflow is theirs
-  unless it names one of its own (`"workflow": { "id": "..." }`, with a state for each of the lifecycle's: an epic walks a
-  workflow of its own, while every other kind of issue walks its project's).
-- Wherever a type is named, its kinds count: a reference to an `Individual` takes a farmer, the list of individuals
-  shows farmers (with a Type column), a workflow about individuals runs on a farmer, a grant on individuals covers
-  farmers, and a view of individuals counts them.
+  unless it names one of its own (`"workflow": { "id": "..." }`, with a state for each of the lifecycle's: that kind then
+  walks a workflow of its own, while the type's other kinds walk the type's).
+- Wherever a type is named, its kinds count: a reference to a `Client` takes a farmer, the list of clients
+  shows farmers (with a Type column), a workflow about clients runs on a farmer, a grant on clients covers
+  farmers, and a view of clients counts them.
 - A kind with no `key` of its own shares the type's key and counter: farmers and other clients are CLI-1, CLI-2...
 - `"abstract": true` says only the kinds under a type have records: "New client" then asks which kind.
 - In the builder (Record types, then New or Propose a change) the same is **A kind of** and **Only its kinds have
@@ -703,11 +642,11 @@ and the **edges** between them (the ways on, and the automations that run on the
 
 ```json
 {
-  "id": "personal-return",
-  "title": "Personal tax return",
+  "id": "client-review",
+  "title": "Client review",
   "record": "Client",
   "trigger": {
-    "starters": ["partner", "reception"]
+    "starters": ["manager", "reception"]
   },
   "start": {
     "to": "preparing"
@@ -719,12 +658,12 @@ and the **edges** between them (the ways on, and the automations that run on the
       "work": [
         {
           "id": "prepare",
-          "title": "Prepare the return",
+          "title": "Prepare the brief",
           "kind": "task",
-          "role": "preparer",
-          "skill": "return-prep",
+          "role": "analyst",
+          "skill": "client-brief",
           "risk": "medium",
-          "context": ["record:tax", "input"]
+          "context": ["record:client", "input"]
         }
       ]
     },
@@ -734,16 +673,16 @@ and the **edges** between them (the ways on, and the automations that run on the
       "work": [
         {
           "id": "sign",
-          "title": "Sign and file",
+          "title": "Sign and send",
           "kind": "gate",
-          "role": "partner",
+          "role": "manager",
           "signer": "person",
-          "meaning": "I have reviewed this return and it is complete and accurate"
+          "meaning": "I have reviewed this brief and it is complete and accurate"
         }
       ]
     },
     {
-      "id": "filed",
+      "id": "sent",
       "tone": "done"
     },
     {
@@ -759,13 +698,13 @@ and the **edges** between them (the ways on, and the automations that run on the
     },
     {
       "id": "file",
-      "label": "File",
+      "label": "Send",
       "from": "signing",
-      "to": "filed"
+      "to": "sent"
     },
     {
-      "id": "return-to-preparer",
-      "label": "Return to the preparer",
+      "id": "return-to-analyst",
+      "label": "Return to the analyst",
       "from": "signing",
       "to": "returned"
     }
@@ -832,15 +771,15 @@ have, is left out and said in words. The chip names the record (`Client: Acme (C
 reference field's records, and a choice's or a state's options, to pick from; a box to type in stays for the rest. The
 state picker offers the states the list's records can reach, not every state the field takes: those of the workflows they follow
 (never a state a record merely holds that its lifecycle does not have, and only from the types the reader may read). When each record's workflow is chosen by the record it belongs to
-(`workflow.from`, a project's `workflow`), that is the workflow each record carries (`meta.workflow`) and each one a
-scope record names, the type's default for a record or scope record that names none. An organization whose projects all use
-the simple workflow is never offered In review; one project on the review workflow, even with no issue yet, brings it
-in (`views.list_states`, the same rule as a board's columns).
+(`workflow.from`, the scope record's `workflow`), that is the workflow each record carries (`meta.workflow`) and each one a
+scope record names, the type's default for a record or scope record that names none. An organization whose scope records
+all name the simple workflow is never offered In review; one scope record on the review workflow, even with no record under
+it yet, brings it in (`views.list_states`, the same rule as a board's columns).
 
 Filters on different fields must all hold. `sort=field` runs low to high and `sort=-field` high to low (a choice sorts in
 the order its choices are listed); records with no value come last. The list page shows each filter as a chip that clears
 alone, and a form to add one. A field the reader may not read (its data class) is never filtered or sorted on: the list
-leaves it out and says so, and a value a patient's directive withholds is read as nothing there. Filters and sort run in
+leaves it out and says so, and a value a person's directive withholds is read as nothing there. Filters and sort run in
 the database (`nova/listing.py`, over `views_query.Where`); this is not a query language.
 
 A member keeps up to 20 of these lists as **saved filters** (their own, kept in `members.prefs.filters`): **Save filter**
@@ -850,8 +789,8 @@ type's list, nor on the list of the type above or under it), and while they may 
 
 ## 5. A capability any organization can install: a module
 
-A module adds record types, views, workflows, skills and roles to whatever organization installs it. Document control,
-quality, inventory and the CRM in `modules/` are all modules. Write one when the capability is not
+A module adds record types, views, workflows, skills and roles to whatever organization installs it. Document control
+in `modules/dms` is a module. Write one when the capability is not
 specific to one kind of business.
 
 ```
@@ -899,7 +838,7 @@ modules/visitors/
 }
 ```
 
-Here `requires` lists the modules this one builds on (`"inventory>=6"` also names the least version; its types may extend only
+Here `requires` lists the modules this one builds on (`"dms>=24"` also names the least version; its types may extend only
 the core's, its own and those of the modules it requires), and `shortcuts` are listed in the sidebar. A later version that
 drops a workflow lists it in `"replaces"` (for example `"replaces": ["visitors-old-flow"]`), so an upgrade stops the runs of the
 workflow it no longer has.
@@ -931,24 +870,23 @@ the module's text ([Overlays and modules](overlays.md)). A module can rename one
 (`replaces_types`) and keep the records.
 
 A module can also read settings an organization gives it, under its own id in the organization's `organization` table
-(`organization.visitors`), the way qms reads `organization.qms.review_figures` (section 2). Its code reads them from
+(`organization.visitors`). Its code reads them from
 `hub.organization`; an organization that sets none gets what the module does by itself.
 
 ## 6. Another kind of business: a module and an overlay
 
-There is no separate thing to write for a kind of business. A law firm, a dental office or a repair shop is a **module**
+There is no separate thing to write for a kind of business. A law firm, a design studio or a repair shop is a **module**
 that carries its trade (the record types, workflows, skills, roles and data classes, in the layout of section 5), and an
 **overlay** that requires it (section 2) and names the **subject**: the record type for whoever or whatever the work is
-about, a patient, a client, a matter, a job (`subjects`; an organization whose work is about no one kind of thing names none, and its
+about, a client, a matter, a job (`subjects`; an organization whose work is about no one kind of thing names none, and its
 record types are reached through `shortcuts` and `/records`). The organization then has its own name, people and agents, and
 another firm in the same trade is another overlay on the same module.
 
 Examples to read first:
 
-- `modules/accounting` is a trade's module (taxes, bookkeeping, payroll, assurance); `modules/clinic` is another.
-- `overlays/tidewater` is an accounting firm's overlay over the accounting, crm and correspondence modules, and
-  `overlays/harbourview` a clinic's.
-- `tests/packs/accounting` is a minimal one, about 300 lines, with one workflow, one agent and one skill. It is a test
+- `modules/dms` is a capability any organization can install.
+- `overlays/openteams` is a company's overlay over the wiki and its own SBIR types, workflows and scripts.
+- `tests/packs/neutral` is a minimal one (a boatyard) with its own workflows, agents and skills. It is a test
   fixture: an organization with no base organization under it.
 
 [Overlays and modules](overlays.md) is the reference for `pack.json` and for a module's optional `pack.py`, which is where
@@ -967,7 +905,7 @@ An overlay's code is `scripts/*.py`, and may declare the same tables (with its o
 Most of an organization is JSON, which a manager can read and change under change control. Code runs only as reviewed:
 while a changed `pack.py` waits for its review, the steps it guards take no answer.
 
-One test protects the split: `tests/test_other_organization.py` fails if the core starts assuming patients. If your module
+One test protects the split: `tests/test_other_organization.py` fails if the core starts assuming one trade. If your module
 needs something the core cannot do, add it to the core as something any organization could use.
 
 ## 7. Connect it to other systems
@@ -1061,55 +999,52 @@ changed type, is not yet approved, and runs again after each approval); a module
 earlier install left may be there), so each must be idempotent: it reads what is there and changes only what is not yet as the
 module has it. A workflow the module no longer has is refused while runs of it are
 under way, unless the new version says it replaces it: `"replaces": ["old-workflow"]` in `module` (each id begins with the
-module's own, and none is a workflow it still has) stops those runs, with the reason, in the upgrade itself. The projects
-module's epic workflow (`project-management-epic`) is the example: its upgrade moves each open epic to the state of the new workflow that
-matches and the workflow takes it up there.
+module's own, and none is a workflow it still has) stops those runs, with the reason, in the upgrade itself. The dms
+module is the example: its document workflow `dms-document` replaces `dms-review` (`"replaces": ["dms-review"]`), and its
+upgrade (`dms-documents-are-pages`) renames each stored document's status to the matching state of the new workflow, which
+takes it up there.
 
 **What an overlay upgrade puts in force, and what it does not.** It puts in force the reviewed files' settings (the
-`organization` table is replaced, so a table the overlay no longer has, such as `connectors.github`, stops being read; what a
+`organization` table is replaced, so a table the overlay no longer has, such as `organization.<module>`, stops being read; what a
 policy owner changed on the organization settings page stays on top), roles, data classes, grants, code and definitions. **It
 adds no member and installs no module** of itself: the only member an upgrade adds is one the overlay's own `UPGRADES` code makes. A new agent, or a role or skill given to an agent the hub already has, and a
 module the overlay now requires, reach a hub that is running only through the steps below, each approved by a second
 policy owner. A hub set up fresh has them already, because `init` does all of it.
 
-To bring a running hub up to an overlay that has gained modules and agents (the OpenTeams organization with everything on is the example: it gained
-`project-management` and the `github` connector, and the agent `pr-reviewer`):
+To bring a running hub up to an overlay that has gained modules, a connector and agents (say it now requires a newer `dms`,
+attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts what the connector brings):
 
 1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by
    a policy owner other than the one who upgraded.
-2. For each module the hub already has that moved on (`nova module plan <id>` says; here `project-management`):
-   `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (for `project-management`, the
-   `Issue` type and the epic view) before going on.
+2. For each module the hub already has that moved on (`nova module plan <id>` says; here `dms`):
+   `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (the changed types,
+   workflows and views it lists) before going on.
 3. For each module the overlay names that the hub does not have (`nova module list` shows what is installed), builds-on
    modules first: `nova module review --as <owner> <id>`, then
    `nova module install --as <another owner> <id>`. Add `--demo` only on a demo hub. An install is refused while a module it
    builds on has upgrade changes still waiting, and says which.
-   A connector the overlay attaches (`github`) is not a module: after its modules, `nova overlay review --as <owner>` signs
+   A connector the overlay attaches (`mailbox`) is not a module: after its modules, `nova overlay review --as <owner>` signs
    it (and the overlay), and `nova overlay upgrade --as <another owner>` installs it, with the connector's files held to the
    digest that was reviewed; `nova overlay status` lists it.
 4. For each agent the overlay has and the hub does not, add it, then its roles and its profile (an agent's skills, risk and
    direct writes are proposed, like any change):
 
    ```sh
-   nova member add pr-reviewer "Pull request reviewer agent" --kind agent --sponsor daniel --role pr-reviewer --role github-reviewer --as <member admin>
-   nova member approve-roles pr-reviewer --as <another owner>      # when it says a second owner approves the roles
-   nova member profile pr-reviewer --skill github-review --skill pr-reviewer --max-risk low --as <owner>
-   nova member approve-profile pr-reviewer <version> --as <another owner>   # the version the last command printed
+   nova member add mail-reader "Mail reader agent" --kind agent --sponsor daniel --role mail-reader --as <member admin>
+   nova member approve-roles mail-reader --as <another owner>      # when it says a second owner approves the roles
+   nova member profile mail-reader --skill mailbox-sort --max-risk low --as <owner>
+   nova member approve-profile mail-reader <version> --as <another owner>   # the version the last command printed
    ```
 
-   The reviewer reads the web, so its profile has no direct writes (a hub that added it with `--direct-writes yes` takes
-   them off with `--direct-writes no`). An
-   agent the hub has that gained a role and a skill (the researcher: `project-management-researcher` and `project-management-research`) is given them with
-   `nova member roles projects-researcher --role projects-researcher --role project-management-researcher` (every role it holds) and
-   `nova member profile projects-researcher --skill projects-researcher --skill project-management-research` (every skill it takes), each
-   approved the same way. An agent that reads the web must also be named in the overlay's `internet.agents`.
-   A hub that was set up with the overlay's earlier separate planner (`projects-planner`) has the researcher plan in its
-   place: give the researcher the new model with `nova member profile projects-researcher --model anthropic/claude-opus-5-5`
-   (with the skills as above), approve it, and switch the planner off with `nova member disable projects-planner --reason ...`.
+   An agent that reads the web, or text a stranger wrote (mail from outside, through a provider the connector lists in
+   `OUTSIDE`), must also be named in the overlay's `internet.agents`, and its profile has no direct writes (a hub that added
+   it with `--direct-writes yes` takes them off with `--direct-writes no`). An agent the hub has that gained a role and a
+   skill is given them with `nova member roles <id> --role <role> ...` (every role it holds) and
+   `nova member profile <id> --skill <skill> ...` (every skill it takes), each approved the same way.
 
 Until step 4 is done, the work these agents do has no agent to take it: it falls to a person or waits.
 
-A module that builds on a version of another names it (`"requires": ["inventory>=6"]`). Installing or upgrading it is
+A module that builds on a version of another names it (`"requires": ["dms>=24"]`). Installing or upgrading it is
 refused until that module is at least that version, and upgrading that module down below what an installed module
 needs is refused too. Installing a module is also refused while a module it builds on has changes from its own upgrade
 waiting for approval (it names them: approve them first, then install). What it adds would go on top of the version in force,
@@ -1130,12 +1065,12 @@ each to someone), and who installed it and who reviewed it (the list shows both)
 stays retired when a module upgrade comes: it is proposed again only if the module changed it. A module installed here that does not run
 is said on the home page, and on the record pages of its kinds.
 
-An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms", "qms", "inventory>=7"]`): they are
+An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms>=24", "visitors"]`): they are
 installed with it, each after the ones it requires, and none of them is removed while the organization runs.
 
 ## A checklist for a new organization
 
-1. Run a demo (`nova init --overlay harbourview --demo`, or `tidewater`, `openteams`) and find the example closest to your work.
+1. Run the demo (`nova init --overlay openteams --demo`) and find the example closest to your work.
 2. Write an overlay on the base organization with your name, time zone, people and the modules you require.
 3. Design the data classes, then give each role the narrowest grants that work.
 4. Change the workflows in the browser until they match how you work. Set `risk` and `signer` on each step.

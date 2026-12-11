@@ -50,7 +50,7 @@ def pollers(hub, monkeypatch, tmp_path):
     (d / "pollers" / "module.toml").write_text(MODULE)
     (d / "pollers" / "pack.py").write_text(CODE)
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
-    hub.approve_module_code(M(hub, "dr-amara"), "pollers")
+    hub.approve_module_code(M(hub, "amara"), "pollers")
     hub.install_module(M(hub, "rana"), "pollers")
     return hub
 

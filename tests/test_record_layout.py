@@ -139,13 +139,13 @@ def test_a_state_only_its_workflow_reaches_says_so_and_has_no_button(hub, server
 def test_a_move_the_viewer_may_not_make_has_no_button_and_its_reason_is_under_the_strip(hub, server):
     from test_rules import _jobs
     _jobs(hub, walked=False)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref = f"Job/{hub.create_record(amara, 'Job', {'title': 'Fix the autoclave'})['id']}"
     hub.move_record(amara, ref, "doing")
-    hub.move_record(amara, ref, "done", {"outcome": "Fixed"})  # Approve is signed, by the medical director only
-    director = strip_of(call(server, "GET", f"/records/{ref}", token(hub, "dr-amara"))[1])
+    hub.move_record(amara, ref, "done", {"outcome": "Fixed"})  # Approve is signed, by the workshop director only
+    director = strip_of(call(server, "GET", f"/records/{ref}", token(hub, "amara"))[1])
     assert "Approve" in item_of(director, "Approved") and "<a class=\"btn" in item_of(director, "Approved")
-    other = next(m["id"] for m in hub.members("person") if m["id"] != "dr-amara" and hub.may_read(m, "Job")
+    other = next(m["id"] for m in hub.members("person") if m["id"] != "amara" and hub.may_read(m, "Job")
                  and "approved" in {x["to"] for x in hub.transition_screen(m, ref)["may_not"]})
     page = call(server, "GET", f"/records/{ref}", token(hub, other))[1]
     strip = strip_of(page)

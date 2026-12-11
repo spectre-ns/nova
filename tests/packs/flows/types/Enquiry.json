@@ -1,0 +1,37 @@
+{
+  "remark": [
+    "An enquiry someone sent in: their words are a stranger's (the provider flows-enquiry is in OUTSIDE), so the agent that",
+    "answers it only drafts, and its answer is sent by the one automation UNREAD allows (flows-enquiry-answer)."
+  ],
+  "id": "Enquiry",
+  "key": "ENQ",
+  "label": "Enquiry",
+  "plural": "Enquiries",
+  "data_class": "enquiries",
+  "title": "{title}",
+  "summary": "A question someone sent in about a trip.",
+  "field": [
+    {
+      "name": "title",
+      "label": "About",
+      "required": true
+    },
+    {
+      "name": "question",
+      "label": "What they asked",
+      "type": "text"
+    },
+    {
+      "name": "reply",
+      "label": "Reply sent",
+      "type": "text",
+      "by": "workflow"
+    },
+    {
+      "name": "answered",
+      "label": "Answered",
+      "type": "boolean",
+      "by": "workflow"
+    }
+  ]
+}

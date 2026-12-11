@@ -26,7 +26,7 @@ Chromium's missing libraries are found in `~/.cache/practicehub-video/chromelibs
 ## The file
 
 ```toml
-# directions/overview.toml
+# directions/<slug>.toml (an example: every value is one video's)
 sign = ["omar", "kayla"]         # who types a passphrase on camera (default: every scene's member)
 ack = ["omar", "kayla"]          # whose notices from the demo's seed are cleared first (default: every scene's member)
 dev = true                       # false: people sign in with their passphrase, as the hub is used
@@ -279,13 +279,12 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   The voice waits; the picture runs on. A step of its own, never `after` or in a cut. `{at = 2, hold = 1.5}`
 
 **The organization's clock decides what a tick starts.** A daily schedule fires once a day, at or after its time on the
-organization's wall clock: America/Halifax for the medical-device, general-practice and accounting-office demos and the
-tidewater-crm overlay (this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:00
-(inventory's expiry check), 06:15 (document control asks for training), 06:30 (training due; calibration due) and
-07:00 (document periodic review; crm follow-ups and consent expiry; inventory's supplier review). The recording's hub
+organization's wall clock: America/Halifax for the medical-device demo
+(this machine's zone too), America/New_York for ironbound (an hour behind). The times are 06:15 (document control
+asks for training), 06:30 (training due; calibration due) and 07:00 (document periodic review). The recording's hub
 is a fresh demo whose schedules have never fired, and its own clock is off: nothing fires until a step ticks. So:
 
-- A tick made before 07:00 organization time starts nothing from the 07:00 schedules, and before 06:00 nothing at all.
+- A tick made before 07:00 organization time starts nothing from the 07:00 schedules, and before 06:15 nothing at all.
   A recording that ticks has to wait until its ticks fall between 07:00 and midnight organization time: on this
   machine's clock, after 07:00 for the Halifax demos and after 08:00 for ironbound. After midnight the day turns over
   and a tick waits for the times again. The pipeline never moves the hub's clock: `nova tick` takes no time to
@@ -293,8 +292,6 @@ is a fresh demo whose schedules have never fired, and its own clock is off: noth
 - Each schedule fires once a day, so a second tick in the same video starts nothing from it. Every build and
   rehearsal starts a fresh demo, so each can tick once. On your own scratch hub, restore a snapshot made before the
   tick to tick again (`tools/snapshot.py`: the day each schedule last fired goes back with it).
-- accounting-office, and so tidewater-crm, also opens the month on the 1st at 09:00: a tick on the first of a month
-  after 09:00 starts month-open too, and its work shows up in the lists. Record that video on another day.
 - A tick that starts no scheduled run fails the take. Its report gives the organization's clock and, for each
   schedule, whether it wasn't due yet, or had fired already or found nothing to start (a schedule that runs for
   each record starts only on the ones its condition picks).
@@ -354,7 +351,7 @@ reveal = "sentences"
 [scene.12.card]
 kind = "title"
 title = "One core, many packs"
-lines = ["Medical devices", ["Accounting offices", "small"]]   # a line, or [text, "small"]
+lines = ["Medical devices", ["and other kinds of business", "small"]]   # a line, or [text, "small"]
 ```
 
 `who` is `agent`, `person` or `hub`, in the callout colours. The hub is labelled "Nova" on cards (the map's
@@ -412,7 +409,7 @@ The voice sets the time, and the screen follows it.
   1.2 s on a card, divided by the pace. Scenes play back to back.
 - `pace` (1.5 by default; the directions' top-level `pace` or `--pace` changes it, 0.75 to 2.5) sets everything that
   isn't speech: leads, tails, holds, waits, typing, the cursor's glide, and how long words on screen stay up at least.
-  The voice always keeps its own speed. At 1.5 the overview runs about 4:20 (its speech alone, about 3:55).
+  The voice always keeps its own speed.
 - Steps at sentence k start as sentence k starts on the timeline, or once sentence k - 1's steps are done, whichever
   is later. Steps with `after = true` start as sentence k ends. The last sentence's `after` steps and the `"end"`
   steps run back to back, then the tail: a state an `after` step shows there is seen only if no `"end"` step changes

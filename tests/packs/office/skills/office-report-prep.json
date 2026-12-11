@@ -1,0 +1,17 @@
+{
+  "id": "office-report-prep",
+  "title": "Prepare a client report",
+  "instructions": "Total the client's time entries into a draft report. Do not send anything.",
+  "output": [
+    {
+      "name": "hours",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "summary",
+      "type": "text",
+      "required": true
+    }
+  ]
+}

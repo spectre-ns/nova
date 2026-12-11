@@ -27,7 +27,7 @@ sentences are spoken again).
 
 --try speaks each text exactly as given (no lexicon), with each of --seeds for Chatterbox, to compare respellings
 before one goes in the lexicon. With Kokoro a try may end with the forms to give it, as [say.kokoro] would:
-"TEXT|WORD=FORM|WORD=FORM" (inline phonemes, [Collab's](/kˈOlæbz/), go there: in the text itself a bracket is read
+"TEXT|WORD=FORM|WORD=FORM" (inline phonemes, [routed](/ɹˈWtᵻd/), go there: in the text itself a bracket is read
 as a script's spoken form). The report is written to out/sweep-<engine>.json.
 """
 import argparse
@@ -89,7 +89,7 @@ def say_diffs(r: dict) -> str:
 
 
 def plain(spoken: str) -> str:
-    """What the voice was told to say, its inline phonemes out ([Collab](/kˈOlæb/) says Collab)."""
+    """What the voice was told to say, its inline phonemes out ([routed](/ɹˈWtᵻd/) says routed)."""
     return P._MARKUP.sub(r"\1", spoken)
 
 
@@ -204,7 +204,7 @@ def kokoro_sweep(a, voice: N.Voice, log):
 def kokoro_tries(a, voice: N.Voice, log):
     """--try with Kokoro: each text spoken exactly as written (no lexicon), heard, and compared with --ref. A try may
     end with spoken forms to give it, as lexicon.toml's [say.kokoro] would: "TEXT|WORD=FORM|WORD=FORM" (the inline
-    phonemes, [Collab's](/kˈOlæbz/), go there: in the text itself they are read as a script's brackets)."""
+    phonemes, [routed](/ɹˈWtᵻd/), go there: in the text itself they are read as a script's brackets)."""
     rows = []
     P.SCENES.joinpath("try").mkdir(parents=True, exist_ok=True)
     for i, t in enumerate(a.tries, 1):

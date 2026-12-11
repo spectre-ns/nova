@@ -276,4 +276,4 @@ field half). It is reached as `next(m.module for m in hub.pack.modules if m.id =
 | edge `obsolete` | `supersede` |
 
 The module's upgrade (`dms-documents-are-pages`) renames each stored document's status and owner and takes it up in its
-workflow where it is. Other modules that name a document's states (qms's CAPA, plm's change order) use the new ones.
+workflow where it is. A workflow that names a document's states uses the new ones.

@@ -7,7 +7,7 @@ One file per video: `<slug>.md`. Plain Markdown, in exactly this shape, so the r
 
 - slug: <slug>
 - length: <target seconds> s (narration at about 150 words a minute)
-- pack: <pack or overlay installed for it, e.g. medical-device, ironbound, harbourview>
+- pack: <pack or overlay installed for it, e.g. medical-device, ironbound>
 - audience: <one line: who this video is for>
 - promise: <one sentence: what the viewer knows or believes after it>
 - story: <STORY.md's brief for this video, and the workflows it walks from first state to last>
@@ -72,5 +72,5 @@ The user asked for narration that is as lifelike as possible. The voice model do
   - SOP [S-O-P]
   - UDI [U-D-I]
   - eMDR [e-M-D-R]
-  - REQ-3 [requirement three]
+  - DOC-5 [document five]
 - Each scene's narration fits its shots: about 2.5 words a second, never more.

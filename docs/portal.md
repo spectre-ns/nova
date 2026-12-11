@@ -5,7 +5,7 @@ the internet. Nova itself, where the staff work, stays inside.
 
 The portal process has no database and none of Nova's secrets. It does not hold the MongoDB URI or
 `NOVA_SECRET`. It talks to Nova over a private link, acting as the `portal.member` service (`portal` in
-the harbourview overlay), with a token whose scope is `portal`. That token opens Nova's `/api/portal/` and nothing else,
+an overlay's `pack.json`), with a token whose scope is `portal`. That token opens Nova's `/api/portal/` and nothing else,
 and no other token opens `/api/portal/`. Everything the portal does is kept on Nova's side, in `nova/portal.py`:
 the codes, the sessions, the counts, the answers to forms, the bookings and the track. The portal keeps the
 session Nova gave in the person's cookie, without reading it.
@@ -23,7 +23,7 @@ Run these two steps on one machine:
 
 ```sh
 nova serve --dev                                   # Nova, http://127.0.0.1:8200/
-nova token portal --as jo --portal > portal.token  # once: the portal member's token (jo is its sponsor)
+nova token portal --as sophie --portal > portal.token  # once: the portal member's token (sophie is its sponsor)
 nova portal serve --dev --token-file portal.token  # the portal, http://127.0.0.1:8210/
 ```
 
@@ -96,12 +96,11 @@ accepts only forms posted from that address.
 
 ## What it does, as whom
 
-The portal acts as the `portal.member`. In the clinic, that member holds `clinic-patient-portal`, which writes contact
-details, intake, messages and visits, and reads no clinical record. It makes only five kinds of change:
+The portal acts as the `portal.member`. The organization gives that member a role that writes only what the portal makes
+(contact details, intake, messages and bookings) and reads no private record. It makes only five kinds of change:
 
-- **A booking or a request** starts the kind's workflow about the person (`hub.engine.start`). In the clinic, both
-  kinds start the organization's own `clinic-appointment-request`. It makes the visit (an Encounter) and screens the reason
-  for red flags, as it does for a request from the desk.
+- **A booking or a request** starts the kind's workflow about the person (`hub.engine.start`), the
+  organization's own, as it does for a request from the desk.
 - **A cancellation** moves the visit to `cancel_to` (`cancelled`) through `hub.update_record`. Nova allows the
   move only where the visit's lifecycle has it as a move made by people (`planned → cancelled`) and the workflow is
   waiting on it (`checked-in` waits until the visit is cancelled), so that run moves on in the same transaction. The
@@ -109,14 +108,12 @@ details, intake, messages and visits, and reads no clinical record. It makes onl
 - **Someone new** gets a record with `portal.register.pending` values (`"active": false`), and the intake workflow
   starts about it.
 - **A file a person sends** becomes a record of the upload's type about them (`Portal.upload`), made through
-  `hub.create_record`, so its type's own workflow takes it in as it does any record made. In the accounting office
-  each file is a `ReceivedDocument`: `document-intake` sorts it into the slips in it (a `TaxSlip` each, which
-  `slip-intake` reads), the bank and card statements in it, each read line by line into a `Statement`, and the
-  receipts in it, each a `Receipt` that `receipt-intake` reads and places. A question about a receipt (what was it
-  for?) comes to the client as a message on the portal.
+  `hub.create_record`, so its type's own workflow takes it in as it does any record made. An organization
+  that takes in documents gives each upload a type (a `ReceivedDocument`, say) whose workflow sorts and reads it, and
+  a question about it comes to the person as a message on the portal.
 - **What anyone asks** (an ask: an enquiry, signed in or not) becomes a record of the ask's type (`Portal.ask`), made
-  through `hub.create_record`, so its type's own workflow takes it in. With the crm module, each is an `Enquiry` that
-  `crm-enquiry` gives an agent to read and a person to answer.
+  through `hub.create_record`, so its type's own workflow takes it in: an organization that takes questions gives
+  them a type (a `LessonRequest`, say) whose workflow has an agent read each and a person answer it.
 
 The code makes and cancels bookings in exactly one place each: `Portal._book` and `Portal._cancel` in
 `nova/portal.py`.
@@ -126,7 +123,7 @@ lifecycle's words. They never see why.
 
 ## Signing in (people on file only)
 
-1. The person gives their identifier (the subject type's `base.identifier`; in the clinic, the health card) and
+1. The person gives their identifier (the subject type's `base.identifier`; for example a member number) and
    whatever else the organization asks with it (`portal.identity.check`: a date of birth, given as day, month and year,
    which the browser fills from `bday-*`; nothing, where the code that follows is enough).
    - The answer is the same whether or not anyone matches, and whether or not a code went out.
@@ -159,10 +156,10 @@ delivers them, and that provider must keep the data in Canada.
 
 **Register** (`/new`) is a request to join, not a sign-up.
 
-- The record is made with `portal.register.pending` (`"active": false` in the clinic), so nobody can sign in as it
+- The record is made with `portal.register.pending` (`"active": false`), so nobody can sign in as it
   or book for it.
-- `clinic-new-patient-intake` starts about it. Someone at the front desk accepts the patient (`accept`), and only then does
-  the `activate` step set `"active": true`.
+- The organization's intake workflow (`intake_workflow`) starts about it. Someone at the front desk accepts the person
+  (`accept`), and only then does the `activate` step set `"active": true`.
 - Registration is counted per address and against the per-minute ceiling.
 - Duplicates are not detected online; the intake review catches them.
 
@@ -172,9 +169,7 @@ Every form that changes something (book, cancel, register, send) carries its own
 keeps the answer. The portal then redirects to `/done/<id>`, which:
 
 - is the same page however often the form is sent or reloaded, and only for the person who sent it;
-- while Nova is still working, shows the emergency line and refreshes itself (a meta refresh, no script);
-- for a booking or request, always shows the say-now advice first: the screen's advice, or the emergency line when
-  there is none. It shows the advice loudly when the kind's `alarm` holds;
+- while Nova is still working, says so and refreshes itself (a meta refresh, no script);
 - has a title that says what happened: **Booked**, **Request sent**, **Not booked** (with what happens next),
   **Cancelled** or **Sent** (with the names of the files kept).
 
@@ -192,7 +187,7 @@ Nova's `/api/portal/` answers 503, and the portal shows "Online booking is close
 - **The overlay has a problem** (`pack_problem`). For example, `pack.json` changed on disk and the change has
   not yet been reviewed and upgraded.
 - **A workflow the portal starts is not an active definition in Nova**, or the definition in force no longer
-  screens what the kind asks.
+  takes what the kind asks.
 
 `portal` is one of the overlay's pinned settings. A change to it on an existing Nova install waits for `nova overlay
 review` and `overlay upgrade` by two policy owners, like any other overlay setting. A Nova install that pinned its settings before
@@ -212,7 +207,7 @@ It is checked when the overlay loads, and a mistake stops the load with a clear 
 | `privacy` | required; shown on every page |
 | `public_origin` | the https address people use (behind a proxy) |
 | `per_minute` | sign-ins and registrations from everyone in a minute (default 60) |
-| `wording.*` | `booking sent no_match duplicate clash requested booked registered cancelled emergency working too_many at_limit over_limit safety busy failed closed visit_next request_next no_cancel_soon no_cancel about choose_about nothing_about uploaded upload_limit choose_files notice_first noticed front home coming_up nothing_coming choose sign_in sign_in_send asked ask_here` |
+| `wording.*` | `booking sent no_match duplicate clash requested booked registered cancelled working too_many at_limit over_limit busy failed closed visit_next request_next no_cancel_soon no_cancel about choose_about nothing_about uploaded upload_limit choose_files notice_first noticed front home coming_up nothing_coming choose sign_in sign_in_send asked ask_here` |
 | `over_limit.workflow`, `over_limit.input` | what takes a person's own words once they are at a kind's limit (below) |
 | `subject` | which of the organization's `subjects` signs in here; required when there are several |
 | `identity.type` | the type whose records sign in: the portal's subject (the default) or a type under it, such as `Individual` under `Client`. Records of every type under it sign in too, each as its own type, and a person who registers online is made as this type, so it may be abstract only when no one registers online |
@@ -230,7 +225,7 @@ Each `portal.kinds.<id>` takes these keys.
 **What the kind is and what it starts:**
 
 - `label`, `description`.
-- `mode`: `book` (booked once the screen allows) or `request` (someone at the organization arranges it).
+- `mode`: `book` (booked once the workflow's step says so) or `request` (someone at the organization arranges it).
 - `workflow`: started about the person. The portal's role must be one of its starters. Its record type is the
   subject type, or it makes its own record about the person (`new_record`).
 - `inputs`: fixed inputs.
@@ -275,34 +270,17 @@ Each `portal.kinds.<id>` takes these keys.
 - Help comes only from here; the workflow's help is written for staff.
 - `choices` gives each choice in the person's words. A required choice starts on a blank "Choose one".
 
-**Screening:**
-
-- `screen`: the workflow's step that screens the person's own words. It is required when any question is free
-  text. The step's params must read each such input, and a kind with `"mode": "book"` must name in `booked` a step
-  that runs after the screen and depends on it.
-- `advice`: a path into the run's results that holds the say-now advice.
-- `alarm`: an `expr` condition for showing the advice loudly. If it cannot be read, the advice is shown loudly.
-- `booked`: the step whose output says `when`.
+- `booked`: for a kind with `"mode": "book"`, the step whose output says `when`.
 
 **Its bookings:**
 
 - `booking_kind`: the bookings' kind, so the person's view can name them.
 - `max_upcoming`: how many open bookings or requests of this kind a person may have (default 2). Their page and
-  the form say so up front (`at_limit`), and the form then offers no times. What they write is still screened, with
-  the kind's `screen`, before the limit is applied: anything not plainly routine starts `portal.over_limit`'s
-  workflow with their words in its `input` (the clinic's `clinic-patient-question`, which screens them again and sends a red
-  flag to a nurse), and the page shows the screen's advice, loudly on a red flag. Plainly routine words, or no
-  `over_limit`, are refused (`too_many`). Every refusal page says what to do in an emergency (`safety`).
+  the form say so up front (`at_limit`), and the form then offers no times. What they write is not lost: it starts
+  `portal.over_limit`'s workflow with their words in its `input`, for a person to read, and without an `over_limit`
+  the request is refused (`too_many`).
 - `cancel_to`, `cancel_before_hours`: cancelling online moves the visit to this state, at least this many hours
   ahead. It must be a state the record type's lifecycle reaches by a move people make.
-
-The clinic has two kinds. Both go through `clinic-appointment-request`:
-
-- **A new concern** is a request. Its reason is screened, and the screen's advice is on the page.
-- **Forms or paperwork** asks for a time. It is booked in that time at once (`book-chosen`) only when the screen
-  finds the reason plainly routine. Anything flagged, unclear or not plainly paperwork goes to a nurse, the time is
-  not taken, and the person is told the request was sent. A booked forms visit can be cancelled online up to 24 hours
-  ahead.
 
 The time a person picks is checked again when they submit. If it has been taken, the form comes back with fresh
 times.
@@ -385,28 +363,28 @@ bookings**.
 
 Anyone may send the organization a question without signing in: an enquiry from someone who is not a client yet. The
 home page lists each ask under **Write to us** (`wording.ask_here`), at `/ask/<id>`. What they send becomes a record
-of the ask's type, written as the portal's member, and that type's own workflow takes it in. The crm module adds one
-(`portal.asks.enquiry` in `modules/crm/module.json`; shortened here):
+of the ask's type, written as the portal's member, and that type's own workflow takes it in. A sailing school's own
+(`portal.asks.lessons` in `tests/packs/sailing-school/pack.json`; shortened here):
 
 ```json
 {
   "portal": {
     "asks": {
-      "enquiry": {
-        "label": "Ask about our services",
-        "type": "Enquiry",
+      "lessons": {
+        "label": "Ask about lessons",
+        "type": "LessonRequest",
         "fields": [
           { "field": "name", "label": "Your name", "required": true },
           { "field": "email", "label": "Your email", "required": true, "help": "where we reply" },
-          { "field": "message", "label": "What you would like to ask", "required": true },
+          { "field": "message", "label": "What you would like to learn", "required": true },
           { "field": "consent", "label": "What we may email you", "required": true, "choices": { "implied": "Only a reply to this", "express": "A reply, and the organization's news" } }
         ],
         "today": ["received", "consent_date"],
-        "done": "Thank you. We have your message, and someone at the organization will reply.",
+        "done": "Thank you. We have your message, and a coach will reply.",
         "values": {
-          "title": "Enquiry from {{ask.name}}",
-          "source": "The portal's enquiry form",
-          "consent_source": "They asked through the portal's enquiry form on {{today}}"
+          "title": "Lessons for {{ask.name}}",
+          "source": "The portal's lesson form",
+          "consent_source": "They asked through the portal's lesson form on {{today}}"
         }
       }
     }
@@ -425,13 +403,13 @@ of the ask's type, written as the portal's member, and that type's own workflow 
 
 Nova checks an ask when it starts the portal. Every field must exist, and a field the type requires must be
 asked or given. An ask in the organization's own `portal` must name a type its member may write. An ask a module adds
-is offered only once the organization gives the portal's member a role that writes its type: for the enquiry form, the
-crm module's `enquiry-intake`. Until then it is not listed and `/ask/<id>` is not found.
+is offered only once the organization gives the portal's member a role that writes its type (the sailing school gives
+its portal `sail-intake`). Until then it is not listed and `/ask/<id>` is not found.
 
 **Its sponsor reaches as far.** The portal member's sponsor issues its token, so they must reach what it writes.
-The office administrator who sponsors it in the accounting office does not reach enquiries. A member admin names a
-relationship manager as its sponsor first, and that person issues the portal's token
-(`nova token client-portal --as <them> --portal`). The crm module's demo names one.
+An administrator who sponsors it may not reach what it files. A member admin names someone
+who may as its sponsor first, and that person issues the portal's token
+(`nova token client-portal --as <them> --portal`).
 
 **What is kept.** Each field is trimmed: a line to 200 characters, a text to 4,000, control characters removed. An
 empty required field, or a choice that is not offered, is refused with the problem on the page, and what they wrote
@@ -441,5 +419,5 @@ towards everyone's `per_minute` ceiling. The form carries a submit token, so a s
 
 ## Gaps
 
-- `booking.book` books the calendar's slot length, not the kind's `minutes`. They are equal in the clinic module.
-- Until a code is used or expires, staff who may read correspondence can read it in the outbox.
+- `booking.book` books the calendar's slot length, not the kind's `minutes`. They are equal where the organization sets them so.
+- Until a code is used or expires, staff who may read its data class (`organization.message_class`, `messages` by default) can read it in the outbox.

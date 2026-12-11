@@ -10,7 +10,7 @@ from tests.conftest import M
 
 JOB = '''id = "Job"
 key = "JOB"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
@@ -44,8 +44,8 @@ to = "todo"
 
 @pytest.fixture
 def jobs(hub):
-    hub.approve(M(hub, "dr-amara"), "type", "Job", hub.propose("type", M(hub, "rana"), JOB)["version"])
-    amara = M(hub, "dr-amara")
+    hub.approve(M(hub, "amara"), "type", "Job", hub.propose("type", M(hub, "rana"), JOB)["version"])
+    amara = M(hub, "amara")
     made = {}
     for title, owner, status in (("one", "bo", "todo"), ("two", "ada", "doing"), ("three", "bo", "doing"),
                                  ("four", None, "todo"), ("five", "ada", "todo")):
@@ -83,7 +83,7 @@ def _lanes(page):
 
 def test_a_board_with_lanes_has_a_row_of_columns_for_each_value_and_none_last(jobs):
     hub, made = jobs
-    w, page = _page(hub, M(hub, "dr-amara"), lanes="owner")
+    w, page = _page(hub, M(hub, "amara"), lanes="owner")
     assert list(w["lanes_of"]) == ["ada", "bo", "none"] and w["lane_counts"] == {"ada": 2, "bo": 2, "none": 1}
     lanes = _lanes(page)
     assert list(lanes) == ["Ada Lovelace", "Bo Peep", "None"]
@@ -98,7 +98,7 @@ def test_a_board_with_lanes_has_a_row_of_columns_for_each_value_and_none_last(jo
 
 def test_a_card_in_a_lane_moves_as_it_does_on_a_board_without_lanes(jobs):
     hub, made = jobs
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     _, page = _page(hub, amara, lanes="owner")
     card = page.split(f'data-card="{made["two"]}"')[1].split("</form>")[0]
     assert f'action="/records/{made["two"]}/move"' in card and '<option value="done">' in card
@@ -112,7 +112,7 @@ def test_a_card_in_a_lane_moves_as_it_does_on_a_board_without_lanes(jobs):
 
 def test_lanes_leave_the_board_without_them_as_it_was(jobs):
     hub, _ = jobs
-    w, page = _page(hub, M(hub, "dr-amara"))
+    w, page = _page(hub, M(hub, "amara"))
     assert "lanes_of" not in w and "class='lane'" not in page and page.count("<div class='board'>") == 1
     assert page.count("data-card=") == 5
 
@@ -152,7 +152,7 @@ COLUMNS = [{"label": "To do", "states": ["todo"], "wip": 2}, {"label": "Under wa
 
 def test_a_boards_own_columns_are_in_every_lane(jobs):
     hub, made = jobs
-    w, page = _page(hub, M(hub, "dr-amara"), lanes="owner", column=COLUMNS)
+    w, page = _page(hub, M(hub, "amara"), lanes="owner", column=COLUMNS)
     lanes = {}
     for lane in page.split("<section class='lane'")[1:]:
         name = re.search(r"<h3 class='lane-name'>([^<]*) <span", lane).group(1)
@@ -167,7 +167,7 @@ def test_a_boards_own_columns_are_in_every_lane(jobs):
 
 def test_a_columns_limit_counts_it_over_all_the_lanes_and_is_said_once(jobs):
     hub, made = jobs
-    w, page = _page(hub, M(hub, "dr-amara"), lanes="owner", column=COLUMNS)
+    w, page = _page(hub, M(hub, "amara"), lanes="owner", column=COLUMNS)
     assert page.count('data-wip="2"') == 1 and page.count("3 of 2") == 1  # one, one, one in the three rows
     assert page.count("Over the limit") == 1 and page.count('class="over-note"') == 1
     head = page.split("class='board lane-head'")[1].split("<section class='lane'")[0]
@@ -176,9 +176,9 @@ def test_a_columns_limit_counts_it_over_all_the_lanes_and_is_said_once(jobs):
     for lane in page.split("<section class='lane'")[1:]:  # a lane says only how many it holds
         assert "data-wip" not in lane and " of 2" not in lane and 'class="over-note"' not in lane
     # within the limit: no mark anywhere
-    _, page = _page(hub, M(hub, "dr-amara"), lanes="owner", column=[{**COLUMNS[0], "wip": 3}, COLUMNS[1]])
+    _, page = _page(hub, M(hub, "amara"), lanes="owner", column=[{**COLUMNS[0], "wip": 3}, COLUMNS[1]])
     assert "3 of 3" in page and 'class="over-note" hidden' in page and "Over the limit</span>" in page
     assert 'class="col over"' not in page
     # no limit named: no head, the board as before
-    _, page = _page(hub, M(hub, "dr-amara"), lanes="owner", column=[{**COLUMNS[0], "wip": None}, COLUMNS[1]])
+    _, page = _page(hub, M(hub, "amara"), lanes="owner", column=[{**COLUMNS[0], "wip": None}, COLUMNS[1]])
     assert "lane-head" not in page and "data-wip" not in page

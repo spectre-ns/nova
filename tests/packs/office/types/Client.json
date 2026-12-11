@@ -1,0 +1,38 @@
+{
+  "remark": "A client of the office. It extends the core's Subject, so the core's pages, pickers and any module see it.",
+  "id": "Client",
+  "label": "Client",
+  "plural": "Clients",
+  "data_class": "profile",
+  "extends": "Subject",
+  "strict": true,
+  "title": "{name}[ · {email}]",
+  "base": {
+    "identifier": "account_tail",
+    "contact": "email",
+    "responsible": false
+  },
+  "field": [
+    {
+      "remark": "name: the same name as the Subject's: it holds it",
+      "name": "name",
+      "path": "name.0.text",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "match": true
+    },
+    {
+      "name": "email",
+      "label": "Email",
+      "type": "string",
+      "fact": true
+    },
+    {
+      "name": "account_tail",
+      "label": "Last three digits of the account number",
+      "type": "string",
+      "fact": true
+    }
+  ]
+}

@@ -55,7 +55,7 @@ def test_a_document_is_kept_in_a_space_or_a_folder_never_loose_and_never_under_a
     wspace = hub.records.search("Notebook", limit=1)[0]
     with pytest.raises(Invalid):   # not owned by a notebook
         hub.create_record(rana, "Document", {"title": "In notes", "owned_by": {"reference": f"Notebook/{wspace['id']}"}})
-    page = _named(hub, "Note", "Clinic handbook")
+    page = _named(hub, "Note", "Workshop handbook")
     space = _space(hub)
     sref = f"DocumentSpace/{space['id']}"
     with pytest.raises(Invalid):   # not under a note
@@ -84,14 +84,14 @@ def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(dms):
     sref = f"DocumentSpace/{_space(hub)['id']}"
     a = _folder(hub, rana, "Quality", sref)
     b = _folder(hub, rana, "Procedures", f"DocumentFolder/{a['id']}", f"DocumentFolder/{a['id']}")
-    c = _folder(hub, rana, "Clinical", f"DocumentFolder/{b['id']}", f"DocumentFolder/{b['id']}")
+    c = _folder(hub, rana, "Service", f"DocumentFolder/{b['id']}", f"DocumentFolder/{b['id']}")
     assert hub.owner_chain(hub.records.read("DocumentFolder", c["id"])) == [f"DocumentFolder/{b['id']}",
                                                                             f"DocumentFolder/{a['id']}", sref]
     doc = make_doc(hub, rana, {"title": "Hand hygiene", "parent": f"DocumentFolder/{c['id']}"})
     assert hub.owner_chain(hub.records.read("Document", doc["id"]))[-1] == sref
     with pytest.raises(Invalid):   # a folder never sits under a document or a note, or loose
         hub.create_record(rana, "DocumentFolder", {"title": "Loose"})
-    page = _named(hub, "Note", "Clinic handbook")
+    page = _named(hub, "Note", "Workshop handbook")
     with pytest.raises(Invalid):
         hub.create_record(rana, "DocumentFolder", {"title": "Under a page", "owned_by": {"reference": sref},
                                                    "parent": f"Note/{page['id']}"})
@@ -102,8 +102,8 @@ def test_folders_nest_and_a_folder_is_kept_in_a_space_or_a_folder_only(dms):
 
 def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_either(dms):
     hub = dms
-    hub.authz.delete([("role:document-author", "assignee", member_ref(who)) for who in ("sam", "dr-liam")])  # the notes' writers
-    rana, sam, liam = M(hub, "rana"), M(hub, "sam"), M(hub, "dr-liam")
+    hub.authz.delete([("role:document-author", "assignee", member_ref(who)) for who in ("sam", "liam")])  # the notes' writers
+    rana, sam, liam = M(hub, "rana"), M(hub, "sam"), M(hub, "liam")
     assert "document-controller" in rana["roles"] and "document-author" not in sam["roles"]
     hub.set_roles(rana, "sam", sam["roles"] + ["document-author"])    # an author who is no controller
     sam = M(hub, "sam")
@@ -151,7 +151,7 @@ def _run_upgrade(hub):
 def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_notes_they_sat_under(dms):
     hub = dms
     rana = M(hub, "rana")
-    handbook, rooms = _named(hub, "Note", "Clinic handbook"), _named(hub, "Note", "How we work")
+    handbook, rooms = _named(hub, "Note", "Workshop handbook"), _named(hub, "Note", "How we work")
     kept = make_doc(hub, rana, {"title": "Already kept"})    # already in a space: left alone
     one = _old(hub, "Under the handbook", f"Note/{handbook['id']}")
     two = _old(hub, "Also under the handbook", f"Note/{handbook['id']}")
@@ -163,9 +163,9 @@ def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_no
     assert len(spaces) == 1 and len(moved) == 4
     sref = f"DocumentSpace/{spaces[0]['id']}"
     folders = {f["title"]: f for f in hub.records.search("DocumentFolder", limit=None) if _ref(f.get("owned_by")) == sref}
-    assert set(folders) == {"Clinic handbook", "How we work"}    # one folder for each page, at the top of the space
+    assert set(folders) == {"Workshop handbook", "How we work"}    # one folder for each page, at the top of the space
     fref = lambda t: f"DocumentFolder/{folders[t]['id']}"
-    for ref, where in ((one, fref("Clinic handbook")), (two, fref("Clinic handbook")), (three, fref("How we work"))):
+    for ref, where in ((one, fref("Workshop handbook")), (two, fref("Workshop handbook")), (three, fref("How we work"))):
         rec = hub.records.read(*ref.split("/", 1))
         assert _ref(rec["owned_by"]) == where and _ref(rec["parent"]) == where
         assert hub.owner_chain(rec) == [where, sref]
@@ -178,7 +178,7 @@ def test_the_upgrade_moves_documents_into_a_space_and_folders_named_after_the_no
     again, moved_again = _run_upgrade(hub)    # idempotent: nothing is moved or made twice
     assert again == [] and moved_again == []
     assert len([s for s in hub.records.search("DocumentSpace", limit=None) if s["name"] == "Controlled documents"]) == 1
-    assert len([f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Clinic handbook"]) == 1
+    assert len([f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Workshop handbook"]) == 1
 
 
 def test_the_upgrade_makes_no_space_when_every_document_is_kept_already(dms):
@@ -232,7 +232,7 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
     doc = make_doc(hub, rana, {"title": "Hand hygiene policy", "parent": fref})
     top = make_doc(hub, rana, {"title": "Quality policy", "owned_by": {"reference": sref}})
     other = _space(hub, "Forms")
-    note = _named(hub, "Note", "Clinic handbook")
+    note = _named(hub, "Note", "Workshop handbook")
     book = hub.records.search("Notebook", limit=1)[0]
 
     def column(path):

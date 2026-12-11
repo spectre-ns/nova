@@ -19,7 +19,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CRATE = '''id = "Crate"
 title = "{title}"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "title"
 required = true
@@ -39,7 +39,7 @@ label = "Ship"
 
 PARCEL = '''id = "Parcel"
 title = "{name}"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "name"
 required = true
@@ -57,7 +57,7 @@ type = "number"
 '''
 
 SLIP = '''id = "Slip"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "name"
 [[field]]
@@ -70,11 +70,11 @@ target = ["Crate"]
 def _types(hub, *srcs):
     for src in srcs or (CRATE, PARCEL, SLIP):
         tid = re.search(r'id = "(\w+)"', src).group(1)
-        hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+        hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def _parcels(hub, *names):
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     return [f"Parcel/{hub.create_record(amara, 'Parcel', {'name': n})['id']}" for n in names]
 
 
@@ -161,7 +161,7 @@ def test_a_rank_field_is_a_string_of_one_value_that_is_not_required_and_a_type_h
 
 def test_a_rank_the_hub_would_not_write_is_refused_in_words_and_a_new_record_comes_last(hub):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     with pytest.raises(Invalid) as exc:
         hub.create_record(amara, "Parcel", {"name": "x", "place": "a-b"})
     assert any("is a place in a manual order, which dragging writes" in p for p in exc.value.problems)
@@ -174,7 +174,7 @@ def test_a_rank_the_hub_would_not_write_is_refused_in_words_and_a_new_record_com
 # ------------------------------------------------------------------------------------------------ placing
 def test_placing_a_record_changes_only_that_record_and_writes_one_version(hub):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     a, b, c, d = _parcels(hub, "a", "b", "c", "d")
     before = {r: (hub.records.read(*r.split("/")), _versions(hub, r)) for r in (a, b, c, d)}
     seq = hub.db.events.max("seq") or 0
@@ -201,7 +201,7 @@ def test_placing_a_record_changes_only_that_record_and_writes_one_version(hub):
 
 def test_dropping_a_row_in_another_section_sets_the_field_in_the_same_write(hub):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     c1 = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     c2 = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'south'})['id']}"
     a, b, c = _parcels(hub, "a", "b", "c")
@@ -226,7 +226,7 @@ def test_dropping_a_row_in_another_section_sets_the_field_in_the_same_write(hub)
 
 def test_a_row_that_has_no_place_yet_and_stale_neighbours_are_refused_in_words(hub):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     a, b, c = _parcels(hub, "a", "b", "c")
     hub.update_record(amara, a, {"place": None})  # a was never placed (a record from before the order): last
     assert _order(hub) == ["b", "c", "a"]
@@ -257,7 +257,7 @@ def test_placing_is_refused_without_the_right_to_edit_a_field_that_is_not_a_refe
         hub.place_record(reader, b, before=a)
     assert str(exc.value) == f"{reader['name']} may not edit parcel records, and putting one in a place is editing it"
     assert _versions(hub, b) == seen and _order(hub) == ["a", "b"]
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     with pytest.raises(Invalid, match="Weight is not a reference to one record, so a list cannot be split into "
                                       "sections by it and a row is not dropped into one"):
         hub.place_record(amara, b, before=a, sections="weight", section="")
@@ -275,7 +275,7 @@ def test_placing_is_refused_without_the_right_to_edit_a_field_that_is_not_a_refe
 # ------------------------------------------------------------------------------------------------ History
 def test_the_history_folds_drags_and_words_them_as_placed(hub):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     c1 = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     a, b, c = _parcels(hub, "a", "b", "c")
     hub.place_record(amara, a, after=c)
@@ -316,7 +316,7 @@ def test_a_views_order_and_sections_are_checked_against_the_type(hub):
                for p in _problems(hub, kind="list", order="rank", sections="weight"))
 
 
-def _show(hub, who="dr-amara", **kw):
+def _show(hub, who="amara", **kw):
     one, wrong = _widget(**kw)
     assert not wrong, wrong
     view = viewmod.View(id="t", title="T", widgets=[one])
@@ -326,7 +326,7 @@ def _show(hub, who="dr-amara", **kw):
 
 def test_a_list_in_manual_order_is_split_into_sections_with_those_not_in_a_final_state(hub):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     north = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     south = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'south'})['id']}"
     gone = hub.create_record(amara, "Crate", {"title": "gone"})
@@ -362,16 +362,16 @@ sections = "crate"
 unsectioned = "Loose parcels"
 limit = 50
 {extra}'''
-    hub.approve(M(hub, "dr-amara"), "view", "parcels", hub.propose("view", M(hub, "rana"), body)["version"])
+    hub.approve(M(hub, "amara"), "view", "parcels", hub.propose("view", M(hub, "rana"), body)["version"])
 
 
 def test_the_list_page_offers_each_row_to_those_who_may_edit_it_and_the_place_endpoint_writes_it(hub, server):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     north = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     a, b, c = _parcels(hub, "a", "b", "c")
     _view(hub)
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     code, page = call(server, "GET", "/views/parcels", tok)
     assert code == 200
     cfg = re.search(r"data-ranked='([^']*)'", page)
@@ -409,7 +409,7 @@ def test_a_refused_drop_says_why_in_the_dialog_and_changes_nothing(hub, server):
                       form={"before": a, "_back": "/views/parcels"})
     assert code == 403 and "data-modal-body" in page and 'role="alert"' in page
     assert f"{reader['name']} may not edit parcel records, and putting one in a place is editing it" in html.unescape(page)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     code, page = call(server, "POST", f"/records/{b}/place", amara,
                       form={"before": a, "sections": "weight", "section": "", "_back": "/views/parcels"})
     assert code == 422 and "It was not placed: Weight is not a reference to one record" in html.unescape(page)
@@ -423,7 +423,7 @@ def test_a_refused_drop_says_why_in_the_dialog_and_changes_nothing(hub, server):
 
 def test_a_board_in_manual_order_keeps_its_cards_in_order_and_may_place_them_in_their_column(hub, server):
     _types(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     north = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'north'})['id']}"
     a, b, c = _parcels(hub, "a", "b", "c")
     for r in (a, b, c):
@@ -439,7 +439,7 @@ columns = ["name"]
 order = "rank"
 '''
     hub.approve(amara, "view", "crates", hub.propose("view", M(hub, "rana"), body)["version"])
-    page = call(server, "GET", "/views/crates", token(hub, "dr-amara"))[1]
+    page = call(server, "GET", "/views/crates", token(hub, "amara"))[1]
     assert "data-ranked='" in page and 'data-slot' in page
     assert page.index(f'data-place="{c}"') < page.index(f'data-place="{a}"') < page.index(f'data-place="{b}"')
     reader = _reader(hub)
@@ -449,7 +449,7 @@ order = "rank"
 # ------------------------------------------------------------------------------------------------ limited sections
 DEPOT = '''id = "Depot"
 title = "{name}"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "name"
 required = true
@@ -457,7 +457,7 @@ required = true
 
 BIN = '''id = "Bin"
 title = "{name}"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "name"
 required = true
@@ -482,7 +482,7 @@ label = "Seal"
 
 CARTON = '''id = "Carton"
 title = "{name}"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 [[field]]
 name = "name"
 required = true
@@ -520,8 +520,8 @@ limit = 50
 def _depots(hub):
     """Two depots; each has an open bin (north, south) and a sealed one (old-north); a carton of the first."""
     _types(hub, DEPOT, BIN, CARTON)
-    hub.approve(M(hub, "dr-amara"), "view", "depot-cartons", hub.propose("view", M(hub, "rana"), BINS_VIEW)["version"])
-    amara = M(hub, "dr-amara")
+    hub.approve(M(hub, "amara"), "view", "depot-cartons", hub.propose("view", M(hub, "rana"), BINS_VIEW)["version"])
+    amara = M(hub, "amara")
     one, two = (f"Depot/{hub.create_record(amara, 'Depot', {'name': n})['id']}" for n in ("one", "two"))
     bins = {}
     for name, depot in (("north", one), ("south", two), ("old-north", one)):
@@ -630,7 +630,7 @@ def test_a_record_others_name_by_a_shared_scope_does_not_change_it_while_they_ke
 
 def test_a_field_that_must_share_a_scope_names_one_the_type_and_its_targets_have(hub):
     _types(hub, DEPOT, BIN)
-    amara, rana = M(hub, "dr-amara"), M(hub, "rana")
+    amara, rana = M(hub, "amara"), M(hub, "rana")
 
     def refused(src):
         try:
@@ -648,7 +648,7 @@ def test_a_field_that_must_share_a_scope_names_one_the_type_and_its_targets_have
 
 def test_the_page_sends_the_list_a_row_was_dragged_on_and_refuses_a_drop_into_a_section_it_does_not_offer(hub, server):
     amara, one, two, bins, carton = _depots(hub)
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     code, page = call(server, "GET", f"/views/depot-cartons?of={one}", tok)
     assert code == 200
     cfg = html.unescape(re.search(r"data-ranked='([^']*)'", page).group(1))

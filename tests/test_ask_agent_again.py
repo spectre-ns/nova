@@ -8,14 +8,14 @@ from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid
 from nova.models import ModelGateway, build_prompt
 
-STEP = "propose"  # the clinic's slot proposal: a task an agent may do (skill clinic-slot-proposal)
+STEP = "propose"  # the workshop's slot proposal: a task an agent may do (skill workshop-slot-proposal)
 
 
-def _escalated(hub, reason="patient asked for a doctor not here", seen=None):
+def _escalated(hub, reason="customer asked for a doctor not here", seen=None):
     """A run whose agent passed its step up to people: (run, item id, jo, the agent)."""
     jo = M(hub, "jo")
-    pat = hub.records.search("Patient")[0]
-    run = hub.engine.start(jo, "clinic-appointment-request", record=f"Patient/{pat['id']}",
+    pat = hub.records.search("Customer")[0]
+    run = hub.engine.start(jo, "workshop-appointment-request", record=f"Customer/{pat['id']}",
                            inputs={"reason": "annual check-up", "urgency": "routine"})
     answers = {"escalate": True}
 
@@ -24,7 +24,7 @@ def _escalated(hub, reason="patient asked for a doctor not here", seen=None):
             seen.append(ctx)
         return ({"answer": {}, "escalate": True, "reason": reason} if answers["escalate"] else
                 {"answer": {}, "escalate": True, "reason": "still unsure"})
-    gw = ModelGateway(hub, standins={"clinic-slot-proposal": standin})
+    gw = ModelGateway(hub, standins={"workshop-slot-proposal": standin})
     AgentRunner(LocalClient(hub, "scheduling-agent"), gw, quiet).work_once()
     iid = item_for(hub, run, STEP)
     assert hub.engine.item(iid)["persons_only"]
@@ -69,8 +69,8 @@ def test_a_person_holding_the_work_may_ask_again_after_taking_it(hub):
 
 def test_ask_again_is_refused_in_words(hub, monkeypatch):
     jo, eng = M(hub, "jo"), hub.engine
-    pat = hub.records.search("Patient")[1]  # another patient than the one the escalated run below is about
-    fresh = eng.start(jo, "clinic-appointment-request", record=f"Patient/{pat['id']}",
+    pat = hub.records.search("Customer")[1]  # another customer than the one the escalated run below is about
+    fresh = eng.start(jo, "workshop-appointment-request", record=f"Customer/{pat['id']}",
                       inputs={"reason": "annual check-up", "urgency": "routine"})
     fresh_id = item_for(hub, fresh, STEP)
     with pytest.raises(Invalid, match="no agent passed this work up"):  # nothing was passed up
@@ -107,7 +107,7 @@ def test_the_button_is_for_whoever_holds_the_passed_up_work_and_the_dialog_sends
     assert "Ask the agent again…" in shown and f'href="/items/{iid}/ask-again' in shown
     # not for a person the work does not reach, nor on work nobody passed up
     other = next(m for m in hub.members("person") if not eng.eligibility(m, eng.item(iid))[0] and m["id"] != "jo"
-                 and hub.may_read(m, "Patient"))
+                 and hub.may_read(m, "Customer"))
     assert "Ask the agent again" not in call(server, "GET", chart, token(hub, other["id"]))[1]
     # the dialog says what the agent said, and needs words
     status, dialog = call(server, "GET", f"/items/{iid}/ask-again?_back={chart}", token(hub, "jo"))
@@ -128,25 +128,25 @@ def test_the_button_is_for_whoever_holds_the_passed_up_work_and_the_dialog_sends
 def test_the_record_and_item_pages_say_an_agent_passed_the_work_up_and_why(hub, server):
     import html
     from test_web import addr, call, token
-    run, iid, jo, _ = _escalated(hub, reason="patient asked for <b>a doctor</b> not here")
+    run, iid, jo, _ = _escalated(hub, reason="customer asked for <b>a doctor</b> not here")
     eng = hub.engine
     chart = addr(hub, run["record"])
     agent = M(hub, "scheduling-agent")
     for path in (chart, f"/items/{iid}"):
         page = call(server, "GET", path, token(hub, "jo"))[1]
         assert "passed this to people" in page and e_name(agent) in page, path
-        assert "patient asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page and "<b>a doctor</b>" not in page
+        assert "customer asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page and "<b>a doctor</b>" not in page
         assert "Ask the agent again" in html.unescape(page)  # (the button, and the card's words)
     # someone who may see the record but whom the work does not reach is told too, with no way to act on it
     other = next(m for m in hub.members("person") if not eng.eligibility(m, eng.item(iid))[0] and m["id"] != "jo"
-                 and hub.may_read(m, "Patient"))
+                 and hub.may_read(m, "Customer"))
     seen = call(server, "GET", chart, token(hub, other["id"]))[1]
     assert "passed this to people" in seen and "ask-again" not in seen
     # once sent back, the card goes
     eng.ask_agent_again(jo, iid, "Try again")
     assert 'class="card hand-note passed-up"' not in call(server, "GET", chart, token(hub, "jo"))[1]
     # a person who may not see the work does not get the agent's words
-    hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Patient")), None)
+    hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Customer")), None)
     if hidden is not None:
         eng.release(agent, eng.claim(agent, iid)["id"], "second reason", escalate=True)
         assert "second reason" not in call(server, "GET", chart, token(hub, hidden["id"]))[1]
@@ -163,13 +163,13 @@ def test_the_history_tells_the_hand_up_and_the_ask_again_and_keeps_both_attempts
     import html
     from test_web import addr, call, token
     eng, jo, agent = hub.engine, M(hub, "jo"), M(hub, "scheduling-agent")
-    pat = hub.records.search("Patient")[0]
-    run = eng.start(jo, "clinic-appointment-request", record=f"Patient/{pat['id']}",
+    pat = hub.records.search("Customer")[0]
+    run = eng.start(jo, "workshop-appointment-request", record=f"Customer/{pat['id']}",
                     inputs={"reason": "annual check-up", "urgency": "routine"})
     iid = item_for(hub, run, STEP)
     eng.claim(agent, iid)
     eng.think(agent, iid, 1, "First take: no doctor here", end="escalated")
-    eng.release(agent, iid, "patient asked for <b>a doctor</b> not here", escalate=True)
+    eng.release(agent, iid, "customer asked for <b>a doctor</b> not here", escalate=True)
     eng.ask_agent_again(jo, iid, "The doctor is now on the team & ready")
     eng.claim(agent, iid)
     eng.think(agent, iid, 1, "Second take, still going")
@@ -183,13 +183,13 @@ def test_the_history_tells_the_hand_up_and_the_ask_again_and_keeps_both_attempts
     chart = addr(hub, run["record"])
     page = call(server, "GET", f"{chart}?tab=history", token(hub, "jo"))[1]
     text = html.unescape(page)
-    assert "Scheduling agent passed this to people" in text and "patient asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page
+    assert "Scheduling agent passed this to people" in text and "customer asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page
     assert "<b>a doctor</b>" not in page
     assert f"{jo['name']} asked the agent again" in text and "The doctor is now on the team &amp; ready" in page
     assert text.index("passed this to people") < text.index("asked the agent again")
     assert "Attempt 1:" in text and "Attempt 2:" in text and "First take" in text and "Second take: the doctor is here" in text
     # someone who may not see the work is told neither the notes nor the thinking
-    hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Patient")), None)
+    hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Customer")), None)
     if hidden is not None:
         other = call(server, "GET", f"{chart}?tab=history", token(hub, hidden["id"]))
         assert "ready" not in other[1] and "a doctor" not in other[1]

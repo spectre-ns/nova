@@ -75,7 +75,7 @@ class CalendarPages:
         ref = f'{b["type"]}/{b["record"]["id"]}'
         kept = self.reach_of(me).keeps_from(ref)  # out of reach (a scope they are not in): the time is held, no more
         sees = (self._may_read(me, b["type"]) and (not subj or self._may_read(me, subj.split("/", 1)[0]))
-                and not b.get("withheld") and not kept)  # a visit a patient's directive withholds is Busy to those it excludes
+                and not b.get("withheld") and not kept)  # a visit a person's directive withholds is Busy to those it excludes
         span = self.hub.booking_span(b, self._slot())
         # out of reach, the block is the time and the column of the member whose time it holds (so it is never free
         # time), and nothing else: no address of the record, no priority mark, no one named beside it
@@ -436,7 +436,7 @@ class CalendarPages:
                                     q.get(f"req_{i['name']}") or None))
         if request:
             rows.append(f'<p class="muted help">Booked through {e(request[0].title.lower())}: only a reason that is '
-                        f'plainly paperwork or a check-up is booked at once. Any other reason goes to the clinical team '
+                        f'plainly paperwork or a check-up is booked at once. Any other reason goes to the team '
                         f'first, and is not booked until they have seen it.</p>')
         rows.append(self._overbook_rows(me, rt, q))
         if len(self.booking_kinds(me, write=True)) > 1 or q.get("type"):
@@ -507,7 +507,7 @@ class CalendarPages:
 
     def tell_the_caller(self, run_id: str, waiting: list[dict] | None = None, me: dict | None = None) -> str:
         """The member may still be talking to the caller: what a run's checks say to read out to them now (a step
-        output's ``say_now``, e.g. to call 911), in one voice, in the open; what the member needs to know apart from
+        output's ``say_now``, e.g. what to do now), in one voice, in the open; what the member needs to know apart from
         it; and, apart again, what was sent to the run's record (a message the caller will also find). Whatever way
         the request was taken (a calendar slot, a start form), the member who took it is told."""
         if waiting is None:

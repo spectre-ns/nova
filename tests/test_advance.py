@@ -14,7 +14,7 @@ from nova import web_access
 from nova.following import following_of
 
 CHORE = '''id = "Chore"
-data_class = "clinic-visits"
+data_class = "workshop-visits"
 title = "{title}"
 parent = "parent"
 {top}
@@ -62,7 +62,7 @@ CHORE_FLOW = '''id = "chore-flow"
 title = "Chore"
 record = "Chore"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [start]
 to = "waiting"
 [[state]]
@@ -72,7 +72,7 @@ label = "Waiting"
 id = "take"
 title = "Take it up"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -99,7 +99,7 @@ label = "Working"
 id = "do"
 title = "Do it"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -116,7 +116,7 @@ label = "Checking"
 id = "check"
 title = "Check it"
 kind = "gate"
-role = "clinic-physician"
+role = "workshop-technician"
 meaning = "I checked it"
 [[edge]]
 id = "pass"
@@ -136,7 +136,7 @@ CLOSER = '''id = "{wid}"
 title = "Close chores"
 record = "{rtype}"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [[input]]
 name = "target"
 type = "string"
@@ -155,7 +155,7 @@ to = "{to}"
 
 @pytest.fixture
 def chores(hub):
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\', \'checking\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, CHORE_FLOW, "chores")["version"])
@@ -165,7 +165,7 @@ def chores(hub):
 
 
 def _chore(hub, title="Sweep", **more):
-    return f"Chore/{hub.create_record(M(hub, 'dr-amara'), 'Chore', {'title': title, **more})['id']}"
+    return f"Chore/{hub.create_record(M(hub, 'amara'), 'Chore', {'title': title, **more})['id']}"
 
 
 def _status(hub, ref):
@@ -184,7 +184,7 @@ def _go(hub, ref, to, params="", wid=None, about=None):
     wid = wid or f"close-{hub._closers}"
     about = about or ref
     src = CLOSER.replace("{wid}", wid).replace("{to}", to).replace("{rtype}", about.split("/")[0]) + params
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, "closer")["version"])
     return hub.engine.run(hub.engine.start(amara, wid, record=about, inputs={"target": ref})["id"])
 
@@ -289,7 +289,7 @@ def test_answer_and_assign_are_tables(chores):
     ref = _chore(hub)
     run = _go(hub, ref, "working", 'answer = "no"\n')
     assert run["steps"]["close"]["state"] == "failed" and "answer is a table" in run["steps"]["close"]["error"]
-    run = _go(hub, ref, "working", 'assign = "dr-liam"\n')
+    run = _go(hub, ref, "working", 'assign = "liam"\n')
     assert run["steps"]["close"]["state"] == "failed" and "assign is a table" in run["steps"]["close"]["error"]
     assert _status(hub, ref) == "waiting"
 
@@ -297,11 +297,11 @@ def test_answer_and_assign_are_tables(chores):
 def test_the_work_a_move_sets_going_is_given_to_the_person_chosen(chores):
     hub = chores
     ref = _chore(hub)
-    run = _go(hub, ref, "working", '[start.do.params.assign]\n"chore-flow/do" = "dr-liam"\n')
+    run = _go(hub, ref, "working", '[start.do.params.assign]\n"chore-flow/do" = "liam"\n')
     assert _said(hub, run)["advanced"] is True
     item = hub.db.items.find_one({"run_id": _run(hub, ref)["id"], "kind": {"$ne": "notice"},
                                   "status": {"$in": ["open", "claimed"]}})
-    assert item["step_id"] == "do" and item["assignee"] == "dr-liam"
+    assert item["step_id"] == "do" and item["assignee"] == "liam"
 
 
 def test_a_pick_of_someone_who_does_not_hold_the_role_fails_the_step(chores):
@@ -311,7 +311,7 @@ def test_a_pick_of_someone_who_does_not_hold_the_role_fails_the_step(chores):
     run = _go(hub, ref, "checking", '[start.do.params.answer]\nnote = "x"\n[start.do.params.assign]\n'
                                     '"chore-flow/check" = "jo"\n')  # jo is front desk
     st = run["steps"]["close"]
-    assert st["state"] == "failed" and "clinic-physician" in st["error"]
+    assert st["state"] == "failed" and "workshop-technician" in st["error"]
     assert _status(hub, ref) == "working" and hub.engine.run(_run(hub, ref)["id"])["steps"]["do"]["state"] == "active"
 
 
@@ -325,7 +325,7 @@ def test_an_edge_whose_move_requires_a_value_fails_the_calling_step_until_it_is_
     assert _status(hub, ref) == "waiting"
     assert hub.engine.run(_run(hub, ref)["id"])["steps"]["take"]["state"] == "active"  # nothing was done
     assert hub.db.events.find_one({"action": "item.completed", "run_id": _run(hub, ref)["id"]}) is None
-    hub.update_record(M(hub, "dr-amara"), ref, {"reason": "Not needed"})
+    hub.update_record(M(hub, "amara"), ref, {"reason": "Not needed"})
     assert _said(hub, _go(hub, ref, "finished"))["advanced"] is True
     assert _status(hub, ref) == "finished"
 
@@ -340,7 +340,7 @@ def test_the_requirement_of_a_one_way_edge_is_checked_before_the_work_is_taken(c
     assert _status(hub, ref) == "working"
     walked = _run(hub, ref)
     assert walked["steps"]["do"]["state"] == "active"
-    hub.update_record(M(hub, "dr-amara"), ref, {"hours": 3})
+    hub.update_record(M(hub, "amara"), ref, {"hours": 3})
     run = _go(hub, ref, "checking", '[start.do.params.answer]\nnote = "done"\n')
     assert _said(hub, run)["advanced"] is True and _status(hub, ref) == "checking"
 
@@ -357,8 +357,8 @@ def test_a_decision_is_never_taken(chores):
     assert _status(hub, ref) == "checking"
     assert hub.engine.run(_run(hub, ref)["id"])["steps"]["check"]["state"] == "active"  # a person's to decide
     gate = item_for(hub, _run(hub, ref), "check")
-    hub.engine.claim(M(hub, "dr-amara"), gate)
-    hub.engine.decide(M(hub, "dr-amara"), gate, "pass")
+    hub.engine.claim(M(hub, "amara"), gate)
+    hub.engine.decide(M(hub, "amara"), gate, "pass")
     assert _status(hub, ref) == "finished"
 
 
@@ -394,7 +394,7 @@ def test_no_open_work_a_record_already_there_and_no_edge_are_not_errors(chores):
     run = _go(hub, done, "working")  # its work is over: nothing is open
     assert _said(hub, run) == {"advanced": False, "why": "no open work", "code": "no-work"}
     assert run["status"] == "completed"
-    run = _go(hub, "Patient/" + hub.records.search("Patient", limit=1)[0]["id"], "working")
+    run = _go(hub, "Customer/" + hub.records.search("Customer", limit=1)[0]["id"], "working")
     assert _said(hub, run) == {"advanced": False, "why": "no open work", "code": "no-work"}  # no workflow of its own
 
 
@@ -412,7 +412,7 @@ def test_a_workflow_does_not_advance_what_it_is_walking_itself(chores):
 # ------------------------------------------------------------------------------------------------ taken from a person
 def test_work_a_person_had_claimed_is_still_taken(chores):
     hub = chores
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref = _chore(hub)
     walked = _run(hub, ref)
     item = item_for(hub, walked, "take")
@@ -422,20 +422,20 @@ def test_work_a_person_had_claimed_is_still_taken(chores):
     actor = f"workflow:close-claimed@v{run['version']}"
     took = hub.db.events.find_one({"action": "item.claimed", "run_id": walked["id"], "data.step": "take",
                                    "actor": actor})
-    assert took["data"]["from"] == "dr-amara"  # the track says whose it was
+    assert took["data"]["from"] == "amara"  # the track says whose it was
     hist = next(h for h in hub.db.items.get(item)["history"] if h["step"] == "take")
     assert hist["by"] == actor
-    assert hub.engine.item(item)["claimed_by"] != "dr-amara"  # at the next work, nobody holds it
+    assert hub.engine.item(item)["claimed_by"] != "amara"  # at the next work, nobody holds it
 
 
 # --------------------------------------------------------------------------------------------- followers are told
 def test_the_people_following_the_record_are_told_as_when_a_person_finishes_the_task(chores):
     hub = chores
     ref = _chore(hub)
-    liam = M(hub, "dr-liam")
+    liam = M(hub, "liam")
     following_of(hub).follow(liam, ref)
     _go(hub, ref, "working")
-    told = hub.db.items.find_one({"kind": "notice", "assignee": "dr-liam", "output.follows": ref})
+    told = hub.db.items.find_one({"kind": "notice", "assignee": "liam", "output.follows": ref})
     assert told and told["status"] == "open"
     assert hub.db.events.find_one({"action": "follow.told", "subject": ref})
 
@@ -443,12 +443,12 @@ def test_the_people_following_the_record_are_told_as_when_a_person_finishes_the_
 # ------------------------------------------------------------------------------- a guard on the work's answer is run
 @pytest.fixture
 def guarded(chores):
-    """The chore flow with a skill on its ``do`` work (``clinic-lab-triage``, whose guard each test replaces), so the answer
+    """The chore flow with a skill on its ``do`` work (``workshop-reading-triage``, whose guard each test replaces), so the answer
     to that work has a guard to pass. Records made after this walk the new version."""
     hub = chores
-    src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\n', 'id = "do"\ntitle = "Do it"\nkind = "task"\nskill = "clinic-lab-triage"\n')
+    src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\n', 'id = "do"\ntitle = "Do it"\nkind = "task"\nskill = "workshop-reading-triage"\n')
     assert src != CHORE_FLOW
-    hub.approve_workflow(M(hub, "dr-amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "skilled")["version"])
+    hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "skilled")["version"])
     return hub
 
 
@@ -462,7 +462,7 @@ def test_a_guard_that_passes_for_an_automation_lets_the_work_be_taken(guarded, m
     def guard(values, ctxview):
         seen.append((values, ctxview))
         return []
-    monkeypatch.setitem(hub.pack.guards, "clinic-lab-triage", guard)
+    monkeypatch.setitem(hub.pack.guards, "workshop-reading-triage", guard)
     ref = _chore(hub, hours=2)
     _go(hub, ref, "working")
     run = _go(hub, ref, "checking", ANSWER)
@@ -475,7 +475,7 @@ def test_a_guard_that_passes_for_an_automation_lets_the_work_be_taken(guarded, m
 
 def test_a_guard_that_refuses_fails_the_calling_step_in_its_words_and_changes_nothing(guarded, monkeypatch):
     hub = guarded
-    monkeypatch.setitem(hub.pack.guards, "clinic-lab-triage", lambda values, ctxview: ["the note must name the room swept"])
+    monkeypatch.setitem(hub.pack.guards, "workshop-reading-triage", lambda values, ctxview: ["the note must name the room swept"])
     ref = _chore(hub, hours=2)
     _go(hub, ref, "working")
     run = _go(hub, ref, "checking", ANSWER)
@@ -488,7 +488,7 @@ def test_a_guard_that_refuses_fails_the_calling_step_in_its_words_and_changes_no
 def test_a_guard_whose_code_is_not_running_leaves_the_work_not_taken(guarded, monkeypatch):
     hub = guarded
     monkeypatch.setattr(hub.pack, "guards", {})  # not loaded: its code waits for review
-    monkeypatch.setattr(hub, "code_not_running", lambda kind, did: "its module is not running" if did == "clinic-lab-triage" else None)
+    monkeypatch.setattr(hub, "code_not_running", lambda kind, did: "its module is not running" if did == "workshop-reading-triage" else None)
     ref = _chore(hub, hours=2)
     _go(hub, ref, "working")
     run = _go(hub, ref, "checking", ANSWER)
@@ -505,8 +505,8 @@ def test_another_workflow_still_cannot_write_the_status_by_record_update(chores)
     wid = "writes-status"
     src = CLOSER.replace("{wid}", wid).replace("record.advance", "record.update").replace('record = "{rtype}"\n', "").replace(
         'to = "{to}"\n', '[start.do.params.set]\nstatus = "working"\n')  # about no record: it names ``ref``
-    hub.approve_workflow(M(hub, "dr-amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "plain")["version"])
-    run = hub.engine.run(hub.engine.start(M(hub, "dr-amara"), wid, inputs={"target": ref})["id"])
+    hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "plain")["version"])
+    run = hub.engine.run(hub.engine.start(M(hub, "amara"), wid, inputs={"target": ref})["id"])
     assert run["steps"]["close"]["state"] == "failed" and "only its own workflow" in run["steps"]["close"]["error"]
     assert _status(hub, ref) == "waiting"
 
@@ -540,29 +540,29 @@ def test_a_signed_move_has_its_code_too(chores, monkeypatch):
 def barred(chores):
     """The chore flow where ``do`` may not be done by whoever did ``take``. Chores made after this walk the new version."""
     hub = chores
-    src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\nrole = "clinic-physician"\n',
-                             'id = "do"\ntitle = "Do it"\nkind = "task"\nrole = "clinic-physician"\nnot_by = ["take"]\n')
+    src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\nrole = "workshop-technician"\n',
+                             'id = "do"\ntitle = "Do it"\nkind = "task"\nrole = "workshop-technician"\nnot_by = ["take"]\n')
     assert src != CHORE_FLOW
-    hub.approve_workflow(M(hub, "dr-amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "barred")["version"])
+    hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "barred")["version"])
     return hub
 
 
 @pytest.mark.parametrize("how", ["claimed", "assigned"])
 def test_whoever_held_the_work_an_advance_finished_is_still_barred_from_the_work_after_it(barred, how):
     hub = barred
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     ref = _chore(hub)
     walked = _run(hub, ref)
     take = item_for(hub, walked, "take")
     if how == "claimed":
         hub.engine.claim(amara, take)
     else:
-        hub.db.items.set(take, {"assignee": "dr-amara"})
+        hub.db.items.set(take, {"assignee": "amara"})
     run = _go(hub, ref, "working", wid="close-for-her")
     actor = f"workflow:close-for-her@v{run['version']}"
     assert _said(hub, run)["advanced"] is True
     entry = next(h for h in hub.db.items.get(take)["history"] if h["step"] == "take")
-    assert entry["by"] == actor and entry["holder"] == "dr-amara"  # the workflow did it; whose it was is kept beside
+    assert entry["by"] == actor and entry["holder"] == "amara"  # the workflow did it; whose it was is kept beside
     do = item_for(hub, hub.engine.run(walked["id"]), "do")
     ok, why = hub.engine.eligibility(amara, hub.engine.item(do))
     assert not ok and "Take it up" in why  # by eligibility, saying which work it was
@@ -571,13 +571,13 @@ def test_whoever_held_the_work_an_advance_finished_is_still_barred_from_the_work
     with pytest.raises(Exception, match="may not take"):  # and at completion
         hub.engine.complete(amara, do, {"note": "Swept"})
     assert hub.engine.eligibility(liam, hub.engine.item(do))[0]  # anyone else is let through
-    assert hub.engine._did(hub.engine.run(walked["id"]), "take", "dr-amara")
-    assert not hub.engine._did(hub.engine.run(walked["id"]), "take", "dr-liam")
+    assert hub.engine._did(hub.engine.run(walked["id"]), "take", "amara")
+    assert not hub.engine._did(hub.engine.run(walked["id"]), "take", "liam")
 
 
 def test_the_holder_is_not_shown_as_the_one_who_did_it(barred):
     hub = barred
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref = _chore(hub)
     walked = _run(hub, ref)
     take = item_for(hub, walked, "take")
@@ -590,13 +590,13 @@ def test_the_holder_is_not_shown_as_the_one_who_did_it(barred):
     assert done["actor"] == actor  # the track too
     works = [ln for st in hub.record_journey(amara, ref)["stages"] for ln in st["lines"]
              if ln["kind"] == "work" and ln["title"] == "Take it up"]
-    assert works and all(w["by"]["id"] != "dr-amara" for w in works)  # the journey does not name the holder as the doer
+    assert works and all(w["by"]["id"] != "amara" for w in works)  # the journey does not name the holder as the doer
 
 
 # ------------------------------------------------------------- a refused pick leaves nothing on the track
 def test_a_pick_that_is_refused_leaves_nothing_of_the_move_on_the_track(chores):
-    """The picks are checked before ``item.claimed`` is written: a caller with no savepoint of its own (the github
-    module's) would otherwise leave an orphan event on the work's track at every refusal."""
+    """The picks are checked before ``item.claimed`` is written: a caller with no savepoint of its own
+    would otherwise leave an orphan event on the work's track at every refusal."""
     from nova import engine as engmod
     hub = chores
     ref = _chore(hub, hours=1)
@@ -606,7 +606,7 @@ def test_a_pick_that_is_refused_leaves_nothing_of_the_move_on_the_track(chores):
     actor = hub.engine.automation_actor(caller)
     step = hub.workflow("the-caller")[0].step("close")
     before = hub.db.events.count({"run_id": walked["id"], "action": "item.claimed"})
-    with pytest.raises(Exception, match="clinic-physician"):  # jo is front desk: not for the work the move sets going
+    with pytest.raises(Exception, match="workshop-technician"):  # jo is front desk: not for the work the move sets going
         engmod.act_record_advance(hub.engine, caller, step, {
             "ref": ref, "to": "checking", "answer": {"note": "x"}, "assign": {"chore-flow/check": "jo"}}, actor)
     assert hub.db.events.count({"run_id": walked["id"], "action": "item.claimed"}) == before
@@ -630,7 +630,7 @@ def test_the_events_of_the_move_are_caused_by_the_calling_run(chores):
 # ------------------------------------------------------------------ which record a run may advance
 def test_a_run_advances_only_its_own_record_one_it_names_and_the_ones_above_it(chores):
     hub = chores
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     top = _chore(hub, "Top", reason="r")
     mid = _chore(hub, "Middle", parent={"reference": top})
     leaf = _chore(hub, "Leaf", parent={"reference": mid}, partner={"reference": _chore(hub, "Friend")})
@@ -676,12 +676,12 @@ def test_a_run_about_no_record_advances_none(chores):
 
 # ----------------------------------------------- a notice about a record is done once its workflow ends or completes it
 def test_a_notice_about_a_record_closes_when_it_reaches_a_state_its_workflow_marks_done(chores):
-    """The chore has no ``final`` state, as an issue has none; its workflow marks Finished as done."""
+    """The chore has no ``final`` state, as a plain task has none; its workflow marks Finished as done."""
     hub = chores
     ref = _chore(hub, reason="r")
     walked = _run(hub, ref)
     told = hub.engine.alert(walked, hub.workflow("chore-flow")[0].step("take"), "Something to see to about this chore",
-                            assignee="dr-amara", about=ref)
+                            assignee="amara", about=ref)
     assert told and hub.db.items.get(told[0])["status"] == "open"
     other = _chore(hub, reason="r")
     _go(hub, other, "finished")
@@ -752,7 +752,7 @@ def test_a_change_made_while_a_record_is_advanced_is_the_asking_workflow_s_only_
         'title = "Touch the other"\naction = "record.update"\n[edge.do.params]\n'
         f'ref = "{other}"\nset = {{ trail = "touched" }}\n')
     assert flow != CHORE_FLOW
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, flow, "touches another")["version"])
     ref = _chore(hub, "Sweep", reason="r")
     listener = ('id = "listens"\ntitle = "Listens"\n[trigger]\nevent = "record.updated:Chore"\n[start]\nlabel = "Heard"\n'

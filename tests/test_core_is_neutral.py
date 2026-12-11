@@ -1,9 +1,9 @@
 """The core assumes no business: its code and its pages say nothing of any one organization.
 
 Two guards, over one vocabulary. The vocabulary is not a list someone keeps: it is read from every pack and module
-the repository ships (their record types, roles, data classes, workflows, blocks, skills, views, portal kinds,
-members and subject words), plus a short list of words of the trades those packs serve
-(``tests/core_vocabulary.toml``, ``hand``). A new pack's words are banned from the core the day the pack is added.
+the repository ships (the overlays and modules: their record types, roles, data classes, workflows, blocks, skills,
+views, portal kinds, members and subject words), plus a short list of words of trades Nova no longer ships a module
+for (``tests/core_vocabulary.toml``, ``hand``). A new overlay's or module's words are banned from the core the day the pack is added.
 
 - The source guard reads the core's code (``nova/**/*.py``: every string that is not a docstring, and every
   name) and the base types' values.
@@ -82,15 +82,14 @@ def vocabulary() -> dict[str, str]:
     out: dict[str, str] = {}
     places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.json").exists()]
     places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.json").exists()]
-    # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py
-    places += [(d, "organization") for d in sorted((Path(__file__).parent / "packs").iterdir())
-               if (d / "pack.json").exists() and str(d) != NEUTRAL and d.name != "thin-root"]
+    # what Nova ships, and no more: the test-only organizations under tests/packs (the workshop, the office, a sailing
+    # school, ...) are never shipped, so their words are the tests', not a trade's for the core to avoid
     for d, kind in places:
         for part in _load(d, kind):
             for w, why in _words_of(part).items():
                 out.setdefault(w, why)
     for w in allowances()["hand"]:
-        out.setdefault(w, "a word of a trade the shipped packs serve")
+        out.setdefault(w, "a word of a trade Nova no longer ships a module for")
     return out
 
 
@@ -171,7 +170,7 @@ def _allowed_pairs(table: str) -> set[tuple[str, str]]:
 
 def test_the_core_s_code_says_nothing_of_a_pack():
     """No string and no name in the core is a pack's record type, role, data class, workflow, block, skill, view,
-    member or subject word, or a word of a clinic. What it may say (a general word a pack also uses; a standard an
+    member or subject word, or a word of a trade they serve. What it may say (a general word a pack also uses; a standard an
     integration speaks) is in tests/core_vocabulary.toml with its reason."""
     generic = set(allowances()["generic"])
     ok = _allowed_pairs("allow") | _allowed_pairs("known")
@@ -425,20 +424,19 @@ def test_every_wording_the_portal_asks_for_exists():
 
 # ------------------------------------------------------------------------ a trade's words anywhere in the core's text
 # Wider than the source guard above, which reads strings and names: this reads every line, comments and docstrings
-# too, for the whole words of the trades the shipped packs and modules serve.
-TRADE = re.compile(r"\b(invoices?|ledgers?|fiscal|debits?|credits?|tax(?:es)?|hst|gst|bookkeep\w*|accounting|"
-                   r"accountants?|"
-                   # a device maker's (the fixture tests/packs/device-maker, and the quality modules)
+# too, for the whole words of trades Nova once shipped modules for (and no longer does).
+TRADE = re.compile(r"\b("
+                   # a device maker's
                    r"medical devices?|mdrs?|udis?|dhrs?|13485|qmsr|fda|health canada|reportab\w*|adverse events?|"
                    r"spiromet\w*|"
-                   # a project tracker's (modules/project-management)
+                   # a project tracker's
                    r"sprints?|backlogs?|burndowns?|epics?|swimlanes?|story points?|"
-                   # a code host's (connectors/github)
+                   # a code host's
                    r"pull requests?|repositor\w+|merge requests?)\b", re.I)
 
 
 def test_the_core_names_no_trade_s_own_words():
-    """Whole words of one trade, any case (\"syntax\" and \"credentials\" are not \"tax\" and \"credit\"), in any line
+    """Whole words of one trade, any case (\"epicentre\" is not \"epic\"), in any line
     of the core's code or base types, comments and docstrings too."""
     found = []
     for path in sorted(CORE.rglob("*.py")) + sorted((CORE / "base").glob("*.json")):

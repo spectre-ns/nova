@@ -9,7 +9,7 @@ a transcript in a run's input, lab values in an event. So step data carries the 
 A member sees step data only if they may read every class it carries. Everything else about the run (who did what,
 when, because of what) stays visible: that is the audit, and it holds no record content. Signatures stay visible.
 
-A field may have a data class of its own (``data_class`` on the field: a visit's reason is clinical, its time is
+A field may have a data class of its own (``data_class`` on the field: a visit's reason is restricted, its time is
 not). The type's class says who sees the record exists, lists it and creates it; the field's class says who sees
 and sets that value. Every path that hands a record to a member goes through ``redact`` (the hub's reads, searches,
 history, chart; the pages, lists, calendar, exports, MCP, the API, an agent's context): a field the member may not
@@ -172,7 +172,7 @@ def _memo(hub, member, reach) -> KeptMemo:
 
 def refs_named(hub, value) -> list[str]:
     """Every record of a type that falls under a scope named anywhere in ``value`` (a string, or lists and objects of
-    them, their keys too): a whole reference (``Type/e8e5``, or a FHIR ``{"reference": ...}``) or one inside a
+    them, their keys too): a whole reference (``Type/e8e5``, or a ``{"reference": ...}``) or one inside a
     sentence ("Made it Type/e8e5."). A type that falls under no scope is never out of anyone's reach, so it is not
     looked for (no lookup of types is made per word). In the order first named."""
     from .reach import plan_of
@@ -551,7 +551,7 @@ class Viewer:
         hidden: list[str] | None = None
         wf = self.workflow_of_run(ev["run_id"]) if ev.get("run_id") else None
         sid = self._step_of(ev) if wf else None
-        if sid:  # a step the member may not see: not even which one (the run's path is clinical, say)
+        if sid:  # a step the member may not see: not even which one (the run's path is restricted, say)
             ok, missing = self.step_visible(wf, sid)
             masked = not ok or (action == "step.skipped" and sid in self.conditional(wf) and not self.full(wf))
             if masked:

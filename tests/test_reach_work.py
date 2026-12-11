@@ -15,11 +15,11 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 TEAM = '''id = "Team"
 label = "Team"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{name}"
 [members]
 field = "members"
-override = ["clinic-medical-director", "clinic-nurse"]
+override = ["workshop-director", "workshop-assistant"]
 restricted = "private"
 [[field]]
 name = "name"
@@ -35,7 +35,7 @@ type = "boolean"
 '''
 JOB = '''id = "Job"
 label = "Job"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "{title}"
 [access]
 scope = "team"
@@ -51,16 +51,16 @@ required = true
 name = "assignee"
 type = "member"
 [[field]]
-name = "patient"
+name = "customer"
 type = "reference"
-target = ["Patient"]
+target = ["Customer"]
 rel = "subject"
 '''
 FLOW = '''id = "job-flow"
 title = "Job"
 record = "Job"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [start]
 to = "todo"
 
@@ -72,7 +72,7 @@ tone = "waiting"
 id = "plan"
 title = "Plan the job"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -89,7 +89,7 @@ tone = "active"
 id = "do"
 title = "Do the job"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -107,7 +107,7 @@ SORT = '''id = "job-sort"
 title = "Sort a job"
 record = "Job"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 [start]
 to = "todo"
 
@@ -119,10 +119,10 @@ tone = "waiting"
 id = "sort"
 title = "Sort the job"
 kind = "task"
-role = "clinic-clinical-assistant"
-skill = "clinic-referral-letter"
+role = "workshop-service-assistant"
+skill = "workshop-referral-letter"
 risk = "medium"
-context = ["record:clinic-clinical"]
+context = ["record:workshop-service"]
 [[edge]]
 id = "sorted"
 from = "todo"
@@ -139,28 +139,28 @@ def _in_force(hub, src: str):
     import tomllib
     tid = tomllib.loads(src)["id"]
     p = hub.propose("type", M(hub, "rana"), src, "scopes")
-    hub.approve(M(hub, "dr-amara"), "type", tid, p["version"])
+    hub.approve(M(hub, "amara"), "type", tid, p["version"])
 
 
 def _flow(hub, src: str):
     import tomllib
     wid = tomllib.loads(src)["id"]
-    hub.approve_workflow(M(hub, "dr-amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "jobs")["version"])
+    hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "jobs")["version"])
 
 
 def _world(hub):
-    """Two private teams: Alpha (Dr. Liam, and the clinical admin agent) and Beta (Kim); Dr. Amara holds the override
-    role (medical director) and reaches both. A job in each, each with its run of ``job-flow``."""
+    """Two private teams: Alpha (Liam, and the service admin agent) and Beta (Kim); Amara holds the override
+    role (workshop director) and reaches both. A job in each, each with its run of ``job-flow``."""
     for src in (TEAM, JOB):
         _in_force(hub, src)
     _flow(hub, FLOW)
     _flow(hub, SORT)
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    hub.add_member(rana, {"id": "kim", "kind": "person", "name": "Kim Lee", "roles": ["clinic-physician"]})
-    if "clinic-physician" not in M(hub, "kim")["roles"]:
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    hub.add_member(rana, {"id": "kim", "kind": "person", "name": "Kim Lee", "roles": ["workshop-technician"]})
+    if "workshop-technician" not in M(hub, "kim")["roles"]:
         hub.approve_roles(amara, "kim")
     alpha = hub.create_record(amara, "Team", {"name": "Alpha", "private": True,
-                                              "members": ["dr-liam", "clinical-admin-agent"]})
+                                              "members": ["liam", "service-admin-agent"]})
     beta = hub.create_record(amara, "Team", {"name": "Beta", "private": True, "members": ["kim"]})
     ta, tb = f"Team/{alpha['id']}", f"Team/{beta['id']}"
     ja = hub.create_record(amara, "Job", {"title": "Pack the van", "team": {"reference": ta}})
@@ -177,7 +177,7 @@ def test_work_about_a_record_out_of_reach_is_not_a_member_s_to_take_and_the_reas
     """Rule 6 (the work): a member with the role who is not in the scope is refused the work with the reason, in the
     inbox as a held item, and at the claim; one in the scope may take it; the override role reaches it."""
     w = _world(hub)
-    liam, kim, amara = M(hub, "dr-liam"), M(hub, "kim"), M(hub, "dr-amara")
+    liam, kim, amara = M(hub, "liam"), M(hub, "kim"), M(hub, "amara")
     run, item = _item(hub, amara, w["b"])
     assert hub.engine.eligibility(liam, item) == (False, "you are not a member of this team")
     assert hub.engine.eligibility(kim, item) == (True, "")
@@ -185,7 +185,7 @@ def test_work_about_a_record_out_of_reach_is_not_a_member_s_to_take_and_the_reas
     assert item["id"] not in [i["id"] for i in hub.engine.inbox(liam)]
     # a list says nothing of what it hides: not even as work held off from them
     assert item["id"] not in [i["id"] for i in hub.engine.inbox(liam, include_ineligible=True)]
-    hub.db.items.set(item["id"], {"assignee": "dr-liam"})  # but work that is theirs is listed, with the reason
+    hub.db.items.set(item["id"], {"assignee": "liam"})  # but work that is theirs is listed, with the reason
     held = [i for i in hub.engine.inbox(liam, include_ineligible=True) if i["id"] == item["id"]]
     assert held and held[0]["reason"] == "you are not a member of this team" and not held[0]["eligible"]
     hub.db.items.set(item["id"], {"assignee": None})
@@ -199,9 +199,9 @@ def test_there_is_no_exemption_for_whom_the_work_is_assigned_to(hub):
     """Rule 6: work assigned to a member who is not (or no longer) in the scope is not theirs to take or see: unlike
     a directive, which keeps the exemption for urgent work, reach has none."""
     w = _world(hub)
-    liam, amara = M(hub, "dr-liam"), M(hub, "dr-amara")
+    liam, amara = M(hub, "liam"), M(hub, "amara")
     run, item = _item(hub, amara, w["b"])
-    hub.db.items.set(item["id"], {"assignee": "dr-liam"})
+    hub.db.items.set(item["id"], {"assignee": "liam"})
     item = hub.engine.item(item["id"])
     assert hub.engine.eligibility(liam, item) == (False, "you are not a member of this team")
     assert not visibility.may_see_item(hub, liam, item, run)
@@ -210,7 +210,7 @@ def test_there_is_no_exemption_for_whom_the_work_is_assigned_to(hub):
         hub.engine.context(liam, item["id"])
     # in the scope, the same assignment is theirs
     run_a, item_a = _item(hub, amara, w["a"])
-    hub.db.items.set(item_a["id"], {"assignee": "dr-liam"})
+    hub.db.items.set(item_a["id"], {"assignee": "liam"})
     assert hub.engine.eligibility(liam, hub.engine.item(item_a["id"])) == (True, "")
     assert visibility.may_see_item(hub, liam, hub.engine.item(item_a["id"]), run_a)
 
@@ -219,8 +219,8 @@ def test_a_run_is_named_for_its_record_only_to_a_member_in_reach(hub):
     """A run is titled with its record's name only where the member reaches the record; out of reach it is the
     workflow's own title, and no more."""
     w = _world(hub)
-    liam, kim = M(hub, "dr-liam"), M(hub, "kim")
-    run, _ = _item(hub, M(hub, "dr-amara"), w["b"])
+    liam, kim = M(hub, "liam"), M(hub, "kim")
+    run, _ = _item(hub, M(hub, "amara"), w["b"])
     run = hub.engine.run(run["id"])
     assert "Paint the shed" in hub.run_title(kim, run)
     assert "Paint the shed" not in hub.run_title(liam, run) and hub.run_title(liam, run) == "Job"
@@ -230,17 +230,17 @@ def test_the_picker_offers_only_people_in_reach_and_a_typed_name_out_of_reach_is
     """Rule 6 (assign): the people a move or an answer may give work to leave out whoever is not in the scope the work
     is about; one named by hand anyway is refused saying why."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     run, item = _item(hub, amara, w["b"])
     step = hub.workflow("job-flow")[0].step("do")
     n = hub.engine.assignable("job-flow", "Job", step, run=hub.engine.run(run["id"]))
-    assert {m["id"] for m in n["people"]} == {"kim", "dr-amara"} and [u["id"] for u in n["unreached"]] == ["dr-liam"]
-    assert "dr-liam" not in str(n["barred"])  # not named as kept out: the picker says nothing of them
+    assert {m["id"] for m in n["people"]} == {"kim", "amara"} and [u["id"] for u in n["unreached"]] == ["liam"]
+    assert "liam" not in str(n["barred"])  # not named as kept out: the picker says nothing of them
     other, _ = _item(hub, amara, w["a"])
     n = hub.engine.assignable("job-flow", "Job", step, run=hub.engine.run(other["id"]))
-    assert {m["id"] for m in n["people"]} == {"dr-liam", "dr-amara"}
-    with pytest.raises(Invalid, match="Dr. Liam Fraser is not a member of this team, so cannot be given this work"):
-        hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "dr-liam"})
+    assert {m["id"] for m in n["people"]} == {"liam", "amara"}
+    with pytest.raises(Invalid, match="Liam Fraser is not a member of this team, so cannot be given this work"):
+        hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "liam"})
     hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "kim"})
     nxt = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "do"))
     assert nxt["assignee"] == "kim"
@@ -248,7 +248,7 @@ def test_the_picker_offers_only_people_in_reach_and_a_typed_name_out_of_reach_is
 
 PICK = FLOW.replace('id = "job-flow"', 'id = "job-pick"').replace(
     '[[state.work.fields]]\nname = "note"\ntype = "text"\n[[edge]]\nid = "planned"',
-    '[[state.work.fields]]\nname = "who"\nlabel = "Who does it"\ntype = "member"\nroles = ["clinic-physician"]\n'
+    '[[state.work.fields]]\nname = "who"\nlabel = "Who does it"\ntype = "member"\nroles = ["workshop-technician"]\n'
     '[[edge]]\nid = "planned"', 1)
 
 
@@ -260,37 +260,37 @@ def test_where_a_scope_lists_its_people_the_picker_offers_only_them_though_anyon
     from nova.web.server import App
     w = _world(hub)
     _flow(hub, PICK)
-    amara, kim, liam = M(hub, "dr-amara"), M(hub, "kim"), M(hub, "dr-liam")
+    amara, kim, liam = M(hub, "amara"), M(hub, "kim"), M(hub, "liam")
     gamma = hub.create_record(amara, "Team", {"name": "Gamma", "private": False, "members": ["kim"]})
     anyone = hub.create_record(amara, "Team", {"name": "Anyone", "private": False, "members": []})
     jg = hub.create_record(amara, "Job", {"title": "Mow the lawn", "team": {"reference": f"Team/{gamma['id']}"}})
     ja = hub.create_record(amara, "Job", {"title": "Rake the leaves", "team": {"reference": f"Team/{anyone['id']}"}})
     assert not hub.reach(liam).keeps_from(f"Job/{jg['id']}")          # liam reads it: the scope is open
     step = hub.workflow("job-flow")[0].step("do")
-    for ref, who in ((f"Job/{jg['id']}", {"kim", "dr-amara"}), (f"Job/{ja['id']}", {"kim", "dr-amara", "dr-liam"})):
+    for ref, who in ((f"Job/{jg['id']}", {"kim", "amara"}), (f"Job/{ja['id']}", {"kim", "amara", "liam"})):
         run = hub.engine.run(hub.engine.start(amara, "job-flow", record=ref)["id"])
         n = hub.engine.assignable("job-flow", "Job", step, run=run)
         assert {m["id"] for m in n["people"]} == who, (ref, n["people"])
     run = hub.engine.run(hub.engine.start(amara, "job-flow", record=f"Job/{jg['id']}")["id"])
     n = hub.engine.assignable("job-flow", "Job", step, run=run)
-    assert [u["id"] for u in n["unreached"]] == ["dr-liam"] and n["unreached"][0]["word"] == "team"
+    assert [u["id"] for u in n["unreached"]] == ["liam"] and n["unreached"][0]["word"] == "team"
     item = hub.engine.item(item_for(hub, run, "plan"))
-    with pytest.raises(Invalid, match="Dr. Liam Fraser is not a member of this team, so cannot be given this work"):
-        hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "dr-liam"})
+    with pytest.raises(Invalid, match="Liam Fraser is not a member of this team, so cannot be given this work"):
+        hub.engine.complete(amara, item["id"], {"note": "x"}, assign={"job-flow/do": "liam"})
     # a step's "Who does it": offered to its members only, and refused for anyone else
     run = hub.engine.run(hub.engine.start(amara, "job-pick", record=f"Job/{jg['id']}")["id"])
     item = hub.engine.item(item_for(hub, run, "plan"))
     field = next(f for f in hub.engine.fields_for(hub.workflow("job-pick")[0].step("plan"), run) if f["name"] == "who")
     offered = {m["id"] for m in App(hub, dev=False).member_choices(field)}
-    assert {"kim", "dr-amara"} <= offered and "dr-liam" not in offered, offered
+    assert {"kim", "amara"} <= offered and "liam" not in offered, offered
     with pytest.raises(Invalid) as refused:
-        hub.engine.complete(amara, item["id"], {"who": "dr-liam"})
-    assert "Who does it: Dr. Liam Fraser is not a member of this team, so cannot be picked" in refused.value.problems
+        hub.engine.complete(amara, item["id"], {"who": "liam"})
+    assert "Who does it: Liam Fraser is not a member of this team, so cannot be picked" in refused.value.problems
     hub.engine.complete(amara, item["id"], {"who": "kim"})
     # a scope that lists no one: every reader who holds the role is offered
     run = hub.engine.run(hub.engine.start(amara, "job-pick", record=f"Job/{ja['id']}")["id"])
     field = next(f for f in hub.engine.fields_for(hub.workflow("job-pick")[0].step("plan"), run) if f["name"] == "who")
-    assert "dr-liam" in {m["id"] for m in App(hub, dev=False).member_choices(field)}
+    assert "liam" in {m["id"] for m in App(hub, dev=False).member_choices(field)}
 
 
 def test_work_a_workflow_assigns_to_a_member_out_of_reach_waits_for_its_role_instead(hub):
@@ -298,22 +298,22 @@ def test_work_a_workflow_assigns_to_a_member_out_of_reach_waits_for_its_role_ins
     the role, where only those in reach may take it."""
     w = _world(hub)
     src = FLOW.replace('id = "job-flow"', 'id = "job-named"').replace(
-        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nrole = "clinic-physician"',
-        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nrole = "clinic-physician"\nassign_to = "dr-liam"')
+        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nrole = "workshop-technician"',
+        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nrole = "workshop-technician"\nassign_to = "liam"')
     _flow(hub, src)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     _, item = _item(hub, amara, w["a"], "job-named")
-    assert item["assignee"] == "dr-liam"
+    assert item["assignee"] == "liam"
     _, item = _item(hub, amara, w["b"], "job-named")
-    assert item["assignee"] is None and item["role"] == "clinic-physician"
+    assert item["assignee"] is None and item["role"] == "workshop-technician"
 
 
 def test_naming_a_non_member_as_assignee_is_refused(hub):
     """Rule 6 (the field): a member field of a scoped record names a member of its scope, or an override holder."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     with pytest.raises(Invalid, match="has problems") as e:
-        hub.update_record(amara, w["b"], {"assignee": "dr-liam"})
+        hub.update_record(amara, w["b"], {"assignee": "liam"})
     assert "is not a member of this team" in e.value.problems[0]
     assert hub.update_record(amara, w["b"], {"assignee": "kim"})["assignee"] == "kim"
 
@@ -322,8 +322,8 @@ def test_a_member_removed_from_a_scope_has_their_open_work_there_released_to_its
     """Rule 6 (removal): their claimed and assigned work on the scope's records goes back to the role, with a note and
     on the track, in the write that removes them; their work in another scope, and anyone else's, stays."""
     w = _world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
-    both = hub.create_record(amara, "Team", {"name": "Gamma", "private": True, "members": ["dr-liam", "kim"]})
+    amara, liam = M(hub, "amara"), M(hub, "liam")
+    both = hub.create_record(amara, "Team", {"name": "Gamma", "private": True, "members": ["liam", "kim"]})
     other = f"Team/{both['id']}"
     jc = hub.create_record(amara, "Job", {"title": "Mend the fence", "team": {"reference": other}})
     run_a, mine = _item(hub, amara, w["a"])
@@ -331,15 +331,15 @@ def test_a_member_removed_from_a_scope_has_their_open_work_there_released_to_its
     run_g, kept = _item(hub, amara, f"Job/{jc['id']}")
     hub.engine.claim(liam, kept["id"])
     run_x, assigned = _item(hub, amara, w["a"])
-    hub.db.items.set(assigned["id"], {"assignee": "dr-liam"})
-    hub.update_record(amara, w["alpha"], {"members": ["clinical-admin-agent"]})
+    hub.db.items.set(assigned["id"], {"assignee": "liam"})
+    hub.update_record(amara, w["alpha"], {"members": ["service-admin-agent"]})
     for iid in (mine["id"], assigned["id"]):
         got = hub.engine.item(iid)
         assert got["status"] == "open" and got["claimed_by"] is None and got["assignee"] is None, got
         assert got["note"] == "removed from the team"
-        assert got["role"] == "clinic-physician"
-    assert hub.engine.item(kept["id"])["claimed_by"] == "dr-liam"  # another scope: still theirs
-    released = [e for e in hub.db.events.find({"action": "item.released"}) if e["data"].get("from") == "dr-liam"]
+        assert got["role"] == "workshop-technician"
+    assert hub.engine.item(kept["id"])["claimed_by"] == "liam"  # another scope: still theirs
+    released = [e for e in hub.db.events.find({"action": "item.released"}) if e["data"].get("from") == "liam"]
     assert {e["subject"] for e in released} == {f"item:{mine['id']}", f"item:{assigned['id']}"}
     assert hub.engine.eligibility(liam, hub.engine.item(mine["id"])) == (False, "you are not a member of this team")
 
@@ -347,12 +347,12 @@ def test_a_member_removed_from_a_scope_has_their_open_work_there_released_to_its
 def test_a_member_who_holds_the_override_role_keeps_their_work_when_taken_off_the_list(hub):
     """Removal releases only what they no longer reach: an override holder reaches every record of the scope type."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
-    hub.update_record(amara, w["alpha"], {"members": ["dr-liam", "dr-amara"]})
+    amara = M(hub, "amara")
+    hub.update_record(amara, w["alpha"], {"members": ["liam", "amara"]})
     run, item = _item(hub, amara, w["a"])
     hub.engine.claim(amara, item["id"])
-    hub.update_record(amara, w["alpha"], {"members": ["dr-liam"]})
-    assert hub.engine.item(item["id"])["claimed_by"] == "dr-amara"
+    hub.update_record(amara, w["alpha"], {"members": ["liam"]})
+    assert hub.engine.item(item["id"])["claimed_by"] == "amara"
 
 
 def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_the_record(hub):
@@ -360,8 +360,8 @@ def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_th
     work about it is not its to take; in the list, it reads and takes it; and the
     override role opens it to an agent as to a person."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
-    agent = M(hub, "clinical-admin-agent")
+    amara = M(hub, "amara")
+    agent = M(hub, "service-admin-agent")
     rec = hub.records.read(*w["a"].split("/", 1))
     stub = hub.redact(agent, hub.records.read(*w["b"].split("/", 1)))
     assert hub.redact(agent, rec).get("title") == "Pack the van"
@@ -373,14 +373,14 @@ def test_an_agent_not_in_the_scope_gets_a_stub_and_no_work_and_one_in_it_gets_th
     _, theirs = _item(hub, amara, w["b"], "job-sort", "sort")
     assert hub.engine.eligibility(agent, mine) == (True, "")
     ok, why = hub.engine.eligibility(agent, theirs)
-    assert not ok and why == "Clinical admin agent is not a member of this team"
+    assert not ok and why == "Service admin agent is not a member of this team"
     assert theirs["id"] not in [i["id"] for i in hub.engine.inbox(agent)]
     # the override role, held by an agent, opens it like a person's
     hub.add_member(M(hub, "rana"), {"id": "sweeper", "kind": "agent", "name": "Sweeper", "sponsor": "noor",
-                                    "roles": ["clinic-nurse"]})
+                                    "roles": ["workshop-assistant"]})
     hub.approve_roles(amara, "sweeper")
     sweeper = M(hub, "sweeper")
-    assert "clinic-nurse" in sweeper["roles"]
+    assert "workshop-assistant" in sweeper["roles"]
     assert hub.read_record(sweeper, w["b"])["title"] == "Paint the shed"
     assert hub.read_record(sweeper, w["a"])["title"] == "Pack the van"
 
@@ -389,7 +389,7 @@ def test_an_agent_is_handed_work_about_a_record_it_is_kept_from_by_a_person_inst
     """Work about a record out of an agent's reach goes to people only: the agents of its role are not offered it
     (``_directive_route``), and the people in reach are."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     wf, _ = hub.workflow("job-sort")
     step = wf.step("sort")
     run, theirs = _item(hub, amara, w["b"], "job-sort", "sort")
@@ -402,17 +402,17 @@ def test_the_work_about_a_record_gives_an_agent_only_a_stub_of_the_records_it_is
     """What an agent reads for its work (``Engine.context``) goes through ``redact``: a record about the same subject
     that is in a scope it is not in is a stub, with a line saying the context is incomplete."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
-    ellen = max((f"Patient/{p['id']}" for p in hub.records.search("Patient")),
+    amara = M(hub, "amara")
+    ellen = max((f"Customer/{p['id']}" for p in hub.records.search("Customer")),
                 key=lambda ref: len(hub.records.search(subject=ref, limit=None)))
     ja = hub.create_record(amara, "Job", {"title": "Visit Ellen", "team": {"reference": w["alpha"]},
-                                          "patient": {"reference": ellen}})
+                                          "customer": {"reference": ellen}})
     jb = hub.create_record(amara, "Job", {"title": "Call Ellen", "team": {"reference": w["beta"]},
-                                          "patient": {"reference": ellen}})
+                                          "customer": {"reference": ellen}})
     _, item = _item(hub, amara, f"Job/{ja['id']}", "job-sort", "sort")
-    agent = M(hub, "clinical-admin-agent")
+    agent = M(hub, "service-admin-agent")
     ctx = hub.engine.context(agent, item["id"])
-    jobs = [r for r in ctx["context"]["record:clinic-clinical"] if r["resourceType"] == "Job"]
+    jobs = [r for r in ctx["context"]["record:workshop-service"] if r["resourceType"] == "Job"]
     shown = {r["id"]: r for r in jobs}
     assert shown[ja["id"]]["title"] == "Visit Ellen"
     assert (visibility.withheld(shown[jb["id"]]) or {}).get("scope") and "title" not in shown[jb["id"]]
@@ -422,19 +422,19 @@ def test_the_work_about_a_record_gives_an_agent_only_a_stub_of_the_records_it_is
 def test_a_directive_and_reach_both_apply_and_neither_opens_the_other(hub):
     """Rule 8: a directive's allowance does not open reach, and reach (member or override) does not open a directive."""
     w = _world(hub)
-    amara, liam, kim, rana = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "kim"), M(hub, "rana")
-    ellen = max((f"Patient/{p['id']}" for p in hub.records.search("Patient")),
+    amara, liam, kim, rana = M(hub, "amara"), M(hub, "liam"), M(hub, "kim"), M(hub, "rana")
+    ellen = max((f"Customer/{p['id']}" for p in hub.records.search("Customer")),
                 key=lambda ref: len(hub.records.search(subject=ref, limit=None)))
-    both = hub.create_record(amara, "Team", {"name": "Delta", "private": True, "members": ["dr-liam", "kim"]})
+    both = hub.create_record(amara, "Team", {"name": "Delta", "private": True, "members": ["liam", "kim"]})
     here = hub.create_record(amara, "Job", {"title": "Visit Ellen", "team": {"reference": f"Team/{both['id']}"},
-                                            "patient": {"reference": ellen}})
+                                            "customer": {"reference": ellen}})
     there = hub.create_record(amara, "Job", {"title": "Call Ellen", "team": {"reference": w["beta"]},
-                                             "patient": {"reference": ellen}})
+                                             "customer": {"reference": ellen}})
     ref, away = f"Job/{here['id']}", f"Job/{there['id']}"
-    hub.create_record(rana, "Consent", {"patient": {"reference": ellen}, "status": "active", "received": "2026-11-01",
-                                        "request": "Keep my file from everyone but my physician.",
-                                        "withhold_classes": ["clinic-clinical"],
-                                        "allow_members": [{"reference": "Practitioner/dr-liam"}]})
+    hub.create_record(rana, "Consent", {"customer": {"reference": ellen}, "status": "active", "received": "2026-11-01",
+                                        "request": "Keep my file from everyone but my technician.",
+                                        "withhold_classes": ["workshop-service"],
+                                        "allow_members": [{"reference": "Practitioner/liam"}]})
     # in the team and allowed by the directive: read
     assert not hub.kept_from(liam, ref, reaching=True)
     assert hub.read_record(liam, ref)["title"] == "Visit Ellen"
@@ -448,12 +448,12 @@ def test_a_directive_and_reach_both_apply_and_neither_opens_the_other(hub):
         hub.read_record(liam, away)
     # the work says which keeps each one from it
     _, item = _item(hub, amara, ref)
-    # of the physicians only Dr. Liam is both let in by the directive and in the team: the work is offered to him first
-    assert item["assignee"] == "dr-liam"
+    # of the technicians only Liam is both let in by the directive and in the team: the work is offered to him first
+    assert item["assignee"] == "liam"
     hub.db.items.set(item["id"], {"assignee": None})
     item = hub.engine.item(item["id"])
     assert hub.engine.eligibility(liam, item) == (True, "")
-    assert "withheld from you at the patient's request" in hub.engine.eligibility(kim, item)[1]
+    assert "withheld from you at the customer's request" in hub.engine.eligibility(kim, item)[1]
     _, other = _item(hub, amara, away)
     assert hub.engine.eligibility(liam, hub.engine.item(other["id"])) == (False, "you are not a member of this team")
 
@@ -462,13 +462,13 @@ def test_the_mention_picker_offers_only_people_in_reach(hub):
     """The ``@`` picker on a record lists the members who reach it (and whether they may read it); one out of the
     scope is not listed, nor said to be kept out."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ids = {c["id"] for c in mentions_of(hub).candidates(amara, w["a"])}
-    assert {"dr-liam", "dr-amara", "clinical-admin-agent"} <= ids and "kim" not in ids
+    assert {"liam", "amara", "service-admin-agent"} <= ids and "kim" not in ids
     ids = {c["id"] for c in mentions_of(hub).candidates(amara, w["b"])}
-    assert {"kim", "dr-amara"} <= ids and "dr-liam" not in ids and "clinical-admin-agent" not in ids
+    assert {"kim", "amara"} <= ids and "liam" not in ids and "service-admin-agent" not in ids
     with pytest.raises(Invalid, match="may not read this, so cannot be mentioned here"):
-        mentions_of(hub).check(amara, w["b"], "ask @dr-liam")
+        mentions_of(hub).check(amara, w["b"], "ask @liam")
 
 
 def test_a_message_about_a_record_out_of_reach_is_withheld_whoever_it_is_addressed_to(hub):
@@ -477,18 +477,18 @@ def test_a_message_about_a_record_out_of_reach_is_withheld_whoever_it_is_address
     those out of reach are sent a neutral one."""
     from nova.engine import _split_for_directive
     w = _world(hub)
-    amara, liam, kim = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "kim")
+    amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
     run, _ = _item(hub, amara, w["b"])
     oid = hub.db.next_seq("outbox")
-    row = {"_id": oid, "id": oid, "at": "2026-12-02T00:00:00Z", "channel": "message", "recipient": "member:dr-liam",
-           "subject": "Paint", "body": "Paint the shed", "run_id": run["id"], "sent_by": "dr-amara", "status": "queued",
-           "classes": ["clinic-clinical"], "claimed_by": None, "claimed_at": None, "done_at": None, "done_by": None,
+    row = {"_id": oid, "id": oid, "at": "2026-12-02T00:00:00Z", "channel": "message", "recipient": "member:liam",
+           "subject": "Paint", "body": "Paint the shed", "run_id": run["id"], "sent_by": "amara", "status": "queued",
+           "classes": ["workshop-service"], "claimed_by": None, "claimed_at": None, "done_at": None, "done_by": None,
            "note": "", "escalated": 0, "purpose": None, "address": None, "files": []}
     hub.db.outbox.insert(row)
     assert hub.message_restricted(liam, row) and not hub.message_restricted(kim, row)
     assert "Paint the shed" not in hub.message_kept_note(row, liam) and "Beta" not in hub.message_kept_note(row, liam)
-    marks = _split_for_directive(hub, hub.engine.run(run["id"]), "role:clinic-physician")
-    assert {m["id"]: k for m, k in marks} == {"dr-amara": None, "dr-liam": "reach", "kim": None}
+    marks = _split_for_directive(hub, hub.engine.run(run["id"]), "role:workshop-technician")
+    assert {m["id"]: k for m, k in marks} == {"amara": None, "liam": "reach", "kim": None}
 
 
 def test_a_view_of_work_does_not_list_work_about_a_record_out_of_reach(hub):
@@ -496,11 +496,11 @@ def test_a_view_of_work_does_not_list_work_about_a_record_out_of_reach(hub):
     counted as hidden."""
     from test_view_numbers import _show
     w = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     run, item = _item(hub, amara, w["b"])
     work = dict(kind="table", source="items", workflow="job-flow", status=["open", "claimed"])
     assert [r["id"] for r in _show(hub, "kim", **work)["rows"] if r["run_id"] == run["id"]] == [item["id"]]
-    assert [r for r in _show(hub, "dr-liam", **work)["rows"] if r["run_id"] == run["id"]] == []
+    assert [r for r in _show(hub, "liam", **work)["rows"] if r["run_id"] == run["id"]] == []
 
 
 def test_a_live_session_and_its_comments_ask_for_reach_on_every_operation(hub):
@@ -509,14 +509,14 @@ def test_a_live_session_and_its_comments_ask_for_reach_on_every_operation(hub):
     from nova.live import Live
     w = _world(hub)
     live = Live(hub)
-    liam, kim = M(hub, "dr-liam"), M(hub, "kim")
+    liam, kim = M(hub, "liam"), M(hub, "kim")
     assert live.comments(kim, w["b"]) == []
     with pytest.raises(Denied, match="You are not a member of this team, so you may not read its comments"):
         live.comments(liam, w["b"])
     with pytest.raises(Denied, match="you may not comment on it"):
         live.comment(liam, w["b"], "hello")
     assert live.comment(kim, w["b"], "hello")["body"] == "hello"
-    denied = hub.db.events.find_one({"action": "access.denied", "actor": "dr-liam", "subject": w["b"]})
+    denied = hub.db.events.find_one({"action": "access.denied", "actor": "liam", "subject": w["b"]})
     assert denied and denied["data"]["scope"] == "Team" and "Beta" not in str(denied["data"])
 
 
@@ -524,17 +524,17 @@ def test_work_handed_from_an_agent_to_people_goes_only_to_people_in_reach(hub):
     """``Engine._to_people``: the escalation role's holders, the starter and the one it was assigned to are chosen
     among those who reach the record; with none of the role in reach it goes to the person who started it."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     _, theirs = _item(hub, amara, w["b"], "job-sort", "sort")
-    assert hub.engine._to_people(theirs) == ("clinic-clinical-assistant", "dr-amara")  # not the practice manager's role
-    assert not hub.engine.eligibility(M(hub, "rana"), {**theirs, "role": "clinic-practice-manager"})[0]
+    assert hub.engine._to_people(theirs) == ("workshop-service-assistant", "amara")  # not the workshop manager's role
+    assert not hub.engine.eligibility(M(hub, "rana"), {**theirs, "role": "workshop-manager"})[0]
 
 
 def test_a_list_of_work_reads_each_scope_once_not_once_per_item(hub, monkeypatch):
     """One Reach serves a whole inbox, queue or eligibility pass: the scope records it reads are read once each, so the
     reads are bounded by the scopes the list touches, not by its items (a fresh Reach per item read one per item)."""
     w = _world(hub)
-    amara, liam, kim = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "kim")
+    amara, liam, kim = M(hub, "amara"), M(hub, "liam"), M(hub, "kim")
     gamma = hub.create_record(amara, "Team", {"name": "Gamma", "private": True, "members": ["kim"]})
     teams = [w["alpha"], w["beta"], f"Team/{gamma['id']}"]
     items = []
@@ -569,28 +569,28 @@ def test_a_list_of_work_reads_each_scope_once_not_once_per_item(hub, monkeypatch
 
 def test_emergency_access_to_a_record_out_of_reach_is_refused_and_its_notice_names_it_only_to_a_reviewer_in_reach(hub):
     """Opening a record with emergency access is not a way past a scope (it opens a directive, never reach): a
-    physician who is not on the team is refused. The notice a reviewer gets names the record, by title and address,
+    technician who is not on the team is refused. The notice a reviewer gets names the record, by title and address,
     only when the reviewer reaches it: the privacy officer is on no team and has no implicit reach, so for a job on a
     team she is not on she is told only that a record she is not a member of was opened, and by whom."""
     w = _world(hub)
-    amara, noor, rana, liam = M(hub, "dr-amara"), M(hub, "noor"), M(hub, "rana"), M(hub, "dr-liam")
-    ellen = max((f"Patient/{p['id']}" for p in hub.records.search("Patient")),
+    amara, noor, rana, liam = M(hub, "amara"), M(hub, "noor"), M(hub, "rana"), M(hub, "liam")
+    ellen = max((f"Customer/{p['id']}" for p in hub.records.search("Customer")),
                 key=lambda ref: len(hub.records.search(subject=ref, limit=None)))
-    hub.create_record(rana, "Consent", {"patient": {"reference": ellen}, "status": "active", "received": "2026-11-01",
-                                        "request": "Keep my file from everyone.", "withhold_classes": ["clinic-clinical"]})
+    hub.create_record(rana, "Consent", {"customer": {"reference": ellen}, "status": "active", "received": "2026-11-01",
+                                        "request": "Keep my file from everyone.", "withhold_classes": ["workshop-service"]})
     job = hub.create_record(amara, "Job", {"title": "Visit Ellen secretly", "team": {"reference": w["beta"]},
-                                           "patient": {"reference": ellen}})
+                                           "customer": {"reference": ellen}})
     ref = f"Job/{job['id']}"
-    with pytest.raises(Denied):  # a physician (who may break the glass) on the other team: not past a scope
+    with pytest.raises(Denied):  # a technician (who may break the glass) on the other team: not past a scope
         hub.break_glass(liam, ref, "Collapsed in the waiting room; need the file now")
     assert not [i for i in hub.db.items.find({"kind": "notice"}) if "used emergency access" in i["title"]]  # nothing was opened
-    got = hub.break_glass(noor, ref, "Collapsed in the waiting room; need the file now")  # the nurse holds override
+    got = hub.break_glass(noor, ref, "Collapsed in the waiting room; need the file now")  # the assistant holds override
     assert hub.reach(rana).keeps_from(ref) and "rana" in got["told"]
     mine = hub.db.items.find_one({"run_id": got["run"], "assignee": "rana", "kind": "notice"})
     assert "secretly" not in str(mine) and ref not in str(mine) and "Job/" not in str(mine)
     assert "a record you are not a member of" in mine["output"]["summary"] and "record" not in mine["output"]
     assert mine["output"]["reason"].startswith("Collapsed")  # the review itself is whole
-    # a reviewer who reaches it is told as before (the nurse is not a reviewer here: the privacy officer joins the team)
+    # a reviewer who reaches it is told as before (the assistant is not a reviewer here: the privacy officer joins the team)
     hub.update_record(amara, w["beta"], {"members": ["kim", "rana"]})
     got = hub.break_glass(noor, ref, "Collapsed in the waiting room; need the file now again")
     seen = hub.db.items.find_one({"run_id": got["run"], "assignee": "rana", "kind": "notice"})
@@ -615,7 +615,7 @@ def test_starting_a_run_on_a_record_out_of_reach_is_refused_as_a_read_is_and_a_m
     """Engine.start: a starter outside the scope cannot open work on a record in it, and the call does not say whether
     the record exists. Automation is exempt."""
     w = _world(hub)
-    liam, kim, amara = M(hub, "dr-liam"), M(hub, "kim"), M(hub, "dr-amara")
+    liam, kim, amara = M(hub, "liam"), M(hub, "kim"), M(hub, "amara")
     runs, items = hub.db.runs.count({}), hub.db.items.count({})
     with pytest.raises(Denied) as read:
         hub.read_record(liam, w["b"])
@@ -638,7 +638,7 @@ def test_starting_a_run_on_a_record_out_of_reach_is_refused_as_a_read_is_and_a_m
 
 def test_a_run_started_over_the_api_on_a_record_out_of_reach_is_a_403_and_a_missing_id_is_the_same(hub, server):
     w = _world(hub)
-    tk = token(hub, "dr-liam")
+    tk = token(hub, "liam")
     code, out = call(server, "POST", "/api/runs", tk, body={"workflow": "job-flow", "record": w["b"]})
     code2, gone = call(server, "POST", "/api/runs", tk, body={"workflow": "job-flow", "record": GONE})
     assert code == code2 == 403 and "Paint the shed" not in out
@@ -652,7 +652,7 @@ def test_a_reference_on_the_start_form_out_of_reach_is_answered_as_one_that_is_n
     """_check_references: the same words for a record out of reach and a missing one; one in reach is taken."""
     w = _world(hub)
     _flow(hub, REFFLOW)
-    liam, amara = M(hub, "dr-liam"), M(hub, "dr-amara")
+    liam, amara = M(hub, "liam"), M(hub, "amara")
     said = {}
     for name, ref in (("kept", w["b"]), ("missing", GONE)):
         with pytest.raises(Invalid) as exc:
@@ -669,7 +669,7 @@ def test_a_reference_on_the_start_form_out_of_reach_is_answered_as_one_that_is_n
 def _linked_world(hub):
     w = _world(hub)
     _in_force(hub, LINKED)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     mine = hub.create_record(amara, "Job", {"title": "Mine too", "team": {"reference": w["alpha"]}})
     w["c"] = f"Job/{mine['id']}"
     return w, liam, amara
@@ -703,7 +703,7 @@ def test_link_and_unlink_need_reach_to_both_ends_and_a_missing_end_is_refused_th
 
 def test_the_web_and_api_routes_for_a_link_refuse_a_record_out_of_reach(hub, server):
     w, liam, amara = _linked_world(hub)
-    tk = token(hub, "dr-liam")
+    tk = token(hub, "liam")
     ref = w["c"]
     for body in ({"rel": "relates", "to": w["b"]}, {"rel": "relates", "to": GONE}):
         code, out = call(server, "POST", f"/api/records/{ref}/link", tk, body=body)
@@ -722,7 +722,7 @@ def test_the_title_endpoint_checks_reach_before_it_compares_the_title(hub, serve
     guessed one at a time; a member's save still works, and an unchanged title writes nothing."""
     w = _world(hub)
     jid = w["b"].split("/")[1]
-    liam, kim = token(hub, "dr-liam"), token(hub, "kim")
+    liam, kim = token(hub, "liam"), token(hub, "kim")
     got = [call(server, "POST", f"/api/records/Job/{jid}/title", liam, body={"title": t})
            for t in ("Paint the shed", "Paint the barn")]
     assert got[0][0] == got[1][0] == 403 and got[0][1] == got[1][1]
@@ -736,13 +736,13 @@ def test_the_title_endpoint_checks_reach_before_it_compares_the_title(hub, serve
 
 # ---------------------------------------------------------------------------------------------- G7: runs and events
 def _runs_world(hub):
-    """The ``_world``, with a run of ``job-flow`` on each job (Alpha: Dr. Liam; Beta: Kim), both jobs about one patient
-    (so the patient's own pages are where their work might show). Other runs are the demo's own."""
+    """The ``_world``, with a run of ``job-flow`` on each job (Alpha: Liam; Beta: Kim), both jobs about one customer
+    (so the customer's own pages are where their work might show). Other runs are the demo's own."""
     w = _world(hub)
-    amara = M(hub, "dr-amara")
-    pid = hub.search_records(amara, "Patient", limit=1)[0]["id"]
+    amara = M(hub, "amara")
+    pid = hub.search_records(amara, "Customer", limit=1)[0]["id"]
     for ref in (w["a"], w["b"]):
-        hub.update_record(amara, ref, {"patient": {"reference": f"Patient/{pid}"}})
+        hub.update_record(amara, ref, {"customer": {"reference": f"Customer/{pid}"}})
     run_a, _ = _item(hub, amara, w["a"])
     run_b, item_b = _item(hub, amara, w["b"])
     return {**w, "pid": pid, "run_a": run_a, "run_b": run_b, "item_b": item_b}
@@ -751,7 +751,7 @@ def _runs_world(hub):
 def _auditor(hub) -> dict:
     """A policy owner who is in no team and holds no override role: the track's reader, with no reach of their own."""
     return next(m for m in hub.members() if m["kind"] == "person" and hub.is_policy_owner(m)
-                and not set(m["roles"]) & {"clinic-medical-director", "clinic-nurse"})
+                and not set(m["roles"]) & {"workshop-director", "workshop-assistant"})
 
 
 def test_the_events_and_a_chain_leave_out_what_is_about_a_record_out_of_reach(hub, server):
@@ -760,7 +760,7 @@ def test_the_events_and_a_chain_leave_out_what_is_about_a_record_out_of_reach(hu
     track, as on the track page, with the content withheld all the same."""
     w = _runs_world(hub)
     jb, ja = w["b"], w["a"]
-    liam, auditor = token(hub, "dr-liam"), token(hub, _auditor(hub)["id"])
+    liam, auditor = token(hub, "liam"), token(hub, _auditor(hub)["id"])
     code, body = call(server, "GET", "/api/events?limit=2000", liam)
     mine = json.loads(body)["events"]
     assert code == 200
@@ -786,7 +786,7 @@ def test_a_member_s_events_are_dropped_by_the_record_they_are_about(hub):
     """``Viewer.events`` is the one place events are dropped by reach: an event about a record out of reach, a refused
     attempt on it too (which names it), and a run's events through the run's record; the override role reaches both."""
     w = _runs_world(hub)
-    liam = M(hub, "dr-liam")
+    liam = M(hub, "liam")
     evs = hub.track.list(limit=2000)
     shown = visibility.Viewer(hub, liam).events(evs)
     assert all(w["b"] not in json.dumps(e, default=str) and e.get("run_id") != w["run_b"]["id"] for e in shown)
@@ -796,14 +796,14 @@ def test_a_member_s_events_are_dropped_by_the_record_they_are_about(hub):
     denied = [e for e in hub.track.list(limit=2000) if e["action"] == "access.denied" and e["subject"] == w["b"]]
     assert denied and not visibility.Viewer(hub, liam).events(denied)
     assert visibility.Viewer(hub, _auditor(hub)).events(denied)
-    assert len(visibility.Viewer(hub, M(hub, "dr-amara")).events(evs)) >= len(shown)
+    assert len(visibility.Viewer(hub, M(hub, "amara")).events(evs)) >= len(shown)
 
 
 def test_the_runs_api_and_page_list_only_runs_about_records_in_reach_and_a_run_out_of_reach_is_refused(hub, server):
     """``/api/runs`` and ``/runs`` hold no run about a record out of reach (no ref, workflow, step, who did it), a run
     opened by its id is refused as the record is, and no view of it goes in the access report."""
     w = _runs_world(hub)
-    liam, kim = token(hub, "dr-liam"), token(hub, "kim")
+    liam, kim = token(hub, "liam"), token(hub, "kim")
     hub.engine.claim(M(hub, "kim"), w["item_b"]["id"])
     hub.engine.complete(M(hub, "kim"), w["item_b"]["id"], {"note": "SECRET-NOTE"})
     code, body = call(server, "GET", "/api/runs?status=running", liam)
@@ -812,7 +812,7 @@ def test_the_runs_api_and_page_list_only_runs_about_records_in_reach_and_a_run_o
     assert w["b"] not in body and "SECRET-NOTE" not in body and "Paint the shed" not in body
     ids = {r["id"] for r in json.loads(call(server, "GET", "/api/runs?status=running", kim)[1])["runs"]}
     assert w["run_b"]["id"] in ids and w["run_a"]["id"] not in ids
-    ids = {r["id"] for r in json.loads(call(server, "GET", "/api/runs?status=running", token(hub, "dr-amara"))[1])["runs"]}
+    ids = {r["id"] for r in json.loads(call(server, "GET", "/api/runs?status=running", token(hub, "amara"))[1])["runs"]}
     assert {w["run_a"]["id"], w["run_b"]["id"]} <= ids
     code, body = call(server, "GET", "/runs?status=any", liam)
     assert code == 200 and w["b"].split("/")[1] not in body and w["run_b"]["id"] not in body and "Do the job" not in body
@@ -826,16 +826,16 @@ def test_the_runs_api_and_page_list_only_runs_about_records_in_reach_and_a_run_o
     assert call(server, "GET", f"/api/runs/{w['run_a']['id']}", liam)[0] == 200
     # the engine, asked with no member, is whole: automation lists them all
     assert {r["id"] for r in hub.engine.runs(status="running")} >= {w["run_a"]["id"], w["run_b"]["id"]}
-    ids = {r["id"] for r in hub.engine.runs(status="running", member=M(hub, "dr-liam"))}
+    ids = {r["id"] for r in hub.engine.runs(status="running", member=M(hub, "liam"))}
     assert w["run_a"]["id"] in ids and w["run_b"]["id"] not in ids
 
 
 def test_the_engine_runs_page_through_what_is_left_out_so_a_limit_is_still_full(hub):
     """The newest ``limit`` runs a member reaches, whatever lies between them that they do not."""
     w = _runs_world(hub)
-    amara, liam = M(hub, "dr-amara"), M(hub, "dr-liam")
+    amara, liam = M(hub, "amara"), M(hub, "liam")
     for _ in range(3):
-        _item(hub, amara, w["b"], "job-sort", "sort")  # newer runs, out of Dr. Liam's reach
+        _item(hub, amara, w["b"], "job-sort", "sort")  # newer runs, out of Liam's reach
     whole = [r["id"] for r in hub.engine.runs(limit=1000) if r.get("record") != w["b"]]
     assert [r["id"] for r in hub.engine.runs(limit=1000, member=liam)] == whole
     for n in (1, 2, 5, len(whole)):
@@ -855,29 +855,29 @@ def test_a_view_of_runs_lists_and_counts_what_the_reader_reaches(hub):
     def refs(who):
         return {r["record"] for r in shown(who, columns=[{"path": "record"}])["rows"]}
 
-    assert w["a"] in refs("dr-liam") and w["b"] not in refs("dr-liam")
-    assert {w["a"], w["b"]} <= refs("dr-amara")
+    assert w["a"] in refs("liam") and w["b"] not in refs("liam")
+    assert {w["a"], w["b"]} <= refs("amara")
     assert w["b"] in refs("kim") and w["a"] not in refs("kim")
-    assert "Paint the shed" not in json.dumps(shown("dr-liam", columns=[{"path": "title"}]), default=str)
+    assert "Paint the shed" not in json.dumps(shown("liam", columns=[{"path": "title"}]), default=str)
 
 
 def test_work_about_a_record_out_of_reach_is_not_on_its_subject_s_page_or_work_tab(hub, server):
-    """A patient's page and Work tab list the runs about them, and a panel of open work: a run about a Job in a team the
+    """A customer's page and Work tab list the runs about them, and a panel of open work: a run about a Job in a team the
     viewer is not in is not there (its key, link, step, status); one in their team is."""
     import re
     w = _runs_world(hub)
     ja, jb, pid = w["a"], w["b"], w["pid"]
-    liam, kim = token(hub, "dr-liam"), token(hub, "kim")
-    for path in (f"/patients/{pid}", f"/records/Patient/{pid}?tab=work"):
+    liam, kim = token(hub, "liam"), token(hub, "kim")
+    for path in (f"/customers/{pid}", f"/records/Customer/{pid}?tab=work"):
         code, body = call(server, "GET", path, liam)
         assert code == 200, path
         assert f"/records/{jb}" not in body, path
         assert f"/records/{ja}" in body, path  # their own team's is there
         code, body = call(server, "GET", path, kim)
         assert f"/records/{jb}" in body and f"/records/{ja}" not in body, path
-    panel = re.sub(r"\s+", " ", call(server, "GET", f"/patients/{pid}", liam)[1])
+    panel = re.sub(r"\s+", " ", call(server, "GET", f"/customers/{pid}", liam)[1])
     assert "Paint the shed" not in panel and jb.split("/")[1] not in panel
-    mentioned = {r["record"] for r in hub.engine.runs(mentions=f"Patient/{pid}", member=M(hub, "dr-liam"))}
+    mentioned = {r["record"] for r in hub.engine.runs(mentions=f"Customer/{pid}", member=M(hub, "liam"))}
     assert ja in mentioned and jb not in mentioned
 
 
@@ -886,7 +886,7 @@ def test_the_board_does_not_count_work_out_of_reach_as_kept_back(hub, server):
     member may not open: the board says nothing of it."""
     import re
     w = _runs_world(hub)
-    kim, liam = M(hub, "kim"), token(hub, "dr-liam")
+    kim, liam = M(hub, "kim"), token(hub, "liam")
     run = w["run_b"]
     for step in ("plan", "do"):
         it = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), step))
@@ -907,13 +907,13 @@ def test_the_item_context_api_refuses_work_out_of_reach_as_the_item_page_does(hu
     theirs to open. It names no step and no scope type, and it is on the track as a refusal."""
     w = _runs_world(hub)
     item = w["item_b"]
-    liam, kim = token(hub, "dr-liam"), token(hub, "kim")
+    liam, kim = token(hub, "liam"), token(hub, "kim")
     code, body = call(server, "GET", f"/api/items/{item['id']}/context", liam)
     page_code, page = call(server, "GET", f"/items/{item['id']}", liam)
     assert code in (403, 404) and "this item is not yours to open" in body
     assert "this item is not yours to open" in page
     assert "Plan the job" not in body and "team" not in body.lower() and "Paint the shed" not in body, body
-    assert any(e["subject"] == f"item:{item['id']}" for e in hub.track.list(actor="dr-liam", limit=50)
+    assert any(e["subject"] == f"item:{item['id']}" for e in hub.track.list(actor="liam", limit=50)
                if e["action"] == "access.denied")
     assert call(server, "GET", f"/api/items/{item['id']}/context", kim)[0] == 200  # a member of the team
 
@@ -923,12 +923,12 @@ def test_claim_complete_and_take_over_of_work_out_of_reach_say_nothing_of_the_st
     refuses in the item page's words, "this item is not yours to open": not the step's title nor the scope type. Work
     about a record they reach is claimed as before, and refused for another reason in that reason's words."""
     w = _world(hub)
-    liam, amara, kim = M(hub, "dr-liam"), M(hub, "dr-amara"), M(hub, "kim")
-    _, item = _item(hub, amara, w["b"])  # a job of Beta, which Dr. Liam is not in
-    hub.db.items.set(item["id"], {"assignee": "dr-liam"})  # even work given to him by name
+    liam, amara, kim = M(hub, "liam"), M(hub, "amara"), M(hub, "kim")
+    _, item = _item(hub, amara, w["b"])  # a job of Beta, which Liam is not in
+    hub.db.items.set(item["id"], {"assignee": "liam"})  # even work given to him by name
     for act in (lambda: hub.engine.claim(liam, item["id"]),
                 lambda: hub.engine.complete(liam, item["id"], {"note": "done"}),
-                lambda: hub.engine.take_over(liam, item["id"], "mine now", to="dr-liam")):
+                lambda: hub.engine.take_over(liam, item["id"], "mine now", to="liam")):
         with pytest.raises(Denied) as e:
             act()
         assert str(e.value) == "this item is not yours to open", str(e.value)
@@ -936,7 +936,7 @@ def test_claim_complete_and_take_over_of_work_out_of_reach_say_nothing_of_the_st
     hub.db.items.set(item["id"], {"assignee": None})
     assert hub.engine.claim(kim, item["id"])["claimed_by"] == "kim"  # a member of Beta takes it
     _, mine = _item(hub, amara, w["a"])
-    assert hub.engine.claim(liam, mine["id"])["claimed_by"] == "dr-liam"
+    assert hub.engine.claim(liam, mine["id"])["claimed_by"] == "liam"
     with pytest.raises(Denied) as e:  # a refusal that is not about reach keeps its own words
         hub.engine.claim(amara, mine["id"])  # she reaches it (override role) but does not hold its role
     assert "may not take 'Plan the job'" in str(e.value)

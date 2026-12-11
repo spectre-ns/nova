@@ -1,0 +1,96 @@
+{
+  "remark": "A report that groups results (a meter panel, imaging), with the reporting technician's conclusion.",
+  "id": "InspectionReport",
+  "key": "INS",
+  "label": "Report",
+  "plural": "Reports",
+  "data_class": "workshop-service",
+  "strict": true,
+  "date": "effectiveDateTime",
+  "active": "not record.status in ['cancelled', 'entered-in-error']",
+  "part_of": "subject",
+  "order": 45,
+  "summary": "A report that groups results (a meter panel, imaging), with the reporting technician's conclusion.",
+  "field": [
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": [
+        "registered",
+        "partial",
+        "preliminary",
+        "final",
+        "amended",
+        "corrected",
+        "appended",
+        "cancelled",
+        "entered-in-error",
+        "unknown"
+      ],
+      "required": true
+    },
+    {
+      "name": "category",
+      "type": "list"
+    },
+    {
+      "name": "code",
+      "label": "Report",
+      "type": "object",
+      "required": true
+    },
+    {
+      "name": "subject",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "encounter",
+      "label": "Visit",
+      "type": "reference",
+      "target": ["Visit"],
+      "rel": "encounter"
+    },
+    {
+      "name": "basedOn",
+      "label": "Based on",
+      "type": "list"
+    },
+    {
+      "name": "effectiveDateTime",
+      "label": "Taken",
+      "type": "datetime"
+    },
+    {
+      "name": "issued",
+      "type": "datetime"
+    },
+    {
+      "name": "performer",
+      "type": "list"
+    },
+    {
+      "name": "result",
+      "type": "list"
+    },
+    {
+      "name": "results",
+      "path": "result.*",
+      "type": "reference",
+      "target": ["Reading"],
+      "rel": "result"
+    },
+    {
+      "name": "conclusion",
+      "type": "text"
+    },
+    {
+      "name": "presentedForm",
+      "label": "Report as sent",
+      "type": "list"
+    }
+  ]
+}

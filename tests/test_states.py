@@ -7,9 +7,9 @@ from nova import workflows as wfmod
 
 HEAD = '''id = "w"
 title = "W"
-record = "Observation"
+record = "Reading"
 [trigger]
-starters = ["clinic-physician"]
+starters = ["workshop-technician"]
 '''
 
 
@@ -31,7 +31,7 @@ id = "open"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "clinic-physician"
+role = "workshop-technician"
 meaning = "I decided"
 [[edge]]
 id = "yes"
@@ -40,14 +40,14 @@ to = "done"
 when = "input.ok == true"
 [[edge.do]]
 id = "tell"
-action = "clinic.notice-send"
-params = { role = "clinic-physician", text = "yes" }
+action = "workshop.notice-send"
+params = { role = "workshop-technician", text = "yes" }
 [[edge.do]]
 id = "escalate"
-action = "clinic.notice-send"
+action = "workshop.notice-send"
 when = "input.big == true"
 to = "held"
-params = { role = "clinic-physician", text = "big" }
+params = { role = "workshop-technician", text = "big" }
 [[edge]]
 id = "no"
 from = "open"
@@ -84,7 +84,7 @@ id = "checking"
 [[state.work]]
 id = "check"
 kind = "automation"
-action = "clinic.clock-now"
+action = "workshop.clock-now"
 [[edge]]
 id = "hot"
 from = "checking"
@@ -115,12 +115,12 @@ id = "a"
 [[state.work]]
 id = "w"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 ''')
     assert "says when it diverts" in problems(PICK.replace('when = "input.big == true"\n', ""))
     assert "not as a list of [[steps]]" in problems(PICK + '[[steps]]\nid = "x"\ntitle = "x"\nkind = "task"\n')
     assert "worked by people or automated" in problems(PICK.replace(
-        '[[state.work]]\nid = "decide"', '[[state.work]]\nid = "auto"\nkind = "automation"\naction = "clinic.clock-now"\n'
+        '[[state.work]]\nid = "decide"', '[[state.work]]\nid = "auto"\nkind = "automation"\naction = "workshop.clock-now"\n'
         '[[state.work]]\nid = "decide"'))
     assert "give edge first its when" in problems('''
 [start]
@@ -130,7 +130,7 @@ id = "a"
 [[state.work]]
 id = "w"
 kind = "automation"
-action = "clinic.clock-now"
+action = "workshop.clock-now"
 [[edge]]
 id = "first"
 from = "a"
@@ -163,7 +163,7 @@ def test_an_edge_automation_may_say_where_the_record_goes_if_it_fails():
     to the state named; it lands there like any move (that state's work follows it)."""
     wf = parse(PICK.replace('id = "tell"\n', 'id = "tell"\non_fail = "held"\n').replace(
         '[[state]]\nid = "held"\n', '[[state]]\nid = "held"\n[[state.work]]\nid = "look"\nkind = "task"\n'
-        'role = "clinic-physician"\nskill = "x"\n') + '''
+        'role = "workshop-technician"\nskill = "x"\n') + '''
 [[edge]]
 id = "looked"
 from = "held"
@@ -189,7 +189,7 @@ id = "open"
 [[state.work]]
 id = "write"
 kind = "task"
-role = "clinic-physician"
+role = "workshop-technician"
 [[edge]]
 id = "written"
 from = "open"
@@ -207,9 +207,9 @@ id = "done"
 
 ROUTED = '''id = "routed"
 title = "Routed"
-record = "Patient"
+record = "Customer"
 [trigger]
-starters = ["clinic-front-desk"]
+starters = ["workshop-front-desk"]
 [start]
 to = "checking"
 [[state]]
@@ -256,7 +256,7 @@ def test_a_record_routed_on_its_own_field_goes_one_way(hub):
     from conftest import M
     p = hub.propose_workflow(M(hub, "jo"), ROUTED, "routing")
     hub.approve_workflow(M(hub, "rana"), "routed", p["version"])
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.run(hub.engine.start(M(hub, "jo"), "routed", record=pat)["id"])
     assert hub.records.read(*pat.split("/"))["gender"] == "other"  # the local edge changed what its condition read
     assert run["status"] == "completed" and run["at"] == "near"
@@ -266,9 +266,9 @@ def test_a_record_routed_on_its_own_field_goes_one_way(hub):
 
 ACTS = '''id = "acts"
 title = "Acts"
-record = "Patient"
+record = "Customer"
 [trigger]
-starters = ["clinic-front-desk"]
+starters = ["workshop-front-desk"]
 [start]
 label = "Swept"
 [[start.do]]
@@ -300,7 +300,7 @@ def test_a_run_of_a_workflow_that_only_acts_ends_once_its_automations_are_done(h
     from conftest import M
     p = hub.propose_workflow(M(hub, "jo"), ACTS, "sweeping")
     hub.approve_workflow(M(hub, "rana"), "acts", p["version"])
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     before = hub.records.read(*pat.split("/"))
     run = hub.engine.run(hub.engine.start(M(hub, "jo"), "acts", record=pat)["id"])
     assert run["status"] == "completed" and not run.get("at")
@@ -334,9 +334,9 @@ def test_the_hubs_own_workflows_are_written_as_workflows_that_only_act(hub):
 
 SAYS_WHY = '''id = "says-why"
 title = "Says why"
-record = "Patient"
+record = "Customer"
 [trigger]
-starters = ["clinic-front-desk"]
+starters = ["workshop-front-desk"]
 [start]
 to = "review"
 [[state]]
@@ -344,7 +344,7 @@ id = "review"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 meaning = "I decided"
 say_why = ["send-back"]
 [[edge]]
@@ -370,7 +370,7 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
     from nova.hub import Invalid
     p = hub.propose_workflow(M(hub, "jo"), SAYS_WHY, "saying why")
     hub.approve_workflow(M(hub, "rana"), "says-why", p["version"])
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "says-why", record=pat)
     iid = item_for(hub, run, "decide")
     with pytest.raises(Invalid) as no_why:
@@ -388,9 +388,9 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
 
 GOES_ROUND = '''id = "goes-round"
 title = "Goes round"
-record = "Patient"
+record = "Customer"
 [trigger]
-starters = ["clinic-front-desk"]
+starters = ["workshop-front-desk"]
 [start]
 to = "drafting"
 [[start.do]]
@@ -402,7 +402,7 @@ id = "drafting"
 [[state.work]]
 id = "write"
 kind = "task"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -415,7 +415,7 @@ id = "checking"
 [[state.work]]
 id = "check"
 kind = "task"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -428,7 +428,7 @@ id = "review"
 [[state.work]]
 id = "decide"
 kind = "gate"
-role = "clinic-front-desk"
+role = "workshop-front-desk"
 meaning = "I decided"
 [[edge]]
 id = "approve"
@@ -457,10 +457,10 @@ def test_a_send_back_to_a_stop_of_the_run_goes_round_in_the_same_run(hub):
     p = hub.propose_workflow(M(hub, "jo"), GOES_ROUND, "going round")
     hub.approve_workflow(M(hub, "rana"), "goes-round", p["version"])
     assert hub.workflow("goes-round")[0].shape["edges"][3]["ends_pass"] == ["checking"]
-    pat = "Patient/" + hub.records.search("Patient", limit=1)[0]["id"]
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.start(M(hub, "jo"), "goes-round", record=pat)
     hub.engine.complete(M(hub, "jo"), item_for(hub, run, "write"), {"done": True})
-    for n, why in enumerate(["The dose is missing", "Say which arm"], 1):
+    for n, why in enumerate(["The setting is missing", "Say which arm"], 1):
         hub.engine.complete(M(hub, "jo"), item_for(hub, run, "check"), {"done": True})
         hub.engine.decide(M(hub, "jo"), item_for(hub, run, "decide"), "send-back", why)
         runs = hub.db.runs.find({"record": pat, "workflow_id": "goes-round"})
@@ -529,13 +529,13 @@ def test_a_key_a_workflow_does_not_have_is_refused_not_ignored():
     task with no ``due``). Each table of a workflow takes the keys it has; any other is named, with the nearest."""
     for old, new, says in (
             ('title = "W"\n', 'title = "W"\nsumary = "S"\n', 'workflow: unknown key "sumary" (did you mean "summary"?)'),
-            ('starters = ["clinic-physician"]\n', 'starters = ["clinic-physician"]\nscedule = "daily 07:00"\n',
+            ('starters = ["workshop-technician"]\n', 'starters = ["workshop-technician"]\nscedule = "daily 07:00"\n',
              'trigger: unknown key "scedule" (did you mean "schedule"?)'),
             ('[start]\nto = "open"\n', '[start]\nto = "open"\nlable = "In"\n',
              'start: unknown key "lable" (did you mean "label"?)'),
             ('meaning = "I decided"\n', 'meaning = "I decided"\ndue_in = "2d"\n',
              'state open: work decide: unknown key "due_in"'),
-            ('id = "tell"\n', 'id = "tell"\nparms = { role = "clinic-physician" }\n',
+            ('id = "tell"\n', 'id = "tell"\nparms = { role = "workshop-technician" }\n',
              'edge yes: automation tell: unknown key "parms" (did you mean "params"?)')):
         text = (HEAD + PICK).replace(old, new, 1)
         assert text != HEAD + PICK

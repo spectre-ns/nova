@@ -1,4 +1,4 @@
-"""Pages for any record of any type (a patient, a controlled document, a CAPA), and for modules.
+"""Pages for any record of any type (a client, a controlled document, a job), and for modules.
 
 Nothing here knows a type: the page is drawn from the record type (its fields, lifecycle and signatures), and every
 read, write, move and signature goes through the hub, which checks it. The server adds no permissions.
@@ -274,7 +274,7 @@ class RecordPages:
         n = len(hub.search_records(me, rtype, limit=SHOWN, text=text))
         qs = f"q={urllib.parse.quote(text)}&" if text else ""
         fmts = exportmod.offered(hub, rtype, "list")
-        hints = {"ndjson": "One FHIR resource a line, for another system (FHIR Bulk Data)"}
+        hints: dict = {}
         what = (f'the {n} {e(self._lower(rt.plural if n != 1 else rt.label))} matching “{e(text)}”' if text
                 else f'the {n} {e(self._lower(rt.plural if n != 1 else rt.label))} this list shows')
         picks = self._export_pick([(f"/records/{rtype}/export?{qs}format={f}", f, hints.get(f, "")) for f in fmts])
@@ -410,11 +410,7 @@ class RecordPages:
         recs, hidden = exportmod.gather(hub, me, ref)
         word = sc["label"].lower()
         base = f"/{sc['path']}/{urllib.parse.quote(pid)}/export?format="
-        others = sum(1 for r in recs if not exportmod.is_fhir(hub.record_type(r["resourceType"])))
-        hints = {"fhir": f"A FHIR Bundle of the whole file, for whoever takes it over"
-                         + (f" ({others} record{'s' if others != 1 else ''} of other kinds go in the document only)"
-                            if others else ""),
-                 "odt": "Every record's fields as a labelled table, to give to the person who asked",
+        hints = {"odt": "Every record's fields as a labelled table, to give to the person who asked",
                  "json": "The whole file as JSON, for another system"}
         picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, st, "file")])
         name = hub.title(recs[0])
@@ -450,14 +446,14 @@ class RecordPages:
         if sc:
             return f'/{sc["path"]}/{rid}'
         rt = self.hub.record_type(t)
-        if rt and rt.part_of and rid != "new":  # a part lives under its owner: /patients/7f3a/lab-results/b147
+        if rt and rt.part_of and rid != "new":  # a part lives under its owner: /clients/7f3a/line-items/b147
             owner = self.hub.owner_ref(ref)
             if owner:
                 return f"{self.record_href(owner)}/{rt.slug}/{rid}"
         return f"/records/{t}/{rid}"
 
     def flat_path(self, path: str) -> str:
-        """A part's nested address (``/patients/7f3a/visits/91c2/notes/44de/edit``) as the one its pages are routed
+        """A part's nested address (``/clients/7f3a/visits/91c2/notes/44de/edit``) as the one its pages are routed
         by (``/records/Composition/44de/edit``); any other path as it is. Each layer must be the part of the one above
         it: a part named under a record that does not own it is not found."""
         sp = "|".join(re.escape(sd["path"]) for sd in self.subjects)
@@ -570,7 +566,7 @@ class RecordPages:
 
     @staticmethod
     def _lower(label: str) -> str:
-        """Lower-case a label for a sentence, keeping acronyms (CAPA, SOP) as they are."""
+        """Lower-case a label for a sentence, keeping acronyms (SOP, PDF) as they are."""
         return schema.mid_sentence(label)
 
     @staticmethod
@@ -1781,7 +1777,7 @@ class RecordPages:
         from .server import SHOWN
         q = req["query"].get("q", "").strip()  # the top bar's search, where the organization names no subject to search
         if q:
-            found = hub.find_key(me, q)  # a key opens its record: T1-12
+            found = hub.find_key(me, q)  # a key opens its record: ENG-12
             if found:
                 raise self._redirect(self._key_href(found))
             hits = hub.search_records(me, None, text=q, limit=SHOWN + 1)
@@ -2154,7 +2150,7 @@ class RecordPages:
         seed = {k: v for k, v in (kept or {}).items() if k not in ("_parent", "_owner", "_files", "_from")} or None
         if rt.parent and under.split("/", 1)[0] in hub.concrete(rt.field(rt.parent)["target"]):
             seed = {"resourceType": rtype, **(seed or {}), **schema.put({}, rt.parent, {"reference": under})}
-        for f in rt.fields:  # a link named in the address (New visit, from a patient's page): filled in
+        for f in rt.fields:  # a link named in the address (New visit, from a client's page): filled in
             got = q.get(f["name"]) or q.get(f["path"])
             if (f["type"] == "reference" and not f["path"].endswith(".*") and isinstance(got, str)
                     and got.split("/", 1)[0] in self.hub.concrete(f["target"]) and not (kept or {}).get(f["path"])):
@@ -2257,7 +2253,7 @@ class RecordPages:
         return seed
 
     def _seed_from_links(self, me, rt, seed: dict | None, kept: dict | None) -> dict | None:
-        """What a new record's links already say, filled in: a link left empty (the note's patient) takes what a record
+        """What a new record's links already say, filled in: a link left empty (the note's client) takes what a record
         it already links to (its visit) holds in the field of the same name, when that is a record the field takes.
         Only what the member may read; nothing typed is replaced."""
         # its author (a link with rel = "author" to the organization's members): whoever is writing it, when a person
@@ -2685,7 +2681,7 @@ class RecordPages:
         return rt.field(rt.part_of["field"]) if rt.part_of else None
 
     def _owner_label(self, rt) -> str:
-        """What owns a part, in words: "patient", "visit", "patient or group"."""
+        """What owns a part, in words: "client", "visit", "client or group"."""
         names = []
         for t in self.hub.concrete(rt.part_of["target"]):
             ot = self.hub.record_type(t)
@@ -2812,7 +2808,7 @@ class RecordPages:
                        f'aria-labelledby="part-{e(t)}-h"><header>'
                        f'<h2 id="part-{e(t)}-h">{e(rt.plural)} <span class="count-badge">{len(recs)}</span></h2>'
                        f'{none}{add}</header>{self._part_rows(rt, recs[:50], me=me) if recs else ""}'
-                       # a patient's lab results run to hundreds: the 50 most recent, and every one on a list of its own
+                       # a client's results run to hundreds: the 50 most recent, and every one on a list of its own
                        + (f'<p class="muted body">The 50 most recent of {len(recs)}. <a href="/records/{e(t)}?linked='
                           f'{e(urllib.parse.quote(ref, safe=""))}">Show all {len(recs)}</a></p>' if len(recs) > 50 else "")
                        + '</section>')
@@ -2894,7 +2890,7 @@ class RecordPages:
                 + "</nav>")
 
     def part_rail(self, me, oref: str, rtype: str, rail: list, label: str) -> str:
-        """A part's second column: its owner's sections (the patient's chart: Allergies, Visits, Lab results...), each a
+        """A part's second column: its owner's sections (the client's file: Contacts, Visits, Results...), each a
         link back to it, with this part's own kind marked; then this part's own sections, if it has some."""
         hub = self.hub
         if not self._may_read(me, oref.split("/", 1)[0]):
@@ -2941,7 +2937,7 @@ class RecordPages:
     @staticmethod
     def left_waiting_states(rt) -> set:
         """States a record is left in when the work on it stopped short (its lifecycle's ``abandoned`` targets) and
-        that only a signature moves on (a result the patient was not told of): nobody's work holds it, so it is urgent."""
+        that only a signature moves on (a result the client was not told of): nobody's work holds it, so it is urgent."""
         lc = rt.lifecycle or {}
         left = set((lc.get("abandoned") or {}).values())
         signed = {st for s in (rt.signatures or []) for st in (s.get("states") or [])}
@@ -3581,7 +3577,7 @@ class RecordPages:
         owner = hub.owner_of(rec)
         part_crumbs = self.owner_crumbs(me, rt, rec)
         banner = ""
-        if owner:  # a part sits under its owner: the owner's banner (a patient's, with their alerts) above it
+        if owner:  # a part sits under its owner: the owner's banner (a client's, with their alerts) above it
             banner = self.owner_banner(me, owner)
         elif not self.is_subject_type(rtype):  # a record about a subject (a visit): the subject, as its first fact
             subs = self._subjects_of(rt, rec)
@@ -4089,7 +4085,7 @@ class RecordPages:
     def _link_choices(self, me, rt, ref: str, x, q: str = "") -> list[tuple[str, str]]:
         """What a link may point at, for its picker: the records of its types the member may read (those whose words
         have ``q``), less those in a state it refuses; those of the same owner only when the link says ``same_owner``
-        (a referral's results are its patient's)."""
+        (a referral's results are its client's)."""
         hub = self.hub
         owner = hub.owner_of(hub.records.read(*ref.split("/", 1)) or {}) if x.get("same_owner") else None
         taken = set(hub.hand_links(me, ref).get(x["rel"], []))
@@ -4320,7 +4316,7 @@ class RecordPages:
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
         screen = hub.transition_screen(me, ref)
         m = next((x for x in screen["may"] if x["to"] == to), None)
-        part = self.owner_crumbs(me, rt, rec)  # a part (a visit) sits under its owner (the patient)
+        part = self.owner_crumbs(me, rt, rec)  # a part (a visit) sits under its owner (the client)
         crumbs = ([*part[:-1], (self.record_href(ref), hub.short_title(rec))] if part else
                   [*self.location_crumbs(me, rt, ref), (self.record_href(ref), hub.short_title(rec))])
         here = self._state_loz(screen["state"], rt)

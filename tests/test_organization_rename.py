@@ -27,7 +27,7 @@ def modules_on_offer(monkeypatch):
 def _older(d: Path) -> None:
     """The overlay as a client wrote it before the word changed: ``[practice]``, and a table under it."""
     def rename(data):
-        return {("practice" if k == "organization" else k): ({**v, "crm": {"services": ["x"]}} if k == "organization" else v)
+        return {("practice" if k == "organization" else k): ({**v, "extra": {"services": ["x"]}} if k == "organization" else v)
                 for k, v in data.items()}
     defs.edit(d / "pack", rename)
 
@@ -39,7 +39,7 @@ def test_an_overlay_that_says_practice_is_read_as_organization(modules_on_offer,
     _older(old)
     a, b = packmod.load(str(new), run_code=False), packmod.load(str(old), run_code=False)
     assert b.organization["name"] == "Shopfront" == a.organization["name"]
-    assert b.organization["timezone"] == "America/Halifax" and b.organization["crm"] == {"services": ["x"]}
+    assert b.organization["timezone"] == "America/Halifax" and b.organization["extra"] == {"services": ["x"]}
     assert not hasattr(b, "practice_table") and b.practice == b.organization  # the older name of the attribute too
 
 
@@ -161,8 +161,8 @@ def test_a_skill_kept_with_the_older_key_still_says_its_work_is_outside_the_orga
     ctx = {"step": {"title": "t", "kind": "task", "risk": "low", "role": "r"}, "run": {"title": "w"}, "fields": [],
            "skill": {"instructions": "x"}}
     rule = "RULE-X: the organization's own rule for its agents"
-    said = models.build_prompt({"name": "A"}, ctx, "Harbourview", [rule])[0]
+    said = models.build_prompt({"name": "A"}, ctx, "Northwind", [rule])[0]
     assert rule in said  # a skill that says nothing is told the rule
     for key in ("practice_rules", "organization_rules"):  # a run's record of the skill, kept under either key
-        kept = models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x", key: False}}, "Harbourview", [rule])[0]
+        kept = models.build_prompt({"name": "A"}, {**ctx, "skill": {"instructions": "x", key: False}}, "Northwind", [rule])[0]
         assert rule not in kept, key

@@ -630,7 +630,7 @@ def doc_from_form(f: dict) -> dict:
             fd["choices"] = choices
         target = _many(f, p + "target")
         if target:
-            fd["target"] = target[0] if len(target) == 1 and not s(p + "tl") else target  # a list of one stays a list
+            fd["target"] = target[0] if len(target) == 1 and not s(p + "target_list") else target  # a list of one stays a list
         if s(p + "help"):
             fd["help"] = s(p + "help")
         _field_extras(f, p, fd, s)
@@ -1208,7 +1208,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                    text("b-key", "t.key", "Key", doc.get("key", ""),
                         extra=f' placeholder="{e(schema.default_key(str(doc.get("label") or "")))}" maxlength="8" '
                               'pattern="[A-Za-z][A-Za-z0-9]{0,7}" autocapitalize="characters"',
-                        help_="Starts each of its records&#39; keys, as T1 starts T1-12: one to eight letters and "
+                        help_="Starts each of its records&#39; keys, as ENG starts ENG-12: one to eight letters and "
                               "digits. Left blank, it is taken from the label. Once records have it, it stays."))
                 + select("b-data_class", "t.data_class", "Data class", classes, doc.get("data_class", ""),
                          blank="Choose…", help_="Who may read and write its records.")
@@ -1311,7 +1311,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + '</div>'
             + f'<div class="fb-when" data-fb-for="choice"{dis(show_ch)}>{ch}</div>'
             + f'<div class="fb-when" data-fb-for="reference"{dis(show_tg)}>'
-            + (f'<input type="hidden" name="{p}tl" value="1">' if isinstance(fd.get("target"), list) else "")
+            + (f'<input type="hidden" name="{p}target_list" value="1">' if isinstance(fd.get("target"), list) else "")
             + select(f"{a}-target", p + "target", "Points at", _type_options(types, labels), tg, multiple=True,
                      help_="The record types it may refer to (Ctrl or ⌘ to pick several).") + '</div>'
             + extras

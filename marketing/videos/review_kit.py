@@ -1,8 +1,8 @@
 """The review panel's kit for one video, made from its final render, in out/<slug>/review/.
 
-    <video-venv>/bin/python marketing/videos/review_kit.py overview
-    ... review_kit.py overview --scenes 4,5
-    ... review_kit.py overview --video out/overview/overview-scenes-4-5.mp4 --out /some/folder
+    <video-venv>/bin/python marketing/videos/review_kit.py dms
+    ... review_kit.py dms --scenes 4,5
+    ... review_kit.py dms --video out/dms/dms-scenes-4-5.mp4 --out /some/folder
 
 From out/<slug>/<slug>.mp4 (--video: another render) and the build's report beside it (<slug>.json), it writes:
 - sceneNN.png: a contact sheet per scene, laid out as a rehearsal's (pipeline/sheets.py): two pictures a sentence,
@@ -49,7 +49,7 @@ def grab(video: Path, t: float, out: Path) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("slug", help="the video, e.g. overview (or its script, scripts/overview.md)")
+    ap.add_argument("slug", help="the video, e.g. dms (or its script, scripts/dms.md)")
     ap.add_argument("--video", help="the render to review (default: out/<slug>/<slug>.mp4); its report is beside it")
     ap.add_argument("--out", help="where the kit goes (default: out/<slug>/review)")
     ap.add_argument("--scenes", help="only these scenes' sheets, e.g. 4,5")

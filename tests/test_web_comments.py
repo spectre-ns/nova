@@ -3,8 +3,9 @@ nothing else: the one narrow opening in the isolation of an agent that reads wor
 that holds the isolation is shown to agree: the pack's key, who may be mentioned, the answer and its guard, the bottom of the
 isolation (``Hub.web_barred``), the HTTP gate, the notice it is given and the runner.
 
-OpenTeams as its demo leaves it: ``sbir-analyst`` is listed in ``[internet.comments]``; ``projects-researcher`` and
-``pr-reviewer`` are web agents the pack does not let comment. The model is a stand-in; nothing leaves this machine."""
+OpenTeams as its demo leaves it: ``sbir-analyst`` is listed in ``[internet.comments]``; ``web-reader``, added to the
+organization here, is a web agent the pack does not let comment, and ``plain-agent`` is an agent with no internet access.
+The model is a stand-in; nothing leaves this machine."""
 
 import json
 import re
@@ -22,13 +23,19 @@ from nova.web.server import App
 from test_web import token as api_token
 
 ANALYST = "sbir-analyst"
-OTHER_WEB = "projects-researcher"
+OTHER_WEB = "web-reader"
 KNOWN = "https://example.org/known-page"
 
 
 @pytest.fixture
 def team(monkeypatch):
-    return openteams_demo(monkeypatch)
+    h = openteams_demo(monkeypatch)
+    sophie = M(h, "sophie")
+    for mid in (OTHER_WEB, "plain-agent"):   # two more agents, so the analyst is shown beside others that are not let comment
+        h._create_member(sophie, {"id": mid, "kind": "agent", "name": mid, "sponsor": "sophie", "roles": [],
+                                  "profile": {"max_risk": "low", "skills": []}})
+    h.pack.internet = {**h.pack.internet, "agents": [*h.pack.internet["agents"], OTHER_WEB]}
+    return h
 
 
 def page(h, title="Call notes"):
@@ -74,9 +81,8 @@ def test_the_pack_names_the_web_agents_that_comment_and_an_agent_without_interne
 def test_the_openteams_overlay_lets_only_the_sbir_analyst_comment(team):
     assert team.pack.internet["comments"] == [ANALYST]
     assert team.web_comments(M(team, ANALYST))
-    for other in (OTHER_WEB, "pr-reviewer", "scribe-agent"):
-        if team.db.members.get(other):
-            assert not team.web_comments(M(team, other))
+    for other in (OTHER_WEB, "plain-agent"):
+        assert not team.web_comments(M(team, other))
     assert not team.web_comments(M(team, "sophie"))  # a person is not an agent
 
 
@@ -86,7 +92,8 @@ def test_the_analyst_is_offered_and_mentioned_on_a_page_it_reads_and_no_other_we
     ms = mentions_of(h)
     offered = {c["id"]: c for c in ms.candidates(M(h, "sophie"), ref)}
     assert offered[ANALYST]["may_read"] and offered[ANALYST]["kind"] == "agent"
-    assert OTHER_WEB not in offered and "pr-reviewer" not in offered
+    assert OTHER_WEB not in offered  # a web agent the pack does not let comment is not offered at all
+    assert "plain-agent" in offered and not offered["plain-agent"]["may_read"]  # one without internet is, but cannot read it
     assert ANALYST in {m["id"] for m in ms.answerers(ref)} and OTHER_WEB not in {m["id"] for m in ms.answerers(ref)}
     ok, refused = ms.resolve(ref, f"@{ANALYST} and @{OTHER_WEB}", M(h, "sophie"))
     assert [m["id"] for m in ok] == [ANALYST] and not refused
@@ -767,8 +774,8 @@ def test_a_refusal_on_the_decline_does_not_stop_the_runner(team, monkeypatch):
 def test_an_agent_that_is_not_a_web_agent_says_it_cannot_answer_exactly_as_before(team):
     h = team
     ref = page(h)
-    h.authz.write([("role:document-author", "assignee", member_ref("projects-agent"))])   # a plain agent that may read the document
-    plain = M(h, "projects-agent")
+    h.authz.write([("role:document-author", "assignee", member_ref("plain-agent"))])   # a plain agent that may read the document
+    plain = M(h, "plain-agent")
     assert not h.is_web_agent(plain) and h.hears_mentions(plain) and mentions_of(h).may_see(plain, ref)
     c = live_of(h).comment(M(h, "sophie"), ref, f"@{plain['id']} look")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": plain["id"]})
@@ -888,6 +895,7 @@ def test_a_persons_answer_that_mentions_someone_who_may_not_read_is_refused_and_
     h = team
     batch = a_batch(h)
     ref = f"SbirBatch/{batch['id']}"
+    h._create_member(M(h, "sophie"), {"id": "jacob", "kind": "person", "name": "Jacob", "roles": []})  # reads nothing of SBIR
     daniel, jacob = M(h, "daniel"), M(h, "jacob")
     assert h.can(daniel, "reader", "data_class:sbir") and not h.can(jacob, "reader", "data_class:sbir")
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")

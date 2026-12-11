@@ -173,13 +173,13 @@ def test_two_stores_on_one_database_both_write_and_the_track_never_forks(store):
         try:
             with other:
                 other.bookings.insert({"_id": "v1"})
-                b.append({"id": "jo", "kind": "person"}, "record.created", "Encounter/v1")
+                b.append({"id": "jo", "kind": "person"}, "record.created", "Visit/v1")
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
         done.set()
     with store:  # the export's batch, open while the server writes
         for i in range(5):
-            a.append({"id": "rana", "kind": "person"}, "record.viewed", f"Patient/{i}")
+            a.append({"id": "rana", "kind": "person"}, "record.viewed", f"Customer/{i}")
         t = threading.Thread(target=server)
         t.start()
         time.sleep(0.3)
@@ -211,7 +211,7 @@ def test_two_processes_append_at_once_and_every_event_is_kept(store, tmp_path):
     t = _track(store)
     mine = 0
     while proc.poll() is None or mine < 30:
-        t.append({"id": "jo", "kind": "person"}, "record.created", f"Encounter/{mine}")
+        t.append({"id": "jo", "kind": "person"}, "record.created", f"Visit/{mine}")
         mine += 1
     assert proc.wait(60) == 0
     events = store.events.find(sort="seq")
@@ -234,7 +234,7 @@ def test_a_lost_transaction_is_run_again_and_a_swallowed_loss_still_fails(store)
     raw.start_transaction()
     store.db["events"].insert_one({"_id": 2, "seq": 2, "hash": "outside"}, session=raw)
     threading.Timer(0.15, raw.commit_transaction).start()
-    seq = t.append({"id": "jo", "kind": "person"}, "record.created", "Encounter/v1")
+    seq = t.append({"id": "jo", "kind": "person"}, "record.created", "Visit/v1")
     assert seq == 3
     time.sleep(0.05)
     raw.end_session()
@@ -246,7 +246,7 @@ def test_a_lost_transaction_is_run_again_and_a_swallowed_loss_still_fails(store)
         with store:
             store.items.insert({"_id": "kept?"})
             try:
-                t.append({"id": "jo", "kind": "person"}, "record.updated", "Encounter/v1")
+                t.append({"id": "jo", "kind": "person"}, "record.updated", "Visit/v1")
             except Transient:
                 pass  # swallowed: the block goes on as if the event were written
     raw.abort_transaction()

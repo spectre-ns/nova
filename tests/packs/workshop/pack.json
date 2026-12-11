@@ -1,0 +1,616 @@
+{
+  "remark": [
+    "The workshop: a test-only organization, never shipped. It keeps the shapes the core's features were first tested on",
+    "(record types, workflows, blocks, skills, number series, periods, deadlines, portal, outbox and demo) under a",
+    "neutral trade, an equipment repair workshop, so the tests of those features keep their coverage. The types,",
+    "workflows, blocks, skills, code and demo are this overlay's own (a module is found only under modules/, so a",
+    "test-only module would not load): types/, workflows/, blocks/, skills/, extends/ and scripts/ (workshop.py:",
+    "actions, guards, stand-ins and summaries; demo.py). Record paths keep their nested",
+    "shapes (name[0].given, subject.reference): they are data shapes, not an export. It requires no module: the message",
+    "type (Communication) and its data class (correspondence) are its own.",
+    "",
+    "The organization and its people are fictional. Another test that wants a module asks for it in requires",
+    "(tests/conftest.py workshop_overlay)."
+  ],
+  "version": "1",
+  "base": "base",
+  "requires": [],
+  "organization": {
+    "remark": [
+      "shortcuts: the top bar and sidebar",
+      "member_types: a reference to Practitioner/<id> names a member of the organization",
+      "message_class: the outbox shows a message to those who read this class...",
+      "free_text_class: ...and this one too when it quotes a customer's words or a technician's answer",
+      "Said to every agent of this organization, in its system prompt."
+    ],
+    "requires_core": "1.1",
+    "id": "fairhaven",
+    "name": "Fairhaven Repair Workshop",
+    "jurisdiction": "Nova Scotia, Canada",
+    "privacy_law": "PIPEDA (Personal Information Protection and Electronic Documents Act)",
+    "data_residency": "Canada",
+    "timezone": "America/Halifax",
+    "escalation_role": "workshop-manager",
+    "shortcuts": ["start:workshop-appointment-request", "Visit"],
+    "member_types": ["Practitioner"],
+    "message_class": "correspondence",
+    "free_text_class": "workshop-service",
+    "notes": [
+      "Agents here do administrative work: intake, scheduling, drafting, preparing, coding. Technicians decide and",
+      "sign; no agent ever signs a service decision. Drafts written by agents are labelled as drafts until a technician signs."
+    ],
+    "agent_rules": [
+      "You do not assess, order, or give service advice: a question that needs service judgement is escalated."
+    ],
+    "outbox": {
+      "page": {
+        "remark": [
+          "How long a queued message may wait for its delivery connector before the clock escalates it, and who delivers it by",
+          "hand when the connector is late (an urgent channel) or reports a failure. {to} is the recipient, in words."
+        ],
+        "deadline_minutes": 5,
+        "urgent": true,
+        "deliver_role": "workshop-assistant",
+        "task": "Phone {to}"
+      },
+      "fax": {
+        "deadline_minutes": 120,
+        "deliver_role": "workshop-front-desk",
+        "task": "Fax this to {to}"
+      },
+      "customer-portal": {
+        "deadline_minutes": 240,
+        "deliver_role": "workshop-front-desk",
+        "task": "Reach the customer another way"
+      }
+    }
+  },
+  "roles": [
+    {
+      "remark": [
+        "roles",
+        "A role is held by people, agents or both. Workflows name roles, never people."
+      ],
+      "id": "workshop-technician",
+      "name": "Technician",
+      "description": "Sees customers, writes and signs notes, orders, reviews results, refers."
+    },
+    {
+      "id": "workshop-assistant",
+      "name": "Assistant",
+      "description": "Triage, follow-up calls, customer education."
+    },
+    {
+      "id": "workshop-front-desk",
+      "name": "Front desk",
+      "description": "Registers customers, accepts new customers, books and changes appointments."
+    },
+    {
+      "id": "workshop-scheduler",
+      "name": "Scheduler",
+      "description": "Finds and books appointment slots. Sees contact details and the calendar, never service notes."
+    },
+    {
+      "id": "workshop-intake-coordinator",
+      "name": "Intake coordinator",
+      "description": "Checks new-customer paperwork is complete and flags what a person should look at."
+    },
+    {
+      "id": "workshop-documentation-assistant",
+      "name": "Documentation assistant",
+      "description": "Drafts visit notes from the visit transcript for the technician to edit and sign."
+    },
+    {
+      "id": "workshop-service-assistant",
+      "name": "Service assistant",
+      "description": "Prepares reorders, sorts incoming results and drafts referral letters for a technician's decision."
+    },
+    {
+      "id": "workshop-billing",
+      "name": "Billing",
+      "description": "Codes visits and submits claims."
+    },
+    {
+      "id": "workshop-manager",
+      "name": "Workshop manager",
+      "description": "Runs the organization: owns its workflows and policies, manages the team, handles what goes wrong."
+    },
+    {
+      "id": "workshop-director",
+      "name": "Workshop director",
+      "description": [
+        "Owns service policy with the workshop manager: approves workflow and block changes that touch service",
+        "work, so no change waits on a single policy owner."
+      ]
+    },
+    {
+      "id": "workshop-customer-portal",
+      "name": "Customer portal",
+      "description": "The online portal: registers customers, takes their requests. A service, not a worker."
+    },
+    {
+      "id": "workshop-meter-interface",
+      "name": "Meter interface",
+      "description": "The meter feed: files results and starts their review. A service, not a worker."
+    }
+  ],
+  "data_classes": [
+    {
+      "remark": [
+        "data classes",
+        "Permissions are granted per data class."
+      ],
+      "id": "workshop-demographics",
+      "name": "Demographics and contact",
+      "record_types": ["Customer", "RelatedPerson", "Coverage"]
+    },
+    {
+      "id": "workshop-intake",
+      "name": "Intake forms",
+      "record_types": ["QuestionnaireResponse"]
+    },
+    {
+      "id": "workshop-visits",
+      "name": "Visits: bookings, and what billing needs",
+      "record_types": ["Visit"]
+    },
+    {
+      "id": "workshop-service",
+      "name": "Service record",
+      "record_types": [
+        "Composition",
+        "Reading",
+        "Fault",
+        "Hazard",
+        "PartsOrder",
+        "InstalledPart",
+        "ServiceRequest",
+        "InspectionReport",
+        "Calibration",
+        "Task"
+      ]
+    },
+    {
+      "id": "workshop-billing",
+      "name": "Billing",
+      "record_types": ["ChargeItem", "Claim"]
+    },
+    {
+      "id": "correspondence",
+      "name": "Messages and letters",
+      "description": "Messages, letters and calls to or from a customer: what was said, when, and by whom.",
+      "record_types": ["Communication"]
+    },
+    {
+      "id": "workshop-privacy",
+      "name": "Consent directives (what a customer asked to have withheld)",
+      "record_types": ["Consent"]
+    }
+  ],
+  "grants": {
+    "workshop-technician": {
+      "remark": [
+        "grants",
+        "Writing a class implies reading it.",
+        "break_glass: may open what a customer asked to withhold, in an emergency, with a reason (reviewed)"
+      ],
+      "write": ["workshop-service", "workshop-visits", "correspondence"],
+      "read": ["workshop-demographics", "workshop-intake", "workshop-billing"],
+      "break_glass": true
+    },
+    "workshop-assistant": {
+      "remark": "write: an assistant checks customers in and triages",
+      "write": ["workshop-service", "workshop-visits", "correspondence", "workshop-intake"],
+      "read": ["workshop-demographics"],
+      "break_glass": true
+    },
+    "workshop-front-desk": {
+      "write": ["workshop-demographics", "workshop-visits", "correspondence"],
+      "read": ["workshop-intake"]
+    },
+    "workshop-scheduler": {
+      "remark": "read: never service: a scheduling agent does not read notes",
+      "write": ["workshop-visits"],
+      "read": ["workshop-demographics"]
+    },
+    "workshop-intake-coordinator": {
+      "write": ["workshop-intake"],
+      "read": ["workshop-demographics", "workshop-visits"]
+    },
+    "workshop-documentation-assistant": {
+      "remark": "read: drafts go back to the technician, never into the history",
+      "read": ["workshop-service", "workshop-intake", "workshop-demographics", "workshop-visits"]
+    },
+    "workshop-service-assistant": {
+      "read": ["workshop-service", "workshop-demographics", "workshop-intake", "workshop-visits"],
+      "write": ["correspondence"]
+    },
+    "workshop-billing": {
+      "write": ["workshop-billing"],
+      "read": ["workshop-visits", "workshop-demographics"]
+    },
+    "workshop-manager": {
+      "remark": [
+        "policy owners",
+        "Approvals never wait on one person: two roles own the organization's policies. The roles and what they read are the",
+        "workshop module's; that they own policy is this organization's say."
+      ],
+      "read": ["workshop-demographics", "workshop-billing", "workshop-visits"],
+      "write": ["workshop-privacy"],
+      "policy_owner": true,
+      "member_admin": true
+    },
+    "workshop-director": {
+      "read": ["workshop-service", "workshop-visits", "workshop-demographics", "workshop-privacy"],
+      "policy_owner": true
+    },
+    "workshop-customer-portal": {
+      "remark": "visits: written, never read, and only by a move the visit's own workflow waits on (a customer cancelling online)",
+      "write": ["workshop-demographics", "workshop-intake", "correspondence", "workshop-visits"]
+    },
+    "workshop-meter-interface": {
+      "write": ["workshop-service"]
+    }
+  },
+  "events": [
+    {
+      "remark": [
+        "events",
+        "Every event the organization's workflows listen for, with the fields it carries (they become the run's input)."
+      ],
+      "id": "customer.registered",
+      "label": "A customer registered (desk or portal)",
+      "fields": []
+    },
+    {
+      "id": "appointment.requested",
+      "label": "A customer asked for an appointment",
+      "fields": ["reason", "urgency", "preferences", "kind", "slot"]
+    },
+    {
+      "id": "meter.reading",
+      "label": "A reading arrived",
+      "fields": ["test", "value", "unit", "range", "flag", "observation"]
+    },
+    {
+      "id": "reorder.requested",
+      "label": "A customer or supplier asked for a parts reorder",
+      "fields": ["part", "supplier"]
+    },
+    {
+      "id": "customer.question",
+      "label": "A customer sent a question through the portal",
+      "fields": ["question"]
+    },
+    {
+      "id": "visit.ended",
+      "label": "A visit ended",
+      "fields": ["appointment", "visit_type", "minutes", "start", "end", "transcript"]
+    }
+  ],
+  "subjects": [
+    {
+      "remark": [
+        "subject",
+        "Who the organization's work is about: each subjects has its own pages, and the first is the main one (the top bar",
+        "searches it). A law firm would have Client and Matter, a manufacturer Customer and Product; a workshop has its customers.",
+        "The registration form is the Customer type's own (types/Customer.json), which extends the core's Subject."
+      ],
+      "type": "Customer",
+      "label": "Customer",
+      "plural": "Customers",
+      "path": "customers",
+      "registered_event": "customer.registered",
+      "register_label": "Start new-customer intake",
+      "search_hint": "name, date of birth or card number"
+    }
+  ],
+  "calendar": {
+    "remark": [
+      "calendar",
+      "What the free-slots provider and the Schedule calendar read. The calendar is the organization's Booking types (a Visit",
+      "extends Booking: its booked start and end, the customer, the technicians); here only the hours, the slot size, and",
+      "whose time is booked (provider_role: one column each on the calendar)."
+    ],
+    "provider_role": "workshop-technician",
+    "slot_minutes": 15,
+    "slot_stride": 2,
+    "lookahead_days": 5,
+    "max_slots": 16,
+    "hours": {
+      "mon": ["09:00", "17:00"],
+      "tue": ["09:00", "17:00"],
+      "wed": ["09:00", "17:00"],
+      "thu": ["09:00", "19:00"],
+      "fri": ["09:00", "13:00"]
+    }
+  },
+  "portal": {
+    "remark": [
+      "portal",
+      "The online booking portal (nova portal serve; docs/portal.md): what customers may book from the internet. It",
+      "acts as the portal member (workshop-customer-portal: it writes contact details, intake and messages, and starts the workflows",
+      "that name it as a starter), never reads the history, and books only by starting a workflow. The portal's pages are a",
+      "process of their own with a portal-scoped token of that member; this hub keeps the codes, sessions and the track.",
+      "Like every setting here, a change to portal on an existing hub waits for two policy owners (nova upgrade)."
+    ],
+    "member": "portal",
+    "title": "Fairhaven Repair Workshop: book online",
+    "welcome": "Book a visit about forms or paperwork, or ask to be seen about something new.",
+    "privacy": "What you give here is used only to arrange your care at Fairhaven Repair Workshop, under Nova Scotia's PIPEDA, and it stays in Canada.",
+    "contact_line": "To change anything else, call the front desk.",
+    "intake_workflow": "workshop-new-customer-intake",
+    "wording": {
+      "booking": "Visit",
+      "requested": "We have your request. A member of our team reads it and contacts you, usually within one working day.",
+      "visit_next": "Come to the organization 10 minutes before your time, with your customer card.",
+      "request_next": "A member of our team contacts you to arrange a time, usually within one working day."
+    },
+    "identity": {
+      "remark": [
+        "With the customer card ([base] identifier) and a code sent to the phone ([base] contact), a customer gives a date of",
+        "birth: what an organization asks with the identifier is its own to say (check), and may be nothing.",
+        "inputmode: a customer card number: the phone shows digits",
+        "digits: checked on the sign-in form, before anything is asked of the hub"
+      ],
+      "check": [
+        {
+          "field": "birthDate",
+          "autocomplete": "bday"
+        }
+      ],
+      "inputmode": "numeric",
+      "digits": 10,
+      "identifier_help": "10 digits, as on your Nova Scotia customer card. Spaces are fine."
+    },
+    "code": {
+      "remark": "channel: no SMS provider is connected yet: the code waits on the outbox (see docs/portal.md)",
+      "channel": "sms",
+      "minutes": 10,
+      "length": 6
+    },
+    "register": {
+      "remark": "pending: a request to join: no sign-in, no booking, until the intake accepts the customer",
+      "fields": [
+        {
+          "field": "given",
+          "label": "First name",
+          "autocomplete": "given-name"
+        },
+        {
+          "field": "family",
+          "label": "Last name",
+          "autocomplete": "family-name"
+        },
+        {
+          "field": "birthDate",
+          "autocomplete": "bday"
+        },
+        {
+          "field": "customer_card",
+          "help": "10 digits, as on your Nova Scotia customer card."
+        },
+        {
+          "field": "phone",
+          "label": "Mobile phone",
+          "required": true,
+          "help": "We text your sign-in code to this number."
+        }
+      ],
+      "pending": {
+        "active": false
+      }
+    },
+    "kinds": {
+      "new-concern": {
+        "remark": [
+          "A new concern goes in as a request: an assistant reads it before a slot is booked.",
+          "slot: choose a time, or say what suits you"
+        ],
+        "label": "A new concern",
+        "description": "Something new you would like to see a technician about. Tell us what it is; an assistant reads it first.",
+        "mode": "request",
+        "workflow": "workshop-appointment-request",
+        "roles": ["workshop-technician"],
+        "minutes": 15,
+        "horizon_days": 14,
+        "slot": "optional",
+        "inputs": {
+          "kind": "new-concern"
+        },
+        "questions": [
+          {
+            "input": "reason",
+            "label": "What would you like to be seen about?",
+            "help": "As much as you want to say. An assistant reads it."
+          },
+          {
+            "input": "urgency",
+            "label": "How soon do you need to be seen?",
+            "choices": {
+              "routine": "In the next few weeks",
+              "soon": "In the next few days",
+              "urgent": "Today or tomorrow"
+            }
+          }
+        ],
+        "max_upcoming": 2,
+        "booking_kind": "new-concern"
+      },
+      "forms": {
+        "remark": [
+          "Forms and paperwork are booked straight away, and may be cancelled online up to a day before.",
+          "workflow: the visit asked for with the time chosen",
+          "cancel_to: a move the visit's workflow waits on while it is booked"
+        ],
+        "label": "Forms or paperwork",
+        "description": "A short visit for a form, a note or other paperwork.",
+        "mode": "book",
+        "workflow": "workshop-appointment-request",
+        "roles": ["workshop-technician"],
+        "minutes": 15,
+        "horizon_days": 21,
+        "inputs": {
+          "kind": "forms",
+          "urgency": "routine"
+        },
+        "questions": [
+          {
+            "input": "reason",
+            "label": "Which form or paperwork?",
+            "help": "For example: an inspection certificate, a service note."
+          }
+        ],
+        "booked": "book-chosen",
+        "booking_kind": "forms",
+        "max_upcoming": 2,
+        "cancel_to": "cancelled",
+        "cancel_before_hours": 24
+      }
+    }
+  },
+  "record_labels": {
+    "remark": "The same labels as the record types (types/*.json), for anything that reads labels from here.",
+    "Customer": "Customer",
+    "RelatedPerson": "Related person",
+    "Coverage": "Coverage",
+    "QuestionnaireResponse": "Intake form",
+    "Visit": "Visit",
+    "Composition": "Note",
+    "Reading": "Result",
+    "Task": "Follow-up",
+    "Fault": "Problem",
+    "Hazard": "Hazard",
+    "PartsOrder": "Parts order",
+    "InstalledPart": "Installed part",
+    "ServiceRequest": "Referral",
+    "InspectionReport": "Report",
+    "Calibration": "Calibration",
+    "Communication": "Message",
+    "ChargeItem": "Charge",
+    "Claim": "Claim",
+    "Consent": "Consent directive"
+  },
+  "members": [
+    {
+      "remark": [
+        "members",
+        "People first; every agent and service has a person as sponsor, accountable for what it does."
+      ],
+      "id": "rana",
+      "name": "Rana Haddad",
+      "title": "Workshop manager",
+      "roles": ["workshop-manager"],
+      "owner": true
+    },
+    {
+      "id": "amara",
+      "name": "Amara Okafor",
+      "title": "Lead technician, workshop director",
+      "roles": ["workshop-technician", "workshop-director"]
+    },
+    {
+      "id": "liam",
+      "name": "Liam Fraser",
+      "title": "Technician",
+      "roles": ["workshop-technician"]
+    },
+    {
+      "id": "noor",
+      "name": "Noor Siddiqui",
+      "title": "Technician's assistant",
+      "roles": ["workshop-assistant"]
+    },
+    {
+      "id": "jo",
+      "name": "Jo Tremblay",
+      "title": "Front desk",
+      "roles": ["workshop-front-desk", "workshop-scheduler", "workshop-intake-coordinator"]
+    },
+    {
+      "id": "sam",
+      "name": "Sam Comeau",
+      "title": "Billing clerk",
+      "roles": ["workshop-billing"]
+    },
+    {
+      "id": "intake-agent",
+      "kind": "agent",
+      "name": "Intake agent",
+      "title": "Checks new-customer paperwork",
+      "sponsor": "jo",
+      "roles": ["workshop-intake-coordinator"],
+      "profile": {
+        "max_risk": "low",
+        "skills": ["workshop-intake-review"]
+      }
+    },
+    {
+      "id": "scheduling-agent",
+      "kind": "agent",
+      "name": "Scheduling agent",
+      "title": "Proposes and books appointments",
+      "sponsor": "jo",
+      "roles": ["workshop-scheduler"],
+      "profile": {
+        "max_risk": "low",
+        "skills": ["workshop-slot-proposal"]
+      }
+    },
+    {
+      "id": "scribe-agent",
+      "kind": "agent",
+      "name": "Scribe agent",
+      "title": "Drafts visit notes for technicians",
+      "sponsor": "amara",
+      "roles": ["workshop-documentation-assistant"],
+      "profile": {
+        "max_risk": "medium",
+        "skills": ["workshop-visit-note-draft"]
+      }
+    },
+    {
+      "id": "service-admin-agent",
+      "kind": "agent",
+      "name": "Service admin agent",
+      "title": "Prepares reorders, sorts results, drafts referrals",
+      "sponsor": "amara",
+      "roles": ["workshop-service-assistant"],
+      "profile": {
+        "max_risk": "medium",
+        "skills": [
+          "workshop-reorder-prep",
+          "workshop-reading-triage",
+          "workshop-referral-letter",
+          "workshop-customer-reply-draft"
+        ]
+      }
+    },
+    {
+      "id": "billing-agent",
+      "kind": "agent",
+      "name": "Billing agent",
+      "title": "Codes visits and submits routine claims",
+      "sponsor": "sam",
+      "roles": ["workshop-billing"],
+      "profile": {
+        "max_risk": "medium",
+        "skills": ["workshop-visit-coding", "workshop-claim-submit"]
+      }
+    },
+    {
+      "id": "portal",
+      "kind": "service",
+      "name": "Customer portal",
+      "sponsor": "jo",
+      "roles": ["workshop-customer-portal"]
+    },
+    {
+      "id": "meter-feed",
+      "kind": "service",
+      "name": "Meter readings feed",
+      "sponsor": "amara",
+      "roles": ["workshop-meter-interface"]
+    }
+  ]
+}

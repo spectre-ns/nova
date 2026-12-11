@@ -62,19 +62,19 @@ def call(base, method, path, token=None, body=None, form=None):
 
 
 def addr(hub, ref: str) -> str:
-    """A record's address on the web: a part's is under its owner's, layer by layer (/patients/<id>/visits/<id>)."""
+    """A record's address on the web: a part's is under its owner's, layer by layer (/customers/<id>/visits/<id>)."""
     t, _, rid = ref.partition("/")
     rt = hub.record_type(t)
     owner = hub.owner_ref(ref) if rt and rt.part_of else None
     if owner:
         return f"{addr(hub, owner)}/{rt.slug}/{rid}"
-    return f"/patients/{rid}" if t == "Patient" else f"/records/{ref}"
+    return f"/customers/{rid}" if t == "Customer" else f"/records/{ref}"
 
 
 def _nested(path: str) -> bool:
-    """An address under an owner: /patients/<id>/<kind>/<id>..., /records/<Type>/<id>/<kind>/<id>..."""
+    """An address under an owner: /customers/<id>/<kind>/<id>..., /records/<Type>/<id>/<kind>/<id>..."""
     segs = path.strip("/").split("/")
-    return (segs[0] == "patients" and len(segs) >= 4) or (segs[0] == "records" and len(segs) >= 5)
+    return (segs[0] == "customers" and len(segs) >= 4) or (segs[0] == "records" and len(segs) >= 5)
 
 
 def follow(base, path, token=None):
@@ -143,16 +143,16 @@ def test_the_api_needs_a_token(server):
 def test_agents_work_over_http_with_their_own_tokens(hub, server):
     tok = token(hub, "intake-agent", by="jo")
     me = json.loads(call(server, "GET", "/api/me", tok)[1])
-    assert me["kind"] == "agent" and me["sponsor"] == "jo" and me["organization"] == "Harbourview Family Medicine"
+    assert me["kind"] == "agent" and me["sponsor"] == "jo" and me["organization"] == "Fairhaven Repair Workshop"
     runner = AgentRunner(HttpClient(server, tok), hub.models, quiet)
     assert runner.work_once() == 1
-    run = run_of(hub, "clinic-new-patient-intake")
+    run = run_of(hub, "workshop-new-customer-intake")
     assert hub.engine.run(run["id"])["steps"]["review"]["by"] == "intake-agent"
 
 
 def test_the_kill_switch_works_over_http(hub, server):
-    tok = token(hub, "scribe-agent", by="dr-amara")
-    sponsor = token(hub, "dr-amara", by="dr-amara")
+    tok = token(hub, "scribe-agent", by="amara")
+    sponsor = token(hub, "amara", by="amara")
     code, _ = call(server, "POST", "/api/members/scribe-agent/status", sponsor, {"status": "disabled",
                                                                                   "reason": "pause"})
     assert code == 200
@@ -161,14 +161,14 @@ def test_the_kill_switch_works_over_http(hub, server):
 
 
 def test_an_agent_cannot_sign(hub, server):
-    tok = token(hub, "clinical-admin-agent", by="dr-amara")
+    tok = token(hub, "service-admin-agent", by="amara")
     AgentRunner(HttpClient(server, tok), hub.models, quiet).work_once()
-    run = run_of(hub, "clinic-prescription-renewal")
+    run = run_of(hub, "workshop-parts-reorder")
     iid = item_for(hub, run, "decide")
-    # even an agent given the physician role may not sign: signing is for people
-    hub.set_roles(M(hub, "rana"), "clinical-admin-agent", ["clinic-clinical-assistant", "clinic-physician"])
-    hub.approve_roles(M(hub, "dr-amara"), "clinical-admin-agent")  # clinical access for an agent: a second owner
-    code, body = call(server, "POST", f"/api/items/{iid}/decide", tok, {"outcome": "renew"})
+    # even an agent given the technician role may not sign: signing is for people
+    hub.set_roles(M(hub, "rana"), "service-admin-agent", ["workshop-service-assistant", "workshop-technician"])
+    hub.approve_roles(M(hub, "amara"), "service-admin-agent")  # service access for an agent: a second owner
+    code, body = call(server, "POST", f"/api/items/{iid}/decide", tok, {"outcome": "reorder"})
     assert code == 403 and "person" in json.loads(body)["error"]
 
 
@@ -178,15 +178,15 @@ def test_the_top_search_box_says_what_it_does_without_a_pack_s_nouns(hub, server
 
 
 def test_front_desk_does_not_see_the_draft_note(hub, server):
-    AgentRunner(HttpClient(server, token(hub, "scribe-agent", by="dr-amara")), hub.models, quiet).work_once()
+    AgentRunner(HttpClient(server, token(hub, "scribe-agent", by="amara")), hub.models, quiet).work_once()
     run = visit_run(hub)
     draft = hub.engine.run(run["id"])["ctx"]["draft"]["assessment"]
     assert draft
-    jo, amara = token(hub, "jo", by="jo"), token(hub, "dr-amara", by="dr-amara")
+    jo, amara = token(hub, "jo", by="jo"), token(hub, "amara", by="amara")
     for path in (f"/api/runs/{run['id']}", f"/api/events?run={run['id']}"):
         assert draft not in call(server, "GET", path, jo)[1]
         assert draft in call(server, "GET", path, amara)[1]
-    assert "Sore throat" not in call(server, "GET", f"/api/runs/{run['id']}", jo)[1]  # the transcript input
+    assert "Noisy fan" not in call(server, "GET", f"/api/runs/{run['id']}", jo)[1]  # the transcript input
     page = follow(server, f"/runs/{run['id']}", jo)[1]  # on the visit's page, where the work is worked on
     assert draft not in page and "a step you may not see" in page
     code, _ = call(server, "GET", f"/api/items/{item_for(hub, run, 'edit')}/context", jo)
@@ -194,14 +194,14 @@ def test_front_desk_does_not_see_the_draft_note(hub, server):
 
 
 
-def test_reading_a_run_is_in_the_patients_access_report(hub, server):
-    """A run's page shows the patient's name, the run's input and its results: opening it is a view the privacy
+def test_reading_a_run_is_in_the_customers_access_report(hub, server):
+    """A run's page shows the customer's name, the run's input and its results: opening it is a view the privacy
     officer can report, on the page and through the API."""
     run = visit_run(hub)
     assert run["record"]
-    before = [r for r in hub.access_report(M(hub, "rana"), run["record"]) if r["who"] == "dr-liam"]
-    assert follow(server, f"/runs/{run['id']}", token(hub, "dr-liam", by="dr-liam"))[0] == 200  # the visit's page
-    seen = [r for r in hub.access_report(M(hub, "rana"), run["record"]) if r["who"] == "dr-liam"]
+    before = [r for r in hub.access_report(M(hub, "rana"), run["record"]) if r["who"] == "liam"]
+    assert follow(server, f"/runs/{run['id']}", token(hub, "liam", by="liam"))[0] == 200  # the visit's page
+    seen = [r for r in hub.access_report(M(hub, "rana"), run["record"]) if r["who"] == "liam"]
     assert len(seen) == len(before) + 1 and seen[-1]["action"] == "viewed"
     call(server, "GET", f"/api/runs/{run['id']}", token(hub, "noor", by="noor"))
     assert any(r["who"] == "noor" and r["how"].startswith("run ")
@@ -215,30 +215,30 @@ def test_the_sign_in_page_is_a_centred_card_with_the_mark_the_organization_and_a
     assert '<header class="top">' not in html  # no app bar before anyone is signed in
 
 
-def test_a_physician_edits_and_signs_with_forms(hub, server):
+def test_a_technician_edits_and_signs_with_forms(hub, server):
     from nova.agents.runner import run_all_local
     run_all_local(hub, log=quiet)
     run = visit_run(hub)
-    words = passphrase(hub, "dr-amara")
-    liams = passphrase(hub, "dr-liam")
+    words = passphrase(hub, "amara")
+    liams = passphrase(hub, "liam")
     page = browser(server)
-    code, html = page("POST", "/login", {"member": "dr-amara", "passphrase": "not her passphrase at all"})
-    assert code == 403 and 'value="dr-amara"' in html and page.jar["cookie"] is None
-    code, _ = page("POST", "/login", {"member": "dr-amara", "passphrase": words})
+    code, html = page("POST", "/login", {"member": "amara", "passphrase": "not her passphrase at all"})
+    assert code == 403 and 'value="amara"' in html and page.jar["cookie"] is None
+    code, _ = page("POST", "/login", {"member": "amara", "passphrase": words})
     assert code == 303 and page.jar["cookie"].startswith("nova_session=novas_")
     assert words not in page.jar["cookie"]
 
     edit = item_for(hub, run, "edit")
     code, html = page("GET", f"/items/{edit}")
-    assert code == 200 and "Viral pharyngitis" in html  # the draft, prefilled
-    # its one way on sets the signing going: the dialog says so and asks which physician signs
+    assert code == 200 and "Worn fan bearing" in html  # the draft, prefilled
+    # its one way on sets the signing going: the dialog says so and asks which technician signs
     code, html = page("GET", f"/items/{edit}/answer")
     assert "What follows" in html and "Who does “Sign the note”" in html
-    note = {"subjective": "Sore throat 4 days", "objective": "", "assessment": "Viral pharyngitis",
-            "plan": "Fluids, rest", "diagnosis_codes": "462"}
+    note = {"subjective": "Noisy fan 4 days", "objective": "", "assessment": "Worn fan bearing",
+            "plan": "Fluids, rest", "fault_codes": "462"}
     code, html = page("POST", f"/items/{edit}/complete", note)
     assert code == 422 and "choose who does “Sign the note”" in html
-    code, _ = page("POST", f"/items/{edit}/complete", {**note, "assign:clinic-appointment-request/sign": "dr-amara"})
+    code, _ = page("POST", f"/items/{edit}/complete", {**note, "assign:workshop-appointment-request/sign": "amara"})
     assert code == 303
     sign = item_for(hub, run, "sign")
     code, html = page("GET", f"/items/{sign}")  # open work on a record: its address goes to the record's page
@@ -249,20 +249,20 @@ def test_a_physician_edits_and_signs_with_forms(hub, server):
     code, html = page("GET", f"/items/{sign}/decide?outcome=sign")
     assert "electronic signature" in html and 'name="passphrase"' in html and 'name="credential"' not in html
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', html).group(1)
-    form = {"outcome": "sign", "comment": "Reviewed with the patient", "seen": seen}
+    form = {"outcome": "sign", "comment": "Reviewed with the customer", "seen": seen}
     code, html = page("POST", f"/items/{sign}/decide", form)
     assert code == 403  # signing asks for the passphrase again
     # the decision's dialog again: the error, the outcome and comment kept, no way back that loses them
     assert "give your passphrase again" in html and "history.back" not in html
-    assert 'name="outcome" value="sign"' in html and ">Reviewed with the patient</textarea>" in html
+    assert 'name="outcome" value="sign"' in html and ">Reviewed with the customer</textarea>" in html
     assert page("POST", f"/items/{sign}/decide", {**form, "passphrase": liams})[0] == 403  # someone else's
-    assert page("POST", f"/items/{sign}/decide", {**form, "passphrase": token(hub, "dr-amara")})[0] == 403  # a token
+    assert page("POST", f"/items/{sign}/decide", {**form, "passphrase": token(hub, "amara")})[0] == 403  # a token
     code, html = page("POST", f"/items/{sign}/decide", {**form, "passphrase": words, "seen": "0" * 64})
-    assert code == 422 and ">Reviewed with the patient</textarea>" in html and words not in html
+    assert code == 422 and ">Reviewed with the customer</textarea>" in html and words not in html
     assert page("POST", f"/items/{sign}/decide", {**form, "passphrase": words})[0] == 303
     assert hub.records.search("Composition")
     assert hub.track.verify()["ok"]
-    fails = hub.db.events.find({"action": "signin.failed", "subject": "member:dr-amara"})
+    fails = hub.db.events.find({"action": "signin.failed", "subject": "member:amara"})
     assert len(fails) == 3 and all(words not in json.dumps(f["data"]) for f in fails)
     assert page("GET", "/logout")[0] == 303 and page.jar["cookie"] is None
 
@@ -276,8 +276,8 @@ def test_people_see_why_they_cannot_take_work(hub, server):
 
 # ------------------------------------------------------------------------------------------- records and modules
 def _modules(hub, server):
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "qms"):
+    rana, amara = token(hub, "rana"), token(hub, "amara")
+    for name in ("dms",):
         code, body = call(server, "POST", f"/modules/{name}/review-code", amara)
         assert code == 303, body
         code, body = call(server, "POST", "/modules", rana, form={"name": name})
@@ -298,9 +298,9 @@ def test_a_reference_is_held_the_same_whether_a_form_a_call_or_a_workflow_wrote_
         target = "" if tid == "Chit" else (
             '[[field]]\nname = "chit"\ntype = "reference"\ntarget = ["Chit"]\n'
             '[[field]]\nname = "more"\ntype = "reference"\ntarget = ["Chit"]\nlist = true\n')
-        _type(hub, f'id = "{tid}"\nkey = "{tid[:3].upper()}"\ndata_class = "clinic-clinical"\n{more}'
+        _type(hub, f'id = "{tid}"\nkey = "{tid[:3].upper()}"\ndata_class = "workshop-service"\n{more}'
                    f'[[field]]\nname = "title"\n{target}', tid)
-    amara, tok = M(hub, "dr-amara"), token(hub, "dr-amara")
+    amara, tok = M(hub, "amara"), token(hub, "amara")
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'title': 'Origin'})['id']}"
     other = f"Chit/{hub.create_record(amara, 'Chit', {'title': 'Second'})['id']}"
     held = {"reference": chit}
@@ -326,7 +326,7 @@ def test_a_reference_is_held_the_same_whether_a_form_a_call_or_a_workflow_wrote_
 
 
 def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
-    assert "install dms first" in call(server, "GET", "/modules", token(hub, "rana"))[1]
+    assert 'href="/modules/dms">Review and install' in call(server, "GET", "/modules", token(hub, "rana"))[1]
     code, _ = call(server, "POST", "/modules", token(hub, "jo", by="jo"), form={"name": "dms"})
     assert code == 403
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
@@ -336,13 +336,11 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     assert call(server, "GET", "/modules/no-such-module", token(hub, "rana"))[0] == 404
     _modules(hub, server)
     page = call(server, "GET", "/modules", token(hub, "rana"))[1]
-    assert page.count("installed, running</span>") == 4  # dms and qms, and the clinic and correspondence the organization builds on
-    code, page = call(server, "GET", "/modules/qms", token(hub, "rana"))
+    assert page.count("installed, running</span>") == 1  # dms: the workshop is the organization, not a module
+    code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
-    code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "x"})
-    assert code == 422  # qms builds on it
-    code, _ = call(server, "POST", "/modules/qms/remove", token(hub, "rana"), form={"reason": "trial over"})
-    assert code == 303 and "qms" not in hub.installed_modules()
+    code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
+    assert code == 303 and "dms" not in hub.installed_modules()
 
 
 def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_the_page_and_the_command_line(
@@ -359,14 +357,10 @@ def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_th
         page = html.unescape(page)
         assert code == 200 and "sends an agent's words unread, or reads words strangers wrote" in page
         assert "says what it is given" in page and "shop-topic" in page
-        code, page = call(server, "GET", "/modules/qms", token(hub, "rana"))
-        assert code == 200 and "words unread" not in html.unescape(page)  # a module with none says nothing
-        cli.main(["module", "review", "dms", "--as", "dr-amara"])
+        cli.main(["module", "review", "dms", "--as", "amara"])
         said = capsys.readouterr().out
         assert said.index("says what it is given") < said.index("reviewed dms")
         assert "outside: shop-topic" in said
-    cli.main(["module", "review", "qms", "--as", "dr-amara"])
-    assert "strangers wrote" not in capsys.readouterr().out
     # the organization pack on disk: its own code is read the same way before the signature
     seen = []
     monkeypatch.setattr(web_access, "unread_declared", lambda pack: seen.append(pack.id) or ["unread: shop.say (text): says it"])
@@ -376,11 +370,11 @@ def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_th
 
 
 def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hub, server):
-    rana, amara, jo = token(hub, "rana"), token(hub, "dr-amara"), token(hub, "jo")
+    rana, amara, jo = token(hub, "rana"), token(hub, "amara"), token(hub, "jo")
     page = call(server, "GET", "/settings/connections", rana)[1]
     assert "Data stays in" in page and "Ask to switch it on" in page and 'class="loz success">on' not in page
     assert "No server is switched on" in page
-    form = {"roles": "clinic-front-desk", "reason": "desk", "acknowledged": "1", "clients": "Desk app | Canada"}
+    form = {"roles": "workshop-front-desk", "reason": "desk", "acknowledged": "1", "clients": "Desk app | Canada"}
     code, page = call(server, "POST", "/settings/connections/organization/ask", rana, form={**form, "acknowledged": ""})
     assert code == 200 and "confirm that you checked" in page  # the residency check is not skipped
     assert call(server, "POST", "/settings/connections/organization/ask", jo, form=form)[0] in (200, 403)
@@ -400,13 +394,13 @@ def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hu
 
 def test_a_module_not_running_says_so_alike_on_every_page(hub, server):
     from nova import mcp
-    rana = _modules(hub, server)
-    hub.db.set_setting("modules", [*hub.installed_modules(), "project-management"])  # no sealed install: never run
+    rana = token(hub, "rana")
+    hub.db.set_setting("modules", [*hub.installed_modules(), "dms"])  # no sealed install: never run
     hub.db.set_setting("modules_rev", "changed")
     assert "installed, not running" in call(server, "GET", "/modules", rana)[1]
-    assert "installed, not running" in call(server, "GET", "/modules/project-management", rana)[1].lower()
+    assert "installed, not running" in call(server, "GET", "/modules/dms", rana)[1].lower()
     assert "not running" in call(server, "GET", "/settings/connections", rana)[1]
-    assert next(s for s in mcp.servers(hub) if s["id"] == "project-management")["unavailable"]
+    assert next(s for s in mcp.servers(hub) if s["id"] == "dms")["unavailable"]
 
 
 def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub, server):
@@ -414,14 +408,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     doc = hub.records.search("Document")[0]
     code, page = call(server, "GET", "/records/Document", rana)
     assert code == 200 and "SOP-014" in page
-    code, body = call(server, "POST", "/records/CAPA", rana, form={
-        "title": "Missed callback", "kind": "corrective", "problem": "No one called", "documents": f"Document/{doc['id']}"})
-    assert code == 303, body
-    capa = hub.records.search("CAPA")[0]
-    assert capa["status"] == "open" and capa["documents"] == [f"Document/{doc['id']}"]
-    links = call(server, "GET", f"/records/Document/{doc['id']}?tab=links", rana)[1]
-    assert "Missed callback" in links and "affects" in links
-    amara = token(hub, "dr-amara", by="dr-amara")
+    amara = token(hub, "amara", by="amara")
     page = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     seen = re.search(r'name="seen" value="([0-9a-f]{64})"', page).group(1)
     read = "I have read and understood this document"
@@ -432,7 +419,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     code, _ = call(server, "POST", f"/records/Document/{doc['id']}/sign", amara,
                    form={"meaning": read, "seen": seen, "passphrase": amara})
     assert code == 403  # her token is not her passphrase
-    words = passphrase(hub, "dr-amara")
+    words = passphrase(hub, "amara")
     code, _ = call(server, "POST", f"/records/Document/{doc['id']}/sign", amara,
                    form={"meaning": read, "passphrase": words})
     assert code == 422  # not bound to what was shown
@@ -443,7 +430,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
                    form={"meaning": read, "passphrase": words, "seen": seen})
     assert code == 303
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
-    assert "Dr. Amara Okafor" in sigs and "current" in sigs
+    assert "Amara Okafor" in sigs and "current" in sigs
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
     assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised"})[0] == 303
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
@@ -472,7 +459,7 @@ def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, se
 def test_an_agent_cannot_sign_a_record_over_the_api(hub, server):
     _modules(hub, server)
     doc = hub.records.search("Document")[0]
-    tok = token(hub, "scribe-agent", by="dr-amara")
+    tok = token(hub, "scribe-agent", by="amara")
     code, _ = call(server, "POST", f"/api/records/Document/{doc['id']}/signatures", tok,
                    {"meaning": "I have read and understood this document"})
     assert code == 403
@@ -480,7 +467,7 @@ def test_an_agent_cannot_sign_a_record_over_the_api(hub, server):
 
 def test_a_manager_changes_a_record_type_from_the_web(hub, server):
     rana = _modules(hub, server)
-    amara = token(hub, "dr-amara", by="dr-amara")
+    amara = token(hub, "amara", by="amara")
     code, page = call(server, "GET", "/define/types", rana)
     assert code == 200 and "Document" in page
     src = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
@@ -604,7 +591,7 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
 
     from nova import pack as packmod
     d = tmp_path / "modules"
-    for name in ("dms", "qms"):
+    for name in ("dms",):
         shutil.copytree(packmod.MODULES_DIR / name, d / name)
     (d / "dms-site" / "extends" / "types").mkdir(parents=True)
     (d / "dms-site" / "module.toml").write_text(
@@ -613,7 +600,7 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
         '[[field]]\nname = "site"\nlabel = "Site"\ntype = "choice"\nchoices = ["north", "south"]\n')
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
     rana = _modules(hub, server)
-    hub.approve_module_code(M(hub, "dr-amara"), "dms-site")
+    hub.approve_module_code(M(hub, "amara"), "dms-site")
     hub.install_module(M(hub, "rana"), "dms-site")
     page = call(server, "GET", "/define/types/Document/edit", rana)[1]
     assert "From modules" in page and "dms-site" in page
@@ -643,45 +630,29 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert '"added_by": "dms-site"' in prop and '"name": "site"' in prop
 
 
-def test_views_show_in_the_sidebar_and_work_starts_about_any_record(hub, server):
+def test_views_show_in_the_sidebar(hub, server):
     rana = _modules(hub, server)
-    qm = next(m for m in hub.members() if "quality-manager" in (m.get("roles") or []) and m["kind"] == "person")
-    who = token(hub, qm["id"], by=qm["id"])
-    code, page = call(server, "GET", "/views/qms-capas", who)
-    assert code == 200 and 'href="/views/qms-capas"' in page and "By status" in page
+    who = token(hub, "rana")
+    code, page = call(server, "GET", "/views/dms-documents", who)
+    assert code == 200 and 'href="/views/dms-documents"' in page and "By status" in page
     assert call(server, "GET", "/views/no-such-view", who)[0] == 404
-    capa = hub.create_record(hub.member(qm["id"]), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    code, page = call(server, "GET", f"/start?workflow=qms-capa&record=CAPA/{capa['id']}", who)
-    assert code == 200 and f'name="_record" value="CAPA/{capa["id"]}"' in page and 'class="about"' in page  # fixed
-    code, _ = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": "Patient/x"})
-    assert code == 422  # a CAPA workflow is about a CAPA
-    code, page = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}"})
-    assert code == 422 and "already under way" in page  # its own workflow walks it: never a second run
-    walking = hub.db.runs.find_one({"workflow_id": "qms-capa", "record": f"CAPA/{capa['id']}", "status": "running"})
-    hub.engine.cancel(hub.member("rana"), walking["id"], "Opened twice")
-    code, _ = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}"})
-    assert code == 303  # nothing of it open: work starts about it
-    # a CAPA that was cancelled is locked: starting its workflow would put it back at open, so it is not started again
-    hub.update_record(hub.member(qm["id"]), f"CAPA/{capa['id']}", {"status": "cancelled", "cancel_reason": "Test"})
-    code, page = call(server, "POST", "/start", who, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}"})
-    assert code == 422 and "is not started again" in page
 
 
 def test_the_privacy_officer_reports_who_accessed_a_file(hub, server):
-    """A patient asks who looked at their information: every record in the file, every class, people and agents,
+    """A customer asks who looked at their information: every record in the file, every class, people and agents,
     as a page and as CSV; only a policy owner runs it, and running it is recorded."""
-    subject = hub.records.search("Observation")[0]["subject"]["reference"]
-    amara = M(hub, "dr-amara")
+    subject = hub.records.search("Reading")[0]["subject"]["reference"]
+    amara = M(hub, "amara")
     chart = hub.file_of(amara, subject)
     shown = [f"{r['resourceType']}/{r['id']}" for recs in chart["classes"].values() for r in recs]
-    assert shown, "the demo patient has records"
+    assert shown, "the demo customer has records"
     rana = token(hub, "rana")
     q = "/access?subject=" + urllib.parse.quote(subject)
     code, body = call(server, "GET", q, rana)
     assert code == 200 and "Download CSV" in body
     code, csvtext = call(server, "GET", q + "&format=csv", rana)
     assert code == 200 and csvtext.startswith("when,who,name,kind,action,record,how,event")
-    lines = [l for l in csvtext.splitlines()[1:] if ",dr-amara," in l and ",viewed," in l]
+    lines = [l for l in csvtext.splitlines()[1:] if ",amara," in l and ",viewed," in l]
     seen = {l.split(",")[5] for l in lines}
     assert subject in seen and set(shown) <= seen  # the chart view and each record it showed
     assert hub.db.events.exists({"action": "access.reported", "actor": "rana"})
@@ -695,9 +666,9 @@ def test_structured_fields_are_edited_as_json_and_kept_when_unchanged(hub):
     """A result's test, value and flags are objects: the form shows JSON (not Python's repr), saving the form
     unchanged changes nothing, an edit to the JSON is saved, and JSON that does not parse is refused."""
     app = App(hub, dev=False)
-    amara = M(hub, "dr-amara")
-    rec = next(r for r in hub.records.search("Observation") if r.get("interpretation"))
-    rt = hub.record_type("Observation")
+    amara = M(hub, "amara")
+    rec = next(r for r in hub.records.search("Reading") if r.get("interpretation"))
+    rt = hub.record_type("Reading")
     fields = {f["name"]: f for f in app._editable(rt)}
     assert {"code", "valueQuantity", "interpretation"} <= set(fields)  # Test and Value can be edited
     html_ = app._input(fields["interpretation"], rec, amara)
@@ -712,22 +683,22 @@ def test_structured_fields_are_edited_as_json_and_kept_when_unchanged(hub):
                else [html.unescape(m.group(1))] if m else [])
         form[f["path"].removesuffix(".*")] = val
     assert app._from_form(rt, form, partial=True, before=rec) == {}  # nothing changed, nothing written
-    changed = {**form, "valueQuantity": ['{"value": 7.1, "unit": "mmol/L"}']}
-    assert app._from_form(rt, changed, partial=True, before=rec) == {"valueQuantity": {"value": 7.1, "unit": "mmol/L"}}
+    changed = {**form, "valueQuantity": ['{"value": 7.1, "unit": "kPa"}']}
+    assert app._from_form(rt, changed, partial=True, before=rec) == {"valueQuantity": {"value": 7.1, "unit": "kPa"}}
     with pytest.raises(Exception, match="not valid JSON"):
         app._from_form(rt, {**form, "code": ["{'text': 'oops'}"]}, partial=True, before=rec)
 
 
-def test_an_urgent_item_shows_the_patients_words_first_with_who_and_how_to_reach_them(hub):
-    """The nurse sees the message itself (labelled, not ``input.question``), the patient's name, and a number."""
+def test_an_urgent_item_shows_the_customers_words_first_with_who_and_how_to_reach_them(hub):
+    """The assistant sees the message itself (labelled, not ``input.question``), the customer's name, and a number."""
     app = App(hub, dev=False)
-    pat = hub.records.search("Patient")[0]
-    run = hub.engine.start(M(hub, "jo"), "clinic-patient-question", record=f"Patient/{pat['id']}",
-                           inputs={"question": "Crushing chest pain since this morning"})
+    pat = hub.records.search("Customer")[0]
+    run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=f"Customer/{pat['id']}",
+                           inputs={"question": "Heavy smoke or fire since this morning"})
     iid = item_for(hub, run, "urgent")
     page = app.page_item({"me": M(hub, "noor"), "query": {}, "path": f"/items/{iid}"}, iid)
-    assert "The patient&#x27;s message" in page and "input.question" not in page
-    assert page.index("Crushing chest pain") < page.index("<h2>About this step</h2>")
+    assert "The customer&#x27;s message" in page and "input.question" not in page
+    assert page.index("Heavy smoke or fire") < page.index("<h2>About this step</h2>")
     assert hub.title(pat).split(",")[0] in page  # the name, not only the id
     phone = hub.pack.facts(pat)["contact"]
     assert phone and e_(phone) in page
@@ -738,8 +709,8 @@ def e_(s):
 
 
 def test_who_opened_what_is_hidden_from_everyone_but_the_privacy_officer(hub, server):
-    pat = hub.records.search("Observation")[0]["subject"]["reference"]
-    hub.file_of(M(hub, "dr-amara"), pat)
+    pat = hub.records.search("Reading")[0]["subject"]["reference"]
+    hub.file_of(M(hub, "amara"), pat)
     view = hub.db.events.find_one({"action": "record.viewed"}, sort=[("seq", -1)])["seq"]
     jo, rana = token(hub, "jo"), token(hub, "rana")
     for tok, sees in ((jo, False), (rana, True)):
@@ -747,14 +718,14 @@ def test_who_opened_what_is_hidden_from_everyone_but_the_privacy_officer(hub, se
         assert any(ev["action"] == "record.viewed" for ev in evs) is sees
         assert (call(server, "GET", f"/api/events/{view}/chain", tok)[0] == 200) is sees
         assert (call(server, "GET", f"/track/{view}", tok)[0] == 200) is sees
-        team = call(server, "GET", "/team/dr-amara", tok)[1]
+        team = call(server, "GET", "/team/amara", tok)[1]
         assert ("Record viewed" in team) is sees  # the action in words
     sam = token(hub, "sam")
-    assert call(server, "GET", "/outbox", sam)[0] == 403  # billing reads no messages to patients
+    assert call(server, "GET", "/outbox", sam)[0] == 403  # billing reads no messages to customers
     noor = M(hub, "noor")
-    obs = hub.records.search("Observation")[0]
-    hub.record_history(noor, f"Observation/{obs['id']}")
-    assert hub.db.events.exists({"action": "record.viewed", "actor": "noor", "subject": f"Observation/{obs['id']}"})
+    obs = hub.records.search("Reading")[0]
+    hub.record_history(noor, f"Reading/{obs['id']}")
+    assert hub.db.events.exists({"action": "record.viewed", "actor": "noor", "subject": f"Reading/{obs['id']}"})
 
 
 def _form_as_shown(app, rt, rec, me):
@@ -770,13 +741,13 @@ def _form_as_shown(app, rt, rec, me):
     return form
 
 
-def test_the_front_desk_edits_a_patient_in_plain_fields(hub):
+def test_the_front_desk_edits_a_customer_in_plain_fields(hub):
     """Name, phone, address and emergency contact are fields, not JSON; saving unchanged writes nothing (an
     unrecorded yes/no stays unrecorded), and a new phone number keeps it a phone."""
     app = App(hub, dev=False)
     jo = M(hub, "jo")
-    rt = hub.record_type("Patient")
-    rec = next(r for r in hub.records.search("Patient") if r.get("telecom"))
+    rt = hub.record_type("Customer")
+    rec = next(r for r in hub.records.search("Customer") if r.get("telecom"))
     rec.pop("active", None)  # never recorded
     shown = app._inputs(rt, rec, jo)
     plain = shown.split("<details")[0]
@@ -796,12 +767,12 @@ def test_the_front_desk_edits_a_patient_in_plain_fields(hub):
 
 def test_what_a_signer_reads_is_in_words_not_keys(hub):
     app = App(hub, dev=False)
-    out = app._values({"found_in_chart": True, "by_kind": "agent", "review-flagged": False})
-    assert "Found in chart" in out and "Yes" in out and "No" in out and "True" not in out
-    assert app.human("call-patient") == "Call patient" and app.human("valueQuantity") == "Value quantity"
+    out = app._values({"found_in_history": True, "by_kind": "agent", "review-flagged": False})
+    assert "Found in history" in out and "Yes" in out and "No" in out and "True" not in out
+    assert app.human("call-customer") == "Call customer" and app.human("valueQuantity") == "Value quantity"
     assert app.human("Lab A") == "Lab A" and app.human("bay_b") == "Bay b"   # a name's own capital letter is kept
     page = app.page_access({"me": M(hub, "rana"), "query": {}, "path": "/access"})
-    assert "<datalist" in page and hub.title(hub.records.search("Patient")[0]) in html.unescape(page)
+    assert "<datalist" in page and hub.title(hub.records.search("Customer")[0]) in html.unescape(page)
 
 
 def test_a_phone_field_edits_the_phone_wherever_it_sits(hub):
@@ -809,7 +780,7 @@ def test_a_phone_field_edits_the_phone_wherever_it_sits(hub):
     unchanged date-time inside a list is not rewritten."""
     from nova import schema
     app = App(hub, dev=False)
-    rt = hub.record_type("Patient")
+    rt = hub.record_type("Customer")
     rec = {"telecom": [{"system": "email", "value": "a@example.org"}, {"system": "phone", "value": "902-555-0101"}]}
     assert schema.locate(rec, "telecom.0.value", {"system": "phone"}) == "telecom.1.value"
     assert schema.locate({"telecom": [{"system": "email", "value": "x"}]}, "telecom.0.value",
@@ -823,60 +794,60 @@ def test_a_phone_field_edits_the_phone_wherever_it_sits(hub):
     assert added["telecom"][1] == {"system": "phone", "value": "902-555-7777"}
 
 
-def test_the_outbox_shows_a_clinical_answer_only_to_those_who_read_clinical_records(hub):
-    """The front desk reads messages, not a nurse's answer about symptoms; whoever reads one is on the record of
-    who saw the patient's information."""
+def test_the_outbox_shows_a_service_answer_only_to_those_who_read_service_records(hub):
+    """The front desk reads messages, not an assistant's answer about signs; whoever reads one is on the record of
+    who saw the customer's information."""
     app = App(hub, dev=False)
-    pat = hub.records.search("Patient")[0]
-    ref = f"Patient/{pat['id']}"
-    run = hub.engine.start(M(hub, "jo"), "clinic-patient-question", record=ref,
+    pat = hub.records.search("Customer")[0]
+    ref = f"Customer/{pat['id']}"
+    run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=ref,
                            inputs={"question": "My rash is spreading on my arm"})
-    hub.engine.complete(M(hub, "noor"), item_for(hub, run, "clinician"), {"answer": "Use the cream twice daily."})
+    hub.engine.complete(M(hub, "noor"), item_for(hub, run, "technician"), {"answer": "Use the cream twice daily."})
     row = hub.db.outbox.find_one({"body": "Use the cream twice daily."})
-    assert "clinic-clinical" in row["classes"]
+    assert "workshop-service" in row["classes"]
     front = app.page_outbox({"me": M(hub, "jo"), "query": {}, "path": "/outbox"})
     assert "Use the cream twice daily." not in front and "Not shown" in front
-    nurse = app.page_outbox({"me": M(hub, "noor"), "query": {}, "path": "/outbox"})
-    assert "Use the cream twice daily." in nurse
+    assistant = app.page_outbox({"me": M(hub, "noor"), "query": {}, "path": "/outbox"})
+    assert "Use the cream twice daily." in assistant
     assert hub.db.events.exists({"action": "record.viewed", "actor": "noor", "subject": ref})
 
 
-def test_whoever_cannot_reach_the_patient_sees_whom_else_to_call(hub):
+def test_whoever_cannot_reach_the_customer_sees_whom_else_to_call(hub):
     app = App(hub, dev=False)
-    pat = next(p for p in hub.records.search("Patient") if p.get("contact"))
-    run = hub.engine.start(M(hub, "jo"), "clinic-patient-question", record=f"Patient/{pat['id']}",
-                           inputs={"question": "crushing chest pain"})
+    pat = next(p for p in hub.records.search("Customer") if p.get("contact"))
+    run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=f"Customer/{pat['id']}",
+                           inputs={"question": "heavy smoke or fire"})
     hub.engine.complete(M(hub, "noor"), item_for(hub, run, "urgent"),
                         {"outcome": "could-not-reach", "notes": "no answer"})
     iid = item_for(hub, run, "not-reached")
-    page = app.page_item({"me": M(hub, "dr-amara"), "query": {}, "path": f"/items/{iid}"}, iid)
+    page = app.page_item({"me": M(hub, "amara"), "query": {}, "path": f"/items/{iid}"}, iid)
     contact = hub.pack.facts(pat)["emergency contact"]
     assert "Emergency contact" in page and e_(contact) in page
     assert "&quot;resourceType&quot;" not in page
 
 
-def test_a_patients_physician_is_picked_from_the_team_and_shown_by_name(hub):
+def test_a_customers_technician_is_picked_from_the_team_and_shown_by_name(hub):
     app = App(hub, dev=False)
-    pat = next(p for p in hub.records.search("Patient") if p.get("generalPractitioner"))
-    rt = hub.record_type("Patient")
+    pat = next(p for p in hub.records.search("Customer") if p.get("generalPractitioner"))
+    rt = hub.record_type("Customer")
     f = next(f for f in rt.fields if f["path"].startswith("generalPractitioner"))
     ctl = app._input(f, pat, M(hub, "jo"))
-    assert "Practitioner/dr-amara" in ctl and ">Dr" in ctl
-    link = app.record_link("Practitioner/dr-amara")
-    assert 'href="/team/dr-amara"' in link and "Practitioner/dr-amara" not in link
+    assert "Practitioner/amara" in ctl and ">Amara Okafor<" in ctl
+    link = app.record_link("Practitioner/amara")
+    assert 'href="/team/amara"' in link and "Practitioner/amara" not in link
 
 
-def test_registering_a_patient_offers_one_physician_and_their_emergency_contact(hub):
-    """The physician is one choice, among the members who hold the physician role (the field's ``roles``), never a
+def test_registering_a_customer_offers_one_technician_and_their_emergency_contact(hub):
+    """The technician is one choice, among the members who hold the technician role (the field's ``roles``), never a
     tick-box per member of the team; saving someone else is refused; registration asks for the emergency contact."""
     app = App(hub, dev=False)
-    rt = hub.record_type("Patient")
+    rt = hub.record_type("Customer")
     f = next(f for f in rt.fields if f["name"] == "generalPractitioner")
-    assert f["roles"] == ["clinic-physician"]
+    assert f["roles"] == ["workshop-technician"]
     ctl = app._input(f, None, M(hub, "jo"))
     assert "<select" in ctl and "multiple" not in ctl and 'type="checkbox"' not in ctl
-    holders = {m["id"] for m in hub.active_holders("clinic-physician", persons_only=True)}
-    assert {"dr-amara", "dr-liam"} <= holders
+    holders = {m["id"] for m in hub.active_holders("workshop-technician", persons_only=True)}
+    assert {"amara", "liam"} <= holders
     offered = set(re.findall(r'value="Practitioner/([^"]+)"', ctl))
     assert offered == holders and "noor" not in offered and "jo" not in offered
     reg = rt.screens["register"]
@@ -884,10 +855,10 @@ def test_registering_a_patient_offers_one_physician_and_their_emergency_contact(
     assert {"contact_name", "contact_relationship", "contact_phone"} <= set(shown)
     body = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03"}
     with pytest.raises(Invalid) as no:
-        hub.create_record(hub.member("jo"), "Patient", {**body, "generalPractitioner": [{"reference": "Practitioner/noor"}]})
-    assert "Physician" in " ".join(no.value.problems)
-    pat = hub.create_record(hub.member("jo"), "Patient", {**body, "generalPractitioner": [{"reference": "Practitioner/dr-liam"}]})
-    assert hub.records.read("Patient", pat["id"])["generalPractitioner"] == [{"reference": "Practitioner/dr-liam"}]
+        hub.create_record(hub.member("jo"), "Customer", {**body, "generalPractitioner": [{"reference": "Practitioner/noor"}]})
+    assert "Technician" in " ".join(no.value.problems)
+    pat = hub.create_record(hub.member("jo"), "Customer", {**body, "generalPractitioner": [{"reference": "Practitioner/liam"}]})
+    assert hub.records.read("Customer", pat["id"])["generalPractitioner"] == [{"reference": "Practitioner/liam"}]
 
 
 def test_a_task_offers_its_outcomes_in_words(hub):
@@ -898,9 +869,9 @@ def test_a_task_offers_its_outcomes_in_words(hub):
 
 def test_the_privacy_officer_finds_a_file_by_name_and_reads_how_it_was_reached(hub):
     app = App(hub, dev=False)
-    pat = hub.records.search("Patient")[0]
-    name, ref = hub.title(pat), f"Patient/{pat['id']}"
-    run = hub.engine.start(M(hub, "jo"), "clinic-patient-question", record=ref, inputs={"question": "a rash"})
+    pat = hub.records.search("Customer")[0]
+    name, ref = hub.title(pat), f"Customer/{pat['id']}"
+    run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=ref, inputs={"question": "a rash"})
     iid = next(r["id"] for r in hub.db.items.find({"run_id": run["id"]}, sort="n"))
     hub.engine.context(M(hub, "noor"), iid)
     page = app.page_access({"me": M(hub, "rana"), "query": {"subject": name}, "path": "/access"})
@@ -908,7 +879,7 @@ def test_the_privacy_officer_finds_a_file_by_name_and_reads_how_it_was_reached(h
     assert f'href="/items/{iid}"' in page and f"work item {iid}" not in page
     miss = app.page_access({"me": M(hub, "rana"), "query": {"subject": "nobody-by-this-name"}, "path": "/access"})
     assert "No record is called" in miss and "Download CSV" not in miss
-    chart = app.page_subject({"me": M(hub, "rana"), "query": {}, "path": f"/patients/{pat['id']}"}, "patients", pat["id"])
+    chart = app.page_subject({"me": M(hub, "rana"), "query": {}, "path": f"/customers/{pat['id']}"}, "customers", pat["id"])
     assert "/access?subject=" in chart
 
 
@@ -919,103 +890,100 @@ def test_the_team_page_adds_members_and_changes_roles_and_sponsors(hub):
     assert 'href="/team/new" data-modal>Add people</a>' in app.page_team({"me": rana, "query": {}, "path": "/team"})
     assert 'name="name"' in app.page_team_new({"me": rana, "query": {}, "path": "/team/new"})
     with pytest.raises(Redirect):
-        app.post_team_add(req("kind=person&id=dr-chen&name=Dr.+Wei+Chen&roles=clinic-physician"))
+        app.post_team_add(req("kind=person&id=dr-chen&name=Dr.+Wei+Chen&roles=workshop-technician"))
     assert not hub.member("dr-chen")["roles"] and hub.role_request("dr-chen")  # beyond her reach: it waits
     assert "a second policy owner approves" in app.page_member({"me": rana, "query": {}, "path": "/team/dr-chen"},
                                                                "dr-chen")
     with pytest.raises(Redirect):
-        app.post_member(req("roles=clinic-physician&roles=clinic-nurse"), "dr-chen", "roles")
-    hub.approve_roles(M(hub, "dr-amara"), "dr-chen")
-    assert set(hub.member("dr-chen")["roles"]) >= {"clinic-physician", "clinic-nurse"}
+        app.post_member(req("roles=workshop-technician&roles=workshop-assistant"), "dr-chen", "roles")
+    hub.approve_roles(M(hub, "amara"), "dr-chen")
+    assert set(hub.member("dr-chen")["roles"]) >= {"workshop-technician", "workshop-assistant"}
     page = app.post_member({**req("label=interface"), "me": M(hub, "jo")}, "portal", "token")
     assert "shown once" in page
     assert "token=" not in page and "/revoke" in page
     with pytest.raises(Denied):
-        app.post_member(req(""), "dr-amara", "token")
+        app.post_member(req(""), "amara", "token")
 
 
 def test_past_a_list_size_people_are_found_by_typing(hub):
-    """With more patients than a picker lists, the picker is a search box; a typed name finds the one meant, two
-    people with one name must be told apart, and the patient list says to search rather than hiding anyone."""
+    """With more customers than a picker lists, the picker is a search box; a typed name finds the one meant, two
+    people with one name must be told apart, and the customer list says to search rather than hiding anyone."""
     from nova.web.records_pages import PICK
     from nova.web.server import SHOWN
     app = App(hub, dev=False)
     jo = M(hub, "jo")
-    old = hub.records.create("Patient", {"name": [{"given": ["Zephyrine"], "family": "Oldfield"}]})
+    old = hub.records.create("Customer", {"name": [{"given": ["Zephyrine"], "family": "Oldfield"}]})
     for i in range(max(PICK, SHOWN) + 5):
-        hub.records.create("Patient", {"name": [{"given": [f"P{i}"], "family": "Newer"}]})
-    f = {"path": "patient", "name": "patient", "label": "Patient", "type": "reference", "target": ["Patient"],
+        hub.records.create("Customer", {"name": [{"given": [f"P{i}"], "family": "Newer"}]})
+    f = {"path": "customer", "name": "customer", "label": "Customer", "type": "reference", "target": ["Customer"],
          "required": True}
     shown = app._input(f, None, jo)
     assert "<datalist" in shown and "<select" not in shown
-    assert app._resolve_ref(f, "Zephyrine Oldfield") == f"Patient/{old['id']}"
-    assert app._resolve_ref(f, f"Whoever · {old['id']}") == f"Patient/{old['id']}"
-    hub.records.create("Patient", {"name": [{"given": ["Zephyrine"], "family": "Oldfield"}]})
+    assert app._resolve_ref(f, "Zephyrine Oldfield") == f"Customer/{old['id']}"
+    assert app._resolve_ref(f, f"Whoever · {old['id']}") == f"Customer/{old['id']}"
+    hub.records.create("Customer", {"name": [{"given": ["Zephyrine"], "family": "Oldfield"}]})
     with pytest.raises(Invalid, match="2 records"):
         app._resolve_ref(f, "Zephyrine Oldfield")
     with pytest.raises(Invalid, match="no record"):
         app._resolve_ref(f, "Nobody Atall")
-    page = app.page_subjects({"me": jo, "query": {}, "path": "/patients"}, "patients")
+    page = app.page_subjects({"me": jo, "query": {}, "path": "/customers"}, "customers")
     assert "search to find" in page.lower() or "to find any other" in page
-    found = app.page_subjects({"me": jo, "query": {"q": "zephyrine"}, "path": "/patients"}, "patients")
+    found = app.page_subjects({"me": jo, "query": {"q": "zephyrine"}, "path": "/customers"}, "customers")
     assert found.count("Oldfield") >= 2
 
 
 def test_a_chart_reads_in_words_not_json(hub):
-    """A clinician reads a result as '5.2 mmol/L', a code as its name, a time as a time in the organization's zone (the
-    lab sends an instant in UTC), and opens the record."""
+    """A technician reads a result as '5.2 kPa', a code as its name, a time as a time in the organization's zone (the
+    meter sends an instant in UTC), and opens the record."""
     app = App(hub, dev=False)
-    pat = hub.records.search("Patient")[0]
-    hub.create_record({"id": "lab-feed", "kind": "automation"}, "Observation", {   # a final result comes from the lab
-        "status": "final", "subject": {"reference": f"Patient/{pat['id']}"},
-        "code": {"coding": [{"system": "http://loinc.org", "code": "2345-7", "display": "Glucose"}]},
+    pat = hub.records.search("Customer")[0]
+    hub.create_record({"id": "meter-feed", "kind": "automation"}, "Reading", {   # a final result comes from the meter
+        "status": "final", "subject": {"reference": f"Customer/{pat['id']}"},
+        "code": {"coding": [{"system": "http://loinc.org", "code": "2345-7", "display": "Flow rate"}]},
         "effectiveDateTime": "2026-11-20T08:30:00Z",
-        "valueQuantity": {"value": 5.2, "unit": "mmol/L", "system": "http://unitsofmeasure.org", "code": "mmol/L"},
+        "valueQuantity": {"value": 5.2, "unit": "kPa", "system": "http://unitsofmeasure.org", "code": "kPa"},
         "meta": {"lastUpdated": "2026-11-20T08:31:00Z"}})
-    page = html.unescape(app.page_subject({"me": M(hub, "dr-liam"), "query": {}, "path": f"/patients/{pat['id']}"},
-                                          "patients", pat["id"]))
-    assert "5.2 mmol/L" in page and "Glucose" in page and "2026-11-20 04:30" in page  # 08:30 UTC, in Halifax
+    page = html.unescape(app.page_subject({"me": M(hub, "liam"), "query": {}, "path": f"/customers/{pat['id']}"},
+                                          "customers", pat["id"]))
+    assert "5.2 kPa" in page and "Flow rate" in page and "2026-11-20 04:30" in page  # 08:30 UTC, in Halifax
     assert "2026-11-20 08:30" not in page
     assert '"resourceType"' not in page and "<pre>{" not in page and "valueQuantity" not in page
-    assert "Value:" in page and "Taken:" in page and 'href="/records/Observation/' in page  # by its fields' names
-    assert "Review:</span> Checking" in page and "Status:</span> Final" in page  # its review's state; the lab's status
+    assert "Value:" in page and "Taken:" in page and 'href="/records/Reading/' in page  # by its fields' names
+    assert "Review:</span> Checking" in page and "Status:</span> Final" in page  # its review's state; the meter's status
     assert "Status:</span> Checking" not in page
     deep = app._plain_html({"a": {"b": {"c": {"d": {"e": {"f": 1, "code": {"text": "Deep"}}}}}}})
     assert "{" not in deep and "Deep" in deep
 
 
 def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
-    """Registration is the patient's create screen, in its tabs; a CAPA's move to investigating is a transition
-    screen that asks for the owner and a comment, and keeps what was typed when it is refused."""
+    """Registration is the customer's create screen, in its tabs; a document's move to retiring is a transition
+    screen that asks for the reason and for who decides, and keeps what was typed when it is refused."""
     rana = _modules(hub, server)
-    page = call(server, "GET", "/patients", token(hub, "jo"))[1]
+    page = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert page.index("<legend>Who</legend>") < page.index("<legend>How to reach them</legend>") < \
-        page.index("<legend>Care</legend>") and 'href="#register-patient-1"' in page
+        page.index("<legend>Care</legend>") and 'href="#register-customer-1"' in page
     assert 'name="contact_name"' not in page.split('id="register"')[1].split("</form>")[0]  # not on that screen
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    url = f"/records/CAPA/{capa['id']}"
-    page = call(server, "GET", url, rana)[1]
-    assert f'href="{url}/move?to=investigating" data-modal>Start investigating…</a>' in page
-    code, page = call(server, "GET", f"{url}/move?to=investigating", rana)
-    assert code == 200 and 'name="owner"' in page and 'name="_comment"' in page and 'name="title"' not in page
-    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "investigating", "_comment": "kept"})
-    assert code == 422 and "fill in Owner" in page and ">kept</textarea>" in page and "data-modal-body" in page
-    assert hub.records.read("CAPA", capa["id"])["status"] == "open"
-    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "investigating", "owner": "rana",
-                                                                "_comment": "kept"})
+    doc = make_doc(hub, hub.member("rana"), {"title": "Old form", "body": "B."})
+    url = f"/records/Document/{doc['id']}"
+    code, page = call(server, "GET", f"{url}/move?to=retiring", rana)
+    assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
+        and 'name="title"' not in page
+    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "kept"})
+    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "choose who does" in page
+    assert hub.records.read("Document", doc["id"])["status"] == "draft"
+    code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "Replaced",
+                                                                "assign:dms-document/retire": "amara"})
     assert code == 303, page[page.find("flash error"):][:300]
-    after = hub.records.read("CAPA", capa["id"])
-    assert code == 303 and after["status"] == "investigating" and after["owner"] == "rana"
-    assert call(server, "GET", f"{url}/move?to=closed", rana)[0] == 422  # only a workflow closes it
+    assert hub.records.read("Document", doc["id"])["status"] == "retiring"
 
 
 # ------------------------------------------------------------------------------------------- passphrases on the pages
 def test_a_person_sets_a_passphrase_with_a_setup_code_from_a_member_admin(hub, server):
     rana = token(hub, "rana")
-    assert call(server, "POST", "/team/dr-liam/setup-code", token(hub, "jo"))[0] == 403  # not a member admin
-    assert call(server, "POST", "/team/dr-liam/setup-code", rana)[0] == 403  # beyond her reach
-    assert "someone who does issues" in call(server, "GET", "/team/dr-liam", rana)[1]
-    assert call(server, "POST", "/team/dr-liam/setup-code", token(hub, "dr-amara"))[0] == 403  # a directive keeps from her
+    assert call(server, "POST", "/team/liam/setup-code", token(hub, "jo"))[0] == 403  # not a member admin
+    assert call(server, "POST", "/team/liam/setup-code", rana)[0] == 403  # beyond her reach
+    assert "someone who does issues" in call(server, "GET", "/team/liam", rana)[1]
+    assert call(server, "POST", "/team/liam/setup-code", token(hub, "amara"))[0] == 403  # a directive keeps from her
     hub.add_member(M(hub, "rana"), {"id": "locum", "name": "Dr. Locum", "roles": []})  # reaches nothing she does not
     page = call(server, "GET", "/team/locum", rana)[1]
     assert "Issue a setup code" in page and "has no passphrase yet" in page
@@ -1046,7 +1014,7 @@ def test_a_person_sets_a_passphrase_with_a_setup_code_from_a_member_admin(hub, s
 
 
 def test_an_error_page_links_back_without_history(hub, server):
-    code, page = call(server, "POST", "/team/dr-liam/setup-code", token(hub, "jo"))
+    code, page = call(server, "POST", "/team/liam/setup-code", token(hub, "jo"))
     assert code == 403 and "history.back" not in page and 'href="/"' in page
 
 
@@ -1071,10 +1039,10 @@ def _page_message(hub):
 def test_a_connector_delivers_the_outbox_over_the_api(hub, server):
     run, msg = _page_message(hub)
     rana = M(hub, "rana")
-    hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager", "sponsor": "dr-amara", "roles": []})
-    hub.authz.write([("data_class:clinic-clinical", "reader", "member:pager"),
+    hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager", "sponsor": "amara", "roles": []})
+    hub.authz.write([("data_class:workshop-service", "reader", "member:pager"),
                      ("data_class:correspondence", "reader", "member:pager")])
-    pager = token(hub, "pager", by="dr-amara")
+    pager = token(hub, "pager", by="amara")
     assert call(server, "GET", "/api/outbox", pager)[0] == 403  # no channel yet
     hub.grant_channel(rana, "pager", "page")
     code, body = call(server, "GET", "/api/outbox", pager)
@@ -1099,26 +1067,26 @@ def test_a_message_to_an_outside_party_shows_its_address_and_its_files_go_to_who
     _type(hub, LENDER, "Lender")
     run, _ = _page_message(hub)
     run = hub.engine.run(run["id"])
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     bank = f"Lender/{hub.create_record(amara, 'Lender', {'name': 'Harbour Bank', 'fax': '+1 902 555 0100'})['id']}"
     letter = hub.add_file(amara, "Lender", b"a signed letter", "letter.txt", "text/plain")
-    step = hub.workflow("clinic-lab-result-review", run["version"])[0].step("page")
+    step = hub.workflow("workshop-reading-review", run["version"])[0].step("page")
     oid = act_message_send(hub.engine, run, step, {"to": bank, "channel": "fax", "subject": "Please confirm",
                                                    "body": "Your letter", "files": [letter]}, amara)["message_id"]
     _connector(hub, "faxer", channels=("fax",))
-    faxer = token(hub, "faxer", by="dr-amara")
+    faxer = token(hub, "faxer", by="amara")
     got = next(m for m in json.loads(call(server, "GET", "/api/outbox", faxer)[1])["messages"] if m["id"] == oid)
     assert got["address"] == "+1 902 555 0100" and got["files"][0]["blob"] == letter["blob"]
     where = f"/api/outbox/{oid}/files/{letter['blob']}"
     assert call(server, "GET", where, faxer)[0] == 403  # claimed first
     assert call(server, "POST", f"/api/outbox/{oid}/claim", faxer, body={})[0] == 200
     assert call(server, "GET", where, faxer) == (200, "a signed letter")
-    assert call(server, "GET", where, token(hub, "dr-amara"))[0] == 403  # a person uses the page
-    code, page = call(server, "GET", "/outbox", token(hub, "dr-amara"))
+    assert call(server, "GET", where, token(hub, "amara"))[0] == 403  # a person uses the page
+    code, page = call(server, "GET", "/outbox", token(hub, "amara"))
     link = f"/outbox/{oid}/files/{letter['blob']}"
     assert code == 200 and "To +1 902 555 0100" in page and f'href="{link}"' in page
-    assert call(server, "GET", link, token(hub, "dr-amara")) == (200, "a signed letter")
-    assert call(server, "GET", link, token(hub, "jo"))[0] == 403  # the desk reads no clinical message
+    assert call(server, "GET", link, token(hub, "amara")) == (200, "a signed letter")
+    assert call(server, "GET", link, token(hub, "jo"))[0] == 403  # the desk reads no service message
 
 
 def test_the_outbox_page_shows_status_and_a_reader_marks_a_message_delivered_by_hand(hub, server):
@@ -1128,19 +1096,19 @@ def test_the_outbox_page_shows_status_and_a_reader_marks_a_message_delivered_by_
     noor, jo = token(hub, "noor"), token(hub, "jo")
     page = call(server, "GET", "/outbox", noor)[1]
     assert "Waiting for the connector" in page and "Late" in page and f'/outbox/{msg["id"]}/delivered' in page
-    page = call(server, "GET", "/outbox", jo)[1]  # the front desk does not read the clinical page
+    page = call(server, "GET", "/outbox", jo)[1]  # the front desk does not read the service page
     assert "Waiting for the connector" in page and f'/outbox/{msg["id"]}/delivered' not in page
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", jo, form={"note": "called"})[0] == 403
-    # the nurse's work: phone the physician; the notice shows the message and the way to mark it delivered
-    phone = hub.db.items.find_one({"kind": "notice", "role": "clinic-nurse",
+    # the assistant's work: phone the technician; the notice shows the message and the way to mark it delivered
+    phone = hub.db.items.find_one({"kind": "notice", "role": "workshop-assistant",
                                    "title": {"$regex": "^Phone the"}}, sort="n")["id"]
     page = call(server, "GET", f"/items/{phone}", noor)[1]
-    assert msg["body"] in page and "Mark delivered by hand" in page
+    assert msg["body"] in html.unescape(page) and "Mark delivered by hand" in page
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", noor, form={"note": ""})[0] == 422
     assert call(server, "POST", f"/outbox/{msg['id']}/delivered", noor,
-                form={"note": "Phoned Dr. Okafor at 10:02"})[0] == 303
+                form={"note": "Phoned Amara at 10:02"})[0] == 303
     page = call(server, "GET", "/outbox", noor)[1]
-    assert "Delivered by hand" in page and "Phoned Dr. Okafor at 10:02" in page
+    assert "Delivered by hand" in page and "Phoned Amara at 10:02" in page
     assert hub.engine.item(phone)["status"] == "done"
 
 
@@ -1229,7 +1197,7 @@ def test_a_new_record_form_takes_its_files(hub, server):
     code, _, page = raw(server, "POST", "/records/Document", rana, body, {"Content-Type": ctype})
     assert code == 422 and b"choose the file again" in page and b'value="SOP-77"' in page
     # a form with no file box is sent as it always was
-    tag = re.search(r'<form[^>]*action="/records/Patient"[^>]*>', call(server, "GET", "/records/Patient/new",
+    tag = re.search(r'<form[^>]*action="/records/Customer"[^>]*>', call(server, "GET", "/records/Customer/new",
                                                                        token(hub, "jo"))[1]).group(0)
     assert "enctype" not in tag
 
@@ -1255,7 +1223,7 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     page = call(server, "GET", f"/records/Note/{oncall['id']}", sam)[1]
     assert '<div class="prose">' in page and '<h2 id="s-evenings-and-weekends">' in page
     assert "<blockquote>" in page and 'class="mention"' in page          # the link to the controlled document
-    assert f'href="/records/Note/{pages["Clinic handbook"]["id"]}"' in page  # its parent, in the breadcrumbs
+    assert f'href="/records/Note/{pages["Workshop handbook"]["id"]}"' in page  # its parent, in the breadcrumbs
     # a page: its text leads, under one bar of what it is and what can be done; no side column, no form until Edit
     assert '<div class="page-bar">' in page and '<article class="page-body"' in page and 'class="issue-side"' not in page
     assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
@@ -1311,7 +1279,7 @@ def test_the_link_box_offers_records_to_link_by_their_number_or_words(notes):
 
 def test_formatted_text_starts_its_editor_from_the_servers_own_safe_rendering(notes):
     hub, server = notes
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     sam = token(hub, "sam")
     oncall = next(p for p in hub.records.search("Note", limit=None) if p["title"] == "On-call guide")
     code, _ = call(server, "POST", "/records/Note", sam, form={
@@ -1358,10 +1326,10 @@ def test_the_member_menu_and_settings(hub, server):
 
 def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_tree(notes):
     hub, server = notes
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     sam = token(hub, "sam")
     pages = {p["title"]: p for p in hub.records.search("Note", limit=None)}
-    hand, oncall = pages["Clinic handbook"], pages["On-call guide"]
+    hand, oncall = pages["Workshop handbook"], pages["On-call guide"]
     # a second space, and an archived page in the first
     meetings = hub.create_record(hub.member("sam"), "Notebook", {"name": "Meetings"})
     for form in ({"title": "Meetings", "body": "notes", "owned_by": f"Notebook/{meetings['id']}"},
@@ -1374,9 +1342,9 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     nav = re.search(r'<nav class="subnav".*?</nav>', page, re.S).group(0)
     assert 'class="shell has-subnav"' in page and 'aria-label="Notebooks and pages"' in nav
     title = lambda t: f'<span class="ot-title">{t}</span>'
-    assert title("Clinic") in nav and title("Meetings") in nav and title("IT") in nav            # every space
+    assert title("Workshop") in nav and title("Meetings") in nav and title("IT") in nav            # every space
     assert re.search(rf'href="/records/Note/{oncall["id"]}"[^>]* aria-current=page>', nav)  # this page, in its space's tree
-    assert '<ul class="ot-list ot-top"' in nav and 'aria-label="Add to Clinic"' in nav and "pagetree" not in nav
+    assert '<ul class="ot-list ot-top"' in nav and 'aria-label="Add to Workshop"' in nav and "pagetree" not in nav
     # a page with pages under it is listed by its title, folded or not: only what is under it folds away
     how = pages["How we work"]
     folded = nav.split(f'<details data-id="Note/{how["id"]}"', 1)[1].split('</ul></details><details class="menu-pop ot-add">', 1)[0]
@@ -1405,83 +1373,6 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     assert 'class="shell"' in home and len(seps(home)) == 1 and 'data-col="side"' in seps(home)[0] and "HAS_NAV=false" in home
 
 
-def test_an_assembly_shows_its_bill_and_where_it_is_used_and_its_changes(hub, server):
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    for name in ("dms", "qms", "inventory", "plm"):
-        assert call(server, "POST", f"/modules/{name}/review-code", amara)[0] == 303
-        assert call(server, "POST", "/modules", rana, form={"name": name})[0] == 303
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    parts = {p["code"]: p for p in hub.records.search("Part", limit=None)}
-    kit, gauze = parts["WC-100"], parts["WC-201"]
-    co = next(iter(hub.records.search("ChangeOrder", limit=None)))
-    page = call(server, "GET", f"/records/Part/{kit['id']}", rana)[1]
-    assert "Bill of materials" in page and f"/records/Part/{gauze['id']}" in page and "left pouch" in page
-    assert "Used in" in call(server, "GET", f"/records/Part/{gauze['id']}", rana)[1]
-    linked = call(server, "GET", f"/records/Part/{kit['id']}?tab=links", rana)[1]
-    assert f"/records/ChangeOrder/{co['id']}" in linked                   # the change order, on its Linked tab
-    view = call(server, "GET", "/views/plm-products", rana)[1]
-    assert "Assemblies" in view and "WC-100" in view and "WC-201" not in view   # a part with a bill only
-    # sam reads parts but is not given change orders' quality context; the part page still opens
-    assert call(server, "GET", f"/records/Part/{kit['id']}", token(hub, "sam"))[0] == 200
-
-
-def test_a_field_left_empty_on_purpose_says_what_that_means_and_a_lot_shows_its_status(hub, server):
-    """A field's ``empty`` says what leaving it empty means: a policy's switch left empty takes its level's setting,
-    and its form (the empty card of a choice, the unset answer of a yes or no, a number's placeholder) and its page
-    say "As its level sets", never "None" beside a choice that is none, nor "Not recorded", nor a made-up number. A
-    tolerance at two places reads as a measure (0 %, not 0.00 %). A type with a flag and no lifecycle (a stock lot)
-    shows its flag beside its title, as a lozenge, and not again among its fields."""
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    assert call(server, "POST", "/modules/inventory/review-code", amara)[0] == 303
-    assert call(server, "POST", "/modules", rana, form={"name": "inventory"})[0] == 303
-    for m in hub.pack.modules:   # inventory alone
-        m.module.demo(hub)
-    form = call(server, "GET", "/records/InventoryPolicy/new", rana)[1]
-    assert form.count("As its level sets") >= 11 and "1234.50" not in form and "Not recorded" not in form
-    pol = hub.create_record(M(hub, "rana"), "InventoryPolicy", {"level": "tracked", "count_tolerance_pct": "0",
-                                                               "reason": "A small clinic."})
-    page = call(server, "GET", f"/records/InventoryPolicy/{pol['id']}", rana)[1]
-    assert "<th>First expiry, first out</th><td class='muted'>As its level sets</td>" in page
-    assert "0 <span" in page or ">0 %<" in page, page[page.find("Count tolerance"):][:200]
-    assert "0.00" not in page[page.find("Count tolerance"):][:200]
-    nf = page[page.find("Not filled in"):][:400] if "Not filled in" in page else ""
-    assert "First expiry" not in nf and "Sign-off" not in nf
-    lot = next(x for x in hub.records.search("StockItem", limit=None) if x.get("status") == "available")
-    page = call(server, "GET", f"/records/StockItem/{lot['id']}", rana)[1]
-    assert re.search(r'<span class="loz [a-z]+">Available</span>', page)
-    assert "<tr><th>Status</th><td>" not in page   # not again among its fields
-
-
-def test_a_reference_to_any_record_is_typed_as_its_address(hub, server):
-    """A reference field whose target is any record (a part's specifications, which inventory names without
-    needing document control) cannot list every record: the form gives a box for addresses (Type/id), several
-    separated by commas, and refuses what is not one."""
-    rana, amara = token(hub, "rana"), token(hub, "dr-amara")
-    assert call(server, "POST", "/modules/inventory/review-code", amara)[0] == 303
-    assert call(server, "POST", "/modules", rana, form={"name": "inventory"})[0] == 303
-    for m in hub.pack.modules:   # inventory alone
-        m.module.demo(hub)
-    part = next(p for p in hub.records.search("Part", limit=None) if p["code"] == "GZ-10")
-    where = next(iter(hub.records.search("Location", limit=None)))
-    patient = hub.db.records.find_one({"type": "Patient"})["_id"]
-    form = call(server, "GET", "/records/Part/new", rana)[1]
-    assert re.search(r'<input name="specs"[^>]*placeholder="Type/id"', form) and '<select name="specs"' not in form
-    two = f"Location/{where['id']}, {patient}"
-    code, _ = call(server, "POST", f"/records/Part/{part['id']}/edit", rana, form={"code": "GZ-10", "specs": two})
-    assert code == 303
-    from nova import schema
-    assert [schema.ref_of(x) for x in hub.records.read("Part", part["id"])["specs"]] == [f"Location/{where['id']}",
-                                                                                          patient]
-    assert {x["to_ref"] for x in hub.db.links.find({"from_ref": f"Part/{part['id']}", "rel": "specified-by"})} == {
-        f"Location/{where['id']}", patient}
-    page = call(server, "GET", f"/records/Part/{part['id']}?edit=1", rana)[1]
-    assert re.search(r'<input name="specs"[^>]*value="Location/', page)   # shown again as addresses
-    for typed in ("SPEC-101", "Nothing/abc"):
-        code, page = call(server, "POST", f"/records/Part/{part['id']}/edit", rana, form={"specs": typed})
-        assert code == 422 and "is not a record&#x27;s address" in page, typed
-
-
 def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_menu(hub, server):
     """Start work opens one choice: a record type (its create screen opens in the same dialog) or a workflow. The
     organization's settings are in its menu, top left, and on /settings; the sidebar keeps to the work."""
@@ -1502,28 +1393,28 @@ def test_start_work_picks_a_record_type_and_settings_live_in_the_organization_me
     assert code == 200 and "Record types" in page and "Track" in page and 'class="admin-cards"' in page
     jo = call(server, "GET", "/settings", token(hub, "jo", by="jo"))[1]
     assert "Record types" in jo and "/track" not in jo   # audit is for policy owners, in the ribbon and the cards
-    reg = call(server, "GET", "/patients", token(hub, "jo"))[1]
+    reg = call(server, "GET", "/customers", token(hub, "jo"))[1]
     assert 'class="tabs form-tabs"' in reg                       # a screen in parts is tabs (the script shows one)
 
 
 def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
-    """A create the hub refuses shows its form again with every value typed, nested ones too (a patient's given
-    name, phone, address, health card); a refused edit and a refused move do the same."""
+    """A create the hub refuses shows its form again with every value typed, nested ones too (a customer's given
+    name, phone, address, customer card); a refused edit and a refused move do the same."""
     jo = token(hub, "jo")
     typed = {"name.0.given.0": "Marguerite", "name.0.family": "Thibodeau", "telecom.0.value": "902-555-0142",
              "address.0.city": "Wolfville", "address.0.line.0": "12 Main St", "identifier.0.value": "1234 567 890",
              "birthDate": "", "_from": "start"}  # the date of birth is required: refused; the Create list opened it
-    code, page = call(server, "POST", "/records/Patient", jo, form=typed)
+    code, page = call(server, "POST", "/records/Customer", jo, form=typed)
     assert code == 422 and 'role="alert"' in page
     for v in ("Marguerite", "Thibodeau", "902-555-0142", "Wolfville", "12 Main St", "1234 567 890"):
         assert f'value="{v}"' in page, v
-    assert "<title>Create a patient" in page or "Create a patient" in page
+    assert "<title>Create a customer" in page or "Create a customer" in page
     assert '<span class="req" aria-hidden="true"> *</span>' in page and "required</p>" in page
     assert 'href="/start" data-modal>← Back</a>' in page
     rana = _modules(hub, server)
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    url = f"/records/CAPA/{capa['id']}"
-    form = {"_version": str(capa["meta"]["versionId"]), "title": "", "problem": "A new account of it"}
+    doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "body": "B."})
+    url = f"/records/Document/{doc['id']}"
+    form = {"_version": str(doc["meta"]["versionId"]), "title": "", "body": "A new account of it"}
     code, page = call(server, "POST", f"{url}/edit", rana, form=form)
     assert code == 422 and 'role="alert"' in page and "A new account of it" in page
 
@@ -1556,21 +1447,21 @@ def test_forms_mark_required_fields_and_tie_help_to_its_control(hub):
 
 def test_words_states_and_the_sidebar(hub):
     from nova.web.records_pages import a_an
-    assert [a_an(w) for w in ("appointment", "patient", "SOP", "CAPA", "unit", "hour")] == [
-        "an appointment", "a patient", "an SOP", "a CAPA", "a unit", "an hour"]
+    assert [a_an(w) for w in ("appointment", "customer", "SOP", "CAPA", "unit", "hour")] == [
+        "an appointment", "a customer", "an SOP", "a CAPA", "a unit", "an hour"]
     app = App(hub, dev=False)
     assert 'class="loz default"' in app._state_loz("weird-state")
     for st in ("released", "published", "stocked", "posted", "completed", "closed"):
         assert 'class="loz success"' in app._state_loz(st)
     assert 'class="loz removed"' in app._state_loz("cancelled")
     me = M(hub, "rana")
-    side = app._sidebar({"path": "/records/Patient/x"}, me)
+    side = app._sidebar({"path": "/records/Customer/x"}, me)
     assert side.count('aria-current="page"') <= 1
     side = app._sidebar({"path": "/records"}, me)
     assert side.count('aria-current="page"') == 1 and 'href="/records" aria-current="page"' in side
 
 
-ERRAND = 'id = "Errand"\nkey = "ERR"\ndata_class = "clinic-clinical"\n[[field]]\nname = "what"\nrequired = true\n'
+ERRAND = 'id = "Errand"\nkey = "ERR"\ndata_class = "workshop-service"\n[[field]]\nname = "what"\nrequired = true\n'
 COURIER = 'id = "Courier"\nextends = "Errand"\n[[field]]\nname = "parcel"\n'
 
 
@@ -1587,17 +1478,17 @@ def test_a_type_with_kinds_under_it_lists_them_all_and_asks_which_to_add(hub, se
     from test_rules import _in_force
     _in_force(hub, ERRAND)
     _in_force(hub, COURIER)
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     a = hub.create_record(amara, "Errand", {"what": "post a letter"})
     c = hub.create_record(amara, "Courier", {"what": "a parcel run", "parcel": "a box"})
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     code, page = call(server, "GET", "/records/Errand", tok)
     assert code == 200 and "<th>Type</th>" in page
     assert f'/records/Courier/{c["id"]}' in page and f'/records/Errand/{a["id"]}' in page
     assert "<th>Type</th>" not in call(server, "GET", "/records/Courier", tok)[1], "a type with no kinds has no column"
-    code, where, _ = _see(hub, "dr-amara", f"/records/Errand/{c['id']}")
+    code, where, _ = _see(hub, "amara", f"/records/Errand/{c['id']}")
     assert code == 303 and where == f"/records/Courier/{c['id']}"
-    assert _see(hub, "dr-amara", f"/records/Errand/{a['id']}")[0] == 200
+    assert _see(hub, "amara", f"/records/Errand/{a['id']}")[0] == 200
     code, page = call(server, "GET", "/records/Errand/new", tok)
     kinds = re.search(r'<ul class="pick" id="kinds">(.*?)</ul>', page, re.S)
     assert code == 200 and kinds and "/records/Courier/new?kind=Courier" in kinds.group(1)
@@ -1624,7 +1515,7 @@ def test_the_type_builder_says_what_a_type_is_a_kind_of_and_whether_it_is_abstra
     form = _BuilderForm(page).pairs
     assert ("t.extends", "Errand") in form and not any(k == "t.abstract" for k, _ in form)
     kinds = re.search(r'<select name="t.extends".*?</select>', page, re.S).group(0)
-    assert '<option value="Patient">' in kinds and '"Courier"' not in kinds, "any type but itself"
+    assert '<option value="Customer">' in kinds and '"Courier"' not in kinds, "any type but itself"
     page = call(server, "POST", "/define/types/build", rana, form=form + [("op", "check")])[1]
     assert "Nova accepts this" in page
     form = [(k, v) for k, v in _BuilderForm(call(server, "GET", "/define/types/Errand/edit", rana)[1]).pairs]
@@ -1638,32 +1529,32 @@ def test_a_subject_type_with_kinds_asks_which_to_register_and_opens_each_at_the_
     """The organization's subject type with a type under it: the register form asks which kind, makes that kind, and
     every kind's page is at the subjects' address; the list shows each with its type."""
     from test_rules import _in_force
-    _in_force(hub, 'id = "Resident"\nextends = "Patient"\nlabel = "Resident"\n[[field]]\nname = "farm"\n'
+    _in_force(hub, 'id = "Resident"\nextends = "Customer"\nlabel = "Resident"\n[[field]]\nname = "farm"\n'
                    'label = "Farm"\n')
     jo = token(hub, "jo")
-    page = call(server, "GET", "/patients", jo)[1]
-    assert "Which kind of patient?" in page and "/patients?kind=Resident#register" in page
+    page = call(server, "GET", "/customers", jo)[1]
+    assert "Which kind of customer?" in page and "/customers?kind=Resident#register" in page
     assert "<th>Type</th>" in page
-    page = call(server, "GET", "/patients?kind=Resident", jo)[1]
+    page = call(server, "GET", "/customers?kind=Resident", jo)[1]
     assert '<input type="hidden" name="_kind" value="Resident">' in page and 'name="farm"' in page
     code, where, body = App(hub, dev=False).handle(
-        "POST", "/patients", {"authorization": f"Bearer {jo}", "content-type": "application/x-www-form-urlencoded"},
+        "POST", "/customers", {"authorization": f"Bearer {jo}", "content-type": "application/x-www-form-urlencoded"},
         urllib.parse.urlencode({"_kind": "Resident", "name.0.given.0": "Ida", "name.0.family": "Roy", "birthDate": "1970-02-03",
                                 "farm": "North 40", "_different": "1"}).encode())
     assert code == 303, re.findall(r'<li>(.*?)</li>', body.decode())[:5]
     rid = dict(where)["Location"].rsplit("/", 1)[1]
     assert hub.records.read("Resident", rid)["farm"] == "North 40"
-    code, page = call(server, "GET", f"/patients/{rid}", jo)
+    code, page = call(server, "GET", f"/customers/{rid}", jo)
     assert code == 200 and "Ida" in page
-    page = call(server, "GET", "/patients?kind=Patient", jo)[1]
+    page = call(server, "GET", "/customers?kind=Customer", jo)[1]
     assert 'name="_kind"' not in page and 'name="farm"' not in page
 
 
 def test_tabbed_ids_are_per_type_and_the_team_sponsor_is_for_agents(hub, server):
     jo = token(hub, "jo")
-    new = call(server, "GET", "/records/Patient/new", jo)[1]
-    reg = call(server, "GET", "/patients", jo)[1]
-    assert 'id="create-patient-0"' in new and 'id="register-patient-0"' in reg and 'id="create-patient-0"' not in reg
+    new = call(server, "GET", "/records/Customer/new", jo)[1]
+    reg = call(server, "GET", "/customers", jo)[1]
+    assert 'id="create-customer-0"' in new and 'id="register-customer-0"' in reg and 'id="create-customer-0"' not in reg
     app = App(hub, dev=False)
     form = app.page_team_new({"me": M(hub, "rana"), "query": {}, "path": "/team/new"})
     assert 'data-kinds="agent service"' in form and 'title="Lower-case letters' in form
@@ -1698,8 +1589,8 @@ def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
     item, the closest one lit. Work pages keep the work sidebar and have no ribbon."""
     rana = token(hub, "rana")
     for path, lit in [("/settings", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
-                      ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/clinic-patient-question", "/workflows"),
-                      ("/define/types", "/define/types"), ("/define/types/Patient", "/define/types"),
+                      ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/workshop-customer-question", "/workflows"),
+                      ("/define/types", "/define/types"), ("/define/types/Customer", "/define/types"),
                       ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/define/skills", "/define/skills"),
                       ("/track", "/track"), ("/access", "/access"), ("/outbox", "/outbox")]:
         code, page = call(server, "GET", path, rana)
@@ -1709,8 +1600,8 @@ def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
         assert rib.count('aria-current=page') == 1 and f'href="{lit}" aria-current=page' in rib, path
         assert 'class="btn subtle back-to-work" href="/"' in page and "settings</span></a>" in page
         assert "<main" in page and "data-modal" not in rib
-    pat = hub.records.search("Patient")[0]
-    for path in ("/", "/records", f"/records/Patient/{pat['id']}", "/team/rana", "/me/settings"):
+    pat = hub.records.search("Customer")[0]
+    for path in ("/", "/records", f"/records/Customer/{pat['id']}", "/team/rana", "/me/settings"):
         code, page = call(server, "GET", path, rana)
         assert code == 200 and '<aside class="side"' in page and _ribbon(page) is None, path
     # a form opened in a dialog from a settings page still has its body to show
@@ -1752,42 +1643,42 @@ def test_a_policy_owner_changes_the_organization_on_its_settings_page(hub, serve
     assert 'href="/settings/organization"' not in _ribbon(call(server, "GET", "/settings", jo)[1])
     assert call(server, "GET", "/settings/organization", jo)[0] == 403
     page = html.unescape(call(server, "GET", "/settings/organization", rana)[1])
-    assert '<nav class="ribbon"' in page and "Who the organization is" in page and "PHIA" in page
+    assert '<nav class="ribbon"' in page and "Who the organization is" in page and "PIPEDA" in page
     assert 'name="data_residency"' not in page and 'name="privacy_law"' not in page
-    form = {"name": "Harbourview Family Health", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
+    form = {"name": "Fairhaven Repair Shop", "code": "HFH", "phone": "902-555-0100", "email": "front@example.org",
             "address": "1 Harbour St", "website": "https://example.org", "timezone": "America/Halifax",
-            "escalation_role": "clinic-practice-manager", "_shortcuts": "1", "shortcuts": "Observation"}
+            "escalation_role": "workshop-manager", "_shortcuts": "1", "shortcuts": "Reading"}
     status, page = call(server, "POST", "/settings/organization", rana, form=form)
     assert status == 200 and "are saved" in page
-    assert hub.organization["name"] == "Harbourview Family Health" and hub.organization["shortcuts"] == ["Observation"]
+    assert hub.organization["name"] == "Fairhaven Repair Shop" and hub.organization["shortcuts"] == ["Reading"]
     home = call(server, "GET", "/", rana)[1]
-    assert "Harbourview Family Health" in home and '<span class="mark">HFH</span>' in home
-    assert 'href="/records/Encounter"' not in home.split('<nav class="sidebar"')[-1].split("</nav>")[0]
+    assert "Fairhaven Repair Shop" in home and '<span class="mark">HFH</span>' in home
+    assert 'href="/records/Visit"' not in home.split('<nav class="sidebar"')[-1].split("</nav>")[0]
     status, page = call(server, "POST", "/settings/organization", rana, form={**form, "timezone": "Mars/Base",
                                                                           "name": "Kept while refused"})
     assert status == 422 and "Mars/Base" in page and "Kept while refused" in page and "time zone" in page
-    assert hub.organization["name"] == "Harbourview Family Health"
+    assert hub.organization["name"] == "Fairhaven Repair Shop"
 
 
 # ------------------------------------------------------------------------------- parts: records that live in an owner
 def _part_setup(hub):
-    """The pack's patient, a part type (part_of) that is an alert, and one active part of that patient."""
+    """The pack's customer, a part type (part_of) that is an alert, and one active part of that customer."""
     hub_types = {t: hub.record_type(t) for t in hub.record_types()}
     part = next(t for t in hub_types.values() if t.part_of and t.alert)
     owner_t = hub.concrete(part.part_of["target"])[0]
     pats = hub.records.search(owner_t)
-    me = M(hub, "dr-amara")
+    me = M(hub, "amara")
     pat = next((p for p in pats if hub.parts(me, f"{owner_t}/{p['id']}")[0][part.id]), pats[0])
     return part, owner_t, pat
 
 
 def test_an_owner_page_shows_its_parts_with_counts_and_adds_one_in_place(hub, server):
-    """A patient's page is sections of what is part of it (heading, count, newest first, Add with the owner set),
+    """A customer's page is sections of what is part of it (heading, count, newest first, Add with the owner set),
     then what links to it; a left rail lists them; an alert part is also in the banner."""
     part, owner_t, pat = _part_setup(hub)
     ref = f"{owner_t}/{pat['id']}"
-    recs, _ = hub.parts(M(hub, "dr-amara"), ref)
-    page = call(server, "GET", f"/patients/{pat['id']}", token(hub, "dr-amara"))[1]
+    recs, _ = hub.parts(M(hub, "amara"), ref)
+    page = call(server, "GET", f"/customers/{pat['id']}", token(hub, "amara"))[1]
     sec = page.split(f'id="part-{part.id}"')[1].split("</section>")[0]
     assert f'<span class="count-badge">{len(recs[part.id])}</span>' in sec
     field = part.part_of["field"]
@@ -1797,7 +1688,7 @@ def test_an_owner_page_shows_its_parts_with_counts_and_adds_one_in_place(hub, se
     if recs[part.id]:
         assert 'class="alert-banner"' in page
     code, form = call(server, "GET", f"/records/{part.id}/new?{field}={urllib.parse.quote(ref)}",
-                      token(hub, "dr-amara"))
+                      token(hub, "amara"))
     assert code == 200 and "data-modal-body" in form and 'class="part-of"' in form
     assert f'type="hidden" name="{field}" value="{html.escape(ref)}"' in form or \
         f'name="{field}" value="{html.escape(ref)}" type="hidden"' in form or \
@@ -1807,7 +1698,7 @@ def test_an_owner_page_shows_its_parts_with_counts_and_adds_one_in_place(hub, se
 def test_a_part_type_is_not_listed_on_its_own(hub, server):
     """A part type is absent from /records and from Start work; its own list says to open one from its owner."""
     part, owner_t, _ = _part_setup(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     assert f'href="/records/{part.id}"' not in call(server, "GET", "/records", amara)[1]
     start = call(server, "GET", "/start", amara)[1]
     assert f'href="/records/{part.id}/new"' not in start
@@ -1817,7 +1708,7 @@ def test_a_part_type_is_not_listed_on_its_own(hub, server):
 
 def test_adding_a_part_without_its_owner_asks_which_one_first(hub, server):
     part, owner_t, pat = _part_setup(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     code, page = call(server, "GET", f"/records/{part.id}/new", amara)
     assert code == 200 and 'id="owner-pick"' in page and "Which " in page and "data-modal-body" in page
     field = part.part_of["field"]
@@ -1829,33 +1720,25 @@ def test_a_part_page_reads_inside_its_owner(hub, server):
     """A part's page has the breadcrumb owner › plural › title and the owner's banner above it."""
     part, owner_t, pat = _part_setup(hub)
     ref = f"{owner_t}/{pat['id']}"
-    me = M(hub, "dr-amara")
+    me = M(hub, "amara")
     r = hub.parts(me, ref)[0][part.id][0]    # the demo has one
-    page = call(server, "GET", f"/records/{part.id}/{r['id']}", token(hub, "dr-amara"))[1]
+    page = call(server, "GET", f"/records/{part.id}/{r['id']}", token(hub, "amara"))[1]
     crumbs = page.split('class="crumbs"')[1].split("</nav>")[0] if 'class="crumbs"' in page else page
     assert html.escape(hub.short_title(pat)) in crumbs and f'#part-{part.id}"' in crumbs and html.escape(part.plural) in crumbs
     assert 'class="subject-banner"' in page
 
 
-def test_a_refused_move_in_the_dialog_says_why_in_the_dialog(hub, server):
-    """A move refused (a field it needs is empty) answers 422 with the move screen inside data-modal-body."""
-    rana = _modules(hub, server)
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    code, page = call(server, "POST", f"/records/CAPA/{capa['id']}/move", rana, form={"to": "investigating"})
-    assert code == 422 and "data-modal-body" in page and "fill in Owner" in page
-
-
 def test_work_about_a_record_starts_from_a_button_whose_form_opens_in_the_dialog(hub, server):
-    """A patient page offers each workflow about a patient as a button; its form opens in the dialog with the patient
-    already chosen (shown, not asked), and starting it from there runs it about that patient. Record pages do the same."""
-    amara = token(hub, "dr-amara")
-    pat = hub.records.search("Patient")[0]
-    ref = f"Patient/{pat['id']}"
-    me = hub.member("dr-amara")
-    wfs = [w["workflow"] for w in hub.workflows() if "Patient" in hub.engine.start_on(w["workflow"])
+    """A customer page offers each workflow about a customer as a button; its form opens in the dialog with the customer
+    already chosen (shown, not asked), and starting it from there runs it about that customer. Record pages do the same."""
+    amara = token(hub, "amara")
+    pat = hub.records.search("Customer")[0]
+    ref = f"Customer/{pat['id']}"
+    me = hub.member("amara")
+    wfs = [w["workflow"] for w in hub.workflows() if "Customer" in hub.engine.start_on(w["workflow"])
            and hub.can(me, "starter", f"workflow:{w['workflow'].id}")]
-    assert wfs, "the pack has work about a patient"
-    page = call(server, "GET", f"/patients/{pat['id']}", amara)[1]
+    assert wfs, "the pack has work about a customer"
+    page = call(server, "GET", f"/customers/{pat['id']}", amara)[1]
     assert "<details><summary>" not in page.split("class='starts'")[0][-200:] and "class='starts'" in page
     quoted = ref.replace("/", "%2F")
     for wf in wfs:
@@ -1864,21 +1747,8 @@ def test_work_about_a_record_starts_from_a_button_whose_form_opens_in_the_dialog
     code, form = call(server, "GET", f"/start/{wf.id}?record={quoted}", amara)
     assert code == 200 and "data-modal-body" in form and f'name="_record" value="{ref}"' in form
     assert 'name="_fixed"' in form and "← Back" not in form
-    rec_page = call(server, "GET", f"/records/Patient/{pat['id']}", amara)[1]
+    rec_page = call(server, "GET", f"/records/Customer/{pat['id']}", amara)[1]
     assert "start?workflow=" not in rec_page
-
-
-def test_a_refused_start_from_a_record_keeps_the_record_chosen(hub, server):
-    """If a start opened from a record is refused, the form comes back with the same record still fixed."""
-    rana = _modules(hub, server)
-    capa = hub.create_record(hub.member("rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    wf = hub.workflow("qms-capa")[0]
-    required = [i for i in wf.inputs if i.get("required")]
-    if not required:
-        return
-    code, page = call(server, "POST", "/start", rana, form={"_workflow": "qms-capa", "_record": f"CAPA/{capa['id']}",
-                                                          "_fixed": "1"})
-    assert code == 422 and f'name="_record" value="CAPA/{capa["id"]}"' in page and 'name="_fixed"' in page
 
 
 # ------------------------------------------------------------------------------------------- the calendar
@@ -1886,36 +1756,36 @@ DAY = "2030-01-07"  # a Monday, clear of the demo's bookings
 
 
 def _ellen(hub):
-    (p,) = hub.records.search("Patient", text="Ellen MacLeod")
-    return f"Patient/{p['id']}"
+    (p,) = hub.records.search("Customer", text="Ellen MacLeod")
+    return f"Customer/{p['id']}"
 
 
 
 def _another(hub):
-    """A patient other than Ellen with nothing withheld: for a second request while Ellen's is still open."""
-    p = next(r for r in hub.records.search("Patient", limit=None)
+    """A customer other than Ellen with nothing withheld: for a second request while Ellen's is still open."""
+    p = next(r for r in hub.records.search("Customer", limit=None)
              if r["name"][0]["family"] not in ("MacLeod", "Rahimi"))
-    return f"Patient/{p['id']}"
+    return f"Customer/{p['id']}"
 
-def _book(server, hub, who="dr-amara", at=f"{DAY}T09:00", member="dr-amara", subject=None, reason="Sore throat"):
-    """A booking made by a physician, who may write its reason (it is clinical); the front desk books without one."""
+def _book(server, hub, who="amara", at=f"{DAY}T09:00", member="amara", subject=None, reason="Noisy fan"):
+    """A booking made by a technician, who may write its reason (it is service); the front desk books without one."""
     return call(server, "POST", "/schedule/new", token(hub, who),
                 form={"with": member, "at": at, "subject": subject or _ellen(hub),
                       **({"reason": reason} if reason else {})})
 
 
 def test_every_member_opens_the_calendar(hub, server):
-    """Day and week, one column per physician, for everyone; and only their own column when they ask for theirs."""
-    for mid in ("rana", "dr-amara", "jo", "noor", "sam"):
+    """Day and week, one column per technician, for everyone; and only their own column when they ask for theirs."""
+    for mid in ("rana", "amara", "jo", "noor", "sam"):
         status, page = call(server, "GET", f"/schedule?date={DAY}", token(hub, mid))
         assert status == 200, (mid, page)
         assert 'href="/schedule"' in page.split('<aside class="side"')[1].split("</aside>")[0]
-        assert page.count('class="cal-who-h"') == 2 and "Dr. Amara Okafor" in page and "Dr. Liam Fraser" in page
+        assert page.count('class="cal-who-h"') == 2 and "Amara Okafor" in page and "Liam Fraser" in page
         assert "Monday January 7, 2030" in page and f"date=2030-01-08" in page and f"date=2030-01-06" in page
     week = call(server, "GET", f"/schedule?view=week&date={DAY}", token(hub, "noor"))[1]
     assert "Week of January 7, 2030" in week and week.count('class="cal-who-h"') == 10  # five open days, two each
-    mine = call(server, "GET", f"/schedule?date={DAY}&who=mine", token(hub, "dr-amara"))[1]
-    assert mine.count('class="cal-who-h"') == 1 and "Dr. Liam Fraser</div>" not in mine
+    mine = call(server, "GET", f"/schedule?date={DAY}&who=mine", token(hub, "amara"))[1]
+    assert mine.count('class="cal-who-h"') == 1 and "Liam Fraser</div>" not in mine
     assert 'class="cal-day today"' in call(server, "GET", "/schedule?view=week", token(hub, "jo"))[1] or \
         hub.engine.now().weekday() >= 5  # a weekend's week view starts the coming week's open days
 
@@ -1927,15 +1797,15 @@ def test_the_calendar_today_and_now_are_the_organizations(hub, server):
     hub.engine._now = datetime(2030, 1, 8, 0, 30, tzinfo=timezone.utc)
     page = call(server, "GET", "/schedule", token(hub, "jo"))[1]
     assert "Monday January 7, 2030" in page and "Tuesday" not in page.split('class="cal-nav"')[0][-400:]
-    assert 'class="cal-day today"' in page and "/schedule/new?with=dr-amara&amp;at=2030-01-07T" not in page
+    assert 'class="cal-day today"' in page and "/schedule/new?with=amara&amp;at=2030-01-07T" not in page
     week = call(server, "GET", "/schedule?view=week", token(hub, "jo"))[1]
     assert 'class="cal-day today"' in week and 'href="/schedule?view=day&amp;date=2030-01-07"' in \
         week.split('class="cal-day today"')[1][:120]
     # at 10:00 in Halifax (14:00 UTC) the 09:00 slot is past and the 10:00 one is free, and the now line is in it
     hub.engine._now = datetime(2030, 1, 7, 14, 0, tzinfo=timezone.utc)
     page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
-    assert f"with=dr-amara&amp;at={DAY}T09%3A00" not in page and f"with=dr-amara&amp;at={DAY}T10%3A00" in page
-    assert page.count('class="cal-now"') == 2  # one per physician's column, at 10:00 (row 5 of 15-minute rows)
+    assert f"with=amara&amp;at={DAY}T09%3A00" not in page and f"with=amara&amp;at={DAY}T10%3A00" in page
+    assert page.count('class="cal-now"') == 2  # one per technician's column, at 10:00 (row 5 of 15-minute rows)
     assert 'class="cal-now" style="grid-row:5;' in page
 
 
@@ -1968,122 +1838,122 @@ def test_a_task_row_says_when_the_work_came_to_its_step_not_when_its_run_started
 
 def test_a_free_slot_opens_the_booking_form_with_the_member_and_time(hub, server):
     page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
-    href = f'/schedule/new?with=dr-amara&amp;at={DAY}T09%3A00'
+    href = f'/schedule/new?with=amara&amp;at={DAY}T09%3A00'
     assert f'href="{href}" data-modal' in page
     status, form = call(server, "GET", html.unescape(href), token(hub, "jo"))
     assert status == 200 and "data-modal-body" in form
-    assert 'name="with" value="dr-amara"' in form and f'name="at" value="{DAY}T09:00"' in form
+    assert 'name="with" value="amara"' in form and f'name="at" value="{DAY}T09:00"' in form
     assert "Monday January 7 at 09:00" in form and 'name="subject"' in form
     assert 'name="plannedStartDate"' not in form and "It starts as <b>planned</b>" in form
-    # the reason is clinical: the front desk is not asked it, a physician is
+    # the reason is service: the front desk is not asked it, a technician is
     assert 'name="reason"' not in form
-    assert 'name="reason"' in call(server, "GET", html.unescape(href), token(hub, "dr-amara"))[1]
+    assert 'name="reason"' in call(server, "GET", html.unescape(href), token(hub, "amara"))[1]
 
 
 def test_booking_a_slot_makes_a_visit_in_its_first_state(hub, server):
     status, _ = _book(server, hub)
     assert status == 303
-    (v,) = [v for v in hub.records.search("Encounter", limit=None) if v.get("plannedStartDate", "").startswith(DAY)]
+    (v,) = [v for v in hub.records.search("Visit", limit=None) if v.get("plannedStartDate", "").startswith(DAY)]
     assert v["status"] == "planned" and v["plannedStartDate"] == f"{DAY}T09:00"
     assert v["plannedEndDate"] == f"{DAY}T09:15" and v["subject"]["reference"] == _ellen(hub)
-    assert v["participant"][0]["individual"]["reference"] == "Practitioner/dr-amara"
-    assert v["reasonCode"][0]["text"] == "Sore throat"
+    assert v["participant"][0]["individual"]["reference"] == "Practitioner/amara"
+    assert v["reasonCode"][0]["text"] == "Noisy fan"
     page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
-    assert "Ellen MacLeod" in page and f'href="{addr(hub, "Encounter/" + v["id"])}"' in page
-    assert "Sore throat" not in page  # the front desk sees the booking, not why
-    assert "Sore throat" in call(server, "GET", f"/schedule?date={DAY}", token(hub, "dr-amara"))[1]
-    assert f'with=dr-amara&amp;at={DAY}T09%3A00' not in page  # the slot is taken
+    assert "Ellen MacLeod" in page and f'href="{addr(hub, "Visit/" + v["id"])}"' in page
+    assert "Noisy fan" not in page  # the front desk sees the booking, not why
+    assert "Noisy fan" in call(server, "GET", f"/schedule?date={DAY}", token(hub, "amara"))[1]
+    assert f'with=amara&amp;at={DAY}T09%3A00' not in page  # the slot is taken
     # the front desk books through the appointment request (its red-flag screen), saying what the visit is for
     status, page = call(server, "POST", "/schedule/new", token(hub, "jo"),
-                        form={"with": "dr-amara", "at": f"{DAY}T10:00", "subject": _ellen(hub), "req_kind": "forms",
+                        form={"with": "amara", "at": f"{DAY}T10:00", "subject": _ellen(hub), "req_kind": "forms",
                               "req_reason": "a form for my employer"})
     assert status == 200 and "data-modal-stay" in page
-    (desk,) = [v for v in hub.records.search("Encounter", limit=None) if v.get("plannedStartDate") == f"{DAY}T10:00"]
+    (desk,) = [v for v in hub.records.search("Visit", limit=None) if v.get("plannedStartDate") == f"{DAY}T10:00"]
     assert desk["serviceType"][0]["concept"]["text"] == "forms"
     # said back: when, with whom, for whom, and the visit to open; nothing to read out for a plain form request
     booked = page.split('<div class="flash success" role="status">', 1)[1].split("</div>", 1)[0]
-    assert "Booked for Monday January 7 at 10:00" in booked and "Dr. Amara Okafor" in booked
-    assert "Ellen MacLeod" in booked and f'href="{addr(hub, "Encounter/" + desk["id"])}"' in booked
+    assert "Booked for Monday January 7 at 10:00" in booked and "Amara Okafor" in booked
+    assert "Ellen MacLeod" in booked and f'href="{addr(hub, "Visit/" + desk["id"])}"' in booked
     assert "Tell the caller now" not in page and "Not booked yet" not in page
     status, page = _book(server, hub, who="jo", at=f"{DAY}T10:30")  # a reason sent past the form is refused
-    assert status == 422 and "clinic-clinical" in page
-    assert call(server, "GET", f"/schedule/new?with=dr-amara&at={DAY}T09:00", token(hub, "sam"))[0] == 403
+    assert status == 422 and "workshop-service" in page
+    assert call(server, "GET", f"/schedule/new?with=amara&at={DAY}T09:00", token(hub, "sam"))[0] == 403
 
 
 def test_a_double_booking_is_refused_in_the_dialog(hub, server):
     assert _book(server, hub)[0] == 303
-    (other,) = hub.records.search("Patient", text="Omar Haddad")
-    status, page = _book(server, hub, at=f"{DAY}T09:00", subject=f"Patient/{other['id']}", reason="Kept reason")
+    (other,) = hub.records.search("Customer", text="Omar Haddad")
+    status, page = _book(server, hub, at=f"{DAY}T09:00", subject=f"Customer/{other['id']}", reason="Kept reason")
     assert status == 422 and "data-modal-body" in page and 'role="alert"' in page
-    assert "Dr. Amara Okafor is already booked on Mon Jan 07 from 09:00 to 09:15" in page
+    assert "Amara Okafor is already booked on Mon Jan 07 from 09:00 to 09:15" in page
     alert = page.split('role="alert"', 1)[1].split("</div>", 1)[0]
     assert "Kept reason" in page and "Ellen" not in alert  # what was typed is kept; whom the other is for is not said
-    assert f'value="Patient/{other["id"]}" selected' in page
-    assert _book(server, hub, member="dr-liam", subject=f"Patient/{other['id']}")[0] == 303  # someone else is free
+    assert f'value="Customer/{other["id"]}" selected' in page
+    assert _book(server, hub, member="liam", subject=f"Customer/{other['id']}")[0] == 303  # someone else is free
 
 
-def test_a_physician_squeezes_in_an_urgent_visit_and_the_calendar_shows_both(hub, server):
+def test_a_technician_squeezes_in_an_urgent_visit_and_the_calendar_shows_both(hub, server):
     assert _book(server, hub)[0] == 303
-    (other,) = hub.records.search("Patient", text="Omar Haddad")
-    form = call(server, "GET", f"/schedule/new?with=dr-amara&at={DAY}T09:00", token(hub, "dr-amara"))[1]
+    (other,) = hub.records.search("Customer", text="Omar Haddad")
+    form = call(server, "GET", f"/schedule/new?with=amara&at={DAY}T09:00", token(hub, "amara"))[1]
     assert 'name="overbook"' in form and "Squeeze in as urgent" in form and "Why it cannot wait" in form
-    assert 'name="overbook"' not in call(server, "GET", f"/schedule/new?with=dr-amara&at={DAY}T09:00",
+    assert 'name="overbook"' not in call(server, "GET", f"/schedule/new?with=amara&at={DAY}T09:00",
                                          token(hub, "jo"))[1]
-    status, page = _book(server, hub, subject=f"Patient/{other['id']}", reason="Chest tightness")
+    status, page = _book(server, hub, subject=f"Customer/{other['id']}", reason="Chest tightness")
     assert status == 422 and "Squeeze in as urgent" in page
-    status, _ = call(server, "POST", "/schedule/new", token(hub, "dr-amara"), form={
-        "with": "dr-amara", "at": f"{DAY}T09:00", "subject": f"Patient/{other['id']}", "reason": "Chest tightness",
+    status, _ = call(server, "POST", "/schedule/new", token(hub, "amara"), form={
+        "with": "amara", "at": f"{DAY}T09:00", "subject": f"Customer/{other['id']}", "reason": "Chest tightness",
         "overbook": "1", "overbook_reason": "tightness since this morning"})
     assert status == 303
-    for who in ("jo", "dr-amara"):
+    for who in ("jo", "amara"):
         page = call(server, "GET", f"/schedule?date={DAY}", token(hub, who))[1]
         assert page.count("--lanes:2") == 2 and 'class="loz cal-pri high">Urgent' in page
-        assert ("tightness since this morning" in page) == (who == "dr-amara")  # why is clinical
+        assert ("tightness since this morning" in page) == (who == "amara")  # why is service
     assert "Squeeze in as urgent</a>" in page and "Squeeze in as urgent</a>" not in call(
         server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
 
 
-def test_the_front_desk_red_flag_goes_to_a_nurse_not_the_calendar(hub, server):
+def test_the_front_desk_red_flag_goes_to_a_assistant_not_the_calendar(hub, server):
     status, page = call(server, "POST", "/schedule/new", token(hub, "jo"), form={
-        "with": "dr-amara", "at": f"{DAY}T11:00", "subject": _ellen(hub), "req_kind": "new-concern",
-        "req_reason": "chest pain and short of breath", "req_urgency": "routine"})
-    assert status == 200 and "Not booked yet" in page and "Nurse" in page and '#work">Open the ' in page
+        "with": "amara", "at": f"{DAY}T11:00", "subject": _ellen(hub), "req_kind": "new-concern",
+        "req_reason": "smoke or fire and short of breath", "req_urgency": "routine"})
+    assert status == 200 and "Not booked yet" in page and "Assistant" in page and '#work">Open the ' in page
     assert 'href="/runs/' not in page  # the request is worked on its record's page
     # the desk is still on the phone: the screen's advice is in front of them, first, not only sent to the portal
     tell = page.index("Tell the caller now:")
-    assert tell < page.index("<b>Not booked yet.</b>") and "call 911" in page[tell:tell + 300] and 'role="alert"' in page
-    assert not [v for v in hub.records.search("Encounter", limit=None)
+    assert tell < page.index("<b>Not booked yet.</b>") and "call the emergency number" in page[tell:tell + 300] and 'role="alert"' in page
+    assert not [v for v in hub.records.search("Visit", limit=None)
                 if v.get("plannedStartDate") == f"{DAY}T11:00"]
-    # one script, to the caller, in one voice; what is for the desk is apart from it; what went to the patient apart
+    # one script, to the caller, in one voice; what is for the desk is apart from it; what went to the customer apart
     script = page[tell:].split("&ldquo;", 1)[1].split("&rdquo;", 1)[0]
-    assert "call 911" in script and "call you back" in script
+    assert "call the emergency number" in script and "call you back" in script
     assert "They" not in script and "they" not in script and "Stay on the line" not in script
     assert "We have your message" not in script and "within one working day" not in script
     assert "For you, not to read out" in page and "Stay on the line" in page
-    sent = page.index("Sent to the patient")
+    sent = page.index("Sent to the customer")
     assert sent > tell and "We have your request" in page[sent:]
 
 
-def test_a_routine_request_from_the_start_form_shows_what_went_to_the_patient_apart(hub, server):
-    """No red flag: nothing to read out; the message the patient was sent is shown as theirs, not as a script."""
+def test_a_routine_request_from_the_start_form_shows_what_went_to_the_customer_apart(hub, server):
+    """No red flag: nothing to read out; the message the customer was sent is shown as theirs, not as a script."""
     status, page = call(server, "POST", "/start", token(hub, "jo"), form={
-        "_workflow": "clinic-appointment-request", "_record": _ellen(hub), "reason": "a form for my employer",
+        "_workflow": "workshop-appointment-request", "_record": _ellen(hub), "reason": "a form for my employer",
         "kind": "forms", "urgency": "routine"})
     assert status == 200, page[:400]
     assert "Tell the caller now" not in page
-    sent = page.split("Sent to the patient", 1)[1]
-    # the message read the reason (clinical), so the desk sees that it went, not what it says
+    sent = page.split("Sent to the customer", 1)[1]
+    # the message read the reason (service), so the desk sees that it went, not what it says
     assert "We have your request" in sent and "not shown to you" in sent and "within one working day" not in sent
-    # another patient: one open request per patient (Ellen's is still open)
+    # another customer: one open request per customer (Ellen's is still open)
     assert "within one working day" in call(server, "POST", "/start", token(hub, "noor"), form={
-        "_workflow": "clinic-appointment-request", "_record": _another(hub), "reason": "a form for my employer",
-        "kind": "forms", "urgency": "routine"})[1].split("Sent to the patient", 1)[1]
+        "_workflow": "workshop-appointment-request", "_record": _another(hub), "reason": "a form for my employer",
+        "kind": "forms", "urgency": "routine"})[1].split("Sent to the customer", 1)[1]
 
 
 def test_a_slot_proposed_later_is_told_to_whoever_took_the_request(hub):
     """The scheduler's slot is booked after the desk has hung up: the desk is told on the board, when and with whom,
-    with the visit to open, and nothing clinical."""
-    run = hub.engine.start(hub.member("jo"), "clinic-appointment-request", record=_ellen(hub),
+    with the visit to open, and nothing service."""
+    run = hub.engine.start(hub.member("jo"), "workshop-appointment-request", record=_ellen(hub),
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     free = hub.engine.context(M(hub, "scheduling-agent"), iid)["context"]["provider:free-slots"]
@@ -2102,11 +1972,11 @@ def test_the_front_desk_red_flag_from_the_start_form_tells_the_caller_too(hub, s
     """The quick-start request (no slot picked) runs the same screen: the desk is told what to say, not sent to a
     run page that shows them nothing."""
     status, page = call(server, "POST", "/start", token(hub, "jo"), form={
-        "_workflow": "clinic-appointment-request", "_record": _ellen(hub), "reason": "chest pain and short of breath",
+        "_workflow": "workshop-appointment-request", "_record": _ellen(hub), "reason": "smoke or fire and short of breath",
         "kind": "new-concern", "urgency": "routine"})
     assert status == 200, page[:400]
     tell = page.index("Tell the caller now:")
-    assert "call 911" in page[tell:tell + 300] and 'role="alert"' in page and "Nothing is booked" in page
+    assert "call the emergency number" in page[tell:tell + 300] and 'role="alert"' in page and "Nothing is booked" in page
     # the form dialog shows this reply in place (it does not reload it away), and reloads once it is closed
     assert "data-modal-stay" in page
     from nova.web.assets import JS
@@ -2116,87 +1986,87 @@ def test_the_front_desk_red_flag_from_the_start_form_tells_the_caller_too(hub, s
 def test_an_item_page_is_for_who_may_see_it(hub, server):
     """A break-glass review is opened by the reviewer it is for; anyone else is told there is no such item."""
     ellen = _ellen(hub)
-    obs = next(r for r in hub.records.search("Observation", subject=ellen) if r.get("status") == "final")
+    obs = next(r for r in hub.records.search("Reading", subject=ellen) if r.get("status") == "final")
     hub.create_record(hub.member("rana"), "Consent", {
-        "patient": {"reference": ellen}, "status": "active", "received": "2026-11-01",
-        "request": "Keep my results private.", "withhold_classes": ["clinic-clinical"]})
-    # an urgent call-back about her is opened by the nurse who must make it: the directive masks what it holds,
+        "customer": {"reference": ellen}, "status": "active", "received": "2026-11-01",
+        "request": "Keep my results private.", "withhold_classes": ["workshop-service"]})
+    # an urgent call-back about her is opened by the assistant who must make it: the directive masks what it holds,
     # it does not dead-end the work
     status, _ = call(server, "POST", "/start", token(hub, "jo"), form={
-        "_workflow": "clinic-appointment-request", "_record": ellen, "reason": "crushing chest pain since an hour",
+        "_workflow": "workshop-appointment-request", "_record": ellen, "reason": "heavy smoke or fire since an hour",
         "kind": "new-concern", "urgency": "routine"})
-    run = hub.db.runs.find_one({"workflow_id": "clinic-appointment-request", "subject": ellen}, sort=[("created_at", -1)])
-    calls = [i for i in hub.db.items.find({"run_id": run["id"], "status": "open"}) if i.get("role") == "clinic-nurse"]
+    run = hub.db.runs.find_one({"workflow_id": "workshop-appointment-request", "subject": ellen}, sort=[("created_at", -1)])
+    calls = [i for i in hub.db.items.find({"run_id": run["id"], "status": "open"}) if i.get("role") == "workshop-assistant"]
     assert calls
     for it in calls:
         status, page = call(server, "GET", f"/items/{it['id']}", token(hub, "noor"))
         # she opens it, but the work shows the directive's note, not what the caller said: emergency access first
-        assert status == 200 and "crushing chest pain" not in page and "withheld at the patient" in page
+        assert status == 200 and "heavy smoke or fire" not in page and "withheld at the customer" in page
         assert not hub.engine.eligibility(M(hub, "noor"), it)[0]
-    for who in ("noor", "dr-amara"):
+    for who in ("noor", "amara"):
         status, page = call(server, "GET", f"/runs/{run['id']}", token(hub, who))
-        assert "crushing chest pain" not in page, who
-    got = hub.break_glass(hub.member("noor"), f"Observation/{obs['id']}", "Collapsed at the desk; need her results")
+        assert "heavy smoke or fire" not in page, who
+    got = hub.break_glass(hub.member("noor"), f"Reading/{obs['id']}", "Collapsed at the desk; need her results")
     (review,) = hub.db.items.find({"run_id": got["run"], "kind": "notice"})
     status, page = call(server, "GET", f"/items/{review['id']}", token(hub, "rana"))
     assert status == 200 and "Collapsed at the desk" in page
-    for who in ("jo", "dr-amara", "dr-liam"):
+    for who in ("jo", "amara", "liam"):
         status, page = call(server, "GET", f"/items/{review['id']}", token(hub, who))
         assert status == 404 and "Collapsed" not in page and "emergency" not in page.lower(), who
     assert hub.engine.eligibility(M(hub, "noor"), calls[0])[0]  # her emergency access opens the call-back too
-    assert "crushing chest pain" in call(server, "GET", f"/items/{calls[0]['id']}", token(hub, "noor"))[1]
+    assert "heavy smoke or fire" in call(server, "GET", f"/items/{calls[0]['id']}", token(hub, "noor"))[1]
 
 
 def test_moving_a_visit(hub, server):
     _book(server, hub)
-    (v,) = [v for v in hub.records.search("Encounter", limit=None) if v.get("plannedStartDate", "").startswith(DAY)]
-    url = f"/records/Encounter/{v['id']}"
+    (v,) = [v for v in hub.records.search("Visit", limit=None) if v.get("plannedStartDate", "").startswith(DAY)]
+    url = f"/records/Visit/{v['id']}"
     page = call(server, "GET", url, token(hub, "jo"))[1]
-    assert f'href="{addr(hub, "Encounter/" + v["id"])}/reschedule" data-modal>Move</a>' in page
+    assert f'href="{addr(hub, "Visit/" + v["id"])}/reschedule" data-modal>Move</a>' in page
     status, form = call(server, "GET", f"{url}/reschedule", token(hub, "jo"))
     assert status == 200 and "data-modal-body" in form and f'value="{DAY}T09:00"' in form
-    _book(server, hub, at=f"{DAY}T11:00", member="dr-liam", reason="Flu shot")
+    _book(server, hub, at=f"{DAY}T11:00", member="liam", reason="Filter swap")
     status, page = call(server, "POST", f"{url}/reschedule", token(hub, "jo"),
-                        form={"at": f"{DAY}T11:00", "with": "dr-liam", "_from": "dr-amara"})
-    assert status == 422 and "Dr. Liam Fraser is already booked" in page and "data-modal-body" in page
+                        form={"at": f"{DAY}T11:00", "with": "liam", "_from": "amara"})
+    assert status == 422 and "Liam Fraser is already booked" in page and "data-modal-body" in page
     status, _ = call(server, "POST", f"{url}/reschedule", token(hub, "jo"),
-                     form={"at": f"{DAY}T10:00", "with": "dr-liam", "_from": "dr-amara"})
+                     form={"at": f"{DAY}T10:00", "with": "liam", "_from": "amara"})
     assert status == 303
-    moved = hub.records.read("Encounter", v["id"])
+    moved = hub.records.read("Visit", v["id"])
     assert (moved["plannedStartDate"], moved["plannedEndDate"]) == (f"{DAY}T10:00", f"{DAY}T10:15")
-    assert moved["participant"][0]["individual"]["reference"] == "Practitioner/dr-liam"
+    assert moved["participant"][0]["individual"]["reference"] == "Practitioner/liam"
     assert moved["subject"] == v["subject"] and moved["status"] == "planned"
-    hub.update_record(M(hub, "jo"), f"Encounter/{v['id']}", {"status": "cancelled"})
+    hub.update_record(M(hub, "jo"), f"Visit/{v['id']}", {"status": "cancelled"})
     page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "jo"))[1]
     assert 'class="cal-ev cancelled"' in page  # struck through, and its time is free again
-    assert f'with=dr-liam&amp;at={DAY}T10%3A00' in page
+    assert f'with=liam&amp;at={DAY}T10%3A00' in page
     assert "/reschedule" not in call(server, "GET", url, token(hub, "jo"))[1]
 
 
 def test_a_member_who_may_not_read_the_booking_sees_busy(hub, server):
     _book(server, hub)
     hub.add_member(M(hub, "rana"), {"id": "kim", "kind": "person", "name": "Kim Lee", "roles": []})
-    assert not hub.may_read(M(hub, "kim"), "Patient")
+    assert not hub.may_read(M(hub, "kim"), "Customer")
     status, page = call(server, "GET", f"/schedule?date={DAY}", token(hub, "kim"))
-    assert status == 200 and "Busy" in page and "Ellen" not in page and "Sore throat" not in page
-    assert "/schedule/new" not in page and "/records/Encounter/" not in page  # nothing to book, nothing to open
+    assert status == 200 and "Busy" in page and "Ellen" not in page and "Noisy fan" not in page
+    assert "/schedule/new" not in page and "/records/Visit/" not in page  # nothing to book, nothing to open
 
 
-def test_a_patients_page_shows_their_upcoming_visits(hub, server):
+def test_a_customers_page_shows_their_upcoming_visits(hub, server):
     _book(server, hub)
     pid = _ellen(hub).split("/")[1]
     page = call(server, "GET", f"/{App(hub).main['path']}/{pid}", token(hub, "jo"))[1]
     up = page.split('id="upcoming"', 1)[1].split("</section>", 1)[0]
-    assert "Mon Jan 07, 09:00" in up and "Dr. Amara Okafor" in up and "Sore throat" not in up  # clinical
-    assert f'/schedule/new?subject=Patient%2F{pid}' in up
-    up = call(server, "GET", f"/{App(hub).main['path']}/{pid}", token(hub, "dr-amara"))[1].split(
+    assert "Mon Jan 07, 09:00" in up and "Amara Okafor" in up and "Noisy fan" not in up  # service
+    assert f'/schedule/new?subject=Customer%2F{pid}' in up
+    up = call(server, "GET", f"/{App(hub).main['path']}/{pid}", token(hub, "amara"))[1].split(
         'id="upcoming"', 1)[1].split("</section>", 1)[0]
-    assert "Sore throat" in up
+    assert "Noisy fan" in up
 
 
-def test_the_clinic_keeps_one_booking_type_the_visit(hub, server):
-    """The clinic has one record for a booking and the visit it becomes, the Visit; there is no Appointment type."""
-    assert hub.pack.version == "6.0" and hub.of_base("Booking") == ["Encounter"]
+def test_the_workshop_keeps_one_booking_type_the_visit(hub, server):
+    """The workshop has one record for a booking and the visit it becomes, the Visit; there is no Appointment type."""
+    assert hub.of_base("Booking") == ["Visit"]
     assert hub.record_type("Appointment") is None and "Appointment" not in json.dumps(hub.organization.get("shortcuts"))
     assert call(server, "GET", "/records/Appointment", token(hub, "jo"))[0] in (404, 422)
     assert hub.db.get_setting("pack_upgrades_done") == list(hub.pack.upgrades)  # a new organization has none left to run
@@ -2309,7 +2179,6 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     reserved to a workflow), and one that asks for fields or a comment opens its transition screen."""
     rana = _modules(hub, server)
     doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
-    capa = hub.create_record(M(hub, "rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
     moves = _moves(page, f"Document/{doc['id']}")
@@ -2318,9 +2187,6 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     card = page.split(f'data-card="Document/{doc["id"]}"')[1].split("</form>")[0]
     assert f'action="/records/Document/{doc["id"]}/move"' in card and '<select name="to"' in card \
         and '<option value="review">' in card and 'value="released"' not in card and 'type="radio"' not in card
-    moves = _moves(call(server, "GET", "/views/qms-capas", rana)[1], f"CAPA/{capa['id']}")
-    assert moves["investigating"] == {"how": "screen", "label": "Start investigating…",
-                                      "href": f"/records/CAPA/{capa['id']}/move?to=investigating"}
     # the work board: what the item page's buttons allow, for whoever looks
     jo = token(hub, "jo")
     page = call(server, "GET", "/board", jo)[1]
@@ -2358,16 +2224,18 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
                           for n in hub.move_assignments(f"Document/{other['id']}", "review")}})
     assert code == 409 and "changed this record" in page and hub.records.read("Document", other["id"])["status"] == "draft"
     # a move that asks for fields: its screen first, which returns to the board once it is accepted
-    capa = hub.create_record(M(hub, "rana"), "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    curl = f"/records/CAPA/{capa['id']}/move"
-    code, _ = call(server, "POST", curl, rana, form={"to": "investigating", "_back": "/views/qms-capas", "_ask": "1"})
-    assert code == 303 and hub.records.read("CAPA", capa["id"])["status"] == "open"
-    code, page = call(server, "GET", f"{curl}?to=investigating&_back=/views/qms-capas", rana)
-    assert code == 200 and 'name="_back" value="/views/qms-capas"' in page and 'name="owner"' in page
-    code, page = call(server, "POST", curl, rana, form={"to": "investigating", "_back": "/views/qms-capas"})
-    assert code == 422 and "fill in Owner" in page and 'name="_back" value="/views/qms-capas"' in page
-    code, _ = call(server, "POST", curl, rana, form={"to": "investigating", "owner": "rana", "_back": "//elsewhere.example"})
-    assert code == 303 and hub.records.read("CAPA", capa["id"])["status"] == "investigating"
+    asked = make_doc(hub, M(hub, "rana"), {"title": "Old form"})
+    curl = f"/records/Document/{asked['id']}/move"
+    code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back, "_ask": "1"})
+    assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "draft"
+    code, page = call(server, "GET", f"{curl}?to=retiring&_back={back}", rana)
+    assert code == 200 and f'name="_back" value="{back}"' in page and 'name="obsolete_reason"' in page
+    code, page = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back})
+    assert code == 422 and f'name="_back" value="{back}"' in page
+    code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "obsolete_reason": "Replaced",
+                                                    "assign:dms-document/retire": "amara",
+                                                    "_back": "//elsewhere.example"})
+    assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "retiring"
 
 
 def test_the_work_boards_move_to_form_works_without_the_script(hub, server):
@@ -2418,42 +2286,42 @@ def _odf_ok(body, mimetype):
 
 
 def test_a_record_exports_from_the_api_and_its_page(server, hub):
-    tok = token(hub, "dr-amara")
-    rec = next(r for r in hub.records.search("MedicationRequest") if not hub.restrictions.restricted(r))  # no directive
-    st, h, body = fetch(server, f"/api/records/MedicationRequest/{rec['id']}?format=fhir", tok)
-    assert st == 200 and h["content-type"] == "application/fhir+json"
-    assert f'filename="MedicationRequest-{rec["id"]}.json"' in h["content-disposition"]
+    tok = token(hub, "amara")
+    rec = next(r for r in hub.records.search("PartsOrder") if not hub.restrictions.restricted(r))  # no directive
+    st, h, body = fetch(server, f"/api/records/PartsOrder/{rec['id']}?format=json", tok)
+    assert st == 200 and h["content-type"] == "application/json"
+    assert f'filename="PartsOrder-{rec["id"]}.json"' in h["content-disposition"]
     res = json.loads(body)
-    assert res["resourceType"] == "MedicationRequest" and res["id"] == rec["id"]
-    st, h, body = fetch(server, f"/records/MedicationRequest/{rec['id']}/export?format=odt", tok)
+    assert res["resourceType"] == "PartsOrder" and res["id"] == rec["id"]
+    st, h, body = fetch(server, f"/records/PartsOrder/{rec['id']}/export?format=odt", tok)
     assert st == 200 and h["content-type"] == "application/vnd.oasis.opendocument.text"
     content = _odf_ok(body, "application/vnd.oasis.opendocument.text")
     assert "<table:table " in content and rec["medicationCodeableConcept"]["text"] in content
-    st, h, body = fetch(server, f"/records/MedicationRequest/{rec['id']}/export?format=print", tok)
+    st, h, body = fetch(server, f"/records/PartsOrder/{rec['id']}/export?format=print", tok)
     assert st == 200 and h["content-type"].startswith("text/html") and b"window.print()" in body
     assert "default-src 'none'" in h["content-security-policy"]
     # the dialog: plain words, a button opening it on the record's page
-    st, page = call(server, "GET", f"/records/MedicationRequest/{rec['id']}", tok)
-    assert f'href="{addr(hub, "MedicationRequest/" + rec["id"])}/export" data-modal>Export</a>' in page
-    st, dlg = call(server, "GET", f"/records/MedicationRequest/{rec['id']}/export", tok)
+    st, page = call(server, "GET", f"/records/PartsOrder/{rec['id']}", tok)
+    assert f'href="{addr(hub, "PartsOrder/" + rec["id"])}/export" data-modal>Export</a>' in page
+    st, dlg = call(server, "GET", f"/records/PartsOrder/{rec['id']}/export", tok)
     assert st == 200 and "data-modal-body" in dlg and 'type="radio"' not in dlg
-    for words in ("FHIR (for another system that reads it)", "Document (.odt)", "Print / save as PDF"):
+    for words in ("JSON (for another system)", "Document (.odt)", "Print / save as PDF"):
         assert words in dlg
-    reads = [x for x in hub.db.events.find({"action": "record.viewed", "subject": f"MedicationRequest/{rec['id']}"})
+    reads = [x for x in hub.db.events.find({"action": "record.viewed", "subject": f"PartsOrder/{rec['id']}"})
              if (x.get("data") or {}).get("how") == "export"]
-    assert [x["data"]["format"] for x in reads] == ["fhir", "odt", "print"]
+    assert [x["data"]["format"] for x in reads] == ["json", "odt", "print"]
 
 
 def test_a_list_exports_as_csv_with_formulas_guarded_and_as_a_spreadsheet(server, hub):
     jo = M(hub, "jo")
-    hub.create_record(jo, "Patient", {"name": [{"given": ["=HYPERLINK(\"http://x\")"], "family": "@Sum"}],
+    hub.create_record(jo, "Customer", {"name": [{"given": ["=HYPERLINK(\"http://x\")"], "family": "@Sum"}],
                                       "birthDate": "1990-01-01", "gender": "other"})
     tok = token(hub, "jo")
-    st, page = call(server, "GET", "/records/Patient", tok)
-    assert 'href="/records/Patient/export" data-modal>Export</a>' in page
-    st, h, body = fetch(server, "/records/Patient/export?format=csv", tok)
+    st, page = call(server, "GET", "/records/Customer", tok)
+    assert 'href="/records/Customer/export" data-modal>Export</a>' in page
+    st, h, body = fetch(server, "/records/Customer/export?format=csv", tok)
     assert st == 200 and h["content-type"] == "text/csv; charset=utf-8"
-    assert re.fullmatch(r'attachment; filename="Patient-list-\d{4}-\d\d-\d\d\.csv"', h["content-disposition"])
+    assert re.fullmatch(r'attachment; filename="Customer-list-\d{4}-\d\d-\d\d\.csv"', h["content-disposition"])
     import csv
     import io
     rows = list(csv.reader(io.StringIO(body.decode())))
@@ -2461,28 +2329,26 @@ def test_a_list_exports_as_csv_with_formulas_guarded_and_as_a_spreadsheet(server
     cells = [c for r in rows for c in r]
     assert not any(c[:1] in ("=", "+", "-", "@") for c in cells), "a spreadsheet must not run a cell"
     assert any(c.startswith("'=HYPERLINK") for c in cells) and any(c == "'@Sum" for c in cells)
-    assert len(rows) - 1 == len(hub.records.search("Patient")) == int(h["x-records"])
-    st, h, body = fetch(server, "/records/Patient/export?format=ods", tok)
+    assert len(rows) - 1 == len(hub.records.search("Customer")) == int(h["x-records"])
+    st, h, body = fetch(server, "/records/Customer/export?format=ods", tok)
     assert st == 200 and h["content-type"] == "application/vnd.oasis.opendocument.spreadsheet"
     content = _odf_ok(body, "application/vnd.oasis.opendocument.spreadsheet")
     assert "of:=" not in content and "table:formula" not in content
-    st, h, body = fetch(server, "/records/Patient/export?format=ndjson", tok)
-    assert h["content-type"] == "application/fhir+ndjson"
-    assert all(json.loads(line)["resourceType"] == "Patient" for line in body.decode().splitlines())
-    ev = hub.db.events.find({"action": "records.exported", "subject": "records:Patient"})
-    assert [x["data"]["format"] for x in ev] == ["csv", "ods", "ndjson"] and ev[0]["actor"] == "jo"
+    assert fetch(server, "/records/Customer/export?format=ndjson", tok)[0] == 422
+    ev = hub.db.events.find({"action": "records.exported", "subject": "records:Customer"})
+    assert [x["data"]["format"] for x in ev] == ["csv", "ods"] and ev[0]["actor"] == "jo"
     # a bulk export of every record is a policy owner's: the front desk is refused, on the page and the API
-    st, dlg = call(server, "GET", "/records/Patient/export", tok)
+    st, dlg = call(server, "GET", "/records/Customer/export", tok)
     assert "all=1" not in dlg and "A bulk export" not in dlg
-    assert fetch(server, "/records/Patient/export?all=1&format=csv", tok)[0] == 403
-    assert fetch(server, "/api/records/Patient/$export?all=1", tok)[0] == 403
-    st, dlg = call(server, "GET", "/records/Patient/export", token(hub, "rana"))
+    assert fetch(server, "/records/Customer/export?all=1&format=csv", tok)[0] == 403
+    assert fetch(server, "/api/records/Customer/$export?all=1", tok)[0] == 403
+    st, dlg = call(server, "GET", "/records/Customer/export", token(hub, "rana"))
     assert "all=1&amp;format=csv" in dlg
-    st, h, body = fetch(server, "/api/records/Patient/$export?all=1", token(hub, "rana"))
-    assert st == 200 and h["content-type"] == "application/fhir+ndjson"
+    st, h, body = fetch(server, "/api/records/Customer/$export?all=1", token(hub, "rana"))
+    assert st == 200 and h["content-type"] == "text/csv; charset=utf-8"
 
 
-def test_a_subjects_file_exports_as_a_bundle_leaving_out_what_the_member_may_not_read(server, hub):
+def test_a_subjects_file_exports_as_json_leaving_out_what_the_member_may_not_read(server, hub):
     sub = hub.pack.subject
     ref = max((f"{sub['type']}/{p['id']}" for p in hub.records.search(sub["type"])),
               key=lambda r: len(hub.records.search(subject=r, limit=None)))
@@ -2494,18 +2360,17 @@ def test_a_subjects_file_exports_as_a_bundle_leaving_out_what_the_member_may_not
     st, dlg = call(server, "GET", f"/{sub['path']}/{pid}/export", tok)
     assert st == 200 and "records you may not read were left out" in dlg
     st, h, body = fetch(server, f"/api/records/{ref}/$everything", tok)
-    assert st == 200 and h["content-type"] == "application/fhir+json" and int(h["x-left-out"]) > 0
+    assert st == 200 and h["content-type"] == "application/json" and int(h["x-left-out"]) > 0
     b = json.loads(body)
-    assert b["resourceType"] == "Bundle" and b["type"] == "collection"
-    assert b["entry"][0]["resource"]["id"] == pid
-    st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=fhir", token(hub, "dr-amara"))
+    assert b["subject"] == ref and b["records"][0]["id"] == pid
+    st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=json", token(hub, "amara"))
     full = json.loads(body)
-    assert len(full["entry"]) > len(b["entry"]) and h["x-left-out"] == "0"
-    st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=odt", token(hub, "dr-amara"))
+    assert len(full["records"]) > len(b["records"]) and h["x-left-out"] == "0"
+    st, h, body = fetch(server, f"/{sub['path']}/{pid}/export?format=odt", token(hub, "amara"))
     _odf_ok(body, "application/vnd.oasis.opendocument.text")
     ev = hub.db.events.find({"action": "records.exported", "subject": ref})
-    assert [(x["actor"], x["data"]["format"]) for x in ev] == [("jo", "fhir"), ("dr-amara", "fhir"),
-                                                               ("dr-amara", "odt")]
+    assert [(x["actor"], x["data"]["format"]) for x in ev] == [("jo", "json"), ("amara", "json"),
+                                                               ("amara", "odt")]
     assert ev[0]["data"]["left_out"] > 0 and ev[1]["data"]["left_out"] == 0
 
 
@@ -2523,16 +2388,13 @@ def test_a_subjects_page_links_its_own_record_where_its_fields_moves_and_history
     assert code == 200 and 'href="?tab=details#tabs" aria-current=page>Details</a>' in rec and 'href="?tab=history#tabs"' in rec
 
 
-def test_a_type_that_is_not_a_fhir_resource_has_no_fhir_export_on_the_web(server, hub):
-    from nova import export
-    t = next((t for t, rt in hub.record_types().items() if not rt.abstract and not export.is_fhir(rt)
+def test_a_record_has_no_fhir_export_on_the_web(server, hub):
+    t = next((t for t, rt in hub.record_types().items() if not rt.abstract
               and t not in hub.member_types() and hub.records.search(t)), None)
-    if t is None:
-        pytest.skip("every type with records here is a FHIR resource")
     rid = hub.records.search(t)[0]["id"]
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     st, dlg = call(server, "GET", f"/records/{t}/{rid}/export", tok)
-    assert st == 200 and "format=fhir" not in dlg and "FHIR (for another" not in dlg and "JSON" in dlg
+    assert st == 200 and "format=fhir" not in dlg and "FHIR" not in dlg and "JSON" in dlg
     assert fetch(server, f"/records/{t}/{rid}/export?format=fhir", tok)[0] == 422
     st, h, body = fetch(server, f"/api/records/{t}/{rid}?format=json", tok)
     assert st == 200 and h["content-type"] == "application/json" and json.loads(body)["id"] == rid
@@ -2545,20 +2407,20 @@ def test_a_mention_in_a_comment_shows_the_member_not_their_id(hub):
     of nobody, or inside an e-mail address, stays as written."""
     app = App(hub, dev=False)
     agent = next(m for m in hub.members("agent"))
-    out = app.mention_text(f"Ask @dr-amara, then @{agent['id']}.\nmail jo@dr-amara.example or @nobody <b>")
-    assert '<a href="/team/dr-amara">Dr. Amara Okafor</a>' in out and 'data-member="dr-amara"' in out
+    out = app.mention_text(f"Ask @amara, then @{agent['id']}.\nmail jo@amara.example or @nobody <b>")
+    assert '<a href="/team/amara">Amara Okafor</a>' in out and 'data-member="amara"' in out
     named = f'<a href="/team/{agent["id"]}">{html.escape(agent["name"])}</a>'
     assert "agent" in agent["name"].lower() and f"{named}</span>" in out and 'class="av agent"' in out
     assert app._kind_tag({**agent, "name": "Ada"}) == ' <span class="badge agent">agent</span>'
     assert app._kind_tag({**agent, "name": "Agents of change"}) != ""   # the word itself, not a longer one
-    assert 'class="av' in out and "<br>" in out and "jo@dr-amara.example" in out and "@nobody" in out
+    assert 'class="av' in out and "<br>" in out and "jo@amara.example" in out and "@nobody" in out
     assert "<b>" not in out and "&lt;b&gt;" in out
 
 
-def test_a_patients_title_crumbs_and_work_leave_out_the_health_card_number(hub, server):
+def test_a_customers_title_crumbs_and_work_leave_out_the_health_card_number(hub, server):
     """The card number is in the chart's banner and details only: not the page title, crumbs, heading or work titles."""
-    amara = token(hub, "dr-amara")
-    p = next(r for r in hub.records.search("Patient") if "1234 567 890" in hub.title(r))
+    amara = token(hub, "amara")
+    p = next(r for r in hub.records.search("Customer") if "1234 567 890" in hub.title(r))
     sub = hub.pack.subject
     page = call(server, "GET", f"/{sub['path']}/{p['id']}", amara)[1]
     title = re.search(r"<title>(.*?)</title>", page).group(1)
@@ -2566,14 +2428,14 @@ def test_a_patients_title_crumbs_and_work_leave_out_the_health_card_number(hub, 
     h1 = re.search(r'<h1 class="name">(.*?)</h1>', page).group(1)
     assert all("Ellen MacLeod" in x and "1234 567 890" not in x for x in (title, crumbs, h1))
     assert "1234 567 890" in page  # the banner
-    assert "1234 567 890" not in hub.run_title(M(hub, "dr-amara"), {"title": "Renewal", "record": f"Patient/{p['id']}"})
+    assert "1234 567 890" not in hub.run_title(M(hub, "amara"), {"title": "Reorder", "record": f"Customer/{p['id']}"})
 
 
-def test_the_visit_list_names_the_patient_and_says_codes_in_words(hub, server):
-    page = call(server, "GET", "/records/Encounter", token(hub, "dr-amara"))[1]
+def test_the_visit_list_names_the_customer_and_says_codes_in_words(hub, server):
+    page = call(server, "GET", "/records/Visit", token(hub, "amara"))[1]
     heads = re.findall(r"<th>(.*?)</th>", page)
-    assert heads[:4] == ["Key", "Visit", "Status", "Patient"]
-    assert ">In clinic<" in page and ">AMB<" not in page and "(born " in page
+    assert heads[:4] == ["Key", "Visit", "Status", "Customer"]
+    assert ">In workshop<" in page and ">AMB<" not in page and "(born " in page
     assert '<span class="loz' in page and ">in-progress<" not in page and ">planned<" not in page  # states in words
     assert re.search(r'<span class="loz [a-z]+">(Booked|In progress|Note being drafted|Completed)</span>', page)
 
@@ -2586,7 +2448,7 @@ def test_a_board_says_its_columns_in_the_lifecycles_words(hub, server):
 
 def test_a_type_declares_a_short_title_and_words_for_its_choices(hub):
     from nova import schema
-    base = 'id = "Thing"\ndata_class = "clinic-visits"\ntitle = "{name}"\n'
+    base = 'id = "Thing"\ndata_class = "workshop-visits"\ntitle = "{name}"\n'
     f = '[[field]]\nname = "name"\n\n[[field]]\nname = "kind"\ntype = "choice"\nchoices = ["a", "b"]\n'
     rt = schema.parse(base + 'short_title = "{name}"\n' + f + 'labels = { a = "Ay" }\n')
     assert rt.short_title == "{name}" and schema.choice_words(rt.field("kind"), "a") == "Ay"
@@ -2598,32 +2460,32 @@ def test_a_type_declares_a_short_title_and_words_for_its_choices(hub):
 
 def test_a_long_link_group_offers_every_one_on_a_list_of_its_own(hub, server):
     """A record's page shows the 50 most recent of a kind linked to it, and a link to all of them."""
-    amara = M(hub, "dr-amara")
-    p = hub.records.search("Patient")[0]
-    ref = f"Patient/{p['id']}"
-    # a kind linked to the patient, not a part of it (a part is listed in full in its own section): reports
-    have = [r for r in hub.records.search("DiagnosticReport", limit=None) if r.get("subject", {}).get("reference") == ref]
+    amara = M(hub, "amara")
+    p = hub.records.search("Customer")[0]
+    ref = f"Customer/{p['id']}"
+    # a kind linked to the customer, not a part of it (a part is listed in full in its own section): reports
+    have = [r for r in hub.records.search("InspectionReport", limit=None) if r.get("subject", {}).get("reference") == ref]
     for i in range(51 - len(have)):
-        hub.create_record(amara, "DiagnosticReport", {"status": "final", "code": {"text": f"Panel {i}"},
+        hub.create_record(amara, "InspectionReport", {"status": "final", "code": {"text": f"Panel {i}"},
                                                       "subject": {"reference": ref}})
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     page = call(server, "GET", f"/{hub.pack.subject['path']}/{p['id']}", tok)[1]
     q = urllib.parse.quote(ref, safe="")
-    assert f'href="/records/DiagnosticReport?linked={q}">Show all ' in page
-    code, all_ = call(server, "GET", f"/records/DiagnosticReport?linked={q}", tok)
+    assert f'href="/records/InspectionReport?linked={q}">Show all ' in page
+    code, all_ = call(server, "GET", f"/records/InspectionReport?linked={q}", tok)
     assert code == 200 and all_.count('<tr><td class="key">') >= 51  # a row each, its key first
-    assert call(server, "GET", "/records/DiagnosticReport?linked=Patient/nope", tok)[0] == 404
+    assert call(server, "GET", "/records/InspectionReport?linked=Customer/nope", tok)[0] == 404
 
 
 def test_the_definition_editor_says_whether_the_hub_accepts_the_text_without_asking_again(hub, server):
-    page = call(server, "GET", "/define/types/Encounter/edit?as=toml", token(hub, "rana"))[1]
+    page = call(server, "GET", "/define/types/Visit/edit?as=toml", token(hub, "rana"))[1]
     status = page.split('id="def-status"', 1)[1].split("</div>", 1)[0]
     assert "Nova accepts this." in status and 'data-checked="1"' in status
 
 # ---- the record's own panel: its lifecycle and the open work about it, on its default view
 
 def _panel(page):
-    """The side panel of a record page (status, moves, open work), or a patient's chart's open work (below it)."""
+    """The side panel of a record page (status, moves, open work), or a customer's chart's open work (below it)."""
     m = re.search(r'<div class="wp-inline wp-below".*?</main>|<p class="wp-lifecycle".*?</aside>|'
                   r'<section class="wp-status".*?</aside>|<section class="wp-work".*?</aside>', page, re.S)
     return m.group(0) if m else ""
@@ -2631,24 +2493,24 @@ def _panel(page):
 
 def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     """A visit's page leads with the work walking it: its state, the step it is at and who holds it, beside the
-    title; the patient's chart lists the same work, linked to the visit's page. The status and moves are in words,
+    title; the customer's chart lists the same work, linked to the visit's page. The status and moves are in words,
     and the workflow opens as a drawing with where it is now."""
     run = visit_run(hub)
-    visit = next(r for r in run["refs"] if r.startswith("Encounter/"))
-    page = call(server, "GET", f"/records/{visit}", token(hub, "dr-amara"))[1]
+    visit = next(r for r in run["refs"] if r.startswith("Visit/"))
+    page = call(server, "GET", f"/records/{visit}", token(hub, "amara"))[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
     assert "Note being drafted" in status and "Draft the note" in status and "Move to" not in page  # words, not codes
     assert 'id="work"' in page and 'href="/runs/' not in page and "Open work" not in strip  # its work is above
     # being documented: its workflow waits on no pause now, so the page offers none (only its workflow moves it)
-    assert ">Patient stepped out<" not in strip
+    assert ">Customer stepped out<" not in strip
     assert "View workflow" in strip and f'{addr(hub, visit)}/workflow" data-modal' in strip
-    status, modal = call(server, "GET", f"/records/{visit}/workflow", token(hub, "dr-amara"))
+    status, modal = call(server, "GET", f"/records/{visit}/workflow", token(hub, "amara"))
     assert status == 200 and "data-modal-body" in modal and "<svg" in modal
     assert re.search(r'class="lc-node [a-z ]+ current"><title>Note being drafted', modal)
-    # the chart of the patient lists the same run beside it
-    chart = call(server, "GET", f"/patients/{run['subject'].split('/')[1]}", token(hub, "dr-amara"))[1]
-    assert f'href="{addr(hub, visit)}#work"' in _panel(chart) and "On this patient" in chart
+    # the chart of the customer lists the same run beside it
+    chart = call(server, "GET", f"/customers/{run['subject'].split('/')[1]}", token(hub, "amara"))[1]
+    assert f'href="{addr(hub, visit)}#work"' in _panel(chart) and "On this customer" in chart
 
 
 def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workflow(hub, server):
@@ -2660,7 +2522,7 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
     assert rt.transition("received", "withdrawn")["abandon"]  # a registration whose intake is cancelled
     reg = next(r for r in hub.records.search("QuestionnaireResponse", limit=None)
                if schema.first(r, rt.lifecycle["path"]) == "received")
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     page = call(server, "GET", addr(hub, f"QuestionnaireResponse/{reg['id']}"), amara)[1]
     box = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
     told = box.split("<details", 1)[0]  # the strip's Next: each state once (the box's closed note says what may not be done)
@@ -2674,8 +2536,8 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
 
 def test_a_record_page_reads_in_words(hub, server):
     run = visit_run(hub)
-    visit = next(r for r in run["refs"] if r.startswith("Encounter/"))
-    page = call(server, "GET", f"/records/{visit}", token(hub, "dr-amara"))[1]
+    visit = next(r for r in run["refs"] if r.startswith("Visit/"))
+    page = call(server, "GET", f"/records/{visit}", token(hub, "amara"))[1]
     shown = re.sub(r'<time datetime="[^"]*"', "<time", page)
     rec = hub.records.read(*visit.split("/"))
     assert rec["plannedStartDate"][:16] not in shown and re.search(r">\w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d<", page)
@@ -2684,13 +2546,13 @@ def test_a_record_page_reads_in_words(hub, server):
 
 def test_only_a_member_who_may_move_a_record_sees_its_moves(hub, server):
     run = visit_run(hub)
-    visit = next(r for r in run["refs"] if r.startswith("Encounter/"))
+    visit = next(r for r in run["refs"] if r.startswith("Visit/"))
     seen = set()
-    for mid in ("rana", "dr-amara", "jo", "noor", "sam"):
+    for mid in ("rana", "amara", "jo", "noor", "sam"):
         status, page = call(server, "GET", f"/records/{visit}", token(hub, mid))
         if status != 200:
             continue
-        may = hub.may_write(M(hub, mid), "Encounter")
+        may = hub.may_write(M(hub, mid), "Visit")
         strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
         assert ('class="wfs-do"' in strip) is may, mid  # the buttons are for who may move it
         assert "View workflow" in strip, mid  # the drawing is for everyone who reads the record
@@ -2699,19 +2561,19 @@ def test_only_a_member_who_may_move_a_record_sees_its_moves(hub, server):
 
 
 def test_the_front_desk_sees_no_step_of_a_branch_it_may_not_read(hub, server):
-    """A lab result's run: which clinical branch it takes is not shown to the front desk, in the API, on the run's
-    page, or in the panel beside the patient's chart."""
+    """A reading's run: which service branch it takes is not shown to the front desk, in the API, on the run's
+    page, or in the panel beside the customer's chart."""
     from nova.visibility import Viewer
-    run = run_of(hub, "clinic-lab-result-review")
+    run = run_of(hub, "workshop-reading-review")
     wf, _ = hub.workflow(run["workflow_id"])
     jo = Viewer(hub, M(hub, "jo"))
     hidden = [s for s in wf.steps if not jo.step_visible(wf, s.id)[0]]
-    assert hidden, "the lab result review has steps the front desk may not read"
+    assert hidden, "the reading review has steps the front desk may not read"
     tok = token(hub, "jo")
     listed = next(r for r in json.loads(call(server, "GET", "/api/runs", tok)[1])["runs"] if r["id"] == run["id"])
     seen = [json.dumps(listed), call(server, "GET", f"/api/runs/{run['id']}", tok)[1],
             follow(server, f"/runs/{run['id']}", tok)[1],
-            _panel(call(server, "GET", f"/patients/{run['subject'].split('/')[1]}", tok)[1])]
+            _panel(call(server, "GET", f"/customers/{run['subject'].split('/')[1]}", tok)[1])]
     assert all(seen)
     for i, text in enumerate(seen):
         for s in hidden:
@@ -2720,33 +2582,33 @@ def test_the_front_desk_sees_no_step_of_a_branch_it_may_not_read(hub, server):
                 assert f'"{s.id}"' not in text, s.id
             if s.when:
                 assert s.when not in html.unescape(text), s.id
-    # a physician sees them
-    page = follow(server, f"/records/{run['record']}?tab=history", token(hub, "dr-amara"))[1]
+    # a technician sees them
+    page = follow(server, f"/records/{run['record']}?tab=history", token(hub, "amara"))[1]
     assert any(s.title in html.unescape(page) for s in hidden)
 
 
-# ------------------------------------------------------------------------- a patient's consent directive on the pages
+# ------------------------------------------------------------------------- a customer's consent directive on the pages
 def _nadia(hub):
-    """The demo patient whose clinical information is withheld from all but her own physician (Dr. Fraser)."""
-    p = next(r for r in hub.records.search("Patient", limit=None) if r["name"][0]["family"] == "Rahimi")
-    cond = hub.records.search("Condition", subject=f"Patient/{p['id']}")[0]
-    return p["id"], f"Condition/{cond['id']}"
+    """The demo customer whose service information is withheld from all but her own technician (Liam)."""
+    p = next(r for r in hub.records.search("Customer", limit=None) if r["name"][0]["family"] == "Rahimi")
+    cond = hub.records.search("Fault", subject=f"Customer/{p['id']}")[0]
+    return p["id"], f"Fault/{cond['id']}"
 
 
 def test_the_chart_says_what_is_withheld_and_never_what_it_says(hub, server):
     pid, cond = _nadia(hub)
-    noor, liam = token(hub, "noor"), token(hub, "dr-liam")
-    code, page = call(server, "GET", f"/patients/{pid}", noor)
+    noor, liam = token(hub, "noor"), token(hub, "liam")
+    code, page = call(server, "GET", f"/customers/{pid}", noor)
     page = html.unescape(page)
-    assert code == 200 and "Information withheld at the patient's request" in page
-    assert "Depressive" not in page and "Sertraline" not in page and "Withheld" in page
-    assert 'action="/records/Patient/' in page and 'name="reason"' in page  # a nurse may break the glass
+    assert code == 200 and "Information withheld at the customer's request" in page
+    assert "Depressive" not in page and "Bearing set" not in page and "Withheld" in page
+    assert 'action="/records/Customer/' in page and 'name="reason"' in page  # an assistant may break the glass
     code, page = call(server, "GET", f"/records/{cond}", noor)
     assert code == 200 and "Depressive" not in page and "withheld-panel" in page
-    page = html.unescape(call(server, "GET", f"/patients/{pid}", liam)[1])
-    assert "Depressive disorder" in page and "Their directive still allows you" in page
-    jo_page = html.unescape(call(server, "GET", f"/patients/{pid}", token(hub, "jo"))[1])
-    assert "Information withheld at the patient's request" in jo_page and 'name="reason"' not in jo_page
+    page = html.unescape(call(server, "GET", f"/customers/{pid}", liam)[1])
+    assert "Intermittent power loss" in page and "Their directive still allows you" in page
+    jo_page = html.unescape(call(server, "GET", f"/customers/{pid}", token(hub, "jo"))[1])
+    assert "Information withheld at the customer's request" in jo_page and 'name="reason"' not in jo_page
     assert "ask the privacy officer" in jo_page
     api = json.loads(call(server, "GET", f"/api/records/{cond}", noor)[1])
     assert "code" not in api and api["meta"]["withheld"]["whole"]
@@ -2758,10 +2620,10 @@ def test_breaking_the_glass_from_the_page_opens_it_under_a_banner(hub, server):
     code, _ = call(server, "POST", f"/records/{cond}/override", noor, form={"reason": "no"})
     assert code in (400, 422) and "Depressive" not in call(server, "GET", f"/records/{cond}", noor)[1]
     code, _ = call(server, "POST", f"/records/{cond}/override", noor,
-                   form={"reason": "Unresponsive in the waiting room; need her medications"})
+                   form={"reason": "Unresponsive in the waiting room; need her parts"})
     assert code == 303
     page = html.unescape(call(server, "GET", f"/records/{cond}", noor)[1])
-    assert "Emergency access" in page and "Depressive disorder" in page and "privacy officer reviews it" in page
+    assert "Emergency access" in page and "Intermittent power loss" in page and "privacy officer reviews it" in page
     banner = page.split('id="override-banner"', 1)[1].split("</div>", 1)[0]
     assert "UTC" not in banner and re.search(r"Until \d\d:\d\d\.", banner)  # organization time
     rana = html.unescape(call(server, "GET", "/", token(hub, "rana"))[1])
@@ -2771,12 +2633,14 @@ def test_breaking_the_glass_from_the_page_opens_it_under_a_banner(hub, server):
 def test_a_withheld_export_says_it_is_incomplete(hub, server):
     pid, cond = _nadia(hub)
     from nova import export
-    got = export.subject_file(hub, M(hub, "noor"), f"Patient/{pid}", "print")
+    got = export.subject_file(hub, M(hub, "noor"), f"Customer/{pid}", "print")
     body = got.body.decode() if isinstance(got.body, bytes) else got.body
-    assert "Incomplete: information withheld at the patient" in html.unescape(body) and "Depressive" not in body
-    fhir = json.loads(export.subject_file(hub, M(hub, "noor"), f"Patient/{pid}", "fhir").body)
-    stub = next(e["resource"] for e in fhir["entry"] if e["resource"]["resourceType"] == "Condition")
-    assert stub["meta"]["security"][0]["code"] == "REDACTED" and "code" not in stub
+    assert "Incomplete: information withheld at the customer" in html.unescape(body) and "Depressive" not in body
+    plain = json.loads(export.subject_file(hub, M(hub, "noor"), f"Customer/{pid}", "json").body)
+    stub = next(r for r in plain["records"] if r["resourceType"] == "Fault")
+    assert stub["meta"]["withheld"]["note"] and "code" not in stub
+
+
 def test_the_track_page_shows_one_page_at_a_time_and_verifies_only_what_is_new(hub, server):
     """The Track page lists the newest events a page at a time, with a link to older ones (read by index, not the
     whole track), and its check of the chain reads nothing more when no event was added since the last."""
@@ -2808,7 +2672,7 @@ def test_the_track_banner_says_what_this_view_checked_and_when_the_rest_was(hub,
     code, body = call(server, "GET", "/track", rana)
     assert code == 200 and f"No new events since #{head}; all {total} were checked at " in body
     assert "This view checked" not in body and "the ones before" not in body
-    hub.add_member(M(hub, "rana"), {"id": "temp", "name": "Temp", "roles": ["clinic-front-desk"]})
+    hub.add_member(M(hub, "rana"), {"id": "temp", "name": "Temp", "roles": ["workshop-front-desk"]})
     now = hub.db.events.count({})
     new = now - total
     assert new >= 1
@@ -2832,7 +2696,7 @@ def test_the_board_links_only_items_the_member_may_open(hub, server):
         for path in paths:
             assert call(server, "GET", path, tok)[0] == 200, (who, path)
         assert hub.db.events.count({"action": "access.denied", "actor": who}) == before, who
-    run = run_of(hub, "clinic-lab-result-review")
+    run = run_of(hub, "workshop-reading-review")
     hidden = [i for i in hub.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"}})
               if not App(hub).may_see_item(M(hub, "jo"), i, run)]
     assert hidden
@@ -2843,7 +2707,7 @@ def test_the_board_links_only_items_the_member_may_open(hub, server):
 def test_the_item_open_rule_keeps_step_visibility_for_a_role_holder(hub):
     """Holding an item's role does not open a step its holder may not see; the assignee still opens it."""
     from nova.visibility import Viewer
-    run = run_of(hub, "clinic-lab-result-review")
+    run = run_of(hub, "workshop-reading-review")
     wf, _ = hub.workflow(run["workflow_id"], run["version"])
     jo = M(hub, "jo")
     step = next(s for s in wf.steps if not Viewer(hub, jo).step_visible(wf, s.id)[0])
@@ -2858,7 +2722,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
     rana = M(hub, "rana")
     page = html.unescape(app.page_member({"me": rana, "query": {}, "path": "/team/jo"}, "jo"))
     beyond = hub.beyond_roles(rana)
-    assert beyond, "the demo's practice manager does not reach every class"
+    assert beyond, "the demo's workshop manager does not reach every class"
     roles = page.split("Roles Jo Tremblay holds", 1)[1].split("</fieldset>", 1)[0]
     assert "which you do not" in roles and ("reads " in roles or "writes " in roles)
     head = roles.index("These wait for a second policy owner")
@@ -2883,28 +2747,28 @@ def test_a_closed_scope_s_override_role_waits_unless_the_giver_reaches_the_whole
     (Every class is open here, so only the scope counts.)"""
     from test_reach_core import CLIENT, _in_force
     monkeypatch.setattr(hub, "restricted_classes", lambda: set())
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
-    _in_force(hub, CLIENT.replace('override = ["clinic-nurse"]', 'override = ["clinic-scheduler"]'))
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    _in_force(hub, CLIENT.replace('override = ["workshop-assistant"]', 'override = ["workshop-scheduler"]'))
     before = hub.beyond_roles(rana)               # emergency access, which she does not have
-    assert "clinic-scheduler" not in before       # no client is closed yet: the override role reaches nothing more
-    acme = hub.create_record(amara, "Client", {"name": "Acme", "people": ["dr-amara"], "private": True})
+    assert "workshop-scheduler" not in before       # no client is closed yet: the override role reaches nothing more
+    acme = hub.create_record(amara, "Client", {"name": "Acme", "people": ["amara"], "private": True})
     with hub.reach_memo():
-        assert hub.beyond_roles(rana) == before | {"clinic-scheduler"} == hub.beyond_roles(rana)
-    sam = hub.set_roles(rana, "sam", [*M(hub, "sam")["roles"], "clinic-scheduler"])
-    assert "clinic-scheduler" not in sam["roles"] and "clinic-scheduler" in hub.role_request("sam")["roles"]
-    assert App(hub, dev=False)._role_reasons(rana)["clinic-scheduler"] == (
+        assert hub.beyond_roles(rana) == before | {"workshop-scheduler"} == hub.beyond_roles(rana)
+    sam = hub.set_roles(rana, "sam", [*M(hub, "sam")["roles"], "workshop-scheduler"])
+    assert "workshop-scheduler" not in sam["roles"] and "workshop-scheduler" in hub.role_request("sam")["roles"]
+    assert App(hub, dev=False)._role_reasons(rana)["workshop-scheduler"] == (
         "a second policy owner approves: it reaches every client kept to its members, which you do not")
     hub.approve_roles(amara, "sam")
-    assert "clinic-scheduler" in M(hub, "sam")["roles"]
-    hub.update_record(amara, f"Client/{acme['id']}", {"people": ["dr-amara", "rana"]})
+    assert "workshop-scheduler" in M(hub, "sam")["roles"]
+    hub.update_record(amara, f"Client/{acme['id']}", {"people": ["amara", "rana"]})
     assert hub.beyond_roles(rana) == before      # listed in every closed client, she reaches all of the scope herself
     # a role no closed scope names: given at once, as before
-    assert "clinic-front-desk" in hub.set_roles(rana, "noor", [*M(hub, "noor")["roles"], "clinic-front-desk"])["roles"]
+    assert "workshop-front-desk" in hub.set_roles(rana, "noor", [*M(hub, "noor")["roles"], "workshop-front-desk"])["roles"]
     # a member admin who holds an override role of the scope reaches all of it: its roles are given at once
-    _in_force(hub, CLIENT.replace('override = ["clinic-nurse"]', 'override = ["clinic-scheduler", "clinic-practice-manager"]'))
+    _in_force(hub, CLIENT.replace('override = ["workshop-assistant"]', 'override = ["workshop-scheduler", "workshop-manager"]'))
     assert hub.beyond_roles(rana) == before
-    assert "clinic-scheduler" in hub.set_roles(rana, "dr-liam", [*M(hub, "dr-liam")["roles"], "clinic-scheduler"])["roles"]
-    assert not hub.role_request("dr-liam")
+    assert "workshop-scheduler" in hub.set_roles(rana, "liam", [*M(hub, "liam")["roles"], "workshop-scheduler"])["roles"]
+    assert not hub.role_request("liam")
 
 
 def test_the_sponsor_picker_offers_only_people_who_reach_as_far(hub):
@@ -2964,18 +2828,18 @@ def test_the_role_approval_card_shows_the_account_history(hub):
 def test_a_notice_reads_its_summary_and_names_records_in_words(hub):
     app = App(hub, dev=False)
     rana = M(hub, "rana")
-    pat = hub.records.search("Patient")[0]
-    out = app._output_html({"summary": "Noor opened a file in an emergency.", "about": f"Patient/{pat['id']}"},
+    pat = hub.records.search("Customer")[0]
+    out = app._output_html({"summary": "Noor opened a file in an emergency.", "about": f"Customer/{pat['id']}"},
                            rana)
     assert out.startswith('<p class="summary">Noor opened a file in an emergency.</p>')
-    assert f'href="/patients/{pat["id"]}"' in out and f">Patient/{pat['id']}<" not in out
+    assert f'href="/customers/{pat["id"]}"' in out and f">Customer/{pat['id']}<" not in out
     assert app._values("Nothing/like-a-ref", rana) == "Nothing/like-a-ref"
 
 
 def test_unreviewed_emergency_access_is_shown_on_the_access_report(hub, server):
     pid, cond = _nadia(hub)
     hub.track.append(M(hub, "noor"), "access.unreviewed", cond,
-                     data={"subject": f"Patient/{pid}", "told": [], "why": "test"})
+                     data={"subject": f"Customer/{pid}", "told": [], "why": "test"})
     page = html.unescape(call(server, "GET", "/access", token(hub, "rana"))[1])
     assert "Emergency access nobody could review in full" in page and "Noor Siddiqui" in page
 
@@ -2996,26 +2860,26 @@ def test_everyday_pages_say_roles_and_choices_in_words(hub, server):
     for r in hub.roles():
         if r["name"] != r["id"]:
             assert f"<td>{r['id']}</td>" not in page and f"<td>{r['id']}, " not in page, r["id"]
-    visit = next(v for v in hub.records.search("Encounter", limit=None)
+    visit = next(v for v in hub.records.search("Visit", limit=None)
                  if "-" in str(((v.get("serviceType") or [{}])[0].get("concept") or {}).get("text") or ""))
     code = visit["serviceType"][0]["concept"]["text"]
-    page = html.unescape(call(server, "GET", f"/records/Encounter/{visit['id']}", jo)[1])
+    page = html.unescape(call(server, "GET", f"/records/Visit/{visit['id']}", jo)[1])
     assert code.replace("-", " ").capitalize() in page and f"</span> {code}</span>" not in page
     assert f">{code}<" not in page.split("<summary>All values</summary>")[0]   # the raw values stay in reach
     assert "· visits<br>" not in page
 
 
 def test_the_setup_code_card_offers_the_button_exactly_when_issuing_is_allowed(hub, server):
-    for viewer in ("rana", "dr-amara"):
+    for viewer in ("rana", "amara"):
         tok = token(hub, viewer)
-        for target in ("dr-liam", "noor", "jo", "sam", "dr-amara", "rana"):
+        for target in ("liam", "noor", "jo", "sam", "amara", "rana"):
             if target == viewer:
                 continue
             page = html.unescape(call(server, "GET", f"/team/{target}", tok)[1])
             allowed = hub.setup_code_refusal(M(hub, viewer), target) is None
             assert ("Issue a setup code" in page) == allowed, (viewer, target)
-    page = html.unescape(call(server, "GET", "/team/dr-liam", token(hub, "rana"))[1])
-    assert "nova member passphrase-link dr-liam --as dr-liam" in page or "they may issue it" in page
+    page = html.unescape(call(server, "GET", "/team/liam", token(hub, "rana"))[1])
+    assert "nova member passphrase-link liam --as liam" in page or "they may issue it" in page
 
 
 def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
@@ -3055,8 +2919,8 @@ def test_the_sign_in_page_names_the_member_admins(hub, server):
 
 
 def test_your_work_lists_what_waits_for_a_second_policy_owner(hub, server):
-    hub.set_roles(M(hub, "rana"), "jo", ["clinic-front-desk", "clinic-physician"])
-    page = html.unescape(call(server, "GET", "/", token(hub, "dr-amara"))[1])
+    hub.set_roles(M(hub, "rana"), "jo", ["workshop-front-desk", "workshop-technician"])
+    page = html.unescape(call(server, "GET", "/", token(hub, "amara"))[1])
     assert "Waiting for a second policy owner (1)" in page and 'href="/team/jo"' in page
     assert "Rana Haddad" in page.split("Waiting for a second policy owner", 1)[1]
     hub._tell_approvers(M(hub, "rana"), 1, {"jo"}, "Jo Tremblay's roles wait for your approval", "Two roles", "/team/jo",
@@ -3076,11 +2940,11 @@ def test_the_client_address_trusts_a_forwarded_address_only_from_a_proxy_nearby(
 
 # ---------------------------------------------------------------------------------------------- MAIN-UX: staff pages
 
-def test_the_slot_picker_offers_every_day_and_every_physician(hub, server):
-    """The cap on free slots is per day and per physician, not on the whole list (which offered only Monday
+def test_the_slot_picker_offers_every_day_and_every_technician(hub, server):
+    """The cap on free slots is per day and per technician, not on the whole list (which offered only Monday
     morning); the scheduler picks a day and whom with, then the time, and only the slot is sent."""
     cal = hub.pack.calendar
-    run = hub.engine.start(hub.member("jo"), "clinic-appointment-request", record=_ellen(hub),
+    run = hub.engine.start(hub.member("jo"), "workshop-appointment-request", record=_ellen(hub),
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     free = hub.engine.context(M(hub, "jo"), iid)["context"]["provider:free-slots"]
@@ -3098,7 +2962,7 @@ def test_the_slot_picker_offers_every_day_and_every_physician(hub, server):
     assert picker.count('name="slot"') == 1  # the day and the person filters are not sent
     last = free[-1]
     hub.engine.claim(M(hub, "jo"), iid)
-    hub.engine.complete(M(hub, "jo"), iid, {"slot": last["value"], "why": "the patient asked for later in the week"})
+    hub.engine.complete(M(hub, "jo"), iid, {"slot": last["value"], "why": "the customer asked for later in the week"})
     assert hub.engine.run(run["id"])["ctx"]["book"]["member_name"] == last["with_name"]
 
 
@@ -3106,11 +2970,11 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
     """Who holds a piece of work is one answer (taken, else given, else its role), on the item page, the board,
     Your work and in a refusal; a refusal names the holder rather than "someone else"."""
     from nova.web.holder import holder
-    assert holder({"status": "claimed", "claimed_by": "noor", "assignee": "jo", "role": "clinic-nurse"}) == \
-        {"member": "noor", "how": "taken", "role": "clinic-nurse"}
-    assert holder({"status": "open", "claimed_by": None, "assignee": "noor", "role": "clinic-nurse"})["how"] == "given"
-    assert holder({"status": "open", "claimed_by": None, "assignee": None, "role": "clinic-nurse"})["member"] is None
-    run = hub.engine.start(hub.member("jo"), "clinic-appointment-request", record=_ellen(hub),
+    assert holder({"status": "claimed", "claimed_by": "noor", "assignee": "jo", "role": "workshop-assistant"}) == \
+        {"member": "noor", "how": "taken", "role": "workshop-assistant"}
+    assert holder({"status": "open", "claimed_by": None, "assignee": "noor", "role": "workshop-assistant"})["how"] == "given"
+    assert holder({"status": "open", "claimed_by": None, "assignee": None, "role": "workshop-assistant"})["member"] is None
+    run = hub.engine.start(hub.member("jo"), "workshop-appointment-request", record=_ellen(hub),
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]  # (its record's page: the work is done there)
@@ -3136,10 +3000,10 @@ def test_your_work_s_work_column_names_the_step_to_do_not_the_workflow(hub, serv
     """Your work's Work column says what to do: the step the work is at ("Propose a slot"), as the Urgent band and a
     view's Work column do, not the workflow's name, which reads the same at every step; the About column still says
     what the work is about. A notice has no step: its row says the notice."""
-    run = hub.engine.start(hub.member("jo"), "clinic-appointment-request", record=_ellen(hub),
+    run = hub.engine.start(hub.member("jo"), "workshop-appointment-request", record=_ellen(hub),
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
-    wf_title = hub.workflow("clinic-appointment-request")[0].title
+    wf_title = hub.workflow("workshop-appointment-request")[0].title
     page = call(server, "GET", "/", token(hub, "jo"))[1]
     ready = page.split("<h2>Ready for you", 1)[1].split("<h2>", 1)[0]
     row = ready.split(f'#work-{iid}">', 1)[1].split("</tr>", 1)[0]  # the work opens on its record's Work tab
@@ -3154,22 +3018,22 @@ def test_your_work_s_work_column_names_the_step_to_do_not_the_workflow(hub, serv
 
 
 def _critical_call_escalated(hub, times=3):
-    """A critical result: the physician asks for a call, the nurse who took it hands it back, and it escalates
-    ``times`` times (the physician gets an escalation notice each time)."""
+    """A critical result: the technician asks for a call, the assistant who took it hands it back, and it escalates
+    ``times`` times (the technician gets an escalation notice each time)."""
     from datetime import timedelta
     eng = hub.engine
     ref = _ellen(hub)
-    obs = hub.create_record(hub.member("lab-feed"), "Observation", {
-        "status": "registered", "category": [{"text": "laboratory"}], "subject": {"reference": ref},
-        "code": {"text": "Potassium"}, "effectiveDateTime": eng.now().date().isoformat(),
-        "valueQuantity": {"value": 6.9, "unit": "mmol/L"}, "interpretation": [{"text": "critical"}]})
-    run = eng.start(hub.member("lab-feed"), "clinic-lab-result-review", record=ref, inputs={
-        "test": "Potassium", "value": "6.9", "unit": "mmol/L", "range": "3.5-5.0", "flag": "critical",
-        "observation": f"Observation/{obs['id']}"})
-    amara, noor = M(hub, "dr-amara"), M(hub, "noor")
+    obs = hub.create_record(hub.member("meter-feed"), "Reading", {
+        "status": "registered", "category": [{"text": "meter"}], "subject": {"reference": ref},
+        "code": {"text": "Voltage"}, "effectiveDateTime": eng.now().date().isoformat(),
+        "valueQuantity": {"value": 6.9, "unit": "kPa"}, "interpretation": [{"text": "critical"}]})
+    run = eng.start(hub.member("meter-feed"), "workshop-reading-review", record=ref, inputs={
+        "test": "Voltage", "value": "6.9", "unit": "kPa", "range": "3.5-5.0", "flag": "critical",
+        "observation": f"Reading/{obs['id']}"})
+    amara, noor = M(hub, "amara"), M(hub, "noor")
     gate = item_for(hub, run, "review-critical")
     eng.claim(amara, gate)
-    eng.decide(amara, gate, "call-patient", "call her now", seen=eng.shown_digest(amara, gate))
+    eng.decide(amara, gate, "call-customer", "call her now", seen=eng.shown_digest(amara, gate))
     call_ = item_for(hub, follow_up_run(hub, run), "call-now")
     eng.claim(noor, call_)
     eng.release(noor, call_, "Going on break")
@@ -3185,47 +3049,47 @@ def test_urgent_work_comes_first_one_row_per_record_with_a_counter(hub, server):
     it in an Urgent lane at the top; the escalation notice leads to the work."""
     run, call_ = _critical_call_escalated(hub)
     step = hub.engine.item(call_)["step_id"]
-    mine = [n for n in hub.engine.inbox(M(hub, "dr-amara"))
+    mine = [n for n in hub.engine.inbox(M(hub, "amara"))
             if n["kind"] == "notice" and n["run_id"] == run["id"] and n.get("step_id") == step]
     told = sum(int(n.get("repeats") or 1) for n in mine)
     assert told >= 2  # she was told more than once
     hub.db.items.set(call_, {"due_at": "2020-01-01T00:00:00Z"})  # past its time, on the wall clock too
-    status, page = call(server, "GET", "/", token(hub, "dr-amara"))
+    status, page = call(server, "GET", "/", token(hub, "amara"))
     assert status == 200
     band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
     assert page.index('class="urgent-band"') < page.index("In progress with you")
     assert band.count('class="u-row"') == 1 and f"Escalated {told}×" in band
-    assert "Potassium" in band and "Overdue" in band and f'#work-{call_}' in band
-    assert "Waiting for</span> Nurse" in band  # handed back: nobody holds it now
+    assert "Voltage" in band and "Overdue" in band and f'#work-{call_}' in band
+    assert "Waiting for</span> Assistant" in band  # handed back: nobody holds it now
     notices = page.split("<h2>Notices", 1)[1]
     assert not any(n["id"] in notices for n in mine)  # counted on the row, not listed again
     assert '<span class="count urgent"' in page.split('class="side"', 1)[1].split("</nav>", 1)[0]
-    board = call(server, "GET", "/board", token(hub, "dr-amara"))[1]
+    board = call(server, "GET", "/board", token(hub, "amara"))[1]
     lane = board.split('class="lane urgent"', 1)[1]
     assert lane.index(call_) < lane.index('class="lane"') if 'class="lane"' in lane else call_ in lane
-    item = call(server, "GET", f"/items/{mine[0]['id']}", token(hub, "dr-amara"))[1]
+    item = call(server, "GET", f"/items/{mine[0]['id']}", token(hub, "amara"))[1]
     assert "Take it over" in item or (f'href="/items/{call_}' in item and "Open the work" in item)
     # dismissing the row acknowledges every escalation on it
-    status, _ = call(server, "POST", "/notices/ack", token(hub, "dr-amara"),
+    status, _ = call(server, "POST", "/notices/ack", token(hub, "amara"),
                      form=[("id", n["id"]) for n in mine] + [("_back", "/")])
     assert status in (200, 303)
     assert all(hub.engine.item(n["id"])["status"] == "done" for n in mine)
 
 
 def test_an_urgent_row_s_title_opens_the_record_its_work_is_on_and_does_not_name_that_record_again(hub, server):
-    """Your home page's Urgent row is titled by the work and the record it walks ("Patient follow-up: Ellen
+    """Your home page's Urgent row is titled by the work and the record it walks ("Customer follow-up: Ellen
     MacLeod", ``Hub.run_title``): the title opens that record, and the row does not name the record again beside
     it. What else the work's start named (the result) is still said."""
     run, call_ = _critical_call_escalated(hub)
     hub.db.items.set(call_, {"due_at": "2020-01-01T00:00:00Z"})
-    page = call(server, "GET", "/", token(hub, "dr-amara"))[1]
+    page = call(server, "GET", "/", token(hub, "amara"))[1]
     band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
     head = band.split('<div class="u-head">', 1)[1].split("</div>", 1)[0]
     href = App(hub, dev=False).record_href(run["record"])  # the follow-up the result's review asked for
     assert head.startswith(f'<b><a href="{href}">') and head.count(href) == 1  # opened by the title, not again
     title = head.split('">', 1)[1].split("</a>", 1)[0]
     assert "Ellen MacLeod" in title and head.count(title) == 1
-    assert "Potassium 6.9 mmol/L" in head.split("u-value", 1)[1]  # the result its start named
+    assert "Voltage 6.9 kPa" in head.split("u-value", 1)[1]  # the result its start named
 
 
 def test_a_chart_shows_urgent_work_under_its_banner_at_every_width(hub, server):
@@ -3233,7 +3097,7 @@ def test_a_chart_shows_urgent_work_under_its_banner_at_every_width(hub, server):
     narrow screen), for anyone who may see the work, not only whom it was escalated to."""
     run, call_ = _critical_call_escalated(hub, times=1)
     pid = _ellen(hub).split("/", 1)[1]
-    page = call(server, "GET", f"/patients/{pid}", token(hub, "noor"))[1]
+    page = call(server, "GET", f"/customers/{pid}", token(hub, "noor"))[1]
     assert 'class="urgent-band"' in page and call_ in page.split('class="urgent-band"', 1)[1].split("</section>")[0]
     banner_end = page.index('class="urgent-band"')
     assert banner_end < page.index("file-tools") and banner_end < page.index('class="wp-inline wp-below')
@@ -3247,25 +3111,25 @@ def test_a_result_whose_review_asked_for_a_visit_is_closed_and_not_left_on_the_c
     result is not left waiting under Urgent on the chart."""
     from nova.agents.runner import run_all_local
     ref = _ellen(hub)
-    run = hub.engine.start(M(hub, "lab-feed"), "clinic-lab-result-review", record=ref, inputs={
-        "test": "Sodium", "value": "131", "unit": "mmol/L", "range": "135-145", "flag": "abnormal"})
-    hub.engine.complete(M(hub, "clinical-admin-agent"), item_for(hub, run, "sort"),
+    run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=ref, inputs={
+        "test": "Pressure", "value": "131", "unit": "kPa", "range": "135-145", "flag": "abnormal"})
+    hub.engine.complete(M(hub, "service-admin-agent"), item_for(hub, run, "sort"),
                         {"category": "abnormal", "rationale": "low"})
     run_all_local(hub, log=quiet)
-    hub.engine.decide(M(hub, "dr-amara"), item_for(hub, run, "review"), "book-visit", "")
+    hub.engine.decide(M(hub, "amara"), item_for(hub, run, "review"), "book-visit", "")
     run_all_local(hub, log=quiet)
     obs = hub.engine.run(run["id"])["record"]
     assert hub.records.read(*obs.split("/", 1))["review"] == "closed"
     pid = ref.split("/", 1)[1]
-    page = call(server, "GET", f"/patients/{pid}", token(hub, "dr-amara"))[1]
+    page = call(server, "GET", f"/customers/{pid}", token(hub, "amara"))[1]
     band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0] if 'class="urgent-band"' in page else ""
-    assert obs.split("/", 1)[1] not in band and "Patient not told" not in band
+    assert obs.split("/", 1)[1] not in band and "Customer not told" not in band
 
 
 def test_reason_boxes_are_labelled_and_cancelling_work_is_asked_for(hub, server):
     """A box that asks why has a label a screen reader reads (not a placeholder that goes when you type), and
     cancelling a piece of work opens from "Cancel this work…" rather than sitting as a red button beside the title."""
-    run = hub.engine.start(hub.member("jo"), "clinic-appointment-request", record=_ellen(hub),
+    run = hub.engine.start(hub.member("jo"), "workshop-appointment-request", record=_ellen(hub),
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     hub.engine.claim(M(hub, "jo"), iid)
@@ -3283,11 +3147,11 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
     the form needs a pick, and so does the server (in words, changing nothing); Me, a named person and anyone who can
     still work, and an older form's empty ``to`` is still Me."""
     eng = hub.engine
-    run = eng.start(M(hub, "jo"), "clinic-appointment-request", record=_ellen(hub),
+    run = eng.start(M(hub, "jo"), "workshop-appointment-request", record=_ellen(hub),
                     inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     hub.db.items.set(iid, {"assignee": "noor"})
-    amara, chart = token(hub, "dr-amara"), addr(hub, run["record"])
+    amara, chart = token(hub, "amara"), addr(hub, run["record"])
     page = call(server, "GET", chart, amara)[1]
     form = page.split('class="inline reassign"', 1)[1].split("</form>", 1)[0]
     select = form.split("<select", 1)[1].split("</select>", 1)[0]
@@ -3321,17 +3185,17 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
 
 def test_an_urgent_row_takes_late_work_over_in_one_click_and_a_chart_row_names_only_the_work(hub, server):
     """Late work someone still holds: whoever the escalation went to and who may take it over does so from the Urgent
-    row itself (the notice's own take-over, as on its page). On the patient's chart the row names the work, not the
-    patient again."""
+    row itself (the notice's own take-over, as on its page). On the customer's chart the row names the work, not the
+    customer again."""
     from datetime import timedelta
     eng = hub.engine
     ref = _ellen(hub)
-    run = eng.start(hub.member("lab-feed"), "clinic-lab-result-review", record=ref, inputs={
-        "test": "Potassium", "value": "6.9", "unit": "mmol/L", "range": "3.5-5.0", "flag": "critical"})
-    amara, noor = M(hub, "dr-amara"), M(hub, "noor")
+    run = eng.start(hub.member("meter-feed"), "workshop-reading-review", record=ref, inputs={
+        "test": "Voltage", "value": "6.9", "unit": "kPa", "range": "3.5-5.0", "flag": "critical"})
+    amara, noor = M(hub, "amara"), M(hub, "noor")
     gate = item_for(hub, run, "review-critical")
     eng.claim(amara, gate)
-    eng.decide(amara, gate, "call-patient", "call her now", seen=eng.shown_digest(amara, gate))
+    eng.decide(amara, gate, "call-customer", "call her now", seen=eng.shown_digest(amara, gate))
     call_ = item_for(hub, follow_up_run(hub, run), "call-now")
     eng.claim(noor, call_)  # she keeps it, and it is late
     eng.tick(eng.now() + timedelta(hours=1, minutes=5))
@@ -3348,9 +3212,9 @@ def test_an_urgent_row_takes_late_work_over_in_one_click_and_a_chart_row_names_o
     assert eng.holder(eng.item(call_)) != "noor"
     pid = ref.split("/", 1)[1]
     hub.db.items.set(call_, {"due_at": "2020-01-01T00:00:00Z"})
-    chart = call(server, "GET", f"/patients/{pid}", token(hub, "dr-amara"))[1]
+    chart = call(server, "GET", f"/customers/{pid}", token(hub, "amara"))[1]
     band = chart.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
-    assert "<b>Patient follow-up</b>" in band and "Ellen MacLeod" not in band.split("</b>", 1)[0]
+    assert "<b>Customer follow-up</b>" in band and "Ellen MacLeod" not in band.split("</b>", 1)[0]
 
 
 def _get_with(base, path, tok, headers=None):
@@ -3369,9 +3233,9 @@ def test_a_records_activity_block_is_fetched_alone_with_an_etag_and_refused_as_i
     as the page is: a member who may not read the type gets 403, a record that is not there 404."""
     from test_record_page import _called_back
     ref, run = _called_back(hub)
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     fu = follow_up_run(hub, run)
-    assert "data-live" not in _get_with(server, f"/records/{ref}/activity", tok)[2]  # only waiting for a nurse
+    assert "data-live" not in _get_with(server, f"/records/{ref}/activity", tok)[2]  # only waiting for an assistant
     step = next(iter(fu["steps"]))  # the follow-up goes on by itself: a job of its is in the queue
     hub.db.runs.update({"_id": fu["id"]}, {"$set": {f"steps.{step}.state": "queued"}})
     code, head, frag = _get_with(server, f"/records/{ref}/activity", tok)
@@ -3385,7 +3249,7 @@ def test_a_records_activity_block_is_fetched_alone_with_an_etag_and_refused_as_i
     hub.db.runs.update({"_id": fu["id"]}, {"$set": {"status": "completed"}})
     code, head2, frag2 = _get_with(server, f"/records/{ref}/activity", tok, {"If-None-Match": tag})
     assert code == 200 and head2.get("ETag") != tag and "data-live" not in frag2
-    assert _get_with(server, f"/records/{ref}/activity", token(hub, "jo"))[0] == 403  # no clinical read
+    assert _get_with(server, f"/records/{ref}/activity", token(hub, "jo"))[0] == 403  # no service read
     assert call(server, "GET", f"/records/{ref}", token(hub, "jo"))[0] == 403  # as its page
     assert _get_with(server, f"/records/{ref.split('/')[0]}/nothing-here/activity", tok)[0] == 404
 
@@ -3395,11 +3259,11 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     the journey could have (a step of its work, a write of the record; never a view), so a page that keeps asking
     is answered 304. Live (``data-live``, a Refresh link) only while something is going on that no one here is
     doing; busy (``data-busy``) while a job is in the queue or under way. Refused as the page is."""
-    from test_clinic_records import LAB, _pat
+    from workshop_shapes import LAB, _pat
     hub.jobs_async = True  # as under ``nova serve``: the range check is a job
-    run = hub.engine.start(M(hub, "lab-feed"), "clinic-lab-result-review", record=_pat(hub), inputs=dict(LAB))
+    run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub), inputs=dict(LAB))
     ref = hub.engine.run(run["id"])["record"]
-    tok = token(hub, "dr-amara")
+    tok = token(hub, "amara")
     code, head, frag = _get_with(server, f"/records/{ref}/journey", tok)
     assert code == 200 and frag.startswith('<section id="journey" class="jr"')
     assert f'data-live="/records/{ref}/journey"' in frag and " data-busy" in frag and ">Refresh</a>" in frag
@@ -3416,7 +3280,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     code, head3, frag3 = _get_with(server, f"/records/{ref}/journey", tok, {"If-None-Match": head2.get("ETag")})
     assert code == 200 and " data-busy" not in frag3 and "under way" not in frag3 and "in the queue" not in frag3
     assert 'class="jr-move' in frag3  # it moved on by itself once the check was done
-    assert _get_with(server, f"/records/{ref}/journey", token(hub, "jo"))[0] == 403  # no clinical read
+    assert _get_with(server, f"/records/{ref}/journey", token(hub, "jo"))[0] == 403  # no service read
     assert _get_with(server, f"/records/{ref.split('/')[0]}/nothing-here/journey", tok)[0] == 404
     js = call(server, "GET", "/static/app.js", tok)[1]
     assert "function liveSections()" in js and 'section[data-live][id]' in js and "data-busy" in js
@@ -3426,7 +3290,7 @@ def test_an_agent_s_thinking_is_folded_under_its_work_in_the_history_and_grows_t
     """The History shows an agent's thinking folded under its work: while it comes, "Thinking now" and the section
     busy, so the page asks again within seconds and keeps the fold open and its place in it (``data-key``,
     ``data-scroll-key``); once the attempt ends, how long it thought and how it ended. Its words are escaped."""
-    agent, tok = M(hub, "clinical-admin-agent"), token(hub, "dr-amara")
+    agent, tok = M(hub, "service-admin-agent"), token(hub, "amara")
     item = hub.db.items.find_one({"step_id": "sort", "status": "open"})
     ref = hub.engine.run(item["run_id"])["record"]
     hub.engine.claim(agent, item["id"])
@@ -3445,21 +3309,21 @@ def test_an_agent_s_thinking_is_folded_under_its_work_in_the_history_and_grows_t
 
 
 def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_see_it(hub, server):
-    """``/PAT-1`` (any case) goes to the record that has the key, and ``/api/keys/PAT-1`` says what it names; the
+    """``/CUS-1`` (any case) goes to the record that has the key, and ``/api/keys/CUS-1`` says what it names; the
     search box takes a key as well. A member who may not read the record is told nothing is there, as for a key no
     record has."""
-    p = hub.db.records.find_one({"type": "Patient"}, sort="kn")
-    key, href = p["key"], f"/patients/{p['_id'].split('/', 1)[1]}"
-    amara = token(hub, "dr-amara")
+    p = hub.db.records.find_one({"type": "Customer"}, sort="kn")
+    key, href = p["key"], f"/customers/{p['_id'].split('/', 1)[1]}"
+    amara = token(hub, "amara")
     for path in (f"/{key}", f"/{key.lower()}", f"/{hub.pack.subject['path']}?q=+{key}+"):
         code, head, _ = _get_with(server, path, amara)
         assert code == 303 and urllib.parse.urlsplit(head["Location"]).path == href, path
     code, body = call(server, "GET", f"/api/keys/{key.lower()}", amara)
     assert code == 200 and json.loads(body) == {"key": key, "ref": p["_id"], "href": href}
     hub.add_member(M(hub, "rana"), {"id": "kim", "kind": "person", "name": "Kim Lee", "roles": []})
-    assert not hub.may_read(M(hub, "kim"), "Patient")
+    assert not hub.may_read(M(hub, "kim"), "Customer")
     kim = token(hub, "kim")
-    for tok, path in ((kim, f"/{key}"), (kim, f"/api/keys/{key}"), (amara, "/PAT-99999"), (amara, "/api/keys/PAT-0")):
+    for tok, path in ((kim, f"/{key}"), (kim, f"/api/keys/{key}"), (amara, "/CUS-99999"), (amara, "/api/keys/CUS-0")):
         code, page = call(server, "GET", path, tok)
         assert code == 404 and "nothing you may open has the key" in page, path
     code, _, _ = _get_with(server, f"/{hub.pack.subject['path']}?q=Ellen", amara)
@@ -3575,7 +3439,7 @@ def test_a_table_is_a_grid_its_blank_rows_dropped_and_an_exact_number_is_its_exa
     decimal cells take an exact number and show its places; the API gives the exact text, not a float."""
     from test_rules import _bills
     _bills(hub)
-    amara = token(hub, "dr-amara")
+    amara = token(hub, "amara")
     page = call(server, "GET", "/records/Bill/new", amara)[1]
     assert 'name="lines.0.what"' in page and 'inputmode="decimal"' in page and 'name="lines" value="rows"' in page
     code, body = call(server, "POST", "/records/Bill", amara, form={
@@ -3632,7 +3496,7 @@ def test_records_are_imported_from_their_list_and_over_the_api(hub, server):
     Check only says what the file would do and writes nothing; a file with a problem in a row says so for each row
     and writes nothing; the API answers the same, a 422 with the report when a row has a problem."""
     rana = _modules(hub, server)
-    assert 'href="/records/Document/import"' in call(server, "GET", "/records/Document", rana)[1]
+    assert 'href="/records/Document/import"' in call(server, "GET", "/records/Document?as=list", rana)[1]  # not the tree
     form = call(server, "GET", "/records/Document/import", rana)[1]
     assert 'name="mapping"' in form and "type = &quot;Document&quot;" in form and "title = &quot;Title&quot;" in form
     assert "file =" not in form and "status =" not in form  # a file does not come in a cell; the state is moved
@@ -3667,11 +3531,11 @@ def test_pages_of_types_under_other_types_open_for_every_one_of_many_visitors_at
     """A page reads the type it shows, and the types under it read their parent first. Many visitors on a server
     that has just read its definitions afresh (a change was approved, or it just started) are each shown the page:
     none is told 500 because another is reading the same parent just then."""
-    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\ndata_class = "clinic-clinical"\n'),
+    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\ndata_class = "workshop-service"\n'),
                      ("Family", 'id = "Family"\nextends = "Household"\n'),
                      ("Lodger", 'id = "Lodger"\nextends = "Household"\n')):
-        hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
-    tok = token(hub, "dr-amara")
+        hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    tok = token(hub, "amara")
     paths = ["/records/Family/new", "/records/Lodger/new", "/records/Family", "/records/Lodger"]
     failed = []
     for _ in range(8):

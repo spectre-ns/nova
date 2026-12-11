@@ -1,0 +1,32 @@
+{
+  "remark": [
+    "The kit's widgets in a table: a view of the module's own, which the beacon connector",
+    "(tests/packs/connectors/beacon) adds a widget to."
+  ],
+  "id": "kit-board",
+  "title": "Widget board",
+  "summary": "Every widget, by name.",
+  "widget": [
+    {
+      "kind": "table",
+      "title": "Widgets",
+      "type": "Widget",
+      "columns": [
+        {
+          "path": "name",
+          "label": "Name"
+        },
+        {
+          "path": "serial",
+          "label": "Serial number"
+        }
+      ],
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 1
+      }
+    }
+  ]
+}

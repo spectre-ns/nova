@@ -114,7 +114,7 @@ class _NoType:
     part_of = None
 
 
-KEY_PATH = r"[A-Za-z][A-Za-z0-9]{0,7}-[0-9]{1,9}"  # a key in an address: /T1-12
+KEY_PATH = r"[A-Za-z][A-Za-z0-9]{0,7}-[0-9]{1,9}"  # a key in an address: /ENG-12
 
 
 class Redirect(Exception):
@@ -157,7 +157,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         except tapas.StartupError as exc:
             raise SystemExit(str(exc)) from None
         self._local = threading.local()  # per request (one thread each): who is reading
-        # who and what the work is about, from the pack: patients in a clinic; clients and matters in a firm;
+        # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
         # organization may name none (a team that only keeps documents, say): no such pages, and ``main`` is None. A hub with no pack at all (a test of
         # one page) has one in the core's own words.
@@ -183,7 +183,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         R("GET", r"/api/events", self.api_track)
         R("GET", r"/api/events/(?P<seq>\d+)/chain", self.api_chain)
         R("GET", r"/api/track/verify", self.api_verify)
-        # FHIR-style operations: a subject's whole file (Patient/<id>/$everything) and a bulk export (Type/$export)
+        # a subject's whole file (Type/<id>/$everything) and a bulk export (Type/$export)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/(?:\$|%24)everything", self.api_everything)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?:\$|%24)export", self.api_export_list)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_record)
@@ -374,7 +374,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
             return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
         if not is_api:
-            # a part is addressed under its owner (/patients/7f3a/lab-results/b147): routed by its own address, and
+            # a part is addressed under its owner (/clients/7f3a/line-items/b147): routed by its own address, and
             # shown by the nested one; its own address, asked for in a browser, goes to the nested one
             flat = self.flat_path(path)
             if flat != path:
@@ -545,8 +545,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def _item_for(self, me, iid):
         """An item and its run, for a member who may see it: a notice only by whom (or whose role) it is for; a step
-        only by who may see that step on its run's page; neither past a patient's directive. Others are told only
-        that there is no such item (an item's title can name a patient and why)."""
+        only by who may see that step on its run's page; neither past a person's directive. Others are told only
+        that there is no such item (an item's title can name a client and why)."""
         item = self.hub.engine.item(iid)
         run = self.hub.engine.run(item["run_id"])
         if not self.may_see_item(me, item, run):
@@ -618,8 +618,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return self.record_href(found["ref"]) if "ref" in found else f"/items/{found['item']}"
 
     def page_key(self, req, key):
-        """A key's own address (/T1-12): the record or the work it names, for whoever may see it. What follows the
-        address (/T1-12?tab=history, ?edit=1) goes with it to the page."""
+        """A key's own address (/ENG-12): the record or the work it names, for whoever may see it. What follows the
+        address (/ENG-12?tab=history, ?edit=1) goes with it to the page."""
         found = self.hub.find_key(req["me"], key)
         if not found:
             raise NotFound(f"nothing you may open has the key {key.upper()}")
@@ -627,7 +627,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         raise Redirect(self._key_href(found) + (f"?{more}" if more else ""))
 
     def api_key(self, req, key):
-        """``GET /api/keys/T1-12``: what the key names (``ref`` or ``item``), and its page."""
+        """``GET /api/keys/ENG-12``: what the key names (``ref`` or ``item``), and its page."""
         found = self.hub.find_key(req["me"], key)
         if not found:
             raise NotFound(f"nothing you may open has the key {key.upper()}")
@@ -783,7 +783,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return self.hub.verify(full=(req.get("query") or {}).get("full") in ("1", "true", "yes"))
 
     def api_record(self, req, rtype, rid):
-        """A record as the hub keeps it; ``?format=fhir`` (or json, odt, print) exports it (a read with how=export)."""
+        """A record as the hub keeps it; ``?format=`` json, odt or print exports it (a read with how=export)."""
         fmt = (req["query"].get("format") or "").lower()
         if fmt:
             x = exportmod.record(self.hub, req["me"], f"{rtype}/{rid}", fmt)
@@ -792,18 +792,17 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return keep.framed_for(self.hub, req["me"], self.hub.read_record(req["me"], f"{rtype}/{rid}"))
 
     def api_everything(self, req, rtype, rid):
-        """A subject's whole file, as FHIR's ``$everything``: a Bundle (type collection) of what the caller may read;
-        the records left out are counted in the X-Left-Out header. ``?format=`` json, odt or print instead."""
-        x = exportmod.subject_file(self.hub, req["me"], f"{rtype}/{rid}", (req["query"].get("format") or "fhir").lower())
+        """A subject's whole file: JSON of what the caller may read; the records left out are counted in the
+        X-Left-Out header. ``?format=`` json (the default), odt or print."""
+        x = exportmod.subject_file(self.hub, req["me"], f"{rtype}/{rid}", (req["query"].get("format") or "json").lower())
         return Download((x.headers(), x.body))
 
     def api_export_list(self, req, rtype):
-        """A type's records: ``?format=`` ndjson (FHIR Bulk Data, the default for a FHIR type), csv or ods; ``_text``
+        """A type's records: ``?format=`` csv (the default) or ods; ``_text``
         searches; ``all=1`` is every record, a bulk export a policy owner may make."""
         q = req["query"]
-        rt = self.hub.record_type(rtype)
-        fmt = (q.get("format") or q.get("_outputFormat") or ("ndjson" if exportmod.is_fhir(rt) else "csv")).lower()
-        fmt = {"application/fhir+ndjson": "ndjson", "text/csv": "csv"}.get(fmt, fmt)
+        fmt = (q.get("format") or q.get("_outputFormat") or "csv").lower()
+        fmt = {"text/csv": "csv"}.get(fmt, fmt)
         x = exportmod.records_list(self.hub, req["me"], rtype, fmt, text=q.get("_text") or None, limit=SHOWN,
                                    every=q.get("all") in ("1", "true", "yes"))
         return Download((x.headers(), x.body))
@@ -1567,7 +1566,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'{e(self._initials(m["name"])[:2])}</span>')
 
     def _key(self, iid: str) -> str:
-        """A work item's key: its record's (T1-12), or the organization's code and its number (``Hub.item_key``)."""
+        """A work item's key: its record's (ENG-12), or the organization's code and its number (``Hub.item_key``)."""
         return self.hub.item_key(iid)
 
     ITEM_STATUS = {"open": ("To do", ""), "claimed": ("In progress", "prog"), "held": ("Waiting for sponsor", "wait"),
@@ -4786,7 +4785,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def page_subjects(self, req, sp):
         sc = self._subject_at(sp)
         me, st, label = req["me"], sc["type"], sc["label"].lower()
-        found = self.hub.find_key(me, req["query"].get("q", ""))  # the search box takes a key too: T1-12 opens it
+        found = self.hub.find_key(me, req["query"].get("q", ""))  # the search box takes a key too: ENG-12 opens it
         if found:
             raise Redirect(self._key_href(found))
         if not self.hub.may_read(me, st):
@@ -4922,7 +4921,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                                 f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
             + "</table>" if runs else "<p class='muted'>None.</p>"))
         starts = self.start_buttons(me, st, ref)
-        if starts:  # the work a clinician starts about this patient: one button each, its form in the dialog
+        if starts:  # the work a person starts about this client: one button each, its form in the dialog
             parts.insert(2, f"<div id='start-work' class='starts' role='group' aria-label='Start work'>{starts}</div>")
         extra = [("work", f"About this {word}", len(runs))]
         # below the chart, the full width: the work under way about them, as cards (finished work is in the list above)
@@ -6252,7 +6251,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def _class_in_a_sentence(self, cid: str) -> str:
         """A data class's name in the middle of a sentence: each word whose only capital is its first letter is
-        lowercased ("Project work" -> "project work"); a word with any other capital stays ("GitHub", "CRM")."""
+        lowercased ("Project work" -> "project work"); a word with any other capital stays ("OpenTeams", "SBIR")."""
         return " ".join(w.lower() if w[:1].isupper() and w[1:] == w[1:].lower() else w
                         for w in self._class_title(cid).split(" "))
 
@@ -6265,7 +6264,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return self.hub.is_policy_owner(me) or self.hub.can(me, "reader", f"data_class:{self.hub.message_class}")
 
     def _message_about(self, r) -> str | None:
-        """Whose message it is (a patient's record), for the record of who saw their information."""
+        """Whose message it is (a client's record), for the record of who saw their information."""
         return self.hub.message_about(r)
 
     def _message_kept(self, me, r) -> str | None:
@@ -6798,7 +6797,7 @@ def schedule_text(sch: str) -> str:
 
 def cond_words(wf, src: str | None, types=None, step=None) -> str:
     """A step's condition as people read it ("when urgency is urgent"), never as code: inputs, step fields and the
-    record's fields by their labels, the record's state by the record ("the CAPA is not Draft"), a step's outcome as
+    record's fields by their labels, the record's state by the record ("the document is not Draft"), a step's outcome as
     the decision on it, and each value as its field says it (a state's name, a choice's label, an edge's label).
     ``types(id)``: a record type, for the run's record (``wf.record``) and, when ``step`` goes over a list of the
     record's references (``for_each = "{{record.documents}}"``), for each one's (``each_record``)."""

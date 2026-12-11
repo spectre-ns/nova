@@ -21,7 +21,7 @@ from test_web import call, server, token  # noqa: F401 - the server fixture
 
 
 def _draft(hub, title="A new page", body="Words."):
-    home = _page(hub, "Clinic handbook")
+    home = _page(hub, "Workshop handbook")
     return hub.create_record(hub.member("rana"), "Note",
                              {"title": title, "parent": {"reference": f"Note/{home['id']}"}, "body": body,
                               "keeper": "rana"})
@@ -77,7 +77,7 @@ CORPUS = [
     "| Task | Who |\n| --- | --- |\n| Backups | jo |\n| Fridge | noor |",
     "| Topic | Proposal |\n| --- | --- |\n| DEMO-1 | [[ABC-1|ABC-1]] |\n| DEMO-2 | [[Note/abc|the page]] and [[Onboarding]] |",
     "```\nssh nas\n  ls -la\n\nlast line\n```",
-    "See [[Onboarding]] and [[Note/abc|the page]] and [a link](https://example.org/x) and @dr-amara.",
+    "See [[Onboarding]] and [[Note/abc|the page]] and [a link](https://example.org/x) and @amara.",
     "Line one\nline two of the same paragraph.\n\n---\n\nAfter the rule.",
     "Intro.\n\n## Steps\n\n1. Open **the** door\n2. Check `fridge`\n\n- [ ] Log it\n\n> [!important]\n> Call @noor.\n\n| A | B |\n| --- | --- |\n| *x* | [y](https://e.org) |\n",
 ]

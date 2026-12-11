@@ -5,7 +5,7 @@ or module ships the first versions in ``types/*.json``; an organization changes 
 record the hub writes is checked against its type, whoever writes it: a person's form, an automation, an agent's
 answer that becomes a record, an engine calling the API.
 
-    id = "Observation"            # the record type (FHIR resource names, or a module's own: Document, CAPA, Part)
+    id = "Observation"            # the record type (a module's own: Document, Folder)
     label = "Result"
     plural = "Results"
     key = "LAB"                   # its records' keys, counted per type: LAB-1, LAB-2... (one to eight capital letters
@@ -82,8 +82,8 @@ answer that becomes a record, an engine calling the API.
     states = ["closed"]           #   lifecycle states it closes in: locked, nothing changes it, and only a signed move
                                   #   (``sign`` on every transition out of them) reopens it
     scope = "book"                #   with [period] scope: the reference field naming what it closes
-    data_class = "clinical"       # who may read and write it (grants are per data class)
-    subject = false               # true: work is about records of this type (Patient, Client, Matter)
+    data_class = "restricted"       # who may read and write it (grants are per data class)
+    subject = false               # true: work is about records of this type (Client, Matter)
     strict = true                 # refuse top-level keys no field declares
     # object_references = true    # its references are held as {"reference": "Type/id"} whoever wrote them (a form
                                   #   sends the plain text); a placeholder's {{record.client.reference}} reads one shape
@@ -113,7 +113,7 @@ answer that becomes a record, an engine calling the API.
                                   #   owner up the chain that lists some, chooses). A type under it may name some of its
                                   #   owners, never others.
     hidden = true                 # with owner: its records are reached only through their owner, in its page (no list or
-                                  #   create of its own). An allergy or a visit is part of its patient, a visit note part
+                                  #   create of its own). An allergy or a visit is part of its client, a visit note part
                                   #   of its visit. Never the type's own kind. A hidden record stays with the owner it was
                                   #   made for.
     part_of = "subject"           # (older) a reference field (or base field) naming the one record that owns it:
@@ -123,7 +123,6 @@ answer that becomes a record, an engine calling the API.
     [navigator]                   # with a tree: a second navigation column, its tops (spaces) and the open one's tree
     tops = "Spaces"               #   what the records at the top of the tree are called
     hide = ["archived"]           #   lifecycle states left out of it (a record in one still shows when it is open)
-    standard = "fhir-r4"          # its records are resources of a standard (FHIR R4): exported as such (nova/export.py)
     [consent]                     # a commercial message (Canada's CASL) goes to a record of it only while its recorded
     kind = "consent"              #   consent holds (``Hub.consent_problem``): a choice field, the kind of consent;
     date = "consent_date"         #   the date field it was given on (none, or later than today: it does not hold);
@@ -160,7 +159,7 @@ answer that becomes a record, an engine calling the API.
     type = "choice"               # string text markdown number decimal boolean date datetime choice member reference
                                   #   attachment json object list table
     choices = ["preliminary", "final", "amended"]
-    # labels = { amended = "Corrected" }   # a choice's words where its code is not words (AMB = "In clinic")
+    # labels = { amended = "Corrected" }   # a choice's words where its code is not words (AMB = "In office")
     # tones = { amended = "attention" }    # how a choice reads where it is shown as a lozenge (the type's flag, in
                                   #   a list and beside its title): waiting | active | attention | done | ended; one
                                   #   it gives none reads as a state of that word does (quiet where the hub has none)
@@ -171,8 +170,8 @@ answer that becomes a record, an engine calling the API.
 
     [[field]]
     name = "subject"
-    type = "reference"            # {"reference": "Patient/<id>"} or "Patient/<id>"
-    target = ["Patient"]
+    type = "reference"            # {"reference": "Client/<id>"} or "Client/<id>"
+    target = ["Client"]
     rel = "subject"               # the link written for it; ``subject`` makes it what the record is about
     # pin = true                  # keeps the version and hash of what it refers to, as they were when it was given:
                                   #   {"reference", "version", "sha256"}. A signature on this record covers what it
@@ -190,7 +189,7 @@ answer that becomes a record, an engine calling the API.
                                   #   starting with a letter; no two records share one, and it is never a type's key or
                                   #   the organization's code. Writing it claims it at once. It changes only while no record
                                   #   is keyed by it
-    # data_class = "clinical"     # a field of its own data class: only who may read that class sees it (on every
+    # data_class = "restricted"     # a field of its own data class: only who may read that class sees it (on every
                                   #   page, list, export and history), only who may write it sets it. The type's class
                                   #   still says who sees the record exists, lists it and creates it.
     # people = true               # a list (or a string) whose values name roles or members by id (who is to sign
@@ -254,7 +253,7 @@ answer that becomes a record, an engine calling the API.
     type = "decimal"              # an exact number (money, a quantity, a rate): kept to ``scale`` places, rounded half
     scale = 2                     #   up as it is written (12.345 is 12.35), never a float: 0.10 + 0.20 is 0.30. At most
     # unit = "%"                  #   15 digits. ``unit``: a few characters shown beside it (also on a number). min and
-    min = 0                       #   max are exact too. JSON gives it as its text ("12.30"); FHIR as a number
+    min = 0                       #   max are exact too. JSON gives it as its text ("12.30")
 
     [[field]]
     name = "lines"
@@ -362,7 +361,7 @@ holds each of the base's fields:
     extends = "Booking"           # the core's calendar, free slots and booking.book now handle it
     [base]                        # which of its fields holds each of the base type's fields
     reason = "description"        # its own field (same name: nothing to say; absent: the base field is inherited)
-    subject = "patient"           # a reference to a type that extends the base's target (Patient extends Subject)
+    subject = "client"           # a reference to a type that extends the base's target (Client extends Subject)
     with = "participants"         # references to member types give the members' ids
     cancelled = { when = "record.status in ['cancelled', 'noshow']" }   # a condition, for a true/false field
     # name = ["given", "family"]  # several fields: their words, in order (read only)
@@ -397,7 +396,7 @@ definition is its parent's as in force, with what it says itself merged in.
     required = true
 
 - Fixed, the parent's: data_class, [base], lifecycle, [number], reverses, covers, [package], [period], [closing],
-  part_of, hidden, parent, consent, booking, standard, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
+  part_of, hidden, parent, consent, booking, strict, subject, active, date, flag, [members] and [access]. A type under it that says one
   otherwise is refused. (``object_references`` is its own when it says it, else its parent's.)
 - Added to: its fields, checks, signatures (each a meaning of its own), links (each a rel of its own) and unique keys
   come after its parent's.
@@ -450,14 +449,14 @@ from . import decimals, expr, ranks
 from .workflows import NAMED_EDITORS, NAMED_MEMBERS, DefinitionError
 
 TYPE_ID = re.compile(r"[A-Za-z][A-Za-z0-9\-]*")
-# A type's key: the start of its records' keys (T1-12, ENG-3), as a Jira project's key starts its issues'.
+# A type's key: the start of its records' keys (ENG-12, ENG-3), as a Jira project's key starts its issues'.
 TYPE_KEY = re.compile(r"[A-Z][A-Z0-9]{0,7}")
 _KEY_SMALL_WORDS = {"a", "an", "and", "of", "or", "the", "to", "for", "in", "on"}
 
 
 def default_key(label: str) -> str:
     """The key of a type that does not set one, from its label: a word's first three letters (Engagement: ENG), or the
-    first letter of each word (Change order: CO), a word with digits in it whole (T1 return: T1R)."""
+    first letter of each word (Change order: CO), a word with digits in it whole (Q4 plan: Q4P)."""
     plain = "".join(c for c in unicodedata.normalize("NFKD", label or "") if not unicodedata.combining(c))
     words = [w for w in re.split(r"[^A-Za-z0-9]+", plain) if w and w.lower() not in _KEY_SMALL_WORDS]
     if len(words) == 1:
@@ -568,7 +567,7 @@ class RecordType:
     base_map: dict = field(default_factory=dict)   # base field -> {"fields": [own field names]} or {"when": expr}
     title: str | None = None  # how a record of it is named: "{name}", "{start}[ {reason}]"
     short_title: str | None = None  # how it is named in navigation (tab title, crumbs, headings, tooltips); else title
-    key: str = ""  # the start of its records' keys (T1-12): set, or default_key(label); none when keyed ``key_from``
+    key: str = ""  # the start of its records' keys (ENG-12): set, or default_key(label); none when keyed ``key_from``
     key_from: dict | None = None  # key = { from = "client.code" }: {field, path, code, target}: _check_key_from
     screens: dict = field(default_factory=dict)  # id -> {"id", "on": [ops], "tabs": [{"label", "fields": [names]}]}
     parent: str | None = None  # the path of a reference to its own type: its records form a tree
@@ -577,10 +576,9 @@ class RecordType:
     owner: dict | None = None  # {"field", "path", "target", "hidden"}: ``owner = ...``: the types that may own a record
     #   of it and the required reference field (``owned_by``) that names which does
     links: list[dict] = field(default_factory=list)  # [{rel, label, to, many, help, back}]: links a person may make
-    slug: str = ""  # a part's segment in its address under its owner (/patients/7f3a/lab-results/b147); else its plural
+    slug: str = ""  # a part's segment in its address under its owner (/clients/7f3a/line-items/b147); else its plural
     navigator: dict | None = None  # {"tops": words, "hide": [states]}: a second navigation column for the tree
     layout: str = "record"   # "page": its formatted text is the page, with its fields and controls in a bar above
-    standard: str | None = None  # "fhir-r4": its records are FHIR R4 resources (exported as FHIR); None: its own shape
     consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
@@ -731,7 +729,7 @@ class RecordType:
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])
 
 
-# A part's address is its owner's, then its slug and its id, to any depth (/patients/7f3a/visits/91c2/notes/44de).
+# A part's address is its owner's, then its slug and its id, to any depth (/clients/7f3a/visits/91c2/notes/44de).
 # A slug is never one of the words that follow a record's address for its own pages and actions.
 SLUG = re.compile(r"[a-z][a-z0-9-]*")
 RESERVED_SEGMENTS = frozenset({"new", "export", "edit", "move", "sign", "attach", "override", "files", "workflow", "office",
@@ -744,7 +742,7 @@ KEYS = {
          "order",
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
-         "navigator", "layout", "standard", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
+         "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
          "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
@@ -802,7 +800,7 @@ def default_label(name: str) -> str:
 
 
 def mid_sentence(label: str) -> str:
-    """A label or name lower-cased for the middle of a sentence, keeping acronyms (CAPA, SOP) as they are:
+    """A label or name lower-cased for the middle of a sentence, keeping acronyms (SOP, PDF) as they are:
     "Quality manager" is "quality manager", "Partner (CPA)" is "partner (CPA)"."""
     return " ".join(w if w.isupper() and len(w) > 1 or w[:-1].isupper() and len(w) > 2 else w.lower()
                     for w in str(label).split())
@@ -1257,7 +1255,7 @@ def revising_states(states: list, trans: list, in_use, final=()) -> list:
 
 # The type-level keys a module's ``extends/types/<Type>.json`` may give a type that leaves them unset (``[also]``): what
 # a type says about itself as a whole, which a list of tables cannot carry. Never a key the type already has.
-ALSO_KEYS = ("standard", "active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract")
+ALSO_KEYS = ("active", "date", "workflow", "lifecycle", "flag", "flag_tones", "number", "unique", "abstract")
 
 
 def _with_also(doc: dict, problems: list) -> dict:
@@ -1268,7 +1266,7 @@ def _with_also(doc: dict, problems: list) -> dict:
     if also is None:
         return doc
     if not (isinstance(also, dict) and all(isinstance(v, dict) for v in also.values())):
-        problems.append("also: a module's additions to the type's own keys: [also] standard = ..., [also.lifecycle] ...")
+        problems.append("also: a module's additions to the type's own keys: [also] active = ..., [also.lifecycle] ...")
         return doc
     doc = dict(doc)
     for mid, keys in also.items():
@@ -1690,7 +1688,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         elif isinstance(doc["key"], str) and TYPE_KEY.fullmatch(doc["key"]):
             rt.key = doc["key"]
         else:
-            problems.append(f"key: one to eight capital letters and digits, starting with a letter (T1, ENG), not "
+            problems.append(f"key: one to eight capital letters and digits, starting with a letter (ENG, OPS), not "
                             f"{doc['key']!r}; or a table saying where it comes from: key = {{ from = \"client.code\" }}")
     if parent is not None and parent.key_from and "key" in doc and doc["key"] != parent.doc.get("key"):
         problems.append(f"key: {parent.id} is keyed from {parent.doc['key']['from']}; a type under it shares that key "
@@ -1851,11 +1849,6 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems += more
     if doc.get("keep") is not None:  # after the checks: whether only a workflow makes it reads them
         problems += _check_keep(rt, doc["keep"])
-    std = doc.get("standard")
-    if std is not None:
-        problems += _check_standard(rt, std)
-        if std in STANDARDS:
-            rt.standard = std
     if catalog is not None:
         try:
             problems += [p for p in catalog.check_type(rt) if p not in problems]
@@ -2742,7 +2735,7 @@ def _check_booking(rt: RecordType, b) -> list[str]:
     organization's; the core only applies them. Sets ``rt.booking`` when sound.
 
         marked = ["urgent"]                 # the priorities (base field priority) the calendar marks on a booking
-        overbook = ["physician"]            # the roles that may book over another booking, saying why
+        overbook = ["manager"]            # the roles that may book over another booking, saying why
         overbook_label = "Squeeze in as urgent"   # the booking form's words for doing so
         overbook_reason = "Why it cannot wait"    # ...and for the reason they give (kept in base field overbooked)
         overbook_priority = "urgent"        # the priority a booking made over another one gets
@@ -2954,24 +2947,6 @@ def _check_field_classes(rt: RecordType) -> list[str]:
                 problems.append(f"field {f['name']}: it is inside {g['name']}, which is {rt.field_class(g)}: give it "
                                 f"the same data class")
     return problems
-
-
-STANDARDS = {"fhir-r4": "FHIR R4"}   # what ``standard`` may say: the standard its records are resources of
-FHIR_NAME = re.compile(r"[A-Z][A-Za-z]+")       # a FHIR resource type: letters, capital first
-FHIR_ELEMENT = re.compile(r"[a-z][A-Za-z0-9]*")  # a FHIR element: camelCase, small first
-
-
-def _check_standard(rt: RecordType, std) -> list[str]:
-    """A type that says its records are FHIR resources must be able to be one: a resource name, and no keys beyond
-    its fields (strict). A field whose key is not a FHIR element name is exported as an extension."""
-    if std not in STANDARDS:
-        return [f"standard: {std!r} is not a standard Nova exports ({', '.join(sorted(STANDARDS))})"]
-    out = []
-    if not FHIR_NAME.fullmatch(rt.id):
-        out.append(f"standard: {rt.id!r} is not a FHIR resource name (letters only, a capital first)")
-    if not rt.strict:
-        out.append("standard: a FHIR resource holds only FHIR's elements; say strict = true")
-    return out  # a field of the organization's own (plan_code) goes out as a FHIR extension
 
 
 def _screens(doc: dict, fields: list[dict], base_map: dict, lc: dict | None, problems: list) -> dict:
@@ -3269,7 +3244,7 @@ def _inherit(base: RecordType, fields: list[dict], spec: dict) -> tuple[list[dic
 MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its depth: ``RecordType.depth``)
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
 FIXED_KEYS = ("data_class", "base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
-              "part_of", "hidden", "parent", "consent", "booking", "standard", "strict", "subject", "active", "date", "flag", "flag_tones",
+              "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "active", "date", "flag", "flag_tones",
               "version", "members", "access")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own
@@ -3654,7 +3629,7 @@ def provided_problems(rt: RecordType, rec: dict, before: dict | None) -> list[st
 
 
 def choice_words(f: dict | None, v) -> str:
-    """A field's value in words: a choice's label when the field gives one (AMB: "In clinic"), else the value."""
+    """A field's value in words: a choice's label when the field gives one (AMB: "In office"), else the value."""
     if v is None:
         return ""
     return str(((f or {}).get("labels") or {}).get(str(v)) or v)
@@ -4174,7 +4149,7 @@ def field_problems(rt: RecordType, rec: dict, names, *, members=None, is_a=None)
 
 def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=None, is_a=None) -> list[str]:
     """Every problem with ``rec`` as a record of type ``rt``. ``is_a(type, target)``: whether a type stands for a
-    reference's target (a ``Subject`` target takes a Patient when Patient extends Subject)."""
+    reference's target (a ``Subject`` target takes a Client when Client extends Subject)."""
     problems = []
     if rt.strict:
         extra = sorted(k for k in rec if k not in rt.top_keys())
@@ -4228,7 +4203,7 @@ def link_rels(doc: dict) -> set[str]:
 
 def _check_links(raw, rt: RecordType) -> tuple[list[dict], list[str]]:
     """``[[link]]``: the links a person may make from a record of this type to another record, by hand (a referral
-    letter to its referral, a CAPA to the complaint that raised it): a rel, a label, the types it may point at, and
+    letter to its referral, a finding to the complaint that raised it): a rel, a label, the types it may point at, and
     whether more than one may be made. Its rel is never one of its reference fields' (those are made by the field)."""
     problems, out = [], []
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
@@ -4317,7 +4292,7 @@ def written_by(rt: RecordType, f: dict) -> str:
 def reopened_by(rt: RecordType, st) -> dict[str, list[str]]:
     """How a record locked in state ``st`` comes to be edited again, as the labels of the moves out of it: ``hand``,
     those a person makes to a state that is edited (neither locked nor final: Revise); ``workflow``, those to such a
-    state only a workflow makes (a change order holding an approved requirement in draft for its revision); ``on``,
+    state only a workflow makes (a change holding an approved document in draft for its revision); ``on``,
     the rest, which move it on and never reopen it (Make obsolete, Release for use); ``cancelled``, the states its
     work being cancelled part way leaves it in (``abandoned``), when that reopens it. A workflow's entry (where a run
     started again puts it) is no way out, and a decision that moves it on is not named as reopening it where, refused,
@@ -4407,7 +4382,7 @@ def form_fields(rt: RecordType, moves: bool = False) -> list[dict]:
 
 def list_columns(rt: RecordType) -> list[dict]:
     """The fields a list of a type's records shows beside its title and status: for a part, its owner first; else the
-    one subject it is about (a visit's patient: whose it is), else the record a type is keyed from (its keys'
+    one subject it is about (a visit's client: whose it is), else the record a type is keyed from (its keys'
     code); then a few short values. The field a title is wholly made of (``title = "{name}"``) is not repeated: the
     title column shows it. A list's export has the same columns."""
     whole = re.fullmatch(r"\{(\w+)\}", (rt.title or "").strip())

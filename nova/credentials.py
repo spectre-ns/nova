@@ -298,7 +298,7 @@ class CredentialsMixin:
             return {"why": "issuing a passphrase setup code needs a member admin", "beyond": [], "who": [],
                     "reach": False}
         # whoever issues it can sign in as the member: they must reach as far as the member does. A member admin
-        # does for most; for a clinician's account, someone who reads what they read issues it instead
+        # does for most; for a specialist's account, someone who reads what they read issues it instead
         person = target["kind"] == "person"
         waiting = set((self.role_request(mid) or {}).get("roles") or []) if person else set()
         beyond = self.reach_beyond(actor, mid, set(target["roles"]) | waiting) if person else []

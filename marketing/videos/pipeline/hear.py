@@ -1,8 +1,8 @@
 """A listener: a local Whisper model transcribes a clip, and the words it heard are compared with the caption.
 
 A word the narrator swallows or garbles shows up here even when an ear would let it pass on one listen. Whisper is
-not perfect either, so a difference is a sentence to listen to, not a verdict: a name spelt another way (Collab,
-Colab) is not a fault.
+not perfect either, so a difference is a sentence to listen to, not a verdict: a name spelt another way (SpiroLite,
+Spyro Lite) is not a fault.
 """
 from __future__ import annotations
 
@@ -34,8 +34,6 @@ SAME = {"ann": "anne", "organization": "organisation", "organizations": "organis
         # CAPA is said "kappa" (lexicon.toml)
         "kappa": "capa", "kapa": "capa", "kappas": "capas", "kapas": "capas",
         "mm": "millimetres", "millimeters": "millimetres",
-        # Collab, said CO-lab (lexicon.toml): Whisper writes that sound "Colab"
-        "colab": "collab", "co-lab": "collab",
         # the product's name, as Whisper may write the same sound
         "spirolight": "spirolite", "spyro light": "spirolite", "spyro lite": "spirolite", "spiro light": "spirolite", "spyrolite": "spirolite",
         "spyro-lite": "spirolite", "spiro-lite": "spirolite"}

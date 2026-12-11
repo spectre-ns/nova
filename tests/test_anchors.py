@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from conftest import TEST_URI, clinic_overlay
+from conftest import TEST_URI, workshop_overlay
 from nova import anchors as anchorsmod
 from nova import cli
 from nova.anchors import FileAnchors, MongoAnchors, SetupError
@@ -147,7 +147,7 @@ def test_as_a_tapas_app_only_a_mongo_address_will_do(tmp_path, monkeypatch):
     assert isinstance(anchorsmod.choose(tmp_path, {"NOVA_AUTH": "tapas",
                                                    "NOVA_ANCHORS": "mongodb://127.0.0.1:1/x"}), MongoAnchors)
     with pytest.raises(SystemExit, match="NOVA_ANCHORS"):  # the command line says so, and stops
-        cli.main(["--state", str(tmp_path), "init", "--overlay", clinic_overlay()])
+        cli.main(["--state", str(tmp_path), "init", "--overlay", workshop_overlay()])
 
 
 def test_as_a_tapas_app_the_secret_comes_from_the_environment_and_no_file_is_written(tmp_path, monkeypatch):
@@ -170,8 +170,8 @@ def test_as_a_tapas_app_the_secret_comes_from_the_environment_and_no_file_is_wri
 # -------------------------------------------------------------------------------------------- the track
 def test_a_cut_track_is_detected_with_anchors_in_mongo(tmp_path, anchors_url):
     state = tmp_path / "state"
-    hub = Hub(state, pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=False)
+    hub = Hub(state, pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=False)
     assert isinstance(hub.track.anchors, MongoAnchors) and not (state / "track.anchors").exists()
     hub.track.anchor()
     head = hub.track.verify()["head"]["seq"]
@@ -183,8 +183,8 @@ def test_a_cut_track_is_detected_with_anchors_in_mongo(tmp_path, anchors_url):
 
 
 def test_set_aside_in_mongo_keeps_every_line_and_starts_the_new_ones_afresh(tmp_path, anchors_url):
-    hub = Hub(tmp_path / "state", pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=False)
+    hub = Hub(tmp_path / "state", pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=False)
     hub.track.anchor()
     before = _raw(anchors_url)
     kept = hub.track.set_aside()
@@ -198,8 +198,8 @@ def test_set_aside_in_mongo_keeps_every_line_and_starts_the_new_ones_afresh(tmp_
 
 
 def test_a_marker_not_sealed_for_its_place_ends_nothing(tmp_path, anchors_url):
-    hub = Hub(tmp_path / "state", pack=clinic_overlay())
-    hub.install(clinic_overlay(), demo=False)
+    hub = Hub(tmp_path / "state", pack=workshop_overlay())
+    hub.install(workshop_overlay(), demo=False)
     hub.track.anchor()
     hub.track.anchors.append({"aside": "2026-01-01T00:00:00Z", "mac": "forged"})  # someone with the insert right
     assert hub.track.has_anchors()
@@ -214,7 +214,7 @@ def test_a_marker_not_sealed_for_its_place_ends_nothing(tmp_path, anchors_url):
 # -------------------------------------------------------------------------------------------------- the CLI
 def test_the_command_line_goes_through_the_store(tmp_path, anchors_url, capsys):
     state, dest = tmp_path / "state", tmp_path / "backup"
-    cli.main(["--state", str(state), "init", "--overlay", clinic_overlay()])
+    cli.main(["--state", str(state), "init", "--overlay", workshop_overlay()])
     Hub(state).track.anchor()
     cli.main(["--state", str(state), "verify"])
     assert "track verifies" in capsys.readouterr().out and not (state / "track.anchors").exists()
@@ -227,7 +227,7 @@ def test_the_command_line_goes_through_the_store(tmp_path, anchors_url, capsys):
     capsys.readouterr()
 
     # init --force drops the database and never the anchors: the old lines stay, a marker ends them
-    cli.main(["--state", str(state), "init", "--overlay", clinic_overlay(), "--force"])
+    cli.main(["--state", str(state), "init", "--overlay", workshop_overlay(), "--force"])
     out = capsys.readouterr().out
     assert "The anchors of the track it replaced are kept in the anchors database" in out
     raw = _raw(anchors_url)
@@ -242,7 +242,7 @@ def test_the_command_line_goes_through_the_store(tmp_path, anchors_url, capsys):
 
 def test_a_restore_puts_the_backups_anchors_back_into_an_empty_store(tmp_path, anchors_url, monkeypatch, capsys):
     state, dest = tmp_path / "state", tmp_path / "backup"
-    cli.main(["--state", str(state), "init", "--overlay", clinic_overlay()])
+    cli.main(["--state", str(state), "init", "--overlay", workshop_overlay()])
     Hub(state).track.anchor()
     n = len(_raw(anchors_url))
     cli.main(["--state", str(state), "backup", dest.as_posix()])
@@ -261,7 +261,7 @@ def test_files_stay_files_through_backup_and_restore(tmp_path, monkeypatch, caps
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     state, dest = tmp_path / "state", tmp_path / "backup"
-    cli.main(["--state", str(state), "init", "--overlay", clinic_overlay()])
+    cli.main(["--state", str(state), "init", "--overlay", workshop_overlay()])
     Hub(state).track.anchor()
     cli.main(["--state", str(state), "backup", dest.as_posix()])
     assert (dest / "track.anchors").read_text() == (state / "track.anchors").read_text()

@@ -1,0 +1,159 @@
+{
+  "remark": "A calibration given to a customer, here or elsewhere.",
+  "id": "Calibration",
+  "key": "CAL",
+  "label": "Calibration",
+  "plural": "Calibrations",
+  "data_class": "workshop-service",
+  "strict": true,
+  "date": "occurrenceDateTime",
+  "active": "record.status == 'completed'",
+  "order": 50,
+  "summary": "A calibration given to a customer, here or elsewhere.",
+  "part_of": "customer",
+  "field": [
+    {
+      "name": "status",
+      "type": "choice",
+      "choices": ["completed", "entered-in-error", "not-done"],
+      "required": true
+    },
+    {
+      "name": "vaccineCode",
+      "label": "Calibration (coded)",
+      "type": "object",
+      "required": true,
+      "advanced": true
+    },
+    {
+      "name": "calibration",
+      "label": "Calibration",
+      "path": "vaccineCode.text",
+      "type": "string",
+      "help": "e.g. Seasonal gauge calibration"
+    },
+    {
+      "name": "customer",
+      "label": "Customer",
+      "type": "reference",
+      "target": ["Customer"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "encounter",
+      "label": "Visit",
+      "type": "reference",
+      "target": ["Visit"],
+      "rel": "encounter"
+    },
+    {
+      "name": "occurrenceDateTime",
+      "label": "Given",
+      "type": "datetime",
+      "required": true
+    },
+    {
+      "name": "primarySource",
+      "label": "Given here",
+      "type": "boolean"
+    },
+    {
+      "name": "lotNumber",
+      "label": "Lot number",
+      "type": "string"
+    },
+    {
+      "name": "site",
+      "label": "Site (coded)",
+      "type": "object",
+      "advanced": true
+    },
+    {
+      "name": "site_text",
+      "label": "Site",
+      "path": "site.text",
+      "type": "string",
+      "help": "e.g. left deltoid"
+    },
+    {
+      "name": "route",
+      "label": "Route (coded)",
+      "type": "object",
+      "advanced": true
+    },
+    {
+      "name": "route_text",
+      "label": "Route",
+      "path": "route.text",
+      "type": "string",
+      "help": "e.g. intramuscular"
+    },
+    {
+      "name": "doseQuantity",
+      "label": "Setting (as JSON)",
+      "type": "object",
+      "advanced": true
+    },
+    {
+      "name": "setting",
+      "label": "Setting",
+      "path": "doseQuantity.value",
+      "type": "number"
+    },
+    {
+      "name": "setting_unit",
+      "label": "Setting unit",
+      "path": "doseQuantity.unit",
+      "type": "string",
+      "help": "e.g. mL"
+    },
+    {
+      "name": "performer",
+      "label": "Given by (as JSON)",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "given_by",
+      "label": "Given by",
+      "path": "performer.0.actor",
+      "type": "reference",
+      "target": ["Practitioner"],
+      "rel": "performer"
+    },
+    {
+      "name": "note",
+      "label": "Notes",
+      "type": "list",
+      "advanced": true
+    },
+    {
+      "name": "note_text",
+      "label": "Note",
+      "path": "note.0.text",
+      "type": "text"
+    }
+  ],
+  "screen": [
+    {
+      "id": "calibration",
+      "on": ["create", "edit"],
+      "fields": [
+        "customer",
+        "calibration",
+        "status",
+        "occurrenceDateTime",
+        "primarySource",
+        "lotNumber",
+        "setting",
+        "setting_unit",
+        "site_text",
+        "route_text",
+        "given_by",
+        "encounter",
+        "note_text"
+      ]
+    }
+  ]
+}

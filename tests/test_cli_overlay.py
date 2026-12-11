@@ -13,10 +13,10 @@ def scratch(tmp_path, monkeypatch):
 
 def test_init_overlay_by_example_name_stores_the_overlay(scratch, capsys):
     from nova.hub import Hub
-    cli.main(["--state", str(scratch), "init", "--overlay", "harbourview"])
-    assert "harbourview overlay" in capsys.readouterr().out
+    cli.main(["--state", str(scratch), "init", "--overlay", "openteams"])
+    assert "openteams overlay" in capsys.readouterr().out
     hub = Hub(scratch)
-    assert hub.db.get_setting("overlay").endswith("harbourview") and hub.db.get_setting("pack")
+    assert hub.db.get_setting("overlay").endswith("openteams") and hub.db.get_setting("pack")
     cli.main(["--state", str(scratch), "overlay", "status"])
     assert "in force" in capsys.readouterr().out
 
@@ -24,7 +24,7 @@ def test_init_overlay_by_example_name_stores_the_overlay(scratch, capsys):
 def test_init_overlay_by_path(scratch):
     from nova import pack as packmod
     from nova.hub import Hub
-    path = packmod.OVERLAYS_DIRS[0] / "harbourview"
+    path = packmod.OVERLAYS_DIRS[0] / "openteams"
     cli.main(["--state", str(scratch), "init", "--overlay", str(path)])
     assert Hub(scratch).db.get_setting("overlay") == str(path.resolve())
 
@@ -39,7 +39,7 @@ def test_unknown_overlay_and_missing_one(scratch, capsys):
 
 def test_init_takes_an_overlay_only(scratch, capsys):
     with pytest.raises(SystemExit) as stopped:  # the pack option is gone
-        cli.main(["--state", str(scratch), "init", "--pack", "harbourview"])
+        cli.main(["--state", str(scratch), "init", "--pack", "openteams"])
     assert stopped.value.code == 2 and "--pack" in capsys.readouterr().err
 
 

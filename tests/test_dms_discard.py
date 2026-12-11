@@ -25,7 +25,7 @@ def _walk(node):
 def test_a_draft_never_released_is_discarded_by_its_keeper_and_leaves_the_tree_the_counts_and_a_template_s_uses(dms):
     h = dms
     t = proposal_template(h)
-    sam, rana, amara = M(h, "sam"), M(h, "rana"), M(h, "dr-amara")
+    sam, rana, amara = M(h, "sam"), M(h, "rana"), M(h, "amara")
     h.update_record(sam, t["notes"], {"keeper": "sam"})
     shown = lambda who: {n["ref"] for top in h.outline(who, "DocumentSpace") for n in _walk(top)}
     assert t["notes"] in shown(rana)
@@ -60,16 +60,16 @@ def test_a_draft_never_released_is_discarded_by_its_keeper_and_leaves_the_tree_t
 def test_a_document_released_once_is_never_discarded_and_only_its_keeper_or_a_controller_discards_a_draft(dms):
     h = dms
     sp = space(h, "Policies")
-    sam, amara, liam = M(h, "sam"), M(h, "dr-amara"), M(h, "dr-liam")
-    h.set_roles(M(h, "rana"), "dr-liam", liam["roles"] + ["document-author"])   # an author who keeps neither
+    sam, amara, liam = M(h, "sam"), M(h, "amara"), M(h, "liam")
+    h.set_roles(M(h, "rana"), "liam", liam["roles"] + ["document-author"])   # an author who keeps neither
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", pdf("sharps")), keeper="sam"))
     other = ref(doc(h, "sam", "Rota", sp, ("Rota.pdf", pdf("rota")), keeper="sam"))
     with pytest.raises(Denied):
-        h.move_record(M(h, "dr-liam"), other, "discarded", {"discarded_because": "Not mine"})
+        h.move_record(M(h, "liam"), other, "discarded", {"discarded_because": "Not mine"})
     h.move_record(amara, other, "discarded", {"discarded_because": "Not wanted"})   # a document controller may
     assert status(h, other) == "discarded"
     h.update_record(sam, d, {"status": "review"})
-    decide(h, d, "approve", "dr-amara", workflow="dms-document")
+    decide(h, d, "approve", "amara", workflow="dms-document")
     assert status(h, d) == "released"
     with pytest.raises(Invalid):   # in force: it has no such move
         h.move_record(sam, d, "discarded", {"discarded_because": "Oops"})

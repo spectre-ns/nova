@@ -1,0 +1,199 @@
+{
+  "remark": [
+    "Someone asking about lessons, worked from new to won or lost: read, answered (an email goes only if they may be",
+    "written to: refused, it is Not sent), followed up on its date, then won (with what it became, any record) or lost."
+  ],
+  "id": "LessonRequest",
+  "key": "LRQ",
+  "label": "Lesson request",
+  "plural": "Lesson requests",
+  "data_class": "sail-requests",
+  "date": "received",
+  "title": "{title}",
+  "contact": "email",
+  "workflow": {
+    "id": "sail-request",
+    "when": "record.status == 'new'"
+  },
+  "field": [
+    {
+      "name": "title",
+      "label": "Request",
+      "required": true
+    },
+    {
+      "name": "name",
+      "label": "Their name"
+    },
+    {
+      "name": "email",
+      "label": "Email",
+      "help": "where a reply goes"
+    },
+    {
+      "name": "phone",
+      "label": "Phone"
+    },
+    {
+      "name": "boat",
+      "label": "Their boat"
+    },
+    {
+      "name": "message",
+      "label": "What they asked",
+      "type": "text"
+    },
+    {
+      "name": "source",
+      "label": "How it came in"
+    },
+    {
+      "name": "from",
+      "label": "From",
+      "type": "reference",
+      "target": ["Sailor"],
+      "rel": "request from"
+    },
+    {
+      "name": "received",
+      "label": "Received",
+      "type": "date"
+    },
+    {
+      "name": "owner",
+      "label": "Owner",
+      "type": "member",
+      "roles": ["sail-coach"]
+    },
+    {
+      "name": "status",
+      "label": "Stage",
+      "type": "choice",
+      "choices": ["new", "to-answer", "not-sent", "contacted", "follow-up", "won", "lost"]
+    },
+    {
+      "name": "kind",
+      "label": "Kind of request",
+      "type": "choice",
+      "choices": ["beginner", "racing", "other"],
+      "by": "workflow"
+    },
+    {
+      "name": "consent",
+      "label": "Consent to messages",
+      "type": "choice",
+      "choices": ["implied", "express", "none"],
+      "labels": {
+        "implied": "A reply only",
+        "express": "A reply, and the school's news",
+        "none": "No messages"
+      }
+    },
+    {
+      "name": "consent_date",
+      "label": "Consent given on",
+      "type": "date"
+    },
+    {
+      "name": "consent_source",
+      "label": "How consent was given"
+    },
+    {
+      "name": "consent_withdrawn",
+      "label": "Consent withdrawn on",
+      "type": "date"
+    },
+    {
+      "name": "follow_up",
+      "label": "Follow up on",
+      "type": "date"
+    },
+    {
+      "name": "called",
+      "label": "Last called",
+      "type": "datetime"
+    },
+    {
+      "name": "follow_up_asked",
+      "label": "Follow-up asked for",
+      "type": "date",
+      "by": "workflow",
+      "advanced": true
+    },
+    {
+      "name": "lost_reason",
+      "label": "Why it was lost",
+      "type": "text",
+      "by": "move"
+    },
+    {
+      "name": "became",
+      "label": "Became",
+      "type": "reference",
+      "target": ["*"],
+      "rel": "became",
+      "by": "move",
+      "help": "the record this request became, of any type"
+    }
+  ],
+  "consent": {
+    "kind": "consent",
+    "date": "consent_date",
+    "source": "consent_source",
+    "withdrawn": "consent_withdrawn",
+    "lasts": {
+      "express": "",
+      "implied": "6m"
+    }
+  },
+  "lifecycle": {
+    "field": "status",
+    "initial": "new",
+    "locked": ["won", "lost"],
+    "transition": [
+      {
+        "from": ["follow-up"],
+        "to": "won",
+        "label": "Won",
+        "screen": "won"
+      },
+      {
+        "from": ["new", "to-answer", "not-sent", "contacted", "follow-up"],
+        "to": "lost",
+        "label": "Lost",
+        "screen": "lost",
+        "requires": ["lost_reason"]
+      }
+    ]
+  },
+  "screen": [
+    {
+      "remark": "a new request asks only what is known when it comes in: why it was lost and what it became are the moves'",
+      "id": "create",
+      "fields": [
+        "title",
+        "name",
+        "email",
+        "phone",
+        "boat",
+        "message",
+        "source",
+        "from",
+        "received",
+        "owner",
+        "consent",
+        "consent_date",
+        "consent_source",
+        "follow_up"
+      ]
+    },
+    {
+      "id": "won",
+      "fields": ["became"]
+    },
+    {
+      "id": "lost",
+      "fields": ["lost_reason"]
+    }
+  ]
+}

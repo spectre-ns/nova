@@ -6,7 +6,7 @@ image:
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
-overlay: harbourview    # the organization (an overlay: a name under overlays/ or a path), set up by the init job on first install
+overlay: openteams    # the organization (an overlay: a name under overlays/ or a path), set up by the init job on first install
 
 # Nova's secret (it seals the track and signs sessions): an existing Secret, never a value in this file.
 #   kubectl create secret generic nova-secret --from-literal=NOVA_SECRET="$(openssl rand -hex 32)"
@@ -18,7 +18,7 @@ hub:
   # one Nova process per database: it serializes its own writes
   port: 8200
   resources: {}
-  env: {}                 # more NOVA_* settings (MEDPLUM_URL, KESTRA_URL...); secrets via envFrom below
+  env: {}                 # more NOVA_* settings (KESTRA_URL...); secrets via envFrom below
   envFrom: []             # e.g. [{secretRef: {name: nova-integrations}}]
   stateSize: 1Gi          # the state directory (keys, local settings)
   anchorsSize: 128Mi      # the track's anchors: put them on other storage than the database
