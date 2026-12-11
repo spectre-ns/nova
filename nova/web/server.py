@@ -84,6 +84,7 @@ from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
+from .policy_pages import PolicyPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
@@ -137,7 +138,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
           TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -269,7 +270,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         R("GET", r"/team/(?P<mid>[\w-]+)", self.page_member)
         R("POST", r"/team", self.post_team_add)
         R("POST", r"/team/(?P<mid>[\w-]+)/(?P<verb>enable|disable|token|roles|approve-roles|withdraw-roles|sponsor|"
-          r"profile|approve-profile|withdraw-profile|ask-disable|approve-disable|withdraw-disable|revoke|setup-code)",
+          r"profile|approve-profile|withdraw-profile|ask-disable|approve-disable|withdraw-disable|revoke|setup-code|issue-passphrase)",
           self.post_member)
         R("GET", r"/track", self.page_track)
         R("GET", r"/access", self.page_access)
@@ -283,6 +284,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         self.record_routes(R)
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
+        self.policy_routes(R)
         self.definition_routes(R)
         self.office_routes(R)
         self.mcp_routes(R)
@@ -948,6 +950,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                  ("/define/views", "Views", "boards and tables of records", "board"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
+                 ("/settings/data-classes", "Data classes", "the kinds of information kept apart, and who may use each",
+                  "access"),
+                 ("/settings/roles", "Roles", "what each role may read, change and do", "team"),
+                 ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
+                  "access"),
+                 *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
+                    "settings") for g in self.hub.declared_groups().values()],
                  ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "module")]
         audit = ([("/track", "Track", "everything that happened, signed and chained", "track"),
                   ("/access", "Access report", "who may read and write what", "access"),
@@ -4913,7 +4922,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         raise Redirect(f"/team/{out['id']}")
 
     def page_member(self, req, mid, new_token: str | None = None, empty: list | None = None,
-                    setup: dict | None = None, passphrase: tuple = ("", False)):
+                    setup: dict | None = None, passphrase: tuple = ("", False), issued: dict | None = None):
         me, hub = req["me"], self.hub
         m = hub.member(mid)
         rnames = {r["id"]: r["name"] for r in hub.roles()}
@@ -4949,6 +4958,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                       f'<pre>{e(setup["code"])}</pre><p class="muted">It is for {e(m["name"])} alone: once it is '
                       f'used, their other sessions end and their old passphrase stops working. That you issued it is '
                       f'on the track.</p></div>')
+        if issued:  # shown in this response only, to the admin who asked: only its hash is stored, and it is never logged
+            token += (f'<div class="card" role="status"><p>A passphrase for {e(m["name"])}, shown once. Hand it over to '
+                      f'them privately (in person or by phone), never by email or chat. Nova keeps only its hash, so it '
+                      f'cannot be shown again: issue another if it is lost.</p><pre>{e(issued["passphrase"])}</pre>'
+                      f'<p class="muted">It is for {e(m["name"])} alone, and ended their other sessions. They change it for '
+                      f'one only they know under Your passphrase. That you issued it is on the track, but not the '
+                      f'passphrase itself.</p></div>')
         if empty:
             names = {r["id"]: r["name"] for r in hub.roles()}
             token += ('<div class="error">Nobody switched on now holds: ' + ", ".join(e(names.get(r, r)) for r in empty)
@@ -5347,11 +5363,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                        f'<button>{"Ask for these roles" if owner_path else "Save roles"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
-                and not self.tapas):  # in Tapas mode people sign in through Tapas: no passphrase to issue a code for
+                and (not self.tapas or self.picker)):  # in Tapas mode people sign in through Tapas: no passphrase to issue
+            # (a demo's picker has passphrases, but no setup page: the admin hands one over)
             has = hub.has_passphrase(mid)
-            said = (f'<p>{e(m["name"])} {"has set a passphrase" if has else "has no passphrase yet"}. A one-time '
-                    f'setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '
-                    f'an earlier unused code stops working.</p>')
+            said = (f'<p>{e(m["name"])} {"has set a passphrase" if has else "has no passphrase yet"}. '
+                    + ('' if self.tapas else
+                       f'A one-time setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '
+                       f'an earlier unused code stops working. ')
+                    + 'Or you issue a passphrase of Nova\'s making, shown to you once, to hand over privately.</p>')
             with hub.reach_memo():  # the very check the action makes, so the card never offers what is refused
                 refusal = hub.setup_code_refusal(me, mid)
             if refusal and refusal["reach"]:  # whoever issues it can sign in as them: someone who reaches as far
@@ -5375,10 +5394,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 out.append(f'<h2>Passphrase</h2><div class="card">{said}<p class="muted">{why}</p>'
                            f'<p>{todo}</p></div>')
             elif not refusal:
-                out.append(f'<h2>Passphrase</h2><form method="post" action="/team/{e(mid)}/setup-code" class="card">'
-                           f'{said}<p class="muted">The code is for {e(m["name"])} alone. Once they use it, their '
-                           f'other sessions end and their old passphrase stops working. Issuing it goes on the track, '
-                           f'with your name.</p><button class="secondary">Issue a setup code</button></form>')
+                code = ('' if self.tapas else
+                        f'<form method="post" action="/team/{e(mid)}/setup-code" class="inline"><button class="secondary">'
+                        f'Issue a setup code</button></form> ')
+                out.append(f'<h2>Passphrase</h2><div class="card">{said}<p class="muted">Either is for {e(m["name"])} alone. '
+                           f'A setup code ends their other sessions and old passphrase once they use it; an issued '
+                           f'passphrase does at once. Issuing goes on the track, with your name (never the passphrase).</p>'
+                           f'{code}<form method="post" action="/team/{e(mid)}/issue-passphrase" class="inline">'
+                           f'<button class="secondary">Issue a passphrase</button></form></div>')
         if admin and m["kind"] == "service":
             chans = hub.channels_of(m)
             out.append(f'<h2>Delivers on</h2><div class="card"><p>{e(", ".join(chans) or "No outbox channel")}. A '
@@ -5425,6 +5448,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return self.page_member(req, mid, new_token=tok)
         if verb == "setup-code":
             return self.page_member(req, mid, setup=hub.issue_setup_code(me, mid))
+        if verb == "issue-passphrase":
+            return self.page_member(req, mid, issued=hub.issue_passphrase(me, mid))
         if verb in ("roles", "approve-roles", "withdraw-roles", "sponsor", "profile", "approve-profile",
                     "withdraw-profile", "ask-disable", "withdraw-disable", "revoke"):
             many = lambda k: f.get(k, []) if isinstance(f.get(k), list) else ([f[k]] if f.get(k) else [])

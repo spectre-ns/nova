@@ -157,6 +157,8 @@ class Pack:
     role_words: dict = field(default_factory=dict)     # the overlay's [role_words.<role id>]: name, description it sets on a module's role
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
+    settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
+    made_fn: object = None           # set by the hub: the roles and data classes made under Settings (``(roles, data_classes)``, rows of the database)
 
     @property
     def name(self) -> str:
@@ -182,10 +184,15 @@ class Pack:
         return None
 
     def role_ids(self) -> set[str]:
-        return {r["id"] for p in self.all_parts() for r in p.roles}
+        return {r["id"] for p in self.all_parts() for r in p.roles} | {r["id"] for r in self.made()[0]}
 
     def all_data_classes(self) -> list[dict]:
-        return [dc for p in self.all_parts() for dc in p.data_classes]
+        return [dc for p in self.all_parts() for dc in p.data_classes] + list(self.made()[1])
+
+    def made(self) -> tuple[list[dict], list[dict]]:
+        """The roles and the data classes made under Settings (proposed by one policy owner and approved by another),
+        as the hub reads them from its database: ``([role rows], [data class rows])``. Empty where nothing wires one."""
+        return self.made_fn() if self.made_fn else ([], [])
 
     def class_of(self, rtype: str) -> str | None:
         for dc in self.all_data_classes():
@@ -921,6 +928,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                 requires_version={r: v for r, v in needs if v},
                 extensions=_merged_ext(layers), portal=dict(doc.get("portal") or {}),
                 models=_models(doc.get("models"), f"the {kind} {pack_dir.name}"),
+                settings=settings_schema(doc.get("settings"), f"the {kind} {pack_dir.name}"),
                 internet=_internet(doc.get("internet"), f"the {kind} {pack_dir.name}", in_force),
                 base=BASE_ID if kind == "organization" else "",
                 requires_by={parse_require("", r)[0]: pack_dir.name for r in docs[-1].get("requires") or []}
@@ -931,6 +939,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                                               pack.type_sources)
     if any(r.get("id") == "everyone" for r in pack.roles):
         raise ValueError("roles: 'everyone' is reserved: [grants.everyone] gives every member read access")
+    for r in pack.roles:
+        if "people_only" in r and not isinstance(r["people_only"], bool):
+            raise ValueError(f"roles: {r.get('id')}: people_only is true (only a person holds it) or left out")
     if set(pack.grants.get("everyone", {})) - {"read"}:
         raise ValueError("grants.everyone: every member may be given read access only")
     if kind == "connector":
@@ -1388,6 +1399,75 @@ def _internet(doc, where: str, in_force: bool = False) -> dict:
     organization says which of its agents reach the internet."""
     from .web_access import parse
     return parse(doc, where, in_force=in_force)
+
+
+SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice")
+SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required"}
+SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
+CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
+                          "shortcuts", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
+                          "version", "replaces", "replaces_types", "needs"}
+
+
+def settings_schema(doc, where: str) -> list[dict]:
+    """``settings``: the groups of an overlay's own organization settings. Each group is a table the overlay keeps in its
+    ``organization`` (``organization.sbir``), with a ``key``, a ``label`` and a few words on what it is, and its ``fields``: each
+    a ``name``, a ``label``, a ``kind`` (text, number, yes_no, words, person or choice) and its ``help``; a choice names its
+    ``choices``, a number its ``min`` and ``max``. Settings shows the group and proposes a change to its fields (a second policy
+    owner approves, as for a record type); a key of the table that no field names stays as the overlay wrote it. Checked here,
+    with words saying what is wrong."""
+    if doc is None:
+        return []
+    if not isinstance(doc, list):
+        raise ValueError(f"{where}: settings is a list of groups, each with a key, a label and its fields")
+    out, seen = [], set()
+    for n, g in enumerate(doc, 1):
+        at = f"{where}: settings group {n}"
+        if not isinstance(g, dict) or set(g) - SETTING_GROUP_KEYS:
+            raise ValueError(f"{at}: a group names key, label, description and fields, nothing else")
+        key = str(g.get("key") or "").strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in CORE_ORGANIZATION_KEYS:
+            raise ValueError(f"{at}: key is the name of the table in the organization's settings (lower-case letters, digits "
+                             f"and underscores), not one the core keeps")
+        if key in seen:
+            raise ValueError(f"{at}: {key} is a group already")
+        seen.add(key)
+        label = str(g.get("label") or "").strip()
+        if not label:
+            raise ValueError(f"{at}: say in words what the group is called (label)")
+        fields, names = [], set()
+        for m, f in enumerate(g.get("fields") or [], 1):
+            fat = f"{at}, field {m}"
+            if not isinstance(f, dict) or set(f) - SETTING_FIELD_KEYS:
+                raise ValueError(f"{fat}: a field names {', '.join(sorted(SETTING_FIELD_KEYS))}, nothing else")
+            name = str(f.get("name") or "").strip()
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in names:
+                raise ValueError(f"{fat}: name is lower-case letters, digits and underscores, and is not used twice")
+            names.add(name)
+            kind = str(f.get("kind") or "text")
+            if kind not in SETTING_KINDS:
+                raise ValueError(f"{fat}: kind is {', '.join(SETTING_KINDS)}, not {kind!r}")
+            if not str(f.get("label") or "").strip():
+                raise ValueError(f"{fat}: say in words what the field is (label)")
+            row = {"name": name, "label": str(f["label"]).strip(), "kind": kind, "help": str(f.get("help") or "").strip(),
+                   "required": f.get("required") is True}
+            if kind == "choice":
+                ch = f.get("choices")
+                if not isinstance(ch, list) or not ch or not all(isinstance(c, str) and c.strip() for c in ch):
+                    raise ValueError(f"{fat}: a choice names its choices (a list of words)")
+                row["choices"] = [c.strip() for c in ch]
+            if kind == "number":
+                for k in ("min", "max"):
+                    if f.get(k) is not None:
+                        if isinstance(f[k], bool) or not isinstance(f[k], (int, float)):
+                            raise ValueError(f"{fat}: {k} is a number")
+                        row[k] = f[k]
+            out_f = row
+            fields.append(out_f)
+        if not fields:
+            raise ValueError(f"{at}: a group has fields")
+        out.append({"key": key, "label": label, "description": str(g.get("description") or "").strip(), "fields": fields})
+    return out
 
 
 HOSTED_BACKENDS = ("anthropic", "litellm", "ollama")  # a backend whose models may be listed as hosted

@@ -44,6 +44,7 @@ from .journey import JourneyMixin
 from .owners import OwnersMixin
 from .tapas_people import TapasMixin
 from .retype import RetypeMixin
+from .policy import PolicyMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
 from .anchors import choose as anchors_for
@@ -262,7 +263,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
-          RetypeMixin, TapasMixin):
+          RetypeMixin, TapasMixin, PolicyMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
         self.state_dir = Path(state_dir) if state_dir else None
@@ -477,6 +478,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                      + (f" ({', '.join(changed)})" if changed else "")
                                      + ": the change is not used until a policy owner reviews it and another "
                                        "upgrades to it (nova pack review / pack upgrade)")
+        p.internet = self._internet_with_local(p.internet)  # the addresses a second policy owner added or took away
         self._no_tools_said(p)
         if self.pack_problem:
             last = self.db.events.find_one({"action": {"$in": with_older("organization.refused")}}, sort=[("seq", DESC)])
@@ -658,14 +660,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if held is not None:
                 for k in self.PACK_CONFIG:
                     setattr(self.pack, k, cfg[k])
+                self.pack.internet = self._internet_with_local(self.pack.internet)
                 self._defs_reset()
             # what the reviewed settings say about access takes effect now, not only on paper
             for r in new_roles:
                 self.db.roles.insert({"_id": r["id"], "id": r["id"], "name": r["name"],
-                                      "description": r.get("description", ""), "module": ""})
+                                      "description": r.get("description", ""), "module": "",
+                                      "people_only": 1 if r.get("people_only") else 0, "made_by": None})
             for d in new_classes:
                 self.db.data_classes.insert({"_id": d["id"], "id": d["id"], "name": d.get("name", d["id"]),
-                                             "description": d.get("description", ""), "module": ""})
+                                             "description": d.get("description", ""), "module": "", "made_by": None})
+            self._sync_people_only(actor, p.roles)
             added = sorted(new_grants - old_grants)
             if added:
                 self.authz.write(added)
@@ -1318,6 +1323,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if self.pack:
             self.pack.skills_fn = self.skills_now
             self.pack.types_fn = self.type_ids
+            self.pack.made_fn = self._made_rows
         if hasattr(self.records, "subject_fn"):
             self.records.subject_fn = self.subject_of
         if hasattr(self.records, "parts_fn"):
@@ -2720,7 +2726,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"the role {r['id']} already exists")
             r = {**r, **((getattr(self.pack, "role_words", None) or {}).get(r["id"]) or {})}  # the organization's words
             self.db.roles.insert({"_id": r["id"], "id": r["id"], "name": r["name"],
-                                  "description": r.get("description", ""), "module": module})
+                                  "description": r.get("description", ""), "module": module,
+                                  "people_only": 1 if r.get("people_only") else 0, "made_by": None})
         for dc in p.data_classes:
             had = self.db.data_classes.get(dc["id"])
             if had and module and had["module"] == module:
@@ -2728,7 +2735,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if had:
                 raise Invalid(f"the data class {dc['id']} already exists")
             self.db.data_classes.insert({"_id": dc["id"], "id": dc["id"], "name": dc.get("name", dc["id"]),
-                                         "description": dc.get("description", ""), "module": module})
+                                         "description": dc.get("description", ""), "module": module, "made_by": None})
+        self._sync_people_only(installer, p.roles)
         tuples = self._grant_tuples(p)
         self.authz.write(tuples)
         if tuples:
@@ -2828,7 +2836,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @property
     def organization(self) -> dict:
         """The organization as its pack says, with what its policy owners changed since on the organization settings page."""
-        return {**(self.db.get_setting("organization", {}) or {}), **(self.db.get_setting("organization_local", {}) or {})}
+        base = self.db.get_setting("organization", {}) or {}
+        local = self.db.get_setting("organization_local", {}) or {}
+        out, groups = {**base, **local}, self.declared_groups()
+        for k, v in local.items():
+            if k in groups and isinstance(v, dict) and isinstance(base.get(k), dict):
+                out[k] = {**base[k], **v}  # a declared group: what a policy owner changed, on top of the rest of the overlay's table
+        return out
 
     practice = organization  # the older name, for a module's or an overlay's code written before the word changed
 
@@ -2836,13 +2850,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
     ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
                          "shortcuts")
+    # what a policy owner proposes and another approves (``propose_setting``): who the organization is in law, and the
+    # groups of settings its overlay declares (``settings`` in its pack.json, ``Pack.settings``)
+    ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
+
+    def declared_groups(self) -> dict[str, dict]:
+        """The overlay's own settings groups by key (``{"sbir": {key, label, description, fields}}``)."""
+        return {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
+
+    def organization_editable(self) -> tuple[str, ...]:
+        """Every key of the organization's settings a policy owner may change here: the core ones, which apply at once
+        (``set_organization``), and the ones that are proposed for a second policy owner (the law it works under, and the
+        groups its overlay declares)."""
+        return (*self.ORGANIZATION_EDITABLE, *self.ORGANIZATION_PROPOSED, *self.declared_groups())
 
     def set_organization(self, actor: dict, changes: dict) -> dict:
         """A policy owner changes the organization's own settings. Each change is tracked with what it was before."""
         self.require(actor, "policy_owner", "organization:main", "change the organization's settings")
         now, clean = self.organization, {}
         for k, v in changes.items():
-            if k not in self.ORGANIZATION_EDITABLE:
+            if k in (*self.ORGANIZATION_PROPOSED, *self.declared_groups()):
+                raise Invalid(f"{self.setting_label(k)} is proposed, and a second policy owner approves it: use its own "
+                              f"page under Settings")
+            if k not in self.organization_editable():
                 raise Invalid(f"{k!r} is not an organization setting that can be changed here")
             if k == "shortcuts":
                 v = [str(x).strip() for x in (v or []) if str(x).strip()]
@@ -3047,7 +3077,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             running = {p.id for p in self.pack.all_parts()}
             installed = set(self.installed_modules())
             self._defs[("undefined roles",)] = frozenset(
-                r["id"] for r in self.db.roles.find({}, fields=["id", "module"]) if r["id"] not in offered and not (
+                r["id"] for r in self.db.roles.find({}, fields=["id", "module", "made_by"])
+                if r["id"] not in offered and not r.get("made_by") and not (
                     (r.get("module") or "") in installed and (r.get("module") or "") not in running))
         return set(self._defs[("undefined roles",)])
 
@@ -3162,10 +3193,45 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return "member", str(m.get("name") or v)
         return "", v
 
+    def role_people_only(self, rid: str) -> bool:
+        """Whether only a person may hold this role: the role says ``people_only`` (a pack's, or one made under Settings).
+        An agent or a service is refused it when it is given roles, and never counts among its holders."""
+        row = self.db.roles.get(rid) if rid else None
+        return bool(row and row.get("people_only"))
+
+    def _sync_people_only(self, actor: dict, roles) -> None:
+        """Put a pack's or module's ``people_only`` on the roles it brings that are here already (a newer version says it
+        now, or no longer): the role's row says what its definition says. A role that becomes people only is taken from the
+        agents and services that hold it, each on the track. Roles made under Settings are changed there, never here."""
+        for r in roles:
+            row = self.db.roles.get(r["id"])
+            want = 1 if r.get("people_only") else 0
+            if not row or row.get("made_by") or (row.get("people_only") or 0) == want:
+                continue
+            self.db.roles.set(r["id"], {"people_only": want})
+            self.track.append(actor, "role.people_only_set", f"role:{r['id']}", data={"people_only": bool(want)})
+            if want:
+                self._drop_non_people(actor, r["id"], "the role is for people only")
+
+    def _drop_non_people(self, actor: dict, rid: str, why: str) -> list[str]:
+        """Take the role from every agent and service that holds it (never a person). Returns who lost it."""
+        gone = []
+        for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee"):
+            if not s.startswith("member:"):
+                continue
+            row = self.db.members.get(s.split(":", 1)[1])
+            if row and row["kind"] != "person":
+                self.authz.delete([(f"role:{rid}", "assignee", s)])
+                self.track.append(actor, "member.roles_changed", member_ref(row["id"]),
+                                  data={"added": [], "removed": [rid], "why": why})
+                gone.append(row["id"])
+        return gone
+
     def active_holders(self, rid: str, *, persons_only: bool = False) -> list[dict]:
         """Members who hold this role and are switched on (people only, for work only a person may do). An agent
         with internet access holds a role as any agent does, and what it is given is checked where the work is
-        (``web_access.work_barred``)."""
+        (``web_access.work_barred``). A role that is for people only has no other holder."""
+        persons_only = persons_only or self.role_people_only(rid)
         out = []
         for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee"):
             try:
@@ -3308,7 +3374,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         it read files (:meth:`kept_from_files`)."""
         return self._reads_file_in(member, ref, blob, but_model=but_model)
 
+    def _refuse_people_only_roles(self, target: dict, roles) -> None:
+        """A role marked for people only is held by a person: giving it to an agent or a service is refused, where it is
+        asked and where it is approved."""
+        if target.get("kind", "person") == "person":
+            return
+        bad = sorted(r for r in roles if self.role_people_only(r))
+        if bad:
+            names = ", ".join(self._role_name(r) for r in bad)
+            raise Denied(f"{target.get('name') or target.get('id')} is not a person, and {names} "
+                         f"{'is' if len(bad) == 1 else 'are'} for people only")
+
     def _refuse_web_roles(self, target: dict, roles) -> None:
+        self._refuse_people_only_roles(target, roles)
         try:
             web_access.check_roles(self.pack, target, roles)
         except ValueError as exc:
@@ -3406,6 +3484,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for r in roles:
             if r not in known:
                 raise Invalid(f"there is no role {r!r}")
+        self._refuse_people_only_roles({"id": m["id"], "kind": kind, "name": m["name"]}, roles)
         if kind == "agent":
             self._refuse_web_roles({"id": m["id"], "kind": kind, "name": m["name"]}, roles)
             who = {"id": m["id"], "kind": kind}
@@ -3510,6 +3589,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
+        for row in self.policy_waiting():
+            if row["author"] == actor["id"]:
+                continue
+            out.append({"what": self.policy_words(row)["title"], "by": row["author"], "at": row["created_at"],
+                        "href": self.policy_href(row)})
         latest: dict = {}
         for ev in self.track.trusted({"action": "module.code_approved"}, sort=[("seq", ASC)]):
             latest[ev["data"]["module"]] = ev
@@ -4204,7 +4288,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """What the organization listed itself, as ``[[models.hosted]]`` entries (``{provider, region, models, agents}``):
         a model off the premises put on an agent's profile by a second policy owner's approval
         (:meth:`approve_agent_profile`), beside what the pack lists. Never a key."""
-        return [{"provider": r["provider"], "region": r["region"], "models": [r["spec"]], "agents": [r["agent_id"]]}
+        return [{"provider": r["provider"], "region": r["region"], "models": [r["spec"]], "agents": [r["agent_id"]],
+                 **({"files": True} if r.get("files") else {})}
                 for r in self.db.hosted_listings.find({}, sort=[("agent_id", ASC), ("spec", ASC)])]
 
     def hosted_policy(self) -> list[dict]:
@@ -4242,11 +4327,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def files_allowed(self, mid: str, spec: str) -> bool:
         """Whether the organization's pack lets agent ``mid``, on the model ``spec``, be given files though the model is
-        off the premises: a ``[[models.hosted]]`` entry that lists both and says ``"files": true``. Only the pack says
-        so (changed by a reviewed upgrade): what a second policy owner's approval lists (:meth:`organization_hosted`)
-        never carries it."""
+        off the premises: a ``[[models.hosted]]`` entry that lists both and says ``"files": true`` (changed by a reviewed
+        upgrade), or a listing a second policy owner approved under Settings that allows files (:meth:`organization_hosted`);
+        approving an agent's profile never carries it."""
         from .pack import hosted_for
-        return bool(hosted_for(getattr(self.pack, "models", None), mid).get(spec, {}).get("files"))
+        return bool(hosted_for({"hosted": self.hosted_policy()}, mid).get(spec, {}).get("files"))
 
     def kept_from_files(self, member: dict | None) -> bool:
         """Whether this member is kept from files because its model is off the premises and no ``[[models.hosted]]``
@@ -4328,12 +4413,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               f"list it for {mid or 'this agent'} ([[models.hosted]]){how}")
         return out
 
-    @staticmethod
-    def profile_reduction(profile: dict, current: dict) -> bool:
+    def profile_reduction(self, profile: dict, current: dict) -> bool:
         """Whether a profile only ever lets the agent do less than ``current`` (a lower ``max_risk``, skills taken away,
-        direct writes taken away, the models and ``thinking`` as they
-        are): such a change is in force at once."""
-        return (profile.get("model") == current.get("model")
+        direct writes taken away, ``thinking`` as it is, the models as they are or the answering model moved from one off the
+        premises to one here, which sends less outside): such a change is in force at once."""
+        return (self._model_not_wider(profile.get("model"), current.get("model"))
                 and profile.get("vision_model") in (None, current.get("vision_model"))
                 and profile.get("reading_model") in (None, current.get("reading_model"))
                 and RISK_ORDER[profile["max_risk"]] <= RISK_ORDER[current["max_risk"]]
@@ -4341,6 +4425,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and (current.get("direct_writes") or not profile.get("direct_writes"))
                 and (current.get("settle") or not profile.get("settle"))
                 and profile.get("thinking") == current.get("thinking"))
+
+    def _model_not_wider(self, new, current) -> bool:
+        """The same model, or one on the premises where the agent answered from one off the premises (back to the local
+        default): nothing more is sent outside, so it needs no second approval."""
+        if new == current:
+            return True
+        return bool(new) and bool(current) and not self.off_premises(new) and self.off_premises(current)
 
     @staticmethod
     def _profile_source(profile: dict) -> str:

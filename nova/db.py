@@ -84,8 +84,14 @@ SHAPES = {
     "access_requests": ("the Tapas name", "id username email display groups at seen_at"),
     "access_invites": ("the email, lower-cased", "email roles invited_by at"),
     "demo_picks": ("the Tapas name", "id member at"),
-    "roles": ("id", "id name description module"),
-    "data_classes": ("id", "id name description module"),
+    # people_only: 1 when only a person may hold the role (an agent or service is refused it); made_by: the person who proposed
+    # a role or data class made under Settings (approved by another): None for one a pack or module brought
+    "roles": ("id", "id name description module people_only made_by"),
+    "data_classes": ("id", "id name description module made_by"),
+    # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
+    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted or internet; key says which
+    # (the class or role id, the setting's key, "agent|model", "allow_domains"); payload is what it would put in force
+    "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),
     "passphrases": ("member", "member hash set_at set_by issued_by"),
@@ -107,7 +113,8 @@ SHAPES = {
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
     # profile and another's approval of it (Hub.organization_hosted), beside the pack's [[models.hosted]]
-    "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at"),
+    # files: 1 when the approval also lets the agent be given files on that model (a change of settings, ``policy_changes``)
+    "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at files"),
     # custom agents on chosen documents (removed with Nova's own chat; what they left stays here, shown by nothing): one
     # document per version of an agent's instructions and sources. ``source_docs`` and ``source_passages`` are the index
     # of a workflow step's documents (nova/sources.py), rebuilt by content hash
@@ -196,6 +203,7 @@ INDEXES = {
     "skill_versions": [("skill_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
+    "policy_changes": [("kind", "key", "status"), "status"],
     "agent_source_versions": [("agent_id", "status"), "status"],
     "source_docs": ["ref"],
     "source_passages": ["doc", "terms"],

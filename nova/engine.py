@@ -3839,6 +3839,8 @@ class Engine:
                              and getattr(step, "escalate_to", None) in member["roles"])
         # web work routed to an agent's role before the server's internet access was turned off: its people take it
         taken_over = not is_agent and item["kind"] == "task" and self.people_now(step) in member["roles"]
+        if is_agent and item["role"] and hub.role_people_only(item["role"]):
+            yield f"the {hub.role_name(item['role'])} is for people only"  # an agent that was given it before it was marked
         if not item["assignee"] and item["role"] not in member["roles"] and not escalated_to_them and not taken_over:
             yield f"it needs the {hub.role_name(item['role'])}"
         why = self.not_by_bar(run, step, member, you=you)
