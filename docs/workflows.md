@@ -701,9 +701,9 @@ people both ways allow are offered, and the others are listed with why: whoever 
 approval by a second person, even when the move starts the run. Over the API, either work's key may carry the pick.
 
 A task with one way on (its state has one edge out, so it has no outcomes) is read the same way. Its "Done…" dialog
-lists what that edge carries, the move and the work where it lands, and asks who does that work. That holds once the
-task is the last of its state's work to finish; before then, finishing it sets nothing going, and the dialog lists
-nothing and asks no one. Its answer is not typed yet, so a `when` that reads it (`"when": "qualify.value != null"`)
+lists what that edge carries, the move and the work where it lands, and asks who does that work. That holds when it is
+the state's only work, or the last piece of it to finish: finishing another piece sets nothing going, and its dialog
+lists nothing and asks no one, except for the one task that picks the people (below). Its answer is not typed yet, so a `when` that reads it (`"when": "qualify.value != null"`)
 is read as an automation's output is: taken as given, unless that would divert the record. A state with several pieces of work (tasks side by side, or a task once per person beside
 another) has no task that is the move: the edge's own move step waits for all of it, so the first one finished leaves
 the record where it is, and every task's button says "Done…", not the edge's label. Only a state's only task takes the
@@ -784,7 +784,10 @@ changes hands afterwards.
   person by whoever may reassign it: a person holding the step's `escalate_to` role, the organization's
   `escalation_role`, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page shows **Give it
   to** on the work, with the people who could do it and a required reason (they will see it). The person must be able
-  to do the step, as when picking them; one who could not is refused in words.
+  to do the step, as when picking them; one who could not is refused in words. A step that says `reassign_by` (a list of
+  roles, see "Timing") narrows this to those roles and whoever has the work, and the refusal says who may. Only when no
+  other active person holding one of those roles is left (beside the one who has it, and anyone the step's `not_by`
+  keeps off it) may the escalation role or a policy owner move it, so work is never stuck.
 - **Reassigning work someone holds**, or **taking over** overdue work, is the same form: **Move from X to** a named
   person (the choice is required), or **Back to the queue (anyone who can)**, where whoever holds the role takes it.
   Work already in the queue cannot be sent "back" to it. Taking over is only for overdue work someone holds, and
@@ -1107,6 +1110,11 @@ it may fill.
 a record that is not its own (a draft of stories, a triage) has stops of its own: "Move to Done" there would read as the
 record being done, so that move is left out, and what the move makes (the stories, the cleared draft) is listed.
 A record's status line names the step being done as "Now: <step>".
+
+`context.set` does nothing to the record. Its `params` are its output: each named value is kept for the steps
+after it, which read it as `<id>.<name>` like any earlier output (`"params": {"open": true, "due": "{{record.due}}"}`
+gives `<id>.open` and `<id>.due`). It is how a run holds a value one step works out for a later step's `when` or
+`params`. A step's details say "Keeps ... for the steps after it".
 
 An automation with `"for_each": "{{record.documents}}"` runs its action once per item of the list, in order, all or
 nothing; `{{each}}` is the item and `each_record` the record it points at. `"where": "each_record.status ==

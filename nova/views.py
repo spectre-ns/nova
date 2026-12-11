@@ -1,168 +1,204 @@
-"""Views and dashboards: screens an organization or a module defines as data, under change control (``kind = "view"``).
+"""Views and dashboards: screens an organization or a module defines as data, under change control (a definition of kind
+"view"). A view is a JSON file (``views/<id>.json``): ``id``, ``title``, ``summary``, ``nav`` (show it in the sidebar),
+``roles`` (who sees it and may open it; empty: everyone; a policy owner always may; records still need read access) and
+``widget``, a list of widgets::
 
-    id = "results-today"
-    title = "Results to review"
-    nav = true                     # show it in the sidebar
-    roles = ["physician"]          # who sees it and may open it (empty: everyone; a policy owner always may);
-                                   #   records still need read access
-    summary = "What the lab sent today"
+    {
+      "id": "results-today",
+      "title": "Results to review",
+      "nav": true,
+      "roles": ["physician"],
+      "summary": "What the lab sent today",
+      "widget": [
+        {
+          "kind": "count",
+          "title": "Waiting for a physician",
+          "source": "items",
+          "workflow": "lab-result-review",
+          "status": ["open", "claimed"],
+          "role": "physician"
+        },
+        {
+          "kind": "table",
+          "source": "items",
+          "workflow": "lab-result-review",
+          "columns": ["record", "held_by", "due_at"]
+        },
+        {
+          "kind": "table",
+          "source": "records",
+          "type": "Observation",
+          "where": "record.status == 'final'",
+          "columns": [{"label": "Test", "path": "code.text"}, {"label": "Value", "path": "valueQuantity.value"}],
+          "sort": "valueQuantity.value",
+          "descending": true,
+          "limit": 25,
+          "grid": {"x": 0, "y": 2, "w": 8, "h": 4}
+        }
+      ]
+    }
 
-    [[widget]]
-    kind = "count"                 # count | table | list | board | chart | tree (records of a type with a parent) |
-                                   # timeline (records as bars over time)
-    title = "Waiting for a physician"
-    source = "items"               # items | runs | records
-    workflow = "lab-result-review" # items and runs: of this workflow
-    status = ["open", "claimed"]   # items: open claimed held done; runs: running completed cancelled
-    role = "physician"             # items: for this role
+JSON has no comments, so the keys of a widget are listed here (a definition may carry ``"remark"`` on any object for its
+own notes):
 
-    [[widget]]
-    kind = "table"
-    source = "items"
-    workflow = "lab-result-review"
-    columns = ["record", "held_by", "due_at"]  # items: the record the work walks (by its key and title), who holds
-                                   # it (by name, else "anyone in" its role), when it is due (in the organization's
-                                   # zone); work is the step it is at. None given: work, record, held_by
+- ``kind``: ``count``, ``table``, ``list``, ``board``, ``chart``, ``line``, ``history``, ``tree`` (records of a type with
+  a parent), ``timeline`` (records as bars over time) or ``links``.
+- ``source``: ``items``, ``runs`` or ``records`` (``signatures``: sign-offs, below). Items and runs are of a ``workflow``;
+  ``status`` is, for items, open claimed waiting held done cancelled, and for runs running completed cancelled; ``role``
+  (items) limits them to work for that role.
+- ``columns`` (a table): for items, ``record`` (the record the work walks, by its key and title), ``held_by`` (by name,
+  else "anyone in" its role) and ``due_at`` (in the organization's zone); ``work`` is the step it is at. None given:
+  work, record, held_by. For records, field paths or ``{"label", "path"}`` objects.
+- ``where``: a condition over ``record`` (records) or ``row`` (items and runs), and ``today`` (the organization's date:
+  ``record.due <= today + 7d``).
+- ``group_by``: board and chart, one column or bar per value; ``lanes`` (board): a row of columns for each value of a
+  field (none last), as written.
+- ``sort`` and ``descending`` (table and list): the field the rows are ordered by (else newest first), largest or latest
+  first.
+- ``order`` (list and board of records): the order people gave them by dragging (the type's field with ``rank``: true; a
+  record not yet placed comes last); a row is dragged to a place by those who may edit it
+  (``POST /records/<Type>/<id>/place``). A board keeps its cards in order within each column.
+- ``sections`` (a list with ``order``): a reference field, a section for each record it may point at (those not in a final
+  state, or with rows), and a last one for rows that point at none; dropping a row into another sets the field with its
+  place. It may also be ``{"field": "crate", "where": "record.owner == of and record.status != 'closed'"}``: only the
+  records that hold the condition (read as a widget's ``where`` is, over the section's record: ``of`` the record the view
+  is of, ``me``) become sections, and a row is not dropped into one the list does not offer. ``unsectioned`` is what that
+  last section is called.
+- ``limit``, and ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
 
-    [[widget]]
-    kind = "table"
-    source = "records"
-    type = "Observation"
-    where = "record.status == 'final'"     # a condition over ``record`` (records) or ``row`` (items and runs), and
-                                           # ``today`` (the organization's date: ``record.due <= today + 7d``)
-    columns = [{ label = "Test", path = "code.text" }, { label = "Value", path = "valueQuantity.value" }]
-    group_by = "status"            # board and chart: one column or bar per value
-    lanes = "assignee"             # board: a row of columns for each value of this field (none last), as written
-    sort = "valueQuantity.value"   # table and list: the field the rows are ordered by (else newest first)
-    descending = true              # with sort: largest or latest first
-    order = "rank"                 # list and board of records: in the order people gave them by dragging (the type's
-                                   # field with rank = true; a record not yet placed comes last); a row is dragged to
-                                   # a place, by those who may edit it (``POST /records/<Type>/<id>/place``). A board
-                                   # keeps its cards in order within each column
-    sections = "crate"             # a list with order: split by a reference field, a section for each record it may
-                                   # point at (those not in a final state, or with rows), and a last one for rows
-                                   # that point at none; dropping a row into another sets the field with its place
-    # sections = { field = "crate", where = "record.owner == of and record.status != 'closed'" }
-    #                              # or only the records that hold the condition (read as a widget's where is, over the
-    #                              # section's record: ``of`` the record the view is of, ``me``) become sections, and a
-    #                              # row is not dropped into one the list does not offer
-    unsectioned = "Loose"          # with sections: what that last section is called
-    limit = 25
-    grid = { x = 0, y = 2, w = 8, h = 4 }  # where it sits on a 12-column grid (x, w: columns; y, h: rows)
+A board's columns are the states of the workflows its cards follow (``card_states``). It may name them itself, and add
+chips above it::
 
-    [[widget]]
-    kind = "board"
-    type = "Task"
-    group_by = "status"            # a board's columns are the states of the workflows its cards follow (``card_states``)
-    [[widget.column]]              # optional: name the columns yourself (else one for each state, in the lifecycle's order)
-    label = "Doing"                #   what the column is called (else its state, or its states, in words)
-    states = ["in-progress", "in-review"]   # the states whose cards it holds; none in two columns
-    wip = 3                        #   optional: the most cards it should hold, a positive whole number. Said, never
-                                   #   enforced: the header reads "4 of 3" and marks the column over, and a card is
-                                   #   still dragged in. A card in a state no column names is under "Other"
-    [[widget.quick]]               # optional: a toggle chip above the board for each; the chips switched on combine
-    label = "Due this week"        #   with AND (and with the widget's own where), and which are on is in the address
-    where = "record.due <= today + 7d"   #   (/views/<id>?quick1=0,2: the widget's place in the view, the chips' places);
-                                   #   a condition as a widget's where reads (at most 8 chips)
+    {
+      "kind": "board",
+      "type": "Task",
+      "group_by": "status",
+      "column": [
+        {"label": "Doing", "states": ["in-progress", "in-review"], "wip": 3}
+      ],
+      "quick": [
+        {"label": "Due this week", "where": "record.due <= today + 7d"}
+      ]
+    }
 
-    [[widget]]
-    kind = "chart"
-    type = "Task"
-    via = "parent"
-    group_by = "status"
-    stack = true                   # one bar split into its groups (a lifecycle's in its order), each group's words and
-    [[widget.column]]              #   number under it; optional parts as a board's columns (label, states; no wip),
-    label = "Done"                 #   a lifecycle's part in its first state's tone
-    states = ["done"]
+- ``column``: optional; ``label`` is what the column is called (else its state, or its states, in words), ``states`` the
+  states whose cards it holds (none in two columns), ``wip`` the most cards it should hold, a positive whole number. It is
+  said, never enforced: the header reads "4 of 3" and marks the column over, and a card is still dragged in. A card in a
+  state no column names is under "Other".
+- ``quick``: optional, at most 8: a toggle chip above the board for each; the chips switched on combine with AND (and
+  with the widget's own ``where``), and which are on is in the address (``/views/<id>?quick1=0,2``: the widget's place in
+  the view, the chips' places). Each is a ``label`` and a ``where``, a condition as a widget's reads.
 
-    [[widget]]
-    kind = "tree"
-    type = "Task"
-    via = "parent"
-    columns = ["status", "assignee"]   # lined up on the right of each row, under their names; a state as its lozenge
-    add = "Task"                   # "Add a task": that type's create screen, its via field naming the viewed record
-    empty = "No tasks yet."        # what a widget with nothing to show says (else "Nothing yet.")
+Other widgets, each shown as the widget object only::
 
-    [[widget]]
-    kind = "timeline"
-    type = "Milestone"
-    start = "starts"
-    end = "due"
-    progress = { type = "Task", via = "milestone", done = "record.status == 'done'", where = "record.status != 'dropped'" }
-                                   # each bar: how many of the records of type whose via names it (and hold where)
-                                   # hold done, "4 of 9 done", its done share drawn solid
+    {
+      "kind": "chart", "type": "Task", "via": "parent", "group_by": "status", "stack": true,
+      "column": [{"label": "Done", "states": ["done"]}]
+    }
 
-    [[widget]]
-    kind = "links"                 # links: places to go, not records
-    title = "Shortcuts"
-    links = [{ label = "Results", href = "/records/Observation" }]
+``stack`` makes one bar split into its groups (a lifecycle's in its order), each group's words and number under it;
+``column`` is optional, as a board's (``label``, ``states``; no ``wip``), a lifecycle's part in its first state's tone.
+::
 
-    [[widget]]
-    kind = "line"                  # line: a number over time
-    type = "Order"
-    measure = "sum(total)"         # count, chart and line, of records: sum | avg | min | max of a number or decimal
-                                   # field (min and max: a date too); none: how many
-    x = "placed_on:month"          # line: a date or time field by month, quarter or year
-    series = "customer.owner"      # line, optional: a line per value (the 8 largest; the rest as "Other")
+    {
+      "kind": "tree", "type": "Task", "via": "parent", "columns": ["status", "assignee"],
+      "add": "Task", "empty": "No tasks yet."
+    }
 
-    [[widget]]
-    kind = "chart"
-    type = "Entry"
-    rows = "lines"                 # count, chart and line, of records: each row of a table once, not each record
-    group_by = "lines.*.account.group"     # a column of the rows, or one reference followed from it
-    measure = "sum(lines.*.amount_in - lines.*.amount_out)"   # a column, or a net of two (a missing side as 0)
-    where = "it.memo != 'opening'"         # ``it``: the row; ``record``: the record it is in
+``columns`` are lined up on the right of each row, under their names (a state as its lozenge); ``add`` gives "Add a task":
+that type's create screen, its ``via`` field naming the viewed record; ``empty`` is what a widget with nothing to show
+says (else "Nothing yet.")::
 
-    [[widget]]
-    kind = "table"
-    source = "signatures"          # sign-offs: who signed what, and when (type: of that type; else of every type
-    columns = ["at", "by", "meaning", "record", "current"]  # they read); a condition reads ``row``
+    {
+      "kind": "timeline", "type": "Milestone", "start": "starts", "end": "due",
+      "progress": {"type": "Task", "via": "milestone", "done": "record.status == 'done'", "where": "record.status != 'dropped'"}
+    }
+
+``progress`` puts on each bar how many of the records of ``type`` whose ``via`` names it (and hold ``where``) hold
+``done``, "4 of 9 done", its done share drawn solid::
+
+    {"kind": "links", "title": "Shortcuts", "links": [{"label": "Results", "href": "/records/Observation"}]}
+
+A ``links`` widget is places to go, not records::
+
+    {
+      "kind": "line", "type": "Order", "measure": "sum(total)", "x": "placed_on:month", "series": "customer.owner"
+    }
+
+``measure`` (count, chart and line, of records) is ``sum``, ``avg``, ``min`` or ``max`` of a number or decimal field
+(``min`` and ``max``: a date too); none: how many. ``x`` (line) is a date or time field by month, quarter or year;
+``series`` (line, optional) gives a line per value (the 8 largest; the rest as "Other")::
+
+    {
+      "kind": "chart", "type": "Entry", "rows": "lines",
+      "group_by": "lines.*.account.group",
+      "measure": "sum(lines.*.amount_in - lines.*.amount_out)",
+      "where": "it.memo != 'opening'"
+    }
+
+``rows`` (count, chart and line, of records) counts each row of a table once, not each record; ``group_by`` is a column
+of the rows, or one reference followed from it; ``measure`` a column, or a net of two (a missing side as 0); in ``where``,
+``it`` is the row and ``record`` the record it is in::
+
+    {"kind": "table", "source": "signatures", "columns": ["at", "by", "meaning", "record", "current"]}
+
+``signatures`` are sign-offs: who signed what, and when (with ``type``, of that type; else of every type they read); a
+condition reads ``row``.
 
 A timeline draws each record as a bar from one date field to another, in rows grouped by a field, with a line for
 today across it. It only shows: nothing on it moves a record, and each bar opens its record::
 
-    [[widget]]
-    kind = "timeline"
-    type = "Release"
-    start = "starts_on"            # a date or time field of the type: where the bar begins
-    end = "ships_on"               # a date or time field of the type: where it ends
-    group_by = "team"              # a field of its own records, one band of bars for each value (left out: one band)
-    where = "record.status != 'dropped'"   # a record with one of the two dates is drawn as a point; one with neither is
-                                   # not drawn, and is counted in a line under the chart
-    limit = 500                    # the most bars drawn (the rest are counted, not drawn)
+    {
+      "kind": "timeline", "type": "Release", "start": "starts_on", "end": "ships_on", "group_by": "team",
+      "where": "record.status != 'dropped'", "limit": 500
+    }
+
+``start`` and ``end`` are date or time fields of the type: where the bar begins and ends. ``group_by`` is a field of its
+own records, one band of bars for each value (left out: one band). A record with one of the two dates is drawn as a
+point; one with neither is not drawn, and is counted in a line under the chart. ``limit`` is the most bars drawn (the
+rest are counted, not drawn).
 
 A view may be of one record (``of``), over a period: it opens as a tab on that record's page, or at
 ``/views/<id>?of=Client/7f3a&from=2026-01-01&through=2026-03-31``, and is in no sidebar::
 
-    id = "client-books"
-    of = "Client"                  # a type work is about (a subject type): records widgets count only the records
-                                   # about the one it is opened on, sign-offs only those on them
-    period = true                  # it asks for a period (left out: the year so far)
-    lead = true                    # the record's page opens on this view, its first tab; the details are the next
-                                   # (left out: the page opens on the details; of the views that lead, the first by title)
+    {
+      "id": "client-books",
+      "of": "Client",
+      "period": true,
+      "lead": true,
+      "widget": [
+        {
+          "kind": "chart", "type": "Entry",
+          "where": "record.on >= period.from and record.on <= period.through"
+        }
+      ]
+    }
 
-    [[widget]]
-    kind = "chart"
-    type = "Entry"
-    where = "record.on >= period.from and record.on <= period.through"   # period.before: the day before it;
-                                   # of.<field>: the record it is of, as the member may read it
+``of`` is a type work is about (a subject type): records widgets count only the records about the one it is opened on,
+sign-offs only those on them. ``period`` asks for a period (left out: the year so far). ``lead`` makes the record's page
+open on this view, its first tab; the details are the next (left out: the page opens on the details; of the views that
+lead, the first by title). In a condition ``period.from`` and ``period.through`` are the period, ``period.before`` the day
+before it, and ``of.<field>`` the record it is of, as the member may read it.
 
 A view of one record shows records and sign-offs, never work items or runs.
 
 A view may be of a record of any type, not only one work is about: a widget of records says which field of them points
-at it (``via``), and lists the records whose reference field names the viewed one (read from the links index, by the
-record's own type or one above it). It works for every kind of records widget, a board too::
+at it (``via``), and lists the records whose reference field names the viewed one (or that were linked to it by hand,
+for a link the type allows), read from the links index, by the record's own type or one above it. It works for every kind
+of records widget, a board too::
 
-    id = "client-work"
-    of = "Client"                  # any type: the page of one client has a tab for it
+    {
+      "id": "client-work",
+      "of": "Client",
+      "widget": [
+        {"kind": "board", "type": "Engagement", "via": "client", "group_by": "status"}
+      ]
+    }
 
-    [[widget]]
-    kind = "board"
-    type = "Engagement"            # the records listed ...
-    via = "client"                 # ... whose client is the one the view is of (a reference field of Engagement
-    group_by = "status"            #   that points at a Client)
+The view is of any type (the page of one client has a tab for it); the board lists the ``Engagement`` records whose
+``client`` is the one the view is of (a reference field of Engagement that points at a Client).
 
-A tree widget whose ``via`` is its type's own tree field (``via = "parent"``) lists the viewed record's whole
+A tree widget whose ``via`` is its type's own tree field (``"via": "parent"``) lists the viewed record's whole
 subtree, every level below it, nested; at most its ``limit`` (it says so when there are more).
 
 ``me`` in a view's condition is the member looking at it, as their id (``record.assignee == me``), so one view is
@@ -171,24 +207,23 @@ each reader's own. A check or a workflow's condition that says ``me`` is refused
 A history chart is how many records, or a total, stood under a condition on each day of a window, read from each
 record's versions (``nova/views_history.py``)::
 
-    [[widget]]
-    kind = "history"               # history: how many records, or a total, stood under a condition on each day
-    type = "Parcel"                # of a window, from each record's versions (``nova/views_history.py``)
-    where = "record.status != 'delivered'"
-    measure = "sum(weight)"        # sum of a number or decimal field; none: how many
-    group_by = "status"            # optional: a band or line per value; with stack = true, piled up (cumulative flow)
-    days = 30                      # the last 30 days (1 to 366), or window = { from = "of.starts", to = "of.ends" }:
-                                   # a day, today, or a date of the record a view is of
-    guide = true                   # a dashed line from what stood as the window opened (else on the first day with
-                                   # anything) down to zero on its last day
+    {
+      "kind": "history", "type": "Parcel", "where": "record.status != 'delivered'", "measure": "sum(weight)",
+      "group_by": "status", "days": 30, "guide": true
+    }
 
-A window's end may be several, the first that the record has set (``from = ["of.started", "of.starts"]``). With ``via``,
-``kept = "carried"`` names a list of the viewed record's own that says which records left it: they stay counted, as
+``measure`` is a sum of a number or decimal field (none: how many). ``group_by`` is optional: a band or line per value;
+with ``"stack": true`` they are piled up (cumulative flow). ``days`` is the last 30 days (1 to 366), or ``window`` is
+``{"from": "of.starts", "to": "of.ends"}``: a day, today, or a date of the record a view is of. ``guide`` draws a dashed
+line from what stood as the window opened (else on the first day with anything) down to zero on its last day.
+
+A window's end may be several, the first that the record has set (``"from": ["of.started", "of.starts"]``). With ``via``,
+``"kept": "carried"`` names a list of the viewed record's own that says which records left it: they stay counted, as
 they stood when they left, so a finished stretch of work reads as it stood when it ended.
 
 A path (``group_by``, ``x``, ``series``, ``measure``) is a field by its name or path, or one reference followed to a
 field of the record it names (``customer.owner``). A date or time grouped by ``:day``, ``:week`` (Monday to Sunday), ``:month``, ``:quarter`` or ``:year``
-(``group_by = "placed_on:quarter"``), a reference followed, a measure, a series or a line are worked out in the
+(``"group_by": "placed_on:quarter"``), a reference followed, a measure, a series or a line are worked out in the
 database (``nova/views_query.py`` says how, and what they may hold); a board groups by a field of its own
 records as they are.
 
