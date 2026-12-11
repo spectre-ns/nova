@@ -912,7 +912,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                f'stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>'
                + self._organization_menu(me, mark) +
                f'<form class="search" action="/{e(self.main["path"] if self.main else "records")}" method="get"><input name="q" type="search" '
-               f'placeholder="Search records or open a key" aria-label="Search records or open a key"></form>'
+               f'placeholder="Search records or open a key" aria-label="Search records or open a key">'
+               f'<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/>'
+               f'<path d="M16 16l4.5 4.5"/></svg></form>'
                f'<span class="spacer"></span>'
                + "".join(f'<a class="btn quick" href="/start/{e(wf.id)}" data-modal>{e(wf.title)}</a>'
                          for wf in self.quick_starts(me)[:3])
@@ -930,7 +932,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'aria-keyshortcuts="[">{chev}</button></div>'
                 + ('<div class="pane-tab" data-col="nav"><button type="button" class="pane-toggle" data-col="nav" '
                    'aria-label="Hide the navigator" title="Hide the navigator" aria-expanded="true" aria-controls="subnav">'
-                   f'{chev}</button></div>' if subnav else ""))
+                   f'{chev}<span class="pane-name" aria-hidden="true">Navigator</span></button></div>' if subnav else ""))
         if subnav.startswith("<nav "):   # the navigator's id, at the end of its tag: what the button controls
             subnav = subnav.replace(">", ' id="subnav">', 1)
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
@@ -941,20 +943,20 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
         admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
-        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "settings")]
+        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
                  if owner else []) + [("/team", "Team", "who works here, their roles and sponsors", "team"),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
-                 ("/define/types", "Record types", "what the organization keeps records of", "records"),
+                 ("/define/types", "Record types", "what the organization keeps records of", "type"),
                  ("/define/structure", "Record structure", "what is part of what, and the links between records",
-                  "records"),
-                 ("/define/views", "Views", "boards and tables of records", "board"),
+                  "structure"),
+                 ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
-                 ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "module")]
+                 ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
         audit = ([("/track", "Track", "everything that happened, signed and chained", "track"),
                   ("/access", "Access report", "who may read and write what", "access"),
-                  ("/settings/analytics", "Process analytics", "where time goes in each workflow", "board")]
+                  ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
                  if owner else [])
         if me and (owner or self.hub.can(me, "reader", f"data_class:{self.hub.message_class}")):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
@@ -1278,8 +1280,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 n = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span>'
                      f'</span>') + n.replace('class="count"', 'class="count also"')
             cur = ' aria-current="page"' if on else ""
-            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
-                    f'{ICONS[icon]}</svg>{e(label)}{n}</a>')
+            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur} title="{e(label)}"><svg viewBox="0 0 24 24" '
+                    f'aria-hidden="true">{ICONS[icon]}</svg>{e(label)}{n}</a>')
 
         p = self.hub.organization
         parts = ['<aside class="side" id="side">',
@@ -1294,13 +1296,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         views = self._sidebar_views(me)
         if views:
             parts.append('<div class="sec">Views</div>')
-            parts += [nav(f"/views/{v.id}", v.title, "board") for v in views]
+            parts += [nav(f"/views/{v.id}", v.title, "view") for v in views]
         here = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", req["path"])  # the list a filter was saved on, and no other
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
             parts.append('<div class="sec">Saved filters</div>')
-            parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
-                      f'{ICONS["records"]}</svg>{e(k["name"])}</a>' for k in kept]
+            parts += [f'<a class="nav" href="{e(k["href"])}" title="{e(k["name"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
+                      f'{ICONS["filter"]}</svg>{e(k["name"])}</a>' for k in kept]
         legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
         notice = self._residency_notice()
         if notice:  # a whole sentence that links to where it is explained
@@ -2183,9 +2185,15 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         opts = "".join(f'<option value="{e(k)}"{" selected" if k == wid else ""}>{e(w.title)}</option>' for k, w in wfs.items())
         sopts = "".join(f'<option value="{v}"{" selected" if v == status else ""}>{t}</option>'
                         for v, t in (("running", "In progress"), ("completed", "Done"), ("cancelled", "Cancelled"), ("any", "Any status")))
-        filt = (f'<form class="filters" method="get"><input name="q" value="{e(text)}" placeholder="Search work" '
-                f'style="width:auto;margin:0;flex:1;min-width:180px"><select name="workflow" style="width:auto;margin:0">'
-                f'<option value="">Every workflow</option>{opts}</select><select name="status" style="width:auto;margin:0">'
+        filt = (f'<form class="filters" method="get" role="search" aria-label="Filter the work">'
+                f'<label class="visually-hidden" for="runs-q">Search work</label>'
+                f'<input id="runs-q" name="q" value="{e(text)}" placeholder="Search work" '
+                f'style="width:auto;margin:0;flex:1;min-width:180px">'
+                f'<label class="visually-hidden" for="runs-workflow">Workflow</label>'
+                f'<select id="runs-workflow" name="workflow" style="width:auto;margin:0">'
+                f'<option value="">Every workflow</option>{opts}</select>'
+                f'<label class="visually-hidden" for="runs-status">Status</label>'
+                f'<select id="runs-status" name="status" style="width:auto;margin:0">'
                 f'{sopts}</select><button class="secondary" style="margin:0">Filter</button></form>')
         table = (f'<table class="list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
                  f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
@@ -2799,12 +2807,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                            for m in sorted(n["people"], key=lambda m: m["name"]))
             where = ("" if here and n["key"].startswith(f"{here}/")  # in a record it starts: which
                      else f' <span class="muted">({e(n["workflow"])})</span>')
-            barred = "".join(f'<small class="muted not-offered">Not {e(b["name"])}: {e(b["why"])}.</small>'
+            barred = "".join(f' <span class="not-offered">Not {e(b["name"])}: {e(b["why"])}.</span>'
                              for b in n.get("barred") or [])
-            out.append(f'<label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required>'
-                       f'<option value="">Choose a person…</option>{opts}</select>'
-                       f'<small>It goes to this person, not to everyone who holds the {e(self.hub.role_name(n["role"]))}.</small>'
-                       f'{barred}</label>')
+            hid = "assign-help-" + re.sub(r"[^A-Za-z0-9_-]", "-", n["key"])
+            # the notes sit under the choice and are read with it (aria-describedby); in the label they were its name
+            out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required '
+                       f'aria-describedby="{hid}"><option value="">Choose a person…</option>{opts}</select></label>'
+                       f'<small class="help" id="{hid}">It goes to this person, not to everyone who holds the '
+                       f'{e(self.hub.role_name(n["role"]))}.{barred}</small></div>')
         return "".join(out)
 
     def page_decide(self, req, iid, *, kept: dict | None = None, error=None):

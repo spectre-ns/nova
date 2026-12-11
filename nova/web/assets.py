@@ -56,6 +56,7 @@ _DARK = """color-scheme:dark;
 --ki-task:#7498ff;--ki-gate:#45b2a9;--ki-notice:#dbb14e;--ki-hold:#f46f63;--ki-automation:#93a0ae;--ki-fg:#000000;
 --service:#f2d26e;--service-bg:#302501;
 --shadow-raised:0 0 0 1px var(--card-edge),0 1px 1px #00000080;
+--shadow-bar:0 1px 2px #0000004d;
 --shadow-overlay:0 0 0 1px #ffffff1a,0 8px 12px #0000005c,0 0 1px 1px #00000080;
 --backdrop:#00000099;
 --series-1:#7498ff;--series-2:#45b2a9;--series-3:#dbb14e;--series-4:#c575f4;--series-5:#28bc5c;--series-6:#f46f63;
@@ -103,12 +104,15 @@ unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+
 --ki-task:#375bfa;--ki-gate:#2c817a;--ki-notice:#8e6c03;--ki-hold:#d2161c;--ki-automation:#617388;--ki-fg:#ffffff;
 --service:#725600;--service-bg:#fcedcc;
 --shadow-raised:0 0 0 1px var(--card-edge),0 1px 2px #0000000f;
+--shadow-bar:0 1px 2px #0000000f;
 --shadow-overlay:0 0 0 1px #0000000f,0 8px 12px #26262826,0 0 1px #2626284f;
 --backdrop:#00000080;
 /* a chart's series, in a fixed order (each mode's steps checked against its surface), and its hairline grid */
 --series-1:#375bfa;--series-2:#319890;--series-3:#a78001;--series-4:#9547c0;--series-5:#00a148;--series-6:#e93f38;
 --series-7:#85858e;--series-8:#3d4956;--grid:#d4d4d7;
---radius:10px;--radius-md:8px;--radius-sm:6px;
+--radius:10px;--radius-md:8px;--radius-sm:6px;--radius-xs:2px;--radius-pill:999px;
+/* the type scale: six sizes (see ``on_tokens`` at the end of this file) */
+--fs-1:12px;--fs-2:14px;--fs-3:16px;--fs-4:20px;--fs-5:24px;--fs-6:32px;
 --font-sans:'Geist Variable',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
 --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 /* older names, kept so existing markup and the diagram keep working; they follow the tokens above */
@@ -134,6 +138,12 @@ code{font:12px/16px var(--font-mono);background:var(--neutral);padding:0 4px;
 border-radius:var(--radius-sm);overflow-wrap:anywhere}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* a focused thing is never under the sticky top bar (WCAG 2.4.11): the page scrolls it clear of the bar and a little more; the
+   settings' ribbon, a bar of its own under the top bar on a narrow screen, adds its height */
+html{scroll-padding-top:72px}
+@media (max-width:767px){html:has(.ribbon){scroll-padding-top:128px}}
+/* a placeholder is as legible as the secondary text, in both themes (the browser's own is lighter than 4.5:1 on a dark input) */
+::placeholder{color:var(--subtlest);opacity:1}
 .visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
 clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .muted{color:var(--subtlest)}.off{color:var(--danger-fg);font-weight:600}
@@ -323,6 +333,8 @@ font-size:12px;line-height:16px;font-weight:700;text-transform:uppercase;backgro
 font-weight:700;color:var(--ki-fg);flex:none;vertical-align:middle}
 .ki.task{background:var(--ki-task)}.ki.gate{background:var(--ki-gate)}.ki.notice{background:var(--ki-notice)}
 .ki.hold{background:var(--ki-hold)}.ki.automation{background:var(--ki-automation)}
+/* waiting: an outlined square, in the text's own colour, so it shows on any surface and differs in shape, not only in colour */
+.ki.wait{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 2px var(--fg)}
 .key{font-size:12px;line-height:16px;color:var(--subtle);font-weight:600;white-space:nowrap}
 
 /* ---- section messages: .flash success|error|info|warning (role=status), .section-msg ..., and the older .ok/.error/.warn */
@@ -790,7 +802,7 @@ table.chart{margin:0}table.chart th{width:30%;font-weight:400;border-bottom:0}ta
 .tl-tick{fill:var(--subtlest);font-size:12px}.tl-band{fill:var(--fg);font-size:12px;font-weight:600}
 .tl-today{stroke:var(--danger-fg);stroke-width:2;stroke-dasharray:5 3}.tl-todaylabel{fill:var(--danger-fg);font-size:11px;font-weight:700}
 .tl-mark{fill:currentColor;stroke:var(--sunken);stroke-width:1}
-.tl-mark.tl-part{fill-opacity:.35}.tl-done{fill:currentColor;pointer-events:none}
+.tl-mark.tl-part{fill-opacity:.35;stroke:currentColor;stroke-width:1.5}.tl-done{fill:currentColor;pointer-events:none}
 .tl-name{fill:var(--fg);font-size:12px;paint-order:stroke;stroke:var(--sunken);stroke-width:3px;stroke-linejoin:round}
 .tl-bar:hover .tl-mark,.tl-bar:focus .tl-mark{stroke:var(--fg);stroke-width:2}.tl-bar:focus{outline:none}
 .tl-bar:hover .tl-name{text-decoration:underline}
@@ -939,28 +951,30 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .lc-node.removed rect{fill:var(--loz-removed-bg)}.lc-node.removed text{fill:var(--loz-removed-fg)}
 .lc-node.inprogress rect{fill:var(--loz-inprogress-bg)}.lc-node.inprogress text{fill:var(--loz-inprogress-fg)}
 .lc-node.start rect{stroke-width:2}
-.lc-node.current rect{stroke:var(--brand);stroke-width:3}
-.lc-node.dim{opacity:.5}.lc-node .lc-note{font-size:9px;font-weight:400;letter-spacing:0;opacity:.85}
+.lc-node.current rect{stroke:var(--link);stroke-width:3}
+/* a state not been in: the quiet surface and the quiet text, a dashed edge, never a faded copy (a faded pill is under 4.5:1) */
+.lc-node.dim rect{fill:var(--sunken);stroke:var(--border-bold);stroke-dasharray:4 3}.lc-node.dim text{fill:var(--subtle)}
+.lc-node .lc-note{font-size:9px;font-weight:400;letter-spacing:0}
 .lc-edge{fill:none;stroke:var(--border-bold);stroke-width:1.5;stroke-linejoin:round}
 .lc-edge.auto{stroke-dasharray:5 4}
-.lc-edge.dim{opacity:.4}
-.lc-edge.here{stroke:var(--brand);stroke-width:2}
+.lc-edge.dim{stroke-width:1}
+.lc-edge.here{stroke:var(--link);stroke-width:2}
 .lc-edge.route{stroke:var(--fg);stroke-width:2.5;opacity:1}
-.lc-head{fill:var(--border-bold)}.lc-head.here{fill:var(--brand)}.lc-head.route{fill:var(--fg)}
+.lc-head{fill:var(--border-bold)}.lc-head.here{fill:var(--link)}.lc-head.route{fill:var(--fg)}
 .lc-begin rect{fill:var(--surface);stroke:var(--border-bold);stroke-dasharray:3 3}
 .lc-begin text{fill:var(--subtle);font-size:11px;text-anchor:middle}
 .lc-tag text.lc-name{font-size:11px;fill:var(--fg);paint-order:stroke;stroke:var(--sunken);stroke-width:4px;stroke-linejoin:round}
-.lc-tag.here text.lc-name{fill:var(--brand)}
+.lc-tag.here text.lc-name{fill:var(--link);font-weight:700;text-decoration:underline}
 .lc-tag rect.lc-num{fill:var(--fg)}.lc-tag text.lc-num{fill:var(--surface);font-size:10px;font-weight:700;text-anchor:middle}
-.lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--loz-default-bg);opacity:.5}
+.lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--sunken);border:1px dashed var(--border-bold)}
 .wf-mark{font-size:12px;line-height:16px;color:var(--subtle);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 4px}
 .wf-mark.now{color:var(--brand);border-color:var(--brand)}
-.lc-moves .wf-state:not(.visited)>.wf-state-head .loz{opacity:.6}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
+.lc-moves .wf-state:not(.visited)>.wf-state-head .loz{background:var(--loz-default-bg);color:var(--loz-default-fg)}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
 .lc-any rect{fill:var(--surface);stroke:var(--border)}.lc-any text{fill:var(--subtle);font-size:10px;text-anchor:middle}
 .lc-any.here rect{stroke:var(--brand)}
 .lc-key{display:inline-block;width:18px;height:10px;vertical-align:middle;margin:0 4px 0 12px;border-radius:2px}
 .lc-key:first-child{margin-left:0}
-.lc-key.cur{border:3px solid var(--brand)}.lc-key.here{height:0;border-top:3px solid var(--brand)}
+.lc-key.cur{border:3px solid var(--link)}.lc-key.here{height:0;border-top:3px solid var(--link)}
 .lc-key.auto{height:0;border-top:2px dashed var(--border-bold)}
 .lc-moves tr.here td{background:var(--selected-bg)}
 .activity{list-style:none;padding:0;margin:0}.activity li{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
@@ -969,7 +983,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .subtasks{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
 .subtasks .row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
 .subtasks .row:last-child{border-bottom:0}.subtasks .row:hover{background:var(--neutral)}
-.subtasks .row .t{flex:1;min-width:0}.subtasks .row.skipped{opacity:.6}
+.subtasks .row .t{flex:1;min-width:0}.subtasks .row.skipped{color:var(--subtle)}
 
 /* ---- workflow diagram */
 .flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto;padding:4px}
@@ -982,7 +996,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node text{fill:var(--fg);font:600 12px var(--font-sans)}.fl-node text.k{fill:var(--subtlest);font-size:10px;font-weight:700}
 .fl-node text.s{fill:var(--subtlest);font-size:11px;font-weight:500}
 .fl-node.st-done rect.box{fill:var(--success-bg);stroke:var(--success)}.fl-node.st-active rect.box{fill:var(--selected-bg);stroke:var(--brand)}
-.fl-node.st-failed rect.box{fill:var(--danger-bg);stroke:var(--danger)}.fl-node.st-skipped{opacity:.45}
+.fl-node.st-failed rect.box{fill:var(--danger-bg);stroke:var(--danger)}.fl-node.st-skipped rect.box{fill:var(--sunken);stroke-dasharray:4 3}.fl-node.st-skipped text{fill:var(--subtle)}
 .fl-node.sel rect.box{stroke:var(--brand);stroke-width:2.6}.fl-node.click{cursor:pointer}.fl-node.click:hover rect.box{stroke:var(--brand)}
 .fl-node:focus-visible{outline:2px solid var(--focus)}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
@@ -1161,6 +1175,15 @@ ICONS = {
     "access": '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1'
                 'M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    # one icon for one meaning: these keep the settings, the views, the filters and the charts from sharing a picture
+    "organization": '<path d="M4 21V5l8-2v18"/><path d="M12 9h8v12"/><path d="M8 8h1M8 12h1M8 16h1M16 13h1M16 17h1"/>',
+    "type": '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="9" cy="9" r="1.2"/>',
+    "structure": '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/>'
+                 '<rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
+    "view": '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    "plug": '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
+    "chart": '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+    "filter": '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
 }
 
 JS = r"""
@@ -5331,10 +5354,13 @@ function atPicker(area, ref, place) {  // place(menu): where the list goes, if n
   const menu = el("ul", { class: "live-menu at-menu", role: "listbox", id, "aria-label": "Mention", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   area.after(menu, say);
+  // the box and its list are a combobox: the list it controls, whether it is open, and the option it is on
+  area.setAttribute("role", "combobox"); area.setAttribute("aria-autocomplete", "list"); area.setAttribute("aria-haspopup", "listbox");
+  area.setAttribute("aria-expanded", "false"); area.setAttribute("aria-controls", id);
   if (getComputedStyle(area.parentNode).position === "static") area.parentNode.style.position = "relative";
   let at = -1, idx = 0, rows = [], asked = 0;
   const query = () => area.value.slice(at + 1, area.selectionStart);
-  function close() { menu.hidden = true; at = -1; area.removeAttribute("aria-activedescendant"); area.removeAttribute("aria-controls"); }
+  function close() { menu.hidden = true; at = -1; area.removeAttribute("aria-activedescendant"); area.setAttribute("aria-expanded", "false"); }
   async function look() {
     const v = area.value, c = area.selectionStart, m = /(^|[\s(])@([a-z0-9_.-]{0,40})$/i.exec(v.slice(0, c));
     if (!m) { close(); return; }
@@ -5359,7 +5385,7 @@ function atPicker(area, ref, place) {  // place(menu): where the list goes, if n
     menu.hidden = false;
     if (place) place(menu);
     else { menu.style.top = (area.offsetTop + area.offsetHeight + 2) + "px"; menu.style.left = area.offsetLeft + "px"; }
-    area.setAttribute("aria-controls", id);
+    area.setAttribute("aria-expanded", "true");
     area.setAttribute("aria-activedescendant", id + "-" + idx);
     const r = rows[idx];
     say.textContent = rows.length + " members. " + r.name + (r.kind === "agent" ? ", agent" : "") + (r.may_read ? "" : ", " + r.why);
@@ -5392,6 +5418,7 @@ function atPickerCE(host, ref) {
   const menu = el("ul", { class: "live-menu at-menu at-float", role: "listbox", id, "aria-label": "Mention", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   (host.closest("dialog") || document.body).append(menu, say);  // (in a dialog, outside it the list could not be reached)
+  host.setAttribute("aria-autocomplete", "list"); host.setAttribute("aria-haspopup", "listbox"); host.setAttribute("aria-controls", id);
   let spot = null, idx = 0, rows = [], asked = 0;
   function close() { menu.hidden = true; spot = null; host.removeAttribute("aria-activedescendant"); }
   async function look() {
@@ -5527,7 +5554,7 @@ display:flex;flex-direction:column;gap:6px}
 .page-comments .c-on{margin:0;padding-left:8px;border-left:3px solid var(--warning-icon);font-style:italic}
 ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread{padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
-.thread.active{outline:2px solid var(--brand)}.thread.resolved{opacity:.75}
+.thread.active{outline:2px solid var(--brand)}.thread.resolved{background:var(--sunken)}
 .thread p{margin:0 0 4px}.thread .c-by{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px}
 .thread .c-by .av{width:20px;height:20px;font-size:10px}
 .c-quote{margin:0 0 6px;padding:0 0 0 8px;border-left:3px solid var(--warning-icon);color:var(--subtle);font-style:italic}
@@ -5556,7 +5583,7 @@ body.live-editing{overflow:hidden}
 .live-modes button+button{border-left:1px solid var(--border-bold)}
 .live-modes button[aria-pressed=true]{background:var(--selected-bg);color:var(--selected-fg);font-weight:600}
 .live-toolbar{flex:none;display:flex;align-items:center;gap:2px;padding:4px 16px;min-height:44px;overflow-x:auto;
-scrollbar-width:thin;background:var(--raised);border-bottom:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+scrollbar-width:thin;background:var(--raised);border-bottom:1px solid var(--border);box-shadow:var(--shadow-bar)}
 .live-toolbar>*{flex:none}
 .live-toolbar .md-style{width:auto;height:32px;margin:0 4px 0 0;min-width:9.5em;font-size:13px}
 .live-toolbar select:disabled{opacity:.4}
@@ -6574,7 +6601,7 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 @media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:var(--radius-sm)}
-.wfs-came .loz{opacity:.75}
+.wfs-came .loz{background:var(--loz-default-bg);color:var(--loz-default-fg)}
 ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
 .wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
@@ -6799,6 +6826,13 @@ a.pick-card:hover{text-decoration:none;color:var(--fg)}
 CSS = CSS + AUTH_CSS
 
 
+# The breakpoints, once (``on_tokens`` at the end of this file snaps every media query to them): a small phone, a phone, a
+# narrow screen (the sidebar is a drawer under it) and a mid one. The script's own: from the narrow screen to RAIL_MAX the
+# sidebar is a rail of icons, and under TREE_MIN the navigator starts folded.
+BREAKPOINTS = (480, 640, 900, 1100)
+RAIL_MAX = 1300
+TREE_MIN = 1366
+
 # ---- resizable columns: the sidebar, the navigator, the content. ``COLS_BOOT`` runs in the page before the shell is
 # drawn (so a saved width is there at first paint); ``COLS_JS`` (in app.js) makes the handles work. Both use the
 # limits in ``COLS_BOOT``, which leaves ``window.NovaCols`` behind.
@@ -6847,37 +6881,105 @@ COLS_CSS = r"""
 """
 CSS = CSS + COLS_CSS
 
+# Narrow screens (UI 7.4). From 901 px to RAIL_MAX the sidebar is a rail of icons (the script sets ``side-icons`` on the page;
+# each link keeps its name in its title and for a screen reader), and the navigator starts folded under TREE_MIN. Under 900 px the
+# top bar keeps a search, the navigator is a button above the page's content, a table is stacked rows (each cell says its
+# column) and a board scrolls by column, never the page.
+NARROW_CSS = r"""
+html.side-icons .side{padding:16px 4px;overflow-x:hidden}
+html.side-icons .side .organization,html.side-icons .side .legal{display:none}
+html.side-icons .side .sec{display:block;height:1px;margin:8px 8px;padding:0;overflow:hidden;font-size:0;line-height:0;background:var(--border)}
+html.side-icons .side a.nav{justify-content:center;gap:0;padding:10px 0;font-size:0}
+html.side-icons .side a.nav svg{width:20px;height:20px}
+html.side-icons .side .count{position:absolute;top:0;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:var(--fs-1);line-height:16px}
+html.side-icons .side .count.also{margin:0;right:22px}
+html.side-icons .col-resizer[data-col=side]{display:none}
+.search-icon{display:none}
+@media (max-width:900px){
+  .top form.search{display:block;position:relative;flex:1 1 120px;max-width:400px;margin:0 0 0 4px}
+  .pane-tab[data-col=nav]{display:block;position:static;order:1;width:auto;height:auto;padding:8px 16px 0;pointer-events:auto}
+  .pane-tab[data-col=nav] .pane-toggle{position:static;display:inline-flex;align-items:center;gap:8px;width:auto;height:32px;padding:0 12px;
+    border-radius:var(--radius-md);opacity:1;font:inherit;font-weight:600}
+  .pane-tab[data-col=nav] .pane-toggle{border:1px solid var(--border-bold);background:var(--raised);color:var(--subtle);cursor:pointer}
+  .pane-tab[data-col=nav] .pane-toggle:hover{background:var(--neutral);color:var(--fg)}
+  .pane-tab[data-col=nav] .pane-toggle svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;
+    stroke-linejoin:round;transform:rotate(-90deg)}
+  html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
+  .shell>.subnav{order:2}.shell>main{order:3}
+  html.nav-hidden .subnav:not(.owner-rail){display:none}
+  .shell:has(.owner-rail) .pane-tab[data-col=nav]{display:none}
+}
+@media (min-width:901px){.pane-name{display:none}}
+@media (max-width:640px){
+  .top form.search{flex:0 0 36px;max-width:36px;margin:0 0 0 auto}
+  .top form.search input{width:36px;min-width:0;height:32px;padding:0;color:transparent;cursor:pointer;caret-color:transparent}
+  .top form.search input::placeholder{color:transparent}
+  .top .search-icon{display:block;position:absolute;left:9px;top:7px;width:18px;height:18px;pointer-events:none;stroke:var(--subtle);
+    fill:none;stroke-width:2;stroke-linecap:round}
+  .top form.search:focus-within{position:absolute;left:8px;right:8px;top:12px;z-index:3;flex:none;max-width:none;margin:0}
+  .top form.search:focus-within input{width:100%;padding:0 8px 0 36px;color:var(--fg);cursor:text;caret-color:auto}
+  .top form.search:focus-within input::placeholder{color:var(--subtlest)}
+  main table:not(.kv):not(.stacked){display:block;overflow-x:auto;white-space:nowrap}
+  main table.stacked:not(.kv),main table.stacked:not(.kv) tbody,main table.stacked:not(.kv) tr,main table.stacked:not(.kv) td,
+  main table.stacked:not(.kv) th{display:block;white-space:normal}
+  main table.stacked:not(.kv){overflow:visible}
+  table.stacked tr.stack-head{display:none}
+  table.stacked tr{padding:8px 0;border-bottom:1px solid var(--border)}
+  table.stacked td,table.stacked th{display:grid;grid-template-columns:minmax(5.5rem,36%) minmax(0,1fr);gap:8px;padding:4px 8px;border:0;text-align:left}
+  table.stacked td::before{content:attr(data-label);font-size:var(--fs-1);line-height:20px;font-weight:600;color:var(--subtle)}
+  table.stacked td:not([data-label]),table.stacked td[data-label=""]{grid-template-columns:minmax(0,1fr)}
+  table.stacked td:not([data-label])::before,table.stacked td[data-label=""]::before{display:none}
+  .board{grid-auto-columns:minmax(240px,85vw);scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+  .board>.col{scroll-snap-align:start}
+  .filters>*{max-width:100%}.filters select{width:100%!important}.filters input:not([type=checkbox]):not([type=radio]){flex:1 1 100%!important;min-width:0!important}
+  details.menu-pop>ul{max-width:calc(100vw - 32px)}
+  .mp-acts details>form{min-width:0}
+  main img,main video,main iframe{max-width:100%}main pre{max-width:100%;overflow-x:auto}
+}
+@media (max-width:480px){
+  .top .btn.create{padding:0 10px}.avatar-menu>button .chev{display:none}
+}
+"""
+CSS = CSS + NARROW_CSS
+
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
 var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
 function key(c){return"nova.cols."+(P||"/")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
-function got(c){try{return localStorage.getItem(key(c)+".hidden")==="1"}catch(e){return false}}
+function wide(){return root.clientWidth||innerWidth}
+/* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
+function dflt(c){return c==="nav"&&wide()<@TREE@}
+function got(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return dflt(c)}
+/* from 901 px to @RAIL@ px the sidebar is a rail of icons, R wide: the content gets the room */
+var R=56;
+function icons(){var w=wide();return w>@NARROW@&&w<=@RAIL@}
 function cl(c,n,max){return Math.max(D[c].min,Math.min(max==null?D[c].max:Math.min(D[c].max,max),Math.round(n)))}
 function room(){return(root.clientWidth||innerWidth)-CONTENT}
 var want={side:get("side"),nav:get("nav")},now={},hid={side:got("side"),nav:HAS_NAV&&got("nav")};
-function eff(c){return hid[c]?S:now[c]}
+function eff(c){return hid[c]?S:c==="side"&&icons()?R:now[c]}
 function fit(){
-  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?S:D.side.min)):want.nav;
+  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?S:icons()?R:D.side.min)):want.nav;
   now.side=cl("side",want.side,room()-(HAS_NAV?eff("nav"):0));
   if(HAS_NAV)now.nav=cl("nav",want.nav,room()-eff("side"));
   root.style.setProperty(D.side.v,eff("side")+"px");
   root.style.setProperty(D.nav.v,eff("nav")+"px");
   root.classList.toggle("side-hidden",hid.side);
+  root.classList.toggle("side-icons",icons()&&!hid.side);
   root.classList.toggle("nav-hidden",hid.nav);
 }
 function hide(c,v){
   if(c==="nav"&&!HAS_NAV)return;
   hid[c]=!!v;
-  try{if(v)localStorage.setItem(key(c)+".hidden","1");else localStorage.removeItem(key(c)+".hidden")}catch(e){}
+  try{if(!!v===dflt(c))localStorage.removeItem(key(c)+".hidden");else localStorage.setItem(key(c)+".hidden",v?"1":"0")}catch(e){}
   fit();
 }
 function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room()-(HAS_NAV?eff("nav"):0))):
   Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
 window.NovaCols={D:D,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,hasNav:HAS_NAV};
 fit();
-})();"""
+})();""".replace("@TREE@", str(TREE_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
 
 COLS_JS = r"""
 // The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default.
@@ -6973,6 +7075,74 @@ COLS_JS = r"""
 """
 JS = JS + COLS_JS
 
+# Tables as stacked rows on a phone, and refusals tied to their fields (UI 7.4, 7.3). A table with one header row and the same
+# cells in every row gets each cell's column name (``data-label``) and the class ``stacked``; the style sheet stacks it under 640 px.
+# A refusal's reason that starts with a field's label marks that field invalid and described by it (``aria-describedby``).
+NARROW_JS = r"""
+(function () {
+  const SKIP = ".kv,.fates,.parts,.connections,.rows,.cal,.chart,.nostack";
+  const INSIDE = ".nostack,.prose,fieldset.grid,.md-surface,.live-surface,[contenteditable]";
+  function stack(t) {
+    if (t.dataset.stack) return;
+    t.dataset.stack = "1";
+    if (t.matches(SKIP) || t.closest(INSIDE)) return;
+    const rows = [...t.rows];
+    if (rows.length < 2) return;
+    const head = rows[0], n = head.cells.length;
+    if (n < 2 || ![...head.cells].every((c) => c.tagName === "TH")) return;
+    if (rows.some((r) => r.cells.length !== n || [...r.cells].some((c) => c.colSpan > 1 || c.rowSpan > 1))) return;
+    const names = [...head.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim());
+    t.setAttribute("role", "table");
+    rows.forEach((r, i) => {
+      r.setAttribute("role", "row");
+      [...r.cells].forEach((c, j) => {
+        c.setAttribute("role", i === 0 ? "columnheader" : c.tagName === "TH" ? "rowheader" : "cell");
+        if (i && !c.hasAttribute("data-label")) c.setAttribute("data-label", names[j]);
+      });
+    });
+    head.classList.add("stack-head");
+    t.classList.add("stacked");
+  }
+  function tie() {
+    const items = [...document.querySelectorAll("ul.problems li, .flash.error ul li")];
+    if (!items.length) return;
+    const fields = [];
+    document.querySelectorAll("main form label, dialog form label").forEach((l) => {
+      const c = l.querySelector("input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea");
+      if (!c) return;
+      const copy = l.cloneNode(true);
+      copy.querySelectorAll("input,select,textarea,small,.req,.visually-hidden").forEach((n) => n.remove());
+      const words = copy.textContent.replace(/[*:]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (words) fields.push([words, c]);
+    });
+    items.forEach((li, i) => {
+      const said = li.textContent.trim().toLowerCase();
+      let best = null;
+      for (const f of fields) {
+        const w = f[0];
+        if (said.startsWith(w) && (said.length === w.length || !/[a-z0-9]/.test(said[w.length])) && (!best || w.length > best[0].length)) best = f;
+      }
+      if (!best) return;
+      li.id = li.id || "form-problem-" + i;
+      const c = best[1], by = (c.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+      if (!by.includes(li.id)) by.push(li.id);
+      c.setAttribute("aria-invalid", "true");
+      c.setAttribute("aria-describedby", by.join(" "));
+    });
+  }
+  let queued = false;
+  function run() {
+    queued = false;
+    document.querySelectorAll("main table, dialog table").forEach(stack);
+    tie();
+  }
+  function later() { if (!queued) { queued = true; requestAnimationFrame(run); } }
+  run();
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+})();
+"""
+JS = JS + NARROW_JS
+
 # a file larger than a file input's limit is refused where it is chosen, before anything is sent (``data-max-bytes``)
 FILE_LIMIT_JS = """
 document.addEventListener("change", (ev) => {
@@ -6994,3 +7164,62 @@ JS = JS_SHIM + JS
 from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
 CSS = CSS + OUTLINE_CSS
 JS = JS + OUTLINE_JS
+
+# ---- the tokens, once: type scale, radii and breakpoints
+# The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale
+# --fs-1..6, the radii and ``BREAKPOINTS``), so a size or width written by hand lands on the nearest of them. A diagram's
+# text (SVG, drawn in the diagram's own units) keeps its size.
+import re  # noqa: E402
+
+TYPE_SCALE = (12, 14, 16, 20, 24, 32)
+_RADII = {1: "xs", 2: "xs", 6: "sm", 7: "sm", 8: "md", 9: "pill", 10: "", 16: "pill", 999: "pill"}
+_SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:wf-node|wf-elabel|lc-\w+|fl-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
+                       r"|vl-tick|vl-label)\b.*)$")
+
+
+def _scale_of(px: int) -> int:
+    """The step of the type scale (1..6) nearest a size; between two, the larger."""
+    return 1 + min(range(len(TYPE_SCALE)), key=lambda i: (abs(TYPE_SCALE[i] - px), -TYPE_SCALE[i]))
+
+
+def _is_svg_text(selector: str) -> bool:
+    for part in selector.split(","):
+        for word in re.split(r"[\s>+~]+", part.strip()):
+            if _SVG_PART.match(word) or any(_SVG_PART.match(w) for w in re.findall(r"(?:^|(?<=\)))text(?:\.[\w-]+)+", word)):
+                return True
+    return False
+
+
+def _snap_media(m: re.Match) -> str:
+    def one(w: re.Match) -> str:
+        kind, n = w.group(1), int(w.group(2))
+        if kind == "max":   # the smallest breakpoint that holds it
+            up = [b for b in BREAKPOINTS if b >= n]
+            return f"max-width:{up[0]}px" if up and n <= BREAKPOINTS[-1] else w.group(0)
+        down = [b for b in BREAKPOINTS if b + 1 <= n]   # min: the one it is just over
+        return f"min-width:{down[-1] + 1}px" if down and n <= BREAKPOINTS[-1] + 1 else w.group(0)
+    return re.sub(r"(max|min)-width:\s*(\d+)px", one, m.group(0))
+
+
+def on_tokens(css: str) -> str:
+    """``css`` with every media width on a breakpoint, every font size on the scale (``var(--fs-n)``) and every plain corner
+    radius a radius token."""
+    kept: list[str] = []
+    css = re.sub(r"/\*.*?\*/", lambda m: kept.append(m.group(0)) or f"\0{len(kept) - 1}\0", css, flags=re.S)
+
+    def rule(m: re.Match) -> str:
+        selector, body = m.group(1), m.group(2)
+        if not _is_svg_text(selector):
+            body = re.sub(r"font-size:(\d+)px", lambda f: f"font-size:var(--fs-{_scale_of(int(f.group(1)))})", body)
+            body = re.sub(r"(font:(?:[^;}]*?\s)?)(\d+)px(?=[/\s])", lambda f: f"{f.group(1)}var(--fs-{_scale_of(int(f.group(2)))})", body)
+        body = re.sub(r"border-radius:(\d+)px(?=\s*(?:;|$|!important))",
+                      lambda r: f"border-radius:var(--radius{'-' + _RADII[int(r.group(1))] if _RADII.get(int(r.group(1))) else ''})"
+                      if int(r.group(1)) in _RADII else r.group(0), body)
+        return f"{selector}{{{body}}}"
+
+    css = re.sub(r"@media[^{]*", _snap_media, css)
+    css = re.sub(r"([^{}]*)\{([^{}]*)\}", rule, css)
+    return re.sub(r"\0(\d+)\0", lambda m: kept[int(m.group(1))], css)
+
+
+CSS = on_tokens(CSS)
