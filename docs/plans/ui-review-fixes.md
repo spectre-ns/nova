@@ -726,7 +726,7 @@ The lead keeps this table: one row per item, filled in as each one is merged.
 | 2.4 | not started | | |
 | 3.1 | not started | | |
 | 3.2 | not started | | |
-| 3.3 | not started | | |
+| 3.3 | done | edit-conflict | merged edit with a choice per field both changed |
 | 3.4 | not started | | |
 | 3.5 | not started | | |
 | 3.6 | not started | | |
