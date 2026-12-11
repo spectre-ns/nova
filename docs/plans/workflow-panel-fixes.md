@@ -1,6 +1,6 @@
 # Plan: fixes from the workflow panel
 
-Status: planned 2026-12-10, not started. Written for whoever implements it; read `AGENTS.md` first.
+Status: planned 2026-12-10, not started (6.1 is under way in another session, see there). Written for whoever implements it; read `AGENTS.md` first.
 
 On 2026-12-10 a panel of 17 walkers took Nova's workflows the way a person would, in the browser, each on its own
 scratch database. The walk ran on main `adeefc94`. The causes in phase 1 were checked again on main `1c384e18`;
@@ -456,9 +456,12 @@ A scale-3 value reads "0.040" (`decimals.py:87-96`), as `docs/overlays.md:1241` 
 
 ### 6.1 Land the accounting and clinic removal
 
-The owner decided this on 2026-12-09, but it never reached main. Commits `1022d2a2` and `44ae4623` are on the
-unmerged branches `worktree-agent-abe7d18c287409964` and `worktree-agent-ab273f12edad47c52`. Rebase them on main and
-finish that plan's last phase: delete, prune `tests/core_vocabulary.toml`, run the suite. That covers:
+Under way elsewhere: do not start it from this plan. The UI review panel session is landing it on branch
+`drop-clinic` (from main `1c384e18`). It merges all five 2026-12-09 lane branches, moves the remaining tests and
+deletes the modules and overlays, and that session merges it to main itself. Its own plan is
+`docs/plans/ui-review-fixes.md`. Once it is on main, check the list below against it and close what it covered.
+
+The owner decided this on 2026-12-09, but it had not reached main when the panel ran. The work covers:
 - `modules/accounting`, `modules/clinic`, `overlays/harbourview` and `overlays/tidewater`, with their tests and docs.
 - The deploy defaults: `deploy/helm/nova/values.yaml:9`, `deploy/nebari/nova.nebari-config.yaml:27` and
   `deploy/docker-compose.yml:3` move to openteams.
