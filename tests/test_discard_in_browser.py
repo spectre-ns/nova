@@ -32,7 +32,8 @@ window.fetch = (url, opts) => {
   return Promise.resolve({ ok: true, status: 200, redirected: false, url: String(url), text: () => Promise.resolve(FORM.replace("{alert}", "").replace("{note}", "")) });
 };
 const dlg = () => document.querySelector("dialog.form-modal");
-const open = async () => { document.getElementById("go").click(); await until(() => dlg() && dlg().querySelector("textarea"), "the form"); };
+const open_ = () => until(() => dlg() && dlg().querySelector("textarea"), "the form");
+const open = async () => { document.getElementById("go").click(); await open_(); };
 const refuse = async () => { dlg().querySelector("form").requestSubmit(); await until(() => dlg() && dlg().querySelector("[role=alert]"), "the refusal"); };
 const type = (t) => { const a = dlg().querySelector("textarea"); a.value = t; a.dispatchEvent(new Event("input", { bubbles: true })); };
 const x = () => { const n = out.asked.length; dlg().querySelector(".fm-close").click(); return out.asked.length - n; };
@@ -47,6 +48,13 @@ const say = () => { document.getElementById("out").textContent = JSON.stringify(
     await open(); type("a long note"); await refuse(); out.refusedTyped = x();
     await shut();
     await open(); type("hello"); out.typedOnly = x();
+    // Esc, then the link in the same task: the close event has not fired yet, and the stubbed fetch answers in
+    // microtasks, so before the fix the form landed in the closed dialog and the late event removed it, every time
+    dlg().close(); document.getElementById("go").click();
+    await open_();
+    await new Promise((r) => setTimeout(r, 0));   // a turn for the late close event
+    const d = dlg();
+    out.reopened = !!(d && d.open && d.querySelector("textarea")) && document.querySelectorAll("dialog.form-modal").length === 1;
   } catch (e) { out.error = e.message; }
   say();
 })();
@@ -82,3 +90,4 @@ def test_discard_question_only_when_something_was_typed():
     assert got["refusedUntyped"] == 0
     assert got["refusedTyped"] == 1
     assert got["typedOnly"] == 1
+    assert got["reopened"] is True

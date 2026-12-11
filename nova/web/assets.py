@@ -3358,9 +3358,19 @@ function formModal() {
     if (dlg) { dlg.close(); dlg.remove(); dlg = null; } dirty = false; base = null; back = "";
     if (stayed) { stayed = false; location.reload(); }
   }
+  // A dialog closed natively (Esc, the backdrop, dialog.close()) stays in `dlg` until its asynchronous "close" event.
+  // Put it away now when something needs the slot first (a link clicked in that gap), so it is never reused while
+  // closed. Returns true when it reloaded the page (a reply that stayed), which is what the late event would have done.
+  function putAwayIfClosed() {
+    if (!dlg || dlg.open) return false;
+    dlg.remove(); dlg = null; dirty = false; base = null; back = "";
+    if (stayed) { stayed = false; location.reload(); return true; }
+    return false;
+  }
   function mayLeave() { return !dirty || confirm(DISCARD); }
   function tryClose() { if (mayLeave()) close(); }
   function frame(title) {
+    putAwayIfClosed();
     if (dlg) return;
     const mine = dlg = document.createElement("dialog");
     dlg.className = "form-modal";
@@ -3369,11 +3379,10 @@ function formModal() {
     dlg.querySelector(".fm-close").addEventListener("click", tryClose);
     dlg.addEventListener("cancel", (ev) => { if (!mayLeave()) ev.preventDefault(); else dirty = false; });
     dlg.addEventListener("close", () => {  // Esc or the backdrop: a reply that stayed still reloads the page
-      // the event is asynchronous: close() has already put this dialog away, and another may be open by now (opened
-      // right after one was cancelled): it is not that one's to close
+      // the event is asynchronous: close() or putAwayIfClosed() has already put this dialog away, and another may be
+      // open by now (opened right after this one was closed): it is not that one's to close
       if (dlg !== mine) return;
-      dlg.remove(); dlg = null; dirty = false; base = null; back = "";
-      if (stayed) { stayed = false; location.reload(); }
+      putAwayIfClosed();
     });
     // the backdrop closes it only when the press began there too (not a text selection that ended outside)
     dlg.addEventListener("mousedown", (ev) => { downOnBackdrop = ev.target === dlg; });
@@ -3422,6 +3431,7 @@ function formModal() {
   let back = "";
   async function open(href, words, from) {
     if (busy) return;  // a second click while the first loads does nothing
+    if (putAwayIfClosed()) return;  // the page is reloading
     busy = true;
     if (!dlg) back = from || "";
     try {
@@ -3429,7 +3439,7 @@ function formModal() {
       const res = await fetch(href, { credentials: "same-origin", headers: { "X-Modal": "1" } });
       if (res.redirected && !res.url.includes(new URL(NovaPfx.url(href), location.href).pathname)) { NovaPfx.go(res.url); return; }
       const got = extract(await res.text());
-      if (dlg) show(got.html, got.title);
+      if (dlg && dlg.open) show(got.html, got.title);  // closed while it loaded (Esc): not shown again
     } catch (e) { NovaPfx.go(href); }
     finally { busy = false; }
   }
