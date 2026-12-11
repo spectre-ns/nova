@@ -554,7 +554,8 @@ def test_an_agent_names_its_model_and_one_added_without_is_given_the_hubs_defaul
     assert M(hub, "helper")["profile"]["model"] == "ollama/qwen3.5:4b"  # a new default moves no agent
     hub.add_member(rana, {"id": "helper-3", "kind": "agent", "name": "Helper 3", "sponsor": "jo", "roles": []})
     assert M(hub, "helper-3")["profile"]["model"] == "litellm/firm-local"
-    # an agent added before there was a default names no model, and answers as it did: by stand-in
+    # an agent added before there was a default names no model, and answers with Nova's default (not the stand-in)
+    monkeypatch.delenv("NOVA_DEFAULT_MODEL")
     ollama = []
 
     class Local:  # stands for Ollama: counts what is asked of it
@@ -568,15 +569,16 @@ def test_an_agent_names_its_model_and_one_added_without_is_given_the_hubs_defaul
     gw.backends["ollama"] = Local()
     ctx = {"step": {"id": "s", "kind": "task", "risk": "low", "title": "S", "skill": "nothing"},
            "run": {"title": "R"}, "fields": [], "schema": {"type": "object"}}
-    assert gw.answer({"id": "old", "profile": {"max_risk": "low", "skills": []}}, ctx)["model"] == "standin"
     local = "ollama/qwen3.5:4b"
-    assert gw.answer({"id": "new", "profile": {"model": local}}, ctx)["model"] == local
+    assert gw.answer({"id": "old", "profile": {"max_risk": "low", "skills": []}}, ctx)["model"] == local
     assert len(ollama) == 1
+    assert gw.answer({"id": "new", "profile": {"model": local}}, ctx)["model"] == local
+    assert len(ollama) == 2
     # a scripted gateway (a demo's past) answers by stand-in whatever the agent names
     scripted = ModelGateway(hub, scripted=True)
     scripted.backends["ollama"] = gw.backends["ollama"]
     assert scripted.answer({"id": "new", "profile": {"model": "ollama/qwen3.5:4b"}}, ctx)["model"] == "standin"
-    assert len(ollama) == 1
+    assert len(ollama) == 2
 
 
 def test_an_unsure_agent_escalates_to_people(hub):
@@ -883,7 +885,9 @@ def test_agents_never_write_code_or_engine_blocks(hub):
         with pytest.raises(Denied):
             hub.propose_block(agent, hub.block(bid)[1]["source"], "agents may not write code")
     src = hub.block("workshop-customer-reply-draft")[1]["source"].replace('"warm"', '"brief"', 1)
-    assert hub.propose_block(agent, src, "a prompt is data")["version"] == 2
+    with pytest.raises(Denied, match="on its own profile"):  # a prompt it is told to follow is not its own to rewrite
+        hub.propose_block(agent, src, "a prompt is data")
+    # (a prompt block it does not hold may be proposed: tests/test_agent_skills.py)
 
 
 def test_blocks_need_a_different_policy_owner_and_the_approval_names_the_code(hub):
@@ -1078,11 +1082,16 @@ def _dms_code_runs(hub) -> bool:
     return hub.pack.summarize({"resourceType": "Document", "number": "SOP-1", "title": "T"}) == "SOP-1 T"
 
 
+def _a_file(hub, actor):
+    """A file for a document: one is sent for review only once it holds one."""
+    return hub.add_file(actor, "Document", b"The document, as written.", "document.txt", "text/plain")
+
+
 def make_doc(hub, actor, data):
     """A controlled document, with a file unless ``data`` gives one: a document is its file, and none is sent for review
     without it."""
     if "file" not in data:
-        data = {**data, "file": hub.add_file(actor, "Document", b"The document, as written.", "document.txt", "text/plain")}
+        data = {**data, "file": _a_file(hub, actor)}
     return _make_doc(hub, actor, data)
 
 
@@ -1771,10 +1780,12 @@ def test_an_upgrade_does_not_bring_back_what_the_organization_retired(hub, mods)
     hub.approve_retirement(amara, "view", "dms-documents")
     defs.edit(mods / "dms" / "module", lambda d: d["module"].update(version=str(int(d["module"]["version"]) + 1)))
     plan = hub.module_plan("dms")
-    assert "view dms-documents" in plan["changed"] and "view dms-documents" not in plan["new"]
+    # a retired view the module has not changed since stays retired: it is neither new nor a change to propose
+    assert "view dms-documents" in plan["stays_retired"]
+    assert "view dms-documents" not in plan["new"] and "view dms-documents" not in plan["changed"]
     hub.approve_module_code(amara, "dms")
     hub.upgrade_module(rana, "dms")
-    assert hub.view("dms-documents") is None  # proposed, for a second policy owner, not active on one signature
+    assert hub.view("dms-documents") is None  # not brought back by an upgrade that did not change it
 
 
 def test_a_broken_file_in_a_module_never_stops_the_organization_starting(tmp_path, mods, monkeypatch):
@@ -1883,7 +1894,7 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     with pytest.raises(Denied):
         hub.update_record(liam, dref, {"status": "draft"})
     hub.update_record(rana, dref, {"status": "draft", "revision_reason": "Revised"})
-    hub.update_record(rana, dref, {"body": "Call back every critical result within one hour"})
+    hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana)})
     hub.update_record(rana, dref, {"status": "review"})
     review = hub.engine.runs(record=dref)[0]
     i = item_for(hub, review, "approve")
@@ -1953,7 +1964,7 @@ def test_a_record_moved_on_from_its_in_use_state_with_nothing_changed_is_its_own
     assert hub.in_use_version(jo, ref) is None              # in use now
     hub.update_record(jo, ref, {"status": "checked"})
     assert hub.in_use_version(jo, ref) is None              # moved on, saying just what it said
-    hub.update_record(jo, ref, {"status": "draft", "revision_reason": "Revised"})
+    hub.update_record(jo, ref, {"status": "draft"})
     assert hub.in_use_version(jo, ref) is None
     hub.update_record(jo, ref, {"text": "Wash your hands for twenty seconds"})
     used = hub.in_use_version(jo, ref)
@@ -1972,7 +1983,7 @@ def test_what_only_a_workflow_writes_is_its_note_on_a_record_not_what_was_approv
     hub.update_record(flow, ref, {"status": "checked", "checked_by": "the ward round"})
     assert hub.read_record(jo, ref)["checked_by"] == "the ward round"
     assert hub.in_use_version(jo, ref) is None              # only the workflow's note: what was approved
-    hub.update_record(jo, ref, {"status": "draft", "revision_reason": "Revised"})
+    hub.update_record(jo, ref, {"status": "draft"})
     hub.update_record(jo, ref, {"text": "Wash your hands for twenty seconds"})
     assert hub.in_use_version(jo, ref)["data"]["text"] == "Wash your hands"
 
@@ -2001,7 +2012,7 @@ def test_what_changed_since_the_version_in_use_is_only_what_the_records_page_sho
     assert app._since_in_use(jo, rt, ref, rec) == ""
     signed = app._signed_record_view(jo, {"record": ref}, SimpleNamespace(kind="gate"))
     assert "Wash your hands" in signed and "Use until" in signed and "Review asked for" not in signed
-    hub.update_record(jo, ref, {"status": "draft", "revision_reason": "Revised"})
+    hub.update_record(jo, ref, {"status": "draft"})
     hub.update_record(flow, ref, {"asked": "2026-12-01"})  # only the hub's note changed: nothing to read
     hub.update_record(jo, ref, {"until": "June"})           # nor in what the draft does not show
     rec = hub.read_record(jo, ref)
@@ -2099,7 +2110,7 @@ def test_only_the_authors_of_this_revision_may_not_approve_it(docs):
 
     def revise(by, text, approver):
         hub.update_record(by, dref, {"status": "draft", "revision_reason": "Revised"})
-        hub.update_record(by, dref, {"body": text})
+        hub.update_record(by, dref, {"body": text, "file": _a_file(hub, by)})  # a document is its file
         hub.update_record(by, dref, {"status": "review"})
         run = hub.db.runs.find_one({"workflow_id": "dms-document", "status": "running"})
         i = item_for(hub, hub.engine.run(run["id"]), "approve")
@@ -2113,9 +2124,10 @@ def test_only_the_authors_of_this_revision_may_not_approve_it(docs):
     assert hub.records.read(*dref.split("/"))["status"] == "released"
 
 
-def test_whoever_had_a_document_open_to_edit_in_collabora_does_not_approve_it(docs):
-    """An author never approves their own document. Collabora does not say who typed, and one person's words reach
-    the hub in another's save: so everyone who had the document open to edit is one of its authors."""
+def test_only_whoever_saved_a_change_in_collabora_is_an_author_who_does_not_approve_it(docs):
+    """An author never approves their own document. Collabora does not say who typed, so the authors of a sitting are
+    everyone whose save changed the file; someone who only had it open to edit (even with a write token) made no change
+    of their own and is no author (Wopi's ``joined``: a PutFile that changed the file)."""
     from nova.integrations import collabora as cool
     from nova.integrations.wopi import Wopi
     hub, rana, amara = docs, M(docs, "rana"), M(docs, "amara")
@@ -2131,17 +2143,17 @@ def test_whoever_had_a_document_open_to_edit_in_collabora_does_not_approve_it(do
 
     assert call(amara, "GET") == 200 and call(rana, "GET") == 200  # both have it open to edit
     assert call(amara, "POST", **{"x-wopi-override": "LOCK", "x-wopi-lock": "L"}) == 200
-    # Rana typed too, and left first; every save came with Amara's token
-    assert call(amara, "POST", b"by both of them", True, **{"x-wopi-lock": "L", "x-cool-wopi-isexitsave": "true"}) == 200
+    # Rana looked and left; the save that changed the file came with Amara's token
+    assert call(amara, "POST", b"by amara", True, **{"x-wopi-lock": "L", "x-cool-wopi-isexitsave": "true"}) == 200
     assert call(amara, "POST", **{"x-wopi-override": "UNLOCK", "x-wopi-lock": "L"}) == 200
-    assert hub.revision_authors(ref) == {"amara", "rana"}
+    assert hub.revision_authors(ref) == {"amara"}
 
     hub.update_record(amara, ref, {"status": "review"})
     run = next(r for r in hub.db.runs.find({"workflow_id": "dms-document", "status": "running"}) if r["record"] == ref)
     i = item_for(hub, hub.engine.run(run["id"]), "approve")
-    for author in (amara, rana):
-        with pytest.raises(Denied):
-            hub.engine.claim(author, i)
+    with pytest.raises(Denied):  # the one who saved
+        hub.engine.claim(amara, i)
+    hub.engine.claim(rana, i)  # looked, saved nothing: still allowed to approve
 
 
 def test_who_viewed_a_chart_is_recorded_once_per_visit(hub):
@@ -12936,7 +12948,7 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     gw.allow_external = True
     monkeypatch.setattr(hub.pack, "models", {"hosted": [{**HOSTED["hosted"][0], "agents": ["intake-agent"]}]})
     item, _ = look()
-    assert len(asked) == n and "does not list it for scheduling-agent" in item["note"] and len(used()) == 1
+    assert len(asked) == n and "has not listed it for Scheduling agent" in item["note"] and len(used()) == 1
     # only the agent holding an item says what its model was sent
     with pytest.raises(Denied):
         hub.engine.model_used(M(hub, "intake-agent"), item["id"], {"spec": "anthropic/x", "what": "answer",
@@ -12984,7 +12996,7 @@ def test_a_profile_names_a_model_off_the_premises_only_for_an_agent_the_pack_lis
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     away.backends["anthropic"] = models.Anthropic(api_key="dummy-key-set-by-the-test")   # nothing is called: a call needs a key
     assert away.backend("anthropic/claude-sonnet-5-5", LocalClient(hub, "helper").me())[1] == "claude-sonnet-5-5"
-    with pytest.raises(ModelError, match="does not list it for intake-agent"):
+    with pytest.raises(ModelError, match="has not listed it for Intake agent"):
         away.backend("anthropic/claude-sonnet-5-5", LocalClient(hub, "intake-agent").me())
 
 
@@ -12999,7 +13011,7 @@ def test_a_hosted_model_is_used_only_when_the_server_allows_it_and_the_pack_or_a
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     gw = hub.models = ModelGateway(hub, allow_external=True)
     gw.backends["anthropic"] = models.Anthropic(api_key="dummy-key-set-by-the-test")
-    with pytest.raises(ModelError, match="does not list it for scheduling-agent"):
+    with pytest.raises(ModelError, match="has not listed it for Scheduling agent"):
         gw.backend(spec, M(hub, agent))
     out = hub.propose_agent_profile(rana, agent, {"model": spec})
     assert out["status"] == "proposed"
@@ -13008,7 +13020,7 @@ def test_a_hosted_model_is_used_only_when_the_server_allows_it_and_the_pack_or_a
     hub.approve_agent_profile(amara, agent, out["version"])
     assert gw.backend(spec, M(hub, agent))[1] == "claude-sonnet-5-5"
     assert hub.db.events.find_one({"action": "agent.hosted_listed"})["data"]["approved_by"] == "amara"
-    with pytest.raises(ModelError, match="does not list it for intake-agent"):
+    with pytest.raises(ModelError, match="has not listed it for Intake agent"):
         gw.backend(spec, M(hub, "intake-agent"))
     gw.allow_external = False  # the server says no, whoever approved it
     with pytest.raises(ModelError, match="does not allow models hosted outside"):
