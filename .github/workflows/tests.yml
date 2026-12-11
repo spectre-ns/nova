@@ -61,6 +61,8 @@ jobs:
         env:
           NOVA_TEST_MONGO_TMPFS: "1"          # the data is thrown away: keep it in memory
           NOVA_TEST_MONGO_CACHE_GB: "1"
+          # Google's mirror of Docker Hub: an anonymous pull from Docker Hub fails when its sign-in service does
+          NOVA_TEST_MONGO_IMAGE: mirror.gcr.io/library/mongo:7.0
         run: |
           scripts/test-mongo.sh
           # the container's own address: a test makes thousands of round trips, and docker's published port is slower
