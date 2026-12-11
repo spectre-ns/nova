@@ -347,8 +347,10 @@ def test_a_document_released_there_asks_nobody_to_read_it_and_says_so(firm):
     from conftest import item_for, make_doc
     from test_module_workflows import open_run
     ethan, priya = M(firm, "ethan"), M(firm, "priya")
+    from dmstree import MIME, office
+    file = firm.add_file(ethan, "Document", office("docx"), "Handling a visit.docx", MIME["docx"])
     made = make_doc(firm, ethan, {"title": "Handling a visit", "body": "Greet them.", "keeper": "ethan",
-                                  "trainees": ["priya", "sbir-lead"]})
+                                  "trainees": ["priya", "sbir-lead"], "file": file})
     ref = f"Document/{made['id']}"
     run = open_run(firm, "dms-document", ref)
     firm.update_record(ethan, ref, {"status": "review"})
@@ -360,4 +362,4 @@ def test_a_document_released_there_asks_nobody_to_read_it_and_says_so(firm):
     assert said["asked"] == [] and said["summary"] == "Training is not run in this organization: nobody was asked."
     assert not [r for r in firm.db.links.find({"to_ref": ref, "rel": "document"})]
     # the periodic review is not offered, and no sweep starts it
-    assert not firm.engine.runs(record=ref) or all(r["workflow_id"] == "dms-document" for r in firm.engine.runs(record=ref))
+    assert {r["workflow_id"] for r in firm.engine.runs(record=ref)} <= {"dms-document", "follow-notice"}

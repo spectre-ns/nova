@@ -1927,7 +1927,7 @@ def _owner_field_raw(raw: dict, owners: list[str], problems: list) -> dict:
         problems.append(f"field {OWNER_FIELD}: it points at the owner ({', '.join(owners)}), as owner says; say none of its own")
     if raw.get("type", "reference") != "reference" or raw.get("list") or "path" in raw or raw.get("required") is False:
         problems.append(f"field {OWNER_FIELD}: the reference to the owner is required and one record; a type gives only its label and help")
-    return {"label": "Owner", "help": "the record this one belongs to", **raw, "name": OWNER_FIELD, "type": "reference",
+    return {"label": "Belongs to", "help": "the record this one belongs to", **raw, "name": OWNER_FIELD, "type": "reference",
             "target": list(owners), "required": True, "rel": raw.get("rel") or OWNER_FIELD}
 
 
