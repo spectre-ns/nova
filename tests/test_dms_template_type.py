@@ -160,7 +160,7 @@ def test_a_package_is_never_made_below_a_template_or_a_package_and_a_folder_with
     with pytest.raises(Invalid) as e:
         h.create_record(M(h, "sam"), "DocumentPackage", {"title": "Inside", "owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
     assert "never another template or document package" in said(e)
-    plain = folder(h, "sam", "Plain", space(h, "Elsewhere"))
+    plain = folder(h, "sam", "Plain", t["where"])   # a folder stays in the space of the template it joins
     inner = template(h, "sam", "Held in a plain folder", plain)
     with pytest.raises(Invalid) as e:
         h.update_record(M(h, "sam"), ref(plain), {"owned_by": link(t["vol1"]), "parent": link(t["vol1"])})
@@ -171,7 +171,7 @@ def test_a_package_is_never_made_below_a_template_or_a_package_and_a_folder_with
 def test_a_folder_whose_document_has_its_own_work_open_is_not_moved_into_a_template_until_it_is_done(dms):
     h = dms
     t = proposal_template(h)
-    outside = folder(h, "sam", "Outside", space(h, "Other"))
+    outside = folder(h, "sam", "Outside", t["where"])
     d = doc(h, "sam", "Has its own work", outside)
     assert runs(h, "dms-document", ref(d), "running")
     with pytest.raises(Invalid) as e:

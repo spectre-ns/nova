@@ -69,7 +69,7 @@ def test_the_pack_names_the_web_agents_that_comment_and_an_agent_without_interne
     ok = {"agents": ["bot", "bat"], "comments": {"agents": ["bot", " bot "]}}
     assert web_access.parse(ok, "x")["comments"] == ["bot"]
     assert "comments" not in web_access.parse({"agents": ["bot"]}, "x")  # none by default
-    for bad, words in (({**ok, "comments": {"agents": ["other"]}}, "not in [internet] agents"),
+    for bad, words in (({**ok, "comments": {"agents": ["other"]}}, "not among the agents with internet access"),
                        ({**ok, "comments": {"agents": ["bot"], "all": True}}, "holds agents"),
                        ({**ok, "comments": ["bot"]}, "holds agents"),
                        ({**ok, "comments": {"agents": "bot"}}, "list of agents"),

@@ -5,7 +5,7 @@ import pytest
 
 from conftest import M
 from nova import pack as packmod
-from nova.hub import Denied, Hub, Invalid
+from nova.hub import Denied, Hub, Invalid, member_ref
 from nova.web.server import App
 from test_load_order import make_module, make_root, modules_dir  # noqa: F401  (fixture)
 from test_overlay_replace import with_extras
@@ -39,7 +39,7 @@ def test_asking_to_remove_a_module_waits_for_a_second_policy_owner(firm):
     assert [w["what"] for w in firm.waiting_approvals(kai)] == ["Removing the alpha module"] and not firm.waiting_approvals(lee)
     with pytest.raises(Invalid, match="already asked for"):
         firm.uninstall_module(kai, "alpha")
-    with pytest.raises(Denied, match="other than the one who asked"):
+    with pytest.raises(Denied, match="does not approve it"):
         firm.approve_module_removal(lee, "alpha")
     assert "alpha" in firm.installed_modules()
     firm.approve_module_removal(kai, "alpha")
@@ -89,7 +89,7 @@ def test_a_removed_modules_records_open_by_page_key_and_search_and_are_not_writt
     _asked(firm)
     firm.approve_module_removal(kai, "alpha")
     assert firm.record_type("Alpha") is None   # no longer a kind of record the organization makes
-    firm.authz.write([("data_class:alpha-data", "reader", "role:alpha-lead#assignee")])   # the organization keeps them readable by its own grant
+    firm.authz.write([("data_class:alpha-data", "reader", member_ref("lee"))])   # the organization keeps them readable by its own grant (the removed role grants nothing any more)
     assert firm.read_record(lee, ref)["name"] == "Boiler"
     assert firm.find_key(lee, key)["ref"] == ref
     assert ref in [f"Alpha/{r['id']}" for r in firm.search_records(lee, "Alpha", limit=None)]

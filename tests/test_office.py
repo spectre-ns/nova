@@ -202,11 +202,11 @@ def _authors(hub, ref):
     return max(rows, key=lambda r: r["version"]).get("authors")
 
 
-def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_whoever_s_save_it_was(wopi):
+def test_everyone_whose_save_changed_the_document_is_an_author_of_the_version_whoever_s_save_it_was(wopi):
     """Collabora does not say who typed: a save comes with one person's token and carries everyone's changes (seen
     against a real Collabora: one person types and leaves, and the save arrives when the last one out leaves). So each
-    person who had it open to edit in that sitting is an author of the version; a reader is not; and the next sitting
-    starts with nobody."""
+    person whose save changed the file in that sitting is an author of the version; someone who only opened it, to edit
+    or to read, is not; and the next sitting starts with nobody."""
     w, hub, ref, blob = wopi
     fid, amara = _open(w, hub, ref, blob, "amara")
     _, rana = _open(w, hub, ref, blob, "rana")
@@ -214,8 +214,10 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     for token in (amara, rana, jo):  # Collabora's CheckFileInfo as each of them opens it
         assert _call(w, "GET", fid, token)[0] == 200
     assert _call(w, "POST", fid, amara, override="LOCK", x_wopi_lock="L1")[0] == 200
-    # Amara typed and left; her words reach the hub in the save Collabora makes as Rana, the last one out
-    assert _call(w, "POST", fid, rana, _odt("what Amara typed"), x_wopi_lock="L1",
+    # Amara typed and her save changed the file; Rana then typed too, and her save as the last one out changed it again
+    # (Jo only read it, whatever Collabora says of the sitting)
+    assert _call(w, "POST", fid, amara, _odt("what Amara typed"), x_wopi_lock="L1")[0] == 200
+    assert _call(w, "POST", fid, rana, _odt("what Amara and Rana typed"), x_wopi_lock="L1",
                  x_cool_wopi_isexitsave="true")[0] == 200
     assert _call(w, "POST", fid, rana, override="UNLOCK", x_wopi_lock="L1")[0] == 200
     assert _versions(hub, ref)[0]["comment"] == EDITED_BY + "Amara Okafor, Rana Haddad"
@@ -236,6 +238,8 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     blob3 = hub.read_record(M(hub, "rana"), ref)["file"]["blob"]
     fid3, amara = _open(w, hub, ref, blob3, "amara")
     assert fid3 == fid2 and _call(w, "GET", fid3, amara)[0] == 200
+    assert w.db.get(fid3)["joined"] == ["rana"]   # opening it makes her no author, nor does it end the stale sitting
+    assert _call(w, "POST", fid3, amara, _odt("Amara's own words"), x_cool_wopi_isautosave="true")[0] == 200
     assert w.db.get(fid3)["joined"] == ["amara"]
 
 

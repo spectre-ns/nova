@@ -2836,7 +2836,7 @@ function editor(root, boot) {
   // as text, or by someone with wider reach) stays in the list, so touching the diagram never drops it.
   function aboutOptions() {
     const types = (cat.types && cat.types.length ? cat.types : (cat.subject ? [{ id: cat.subject, about: cat.subject_about || cat.subject_label }] : []))
-      .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("an agency", "an SBIR proposal"): one rule for the article
+      .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
     if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, human(wf.record).toLowerCase()]);   // not offered here: named without an article
     return types;
   }

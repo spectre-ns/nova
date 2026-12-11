@@ -346,8 +346,8 @@ def test_a_plain_agent_is_not_routed_or_offered_work_that_reads_outside_words():
 def test_giving_an_agent_without_internet_access_a_role_of_outside_work_is_refused_saying_why():
     pack = SimpleNamespace(**vars(PACK), all_parts=lambda: [])
     hub = SimpleNamespace(pack=pack, web_roles=lambda: frozenset(), workflows=lambda: [{"workflow": WORDS}], record_types=lambda: {},
-                          is_web_agent=lambda m: m["id"] == "bot")
-    for name in ("_refuse_web_roles", "_plain_role_problems", "_web_role_problems"):
+                          is_web_agent=lambda m: m["id"] == "bot", role_people_only=lambda r: False)
+    for name in ("_refuse_web_roles", "_refuse_people_only_roles", "_plain_role_problems", "_web_role_problems"):
         setattr(hub, name, types.MethodType(getattr(Hub, name), hub))
     with pytest.raises(Denied, match="Plain agent has no internet access.*step write of workflow look.*reads words written "
                                      "outside the organization.*only one with internet access"):
@@ -362,15 +362,15 @@ def test_a_pack_whose_agent_without_internet_access_holds_a_role_of_outside_work
     other = {"id": "other", "kind": "agent", "roles": ["clerk"], "profile": {}}
     words = flow("clerk", skill="writer").replace('instructions = "Look."', 'instructions = "Look."\ncontext = ["provider:mail"]')
     mail = {"mail": "the text of an email someone outside wrote"}
-    with pytest.raises(ValueError, match="the agent other is not in \\[internet\\] agents, and it holds a role whose work is "
+    with pytest.raises(ValueError, match="the agent other is not among the agents with internet access, and it holds a role whose work is "
                                          "outside work \\(step look of workflow look \\(role clerk\\) reads words written "
-                                         "outside the organization\\).*List it in \\[internet\\] agents"):
+                                         "outside the organization\\).*List it among the agents with internet access"):
         web_access.check_pack(fake_pack([PACK_BOT, other, PEOPLE], reads, {"look": words}, outside_read=mail))
     # the same pack with the agent listed (the supported set-up) passes this check; with no outside table the step is plain work
     web_access.check_pack(fake_pack([PACK_BOT, other, PEOPLE], reads, {"look": flow("clerk", skill="writer")}, outside_read=mail))
     # work that reads a web agent's role is refused for a plain agent that holds the same role
     shared = {**other, "roles": ["reader"]}
-    with pytest.raises(ValueError, match="the agent other is not in .internet. agents"):
+    with pytest.raises(ValueError, match="the agent other is not among the agents with internet access"):
         web_access.check_pack(fake_pack([PACK_BOT, shared, PEOPLE], reads, {"look": flow("reader", skill="writer")}))
 
 
@@ -453,7 +453,7 @@ def test_an_agent_may_be_limited_to_the_internet_tools_the_pack_names_for_it():
     got = web_access.parse(_table(only={"bot": ["mcp:docs", "fetch", "fetch"]}), "x")
     assert got["only"] == {"bot": ["fetch", "mcp:docs"]}
     assert "only" not in web_access.parse(_table(), "x")  # none says all that the pack gives it
-    for bad, says in (({"stranger": ["fetch"]}, "stranger is not in \\[internet\\] agents"),
+    for bad, says in (({"stranger": ["fetch"]}, "stranger is not among the agents with internet access"),
                       ({"bot": []}, "never empty"),
                       ({"bot": "fetch"}, "never empty"),
                       ({"bot": ["browse"]}, "not a tool name"),
