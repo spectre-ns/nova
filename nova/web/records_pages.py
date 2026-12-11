@@ -2959,6 +2959,25 @@ class RecordPages:
                 f'<dt>Version</dt><dd>{e(str(m.get("versionId", "")))}</dd>'
                 f'<dt>Last changed</dt><dd>{self._at(m.get("lastUpdated", ""))}</dd></dl></section></div>')
 
+    def _draft_name(self, me, rt, rec: dict, ref: str, st) -> str:
+        """What a revision being written is called beside the one in force: "Revision 2 (draft, not in force)"."""
+        word, number = self.hub.version_words(me, ref)
+        return f"{word.capitalize()} {number} ({rt.state_label(st).lower()}, not in force)"
+
+    def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool) -> str:
+        """The revision being written, beside the one in force (a released document's draft): what is changing and who
+        keeps it, and its own file for the people who write it: they work on that file. A reader is given the file of the
+        revision in force above (``Hub.read_file``)."""
+        hub, lc = self.hub, rt.lifecycle
+        rows = "".join(self._kv_row(f, rec) for f in rt.fields if f["name"] in ("change_summary", "returned_because", "keeper")
+                       and f not in unseen and self._has_value(f, rec))
+        note = ("" if writes else f'<p class="muted">Until it is {e(lc["in_use"])}, everyone works from the '
+                                  f'{e(lc["in_use"])} revision above.</p>')
+        file = self.files_html(me, rt, rec, ref, unseen) if writes else ""
+        said = f'<p class="muted">Saved {self._at((rec.get("meta") or {}).get("lastUpdated", ""))}.</p>'
+        return (f'<section class="card draft-beside" aria-label="{e(name)}"><h3>{e(name)}</h3>{said}{note}'
+                + (f'<table class="kv">{rows}</table>' if rows else "") + file + '</section>')
+
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
     OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp",
                      "dotx", "xltx", "potx", "ott", "ots", "otp"}  # an office file (templates too) shown in the page when Collabora is set up
@@ -3064,6 +3083,11 @@ class RecordPages:
         tab = req["query"].get("tab") or "details"
         if tab == lead or tab not in ("details", "signatures", "links", "history", "work", *of_views):
             tab = "details"  # the lead view is above the tabs already
+        # a record being revised shows the version in force: its values, status and file are the face everyone reads; the
+        # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
+        used = hub.in_use_version(me, ref) if lc and lc.get("in_use") and rt.layout != "page" \
+            and not req["query"].get("edit") else None
+        face = {**used["data"], "meta": rec.get("meta")} if used else rec
 
         # the details: its fields, as a table (the Details tab, at the bottom of the page)
         unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
@@ -3075,21 +3099,21 @@ class RecordPages:
             pf = rt.parent and rt.field(rt.parent)
             if not (pf and rt.owner and rt.owner["path"] == f["path"] and pf is not f):
                 return False
-            held = lambda g: next((schema.ref_of(v) for v in schema.get(rec, g["path"]) if schema.ref_of(v)), None)
+            held = lambda g: next((schema.ref_of(v) for v in schema.get(face, g["path"]) if schema.ref_of(v)), None)
             return held(f) is not None and held(f) == held(pf)
 
         def row(f):
-            if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, rec)):
+            if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
                 return ""
             if not req["query"].get("edit") and same_place(f):
                 return ""
-            if not self._has_value(f, rec) and not req["query"].get("edit"):
+            if not self._has_value(f, face) and not req["query"].get("edit"):
                 if f.get("empty"):  # left empty on purpose: what that means, as the form said it
                     return f"<tr><th>{e(f['label'])}</th><td class='muted'>{e(f['empty'])}</td></tr>"
                 if schema.filled_in_by_hand(rt, f):  # a workflow's, a move's: not yet, rather than not filled in
                     empty.append(f["label"])
                 return ""
-            return self._kv_row(f, rec)
+            return self._kv_row(f, face)
         view = rt.screen("view")
         if view is not None:  # the type's view screen: its tabs as headed groups, its fields in its order
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
@@ -3145,17 +3169,6 @@ class RecordPages:
         rail: list = []
         notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
-        in_use = ""  # the version in use while it is revised: its values, a card of the Details tab
-        used = hub.in_use_version(me, ref) if not is_page and not editing else None  # a page says so in its banner
-        if used:
-            d = used["data"]
-            body = "".join(self._kv_row(f, d)
-                           for f in rt.fields if f.get("show", True) is not False
-                           and not (lc and f["path"] == lc["path"]) and schema.first(d, schema.locate(d, f["path"], f.get("with"))) not in (None, ""))
-            in_use = (f'<section class="card in-use"><h3>In use: the {e(lc["in_use"])} version</h3>'
-                      f'<p class="muted">This {e(schema.mid_sentence(rt.label))} is being revised ({e(rt.state_label(st).lower())}). Until the '
-                      f'revision is {e(lc["in_use"])}, work from this version (saved {self._at(used["at"])}).'
-                      f'</p><table class="kv">{body}</table></section>')
         if locked and not editing and schema.sealed(rt, st):
             reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
                        f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
@@ -3224,11 +3237,13 @@ class RecordPages:
             if hidden:
                 belongs.append('<p class="muted">Some records are kept from your role and are not shown.</p>')
 
-        parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing)
+        beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
+        parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing,
+                                       in_force=lc["in_use"] if used and not editing else None, beside=beside)
         status, work = parts["head"], parts["open"]
         sigs = hub.signatures(me, ref)
         cur = [s for s in sigs if s["current"]]
-        title = hub.short_title(rec, seen=True)
+        title = hub.short_title(face, seen=True)
         owner = hub.owner_of(rec)
         part_crumbs = self.owner_crumbs(me, rt, rec)
         banner = ""
@@ -3279,15 +3294,17 @@ class RecordPages:
             text = f'<article class="page-body"{lp.get("article", "")}>' + self._prose_html(prose, body_rec) + "</article>"
             content.append(text)
         else:
-            heads = [h for f in prose for v in schema.get(rec, f["path"]) if isinstance(v, str)
+            heads = [h for f in prose for v in schema.get(face, f["path"]) if isinstance(v, str)
                      for h in markup.headings(v)]
             if len(heads) >= 3:  # a long text: its contents, inline above it
                 content.append("<details class='rec-toc'><summary>On this page</summary><ul class='plain toc'>" + "".join(
                     f'<li class="l{lvl}"><a href="#{e(anchor)}">{e(words)}</a></li>' for lvl, words, anchor in heads)
                     + "</ul></details>")
-            content.append(self._prose_html(prose, rec))
+            content.append(self._prose_html(prose, face))
         content.append(graphs)
-        content.append(self.files_html(me, rt, rec, ref, unseen))
+        content.append(self.files_html(me, rt, face, ref, unseen))
+        if used and not editing:  # the revision being written, beside the one in force
+            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
@@ -3311,7 +3328,7 @@ class RecordPages:
             f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
             + "</nav>")
         if tab == "details":
-            panel = (in_use + details + read_only + attach + self.facts_html(me, rt, rec, ref, sigs, cur))
+            panel = (details + read_only + attach + self.facts_html(me, rt, rec, ref, sigs, cur))
         elif tab in of_views:  # a view's tab is the view
             panel = self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
         elif tab == "signatures":

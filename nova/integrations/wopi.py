@@ -125,6 +125,12 @@ class Wopi:
                 return a
         return None
 
+    def in_force_attachment(self, member: dict, ref: str, field: str, blob: str) -> dict | None:
+        """While a record is revised, the attachment of the version in use that names this blob: read only (a record's
+        page shows the revision in force beside the draft). None when the record is not revised or it has no such file."""
+        used = self.hub.in_use_version(member, ref)
+        return self.attachment(used["data"], field, blob) if used else None
+
     def locked(self, rec: dict) -> bool:
         """Whether the record is not edited now: its lifecycle locks it, or the package it is below holds it locked or
         frozen."""
@@ -145,7 +151,7 @@ class Wopi:
         """The session for this attachment: the open one whose current blob this is, else a new one. Reading the
         record is checked here; the attachment must be the one the record holds now."""
         rec = self.hub.read_record(member, ref)
-        a = self.attachment(rec, field, blob)
+        a = self.attachment(rec, field, blob) or self.in_force_attachment(member, ref, field, blob)
         if not a:
             raise NotFound("the record does not hold that file now (it may have been saved again): reload the record")
         sess = self.db.find_one({"ref": ref, "field": field, "base": blob})
