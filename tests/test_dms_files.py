@@ -81,7 +81,7 @@ def test_a_document_cannot_be_sent_for_review_without_its_file(dms):
     h = dms
     sam = M(h, "sam")
     d = ref(doc(h, "sam", "Hand wash", space(h, "Policies"), keeper="sam", body="Wash for twenty seconds."))
-    with pytest.raises(Invalid, match="it has no file yet: write or attach the document's file"):
+    with pytest.raises(Invalid, match="it has no file yet. Write or attach the document's file"):
         h.update_record(sam, d, {"status": "review"})
     assert read(h, d)["status"] == "draft"
     why = [o["why"] for o in h.move_options(sam, h.record_type("Document"), d, read(h, d)) if o["t"]["to"] == "review"]

@@ -5265,7 +5265,7 @@ def test_abandoned_is_a_move_of_its_own_that_no_transition_is_written_for(hub):
     assert hub.engine.run(run["id"])["status"] == "cancelled"
     # a person does not make the move by hand, by an edit or by a move, and is offered it nowhere
     ref, run = errand("Collect the keys")
-    with pytest.raises(Denied, match="only a workflow moves an errand to 'dropped'"):  # an errand, not "a errand"
+    with pytest.raises(Denied, match="only a workflow moves an errand to dropped"):  # an errand, not "a errand"
         hub.update_record(amara, ref, {"status": "dropped"})
     with pytest.raises(Denied, match="only its workflow moves"):
         hub.move_record(amara, ref, "dropped")
@@ -9391,7 +9391,7 @@ def test_a_person_makes_a_record_only_in_its_initial_state_or_one_its_lifecycle_
     on_paper = hub.create_record(rana, "Consent", dict(base, status="active"))
     assert on_paper["status"] == "active"
     assert not hub.engine.runs(record=f"Consent/{on_paper['id']}")
-    with pytest.raises(Invalid, match="starts as 'requested'"):
+    with pytest.raises(Invalid, match="starts as requested"):
         hub.create_record(rana, "Consent", dict(base, status="refused"))
     assert hub._type("Consent").lifecycle["starts"] == ["active"]
 
@@ -11603,7 +11603,9 @@ def test_a_move_waits_until_every_part_is_closed_and_signed_whoever_moves_it(hub
         hub.update_record(HUB_ITSELF, d, {"status": "done"})
     with pytest.raises(Denied):
         hub.read_record(jo, p)
-    assert [(m["to"], m["why"]) for m in hub.transition_screen(jo, d)["may_not"]] == [("done", both)]
+    # the list of what may not be done names the move itself, so it says only what does not hold (no chain of colons)
+    assert [(m["to"], m["why"]) for m in hub.transition_screen(jo, d)["may_not"]] == [
+        ("done", "every review point is closed; every review point is signed")]
     hub.update_record(amara, p, {"status": "closed"})
     with pytest.raises(Denied, match="to move a dossier to done: every review point is signed$"):
         hub.move_record(jo, d, "done")
@@ -14527,7 +14529,7 @@ def test_a_move_and_a_change_of_scope_in_one_write_are_judged_on_the_workflow_it
         assert hub.db.records.get(ref)["workflow"] == "engagement-simple" and _running(hub, ref) == "engagement-simple"
         assert hub.db.runs.get(first)["status"] == "running" and not hub.db.events.exists({"action": "record.handed_over"})
 
-    with pytest.raises(Invalid, match="does not move from 'todo' to 'review'"):  # a move the old workflow has not
+    with pytest.raises(Invalid, match="does not move from to do to review"):  # a move the old workflow has not
         hub.update_record(amara, ref, {"client": strict, "status": "review"})
     untouched()
     real = hub._scope_followed  # the last thing the write does, after the move, the run and the hand-over

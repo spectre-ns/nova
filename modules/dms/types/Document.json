@@ -382,7 +382,7 @@
           {
             "remark": "a document is its file: no review of an empty page (the main file is the one in file)",
             "must": "record.file != null",
-            "message": "it has no file yet: write or attach the document's file before sending it for review"
+            "message": "it has no file yet. Write or attach the document's file before sending it for review"
           }
         ]
       },

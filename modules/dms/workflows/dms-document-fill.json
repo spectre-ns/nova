@@ -9,10 +9,10 @@
   "id": "dms-document-fill",
   "title": "Fill in its fields",
   "summary": [
-    "A draft document made from a Word template still shows the template's guidance in its fill-in fields. Its owner, or",
-    "anyone who may write documents, starts this on it: a person, or an agent that holds the role, supplies the value of each",
+    "A Word draft's fill-in fields may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
+    "or anyone who may write documents, starts this on it: a person, or an agent that holds the role, supplies the value of each",
     "field, Nova has Collabora fill the draft's own file, and the document then holds the words and is no longer marked as having",
-    "fields to fill, once none is left empty. Its review and release go on as for any draft."
+    "fields to fill, once none is left. Its review and release go on as for any draft."
   ],
   "record": "Document",
   "trigger": {

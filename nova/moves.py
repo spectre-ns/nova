@@ -57,10 +57,12 @@ class MovesMixin:
         row = self.db.members.get(who) or {}
         return row.get("name") or "someone else"
 
-    def move_refusal(self, actor: dict, rt, ref: str, rec: dict, t: dict, opened=None) -> str | None:
+    def move_refusal(self, actor: dict, rt, ref: str, rec: dict, t: dict, opened=None, *, bare: bool = False) -> str | None:
         """Why ``actor`` may not make the move ``t`` of the record ``rec`` now, in words, or None. The transition's
         ``by``, a signature only a person gives, writing the record, the open step's role and its holder, and the
-        workflow walking the record (``state_move_refusal``)."""
+        workflow walking the record (``state_move_refusal``). ``bare``: a move's checks say only what does not hold,
+        without the ``to move a job to done:`` that leads them (for a list that already names the move: the page's
+        what may not be done, its dialog and strip), so no refusal reads as a chain of colons."""
         rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
         label, to = schema.mid_sentence(rt.label), t["to"]
         where = rt.state_label(to).lower()
@@ -117,7 +119,7 @@ class MovesMixin:
                     ok, why = self.engine.eligibility(actor, item)
                     if not ok:
                         return why
-        why = self._checks_now(actor, rt, ref, rec, t)
+        why = self._checks_now(actor, rt, ref, rec, t, bare=bare)
         if why:
             return why
         if rt.package:  # a package waits for the work open below it, and needs its signature before it settles
@@ -126,7 +128,7 @@ class MovesMixin:
                 return why
         return self.state_move_refusal(rt, ref, t, rec, None)
 
-    def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None) -> str | None:
+    def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None, *, bare: bool = False) -> str | None:
         """Why the move's checks refuse it for the record as it is (``rec``: moved there), said before anyone tries,
         when nothing its screen asks for could make them hold; else None. ``step``: the person's step whose form
         makes the move: said as that form's dialog says it (``Engine.cant``: "Can't send it on: ...")."""
@@ -139,7 +141,7 @@ class MovesMixin:
             if step is not None and self.step_makes_move(step, t["to"]):
                 why = self.move_check_refusal(rt, ref, t, moved, bare=True)
                 return self.engine.cant(step, why) if why else None
-            return self.move_check_refusal(rt, ref, t, moved)
+            return self.move_check_refusal(rt, ref, t, moved, bare=bare)
         return None
 
     def edge_move_refusals(self, actor: dict, rt, ref: str, targets) -> dict[str, str]:
@@ -157,7 +159,7 @@ class MovesMixin:
         cur, out = schema.first(raw, lc["path"]), {}
         for to in targets:
             t = rt.transition(cur, to) if to and to != cur else None
-            why = self._checks_now(actor, rt, ref, schema.put(dict(raw), lc["path"], to), t) if t else None
+            why = self._checks_now(actor, rt, ref, schema.put(dict(raw), lc["path"], to), t, bare=True) if t else None
             if why:
                 out[to] = why
         return out
@@ -186,7 +188,7 @@ class MovesMixin:
         for t in exits:
             moved = schema.put(dict(raw), lc["path"], t["to"])
             if t["by"] != "workflow":
-                out.append({"t": t, "why": self.move_refusal(actor, rt, ref, moved, t, opened)})
+                out.append({"t": t, "why": self.move_refusal(actor, rt, ref, moved, t, opened, bare=True)})
                 continue
             key = t.get("edge") or t["label"]
             if key in seen:
@@ -218,7 +220,7 @@ class MovesMixin:
         bars = self.engine.bars(actor, item)
         if bars:
             return "; ".join(bars)
-        return self._checks_now(actor, rt, ref, moved, t, step)
+        return self._checks_now(actor, rt, ref, moved, t, step, bare=True)
 
     # ------------------------------------------------------------------ the move
     def move_assignments(self, ref: str, to: str, actor: dict | None = None, values: dict | None = None) -> list[dict]:
