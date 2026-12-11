@@ -97,6 +97,20 @@ FUNCTIONS = {
     ("nova/sources.py", "_refs"): "the hub's own list of the records a source names (one, a tree of them, or all of "
                                   "a type), whoever may read them: only refs, never shown; each is filtered by "
                                   "readable at answer time before a passage is ranked or read",
+    ("nova/integrations/wopi.py", "edit_by_refusal"): "reads the record whole only to work out why the member may not "
+                                                      "edit it (who a field names is not redacted); the answer is "
+                                                      "a refusal, never a field of the record",
+    ("nova/places.py", "get"): "the places reader's read memo: reaches() answers whether the member may see a place "
+                               "(the refs their reach lists), and a place is shown only after that",
+    ("nova/web/outline.py", "__init__"): "warms the read memo for the nodes of an outline Hub.outline already built "
+                                         "for the member (reach and redact applied); nothing is shown from it",
+    ("nova/web/records_pages.py", "_back_adders"): "reads the record the page was opened on (through read_record) only "
+                                                   "to know whether it takes new records; a yes or no, never shown",
+    ("nova/web/records_pages.py", "read"): "the page's read memo (_page_reader): what comes of it is named by "
+                                           "record_link, which asks may_read and reach first, or redacted",
+    ("nova/web/server.py", "post_retry"): "reads the record of the run only to read the stuck box's form values as "
+                                          "the record's own form does; engine.retry then checks the member, and "
+                                          "nothing of the record is shown",
     ("nova/web/records_pages.py", "_record_moves"): "a card of a list or board already reached (search_records); the "
                                                    "raw copy is what the moves are worked out from, never shown",
 }

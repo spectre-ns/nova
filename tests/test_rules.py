@@ -1894,7 +1894,7 @@ def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
     dref = _doc(hub)
     old = hub.read_record(liam, dref).get("body")
     assert hub.in_use_version(liam, dref) is None  # it is approved now
-    hub.update_record(rana, dref, {"status": "draft"})
+    hub.update_record(rana, dref, {"status": "draft", "revision_reason": "Revised"})
     hub.update_record(rana, dref, {"body": "A half-written revision"})
     used = hub.in_use_version(liam, dref)
     assert used["data"]["status"] == "released" and used["data"].get("body") == old
@@ -1943,7 +1943,7 @@ def test_a_record_moved_on_from_its_in_use_state_with_nothing_changed_is_its_own
     assert hub.in_use_version(jo, ref) is None              # in use now
     hub.update_record(jo, ref, {"status": "checked"})
     assert hub.in_use_version(jo, ref) is None              # moved on, saying just what it said
-    hub.update_record(jo, ref, {"status": "draft"})
+    hub.update_record(jo, ref, {"status": "draft", "revision_reason": "Revised"})
     assert hub.in_use_version(jo, ref) is None
     hub.update_record(jo, ref, {"text": "Wash your hands for twenty seconds"})
     used = hub.in_use_version(jo, ref)
@@ -1962,7 +1962,7 @@ def test_what_only_a_workflow_writes_is_its_note_on_a_record_not_what_was_approv
     hub.update_record(flow, ref, {"status": "checked", "checked_by": "the ward round"})
     assert hub.read_record(jo, ref)["checked_by"] == "the ward round"
     assert hub.in_use_version(jo, ref) is None              # only the workflow's note: what was approved
-    hub.update_record(jo, ref, {"status": "draft"})
+    hub.update_record(jo, ref, {"status": "draft", "revision_reason": "Revised"})
     hub.update_record(jo, ref, {"text": "Wash your hands for twenty seconds"})
     assert hub.in_use_version(jo, ref)["data"]["text"] == "Wash your hands"
 
@@ -1991,7 +1991,7 @@ def test_what_changed_since_the_version_in_use_is_only_what_the_records_page_sho
     assert app._since_in_use(jo, rt, ref, rec) == ""
     signed = app._signed_record_view(jo, {"record": ref}, SimpleNamespace(kind="gate"))
     assert "Wash your hands" in signed and "Use until" in signed and "Review asked for" not in signed
-    hub.update_record(jo, ref, {"status": "draft"})
+    hub.update_record(jo, ref, {"status": "draft", "revision_reason": "Revised"})
     hub.update_record(flow, ref, {"asked": "2026-12-01"})  # only the hub's note changed: nothing to read
     hub.update_record(jo, ref, {"until": "June"})           # nor in what the draft does not show
     rec = hub.read_record(jo, ref)
@@ -2088,7 +2088,7 @@ def test_only_the_authors_of_this_revision_may_not_approve_it(docs):
     dref = _doc(hub)
 
     def revise(by, text, approver):
-        hub.update_record(by, dref, {"status": "draft"})
+        hub.update_record(by, dref, {"status": "draft", "revision_reason": "Revised"})
         hub.update_record(by, dref, {"body": text})
         hub.update_record(by, dref, {"status": "review"})
         run = hub.db.runs.find_one({"workflow_id": "dms-document", "status": "running"})
@@ -3706,16 +3706,23 @@ def test_nobody_makes_themselves_an_agents_sponsor(hub):
 
 # ------------------------------------------------------------------------- retiring takes two; no event lost
 def test_retiring_a_workflow_takes_a_second_policy_owner(hub):
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    hub.retire(rana, "workflow", "workshop-referral", "we stopped referring this way")
-    assert "workshop-referral" in {w["workflow"].id for w in hub.workflows()}  # still runs until approved
+    rana, amara, jo = M(hub, "rana"), M(hub, "amara"), M(hub, "jo")
+    # a workflow no record type names (a type that names its workflow is changed first: see the rule below)
+    src = ('id = "greet-simple"\ntitle = "Greet"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+           '[start]\nto = "greeting"\n[[state]]\nid = "done"\n[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "done"\n'
+           '[[state]]\nid = "greeting"\n[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n')
+    hub.approve_workflow(rana, "greet-simple", hub.propose_workflow(jo, src, "greetings")["version"])
+    hub.retire(rana, "workflow", "greet-simple", "we stopped greeting this way")
+    assert "greet-simple" in {w["workflow"].id for w in hub.workflows()}  # still runs until approved
     with pytest.raises(Denied):
-        hub.approve_retirement(rana, "workflow", "workshop-referral")
+        hub.approve_retirement(rana, "workflow", "greet-simple")
     with pytest.raises(Denied):
-        hub.retire(M(hub, "scribe-agent"), "workflow", "workshop-referral")
-    hub.approve_retirement(amara, "workflow", "workshop-referral")
-    assert "workshop-referral" not in {w["workflow"].id for w in hub.workflows()}
+        hub.retire(M(hub, "scribe-agent"), "workflow", "greet-simple")
+    hub.approve_retirement(amara, "workflow", "greet-simple")
+    assert "greet-simple" not in {w["workflow"].id for w in hub.workflows()}
     assert hub.verify()["ok"]
+    with pytest.raises(Invalid, match="Referral record type names it"):  # one a type names is changed first
+        hub.retire(rana, "workflow", "workshop-referral", "we stopped referring this way")
 
 
 def test_an_event_no_workflow_takes_reaches_the_escalation_role(hub):
@@ -6422,7 +6429,7 @@ def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(docs):
     i = item_for(hub, run, "approve")
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "approve")
-    hub.update_record(rana, ref, {"status": "draft"})  # Revise, by hand
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})  # Revise, by hand
     moves = hub.record_activity(rana, ref)
     revised = [m for m in moves if m["edge"] == "revised"][-1]
     assert revised["after_person"] is True and revised["who"] == "rana" and revised["at"], revised
@@ -8447,7 +8454,7 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
     app = App(hub, dev=False)
     cells = [app._view_cell(w, row, c, False) for c in w["columns"]]
     assert cells[1:] == [said, "Yes", "200.00"], cells
-    assert [app._cell_words(v) for v in (False, Decimal("3.000"), None)] == ["No", "3", ""]
+    assert [app._cell_words(v) for v in (False, Decimal("3.000"), None)] == ["No", "3.000", ""]
     at = "2026-11-30T02:00:29Z"
     assert app._cell_words(at) == clock.shown(at, hub.engine.zone()) == "2026-11-29 22:00"  # Halifax, in November
     assert app._day(at) == "2026-11-29 22:00" and app._day("2026-11-29") == "2026-11-29"

@@ -241,7 +241,7 @@ class CatalogMixin:
         if reach.keeps_from(rec):
             return False
         ref = f"{t}/{rec.get('id')}"
-        return not (hasattr(self, "restrictions") and self.restrictions.withholds_from(member, ref))
+        return not (hasattr(self, "restrictions") and self.kept_from(member, ref, reach=reach))
 
     def _title_memo_get(self, ref: str) -> str | None:
         once = self.__dict__.get("_once")
