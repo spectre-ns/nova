@@ -11,12 +11,13 @@ The organization's table, as an overlay sets it::
     keywords = ["open-source", "python", "machine learning"]   # a topic must name one of them; empty: every topic
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
-    space = "SBIR documents"                          # the document space (name or key) each month's batch goes in, and its packages are kept in; made when not there
+    space = "SBIR Submissions"                        # the document space (name or key) each month's batch, its proposals and their packages are filed in; made when not there
+    templates_space = "SBIR Templates"                # the private document space (name or key) the SBIR templates are kept in (the two Word templates below, and the proposal package template); made when not there
     topics_folder = "Topics"                          # the names of a month's three folders (Topics, Proposals and Submissions when none is set)
     proposals_folder = "Proposals"
     submissions_folder = "Submissions"
-    summary_template = "SBIR monthly summary template"      # the titles of the two Word templates (controlled documents marked as templates) a batch's and a proposal's
-    proposal_template = "SBIR proposal document template"   # own Word file is made from: their latest released revision (see sbir_templates.py)
+    summary_template = "SBIR monthly summary template"      # the titles of the two Word templates (controlled documents marked as templates, kept directly in the templates space) a batch's and a proposal's
+    proposal_template = "SBIR proposal document template"   # own Word file is made from: their latest released revision, found by title wherever it is kept (see sbir_templates.py)
 
 Nothing here reads the network. The agencies followed are the organization's Agency records that are not retired (each by its code, else its
 name), once it has any; the setting lists them only until then (the demo makes a record for each)."""
@@ -28,11 +29,12 @@ from urllib.parse import urlsplit
 DEFAULT_API = "https://api.www.sbir.gov/public/api"
 MAX_TOPICS = 200            # the topics table holds at most this many rows
 DEFAULT_TOPICS = 30
-SBIR_ROLES = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]   # the roles the SBIR documents space lists as reaching it (and only it)
+SBIR_ROLES = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]   # the roles the SBIR spaces (proposals and templates) list as reaching them (and only them)
 NAME = "SBIR"               # begins each batch's title, when the setting names none
 SUMMARY_TEMPLATE = "SBIR monthly summary template"      # the Word template a batch's own file is made from, when the organization names none
 PROPOSAL_TEMPLATE = "SBIR proposal document template"   # the one a proposal's own file is made from
-SPACE = "{name} documents"   # the document space the batches sit in, when the organization names none
+SPACE = "{name} Submissions"   # the document space the batches, proposals and packages sit in, when the organization names none
+TEMPLATES_SPACE = "{name} Templates"   # the private document space the SBIR templates are kept in, when the organization names none
 FOLDERS = {"topics": "Topics", "proposals": "Proposals", "submissions": "Submissions"}   # the names of a month's three folders, when none is set
 PAGE_ROWS = 25              # solicitations asked for at a time (the API allows up to 50)
 MIN_ROWS = 5
@@ -127,6 +129,7 @@ def settings(hub) -> dict:
     return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": codes, "agencies_skipped": skipped,
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
             "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split()),
+            "templates_space": " ".join(str(raw.get("templates_space") or TEMPLATES_SPACE.format(name=name)).split()),
             "folders": {k: plain(raw.get(f"{k}_folder") or default, 60) or default for k, default in FOLDERS.items()},
             "summary_template": plain(raw.get("summary_template") or SUMMARY_TEMPLATE, 200) or SUMMARY_TEMPLATE,
             "proposal_template": plain(raw.get("proposal_template") or PROPOSAL_TEMPLATE, 200) or PROPOSAL_TEMPLATE}

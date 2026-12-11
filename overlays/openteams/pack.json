@@ -1,5 +1,5 @@
 {
-  "version": "9",
+  "version": "10",
   "base": "base",
   "requires": ["dms>=48"],
   "leave_out": {
@@ -60,7 +60,8 @@
       ],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR documents",
+      "space": "SBIR Submissions",
+      "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
       "proposals_folder": "Proposals",
       "submissions_folder": "Submissions"
@@ -89,7 +90,13 @@
           "name": "space",
           "label": "Document space",
           "kind": "text",
-          "help": "The private space each month's batch and its proposals' packages are kept in. It is made when it is not there."
+          "help": "The private space that holds each month's batch, its proposals and their packages. It is made when it is not there."
+        },
+        {
+          "name": "templates_space",
+          "label": "Template space",
+          "kind": "text",
+          "help": "The private space the SBIR templates are kept in. It is made when it is not there."
         },
         {
           "name": "topics_folder",

@@ -75,12 +75,11 @@ def test_the_demo_has_both_templates_released_by_two_different_people_and_they_p
     from dmstree import ref as ref_of_record
     got = templates_of(demo)
     assert [d["title"] for d in got] == [SUMMARY, PROPOSAL]
-    space = next(s for s in demo.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR documents")
-    (folder,) = [f for f in demo.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]
-    assert folder["owned_by"]["reference"] == f"DocumentSpace/{space['id']}"
+    space = next(s for s in demo.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates")
+    assert not [f for f in demo.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: they sit in the space
     keepers, signers = set(), set()
     for d in got:
-        assert d["status"] == "released" and d["revision"] == 0 and d["parent"]["reference"] == f"DocumentFolder/{folder['id']}"
+        assert d["status"] == "released" and d["revision"] == 0 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
         who = [by for by, _ in signed_meanings(demo, ref_of_record(d))]
         assert len(who) == 1 and who[0] != d["keeper"]                      # nobody released what they kept
         keepers.add(d["keeper"])
@@ -319,15 +318,65 @@ def test_the_upgrade_makes_the_templates_as_drafts_for_a_person_to_release_and_d
     got = templates_of(firm)
     assert [d["title"] for d in got] == [SUMMARY, PROPOSAL]
     assert all(d["status"] == "draft" and d["keeper"] == "priya" and d["template"] for d in got)
-    (folder,) = [f for f in firm.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]
-    assert all(d["parent"]["reference"] == f"DocumentFolder/{folder['id']}" for d in got)
+    (space,) = [s for s in firm.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates"]   # made by the upgrade: the firm had none
+    assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in got)
     again = firm.pack.upgrades[uid](firm, {"id": "hub", "kind": "automation", "name": "Nova"})
-    assert again == {"templates": 0} and len(templates_of(firm)) == 2 and len(firm.records.search("DocumentFolder", limit=None)) == 1
+    assert again == {"templates": 0} and len(templates_of(firm)) == 2 and len(firm.records.search("DocumentFolder", limit=None)) == 0
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") if u != uid])
     assert firm.run_pack_upgrades() == [{"upgrade": uid, "templates": 0}] and len(templates_of(firm)) == 2
     # a draft is no template yet: the review is written plain, saying so, until a person has it released
     ref = reviewed(firm)
     assert NO_SUMMARY in " ".join(history_comments(firm, ref))
+
+
+def sbir_space(h, name):
+    return next((s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == name), None)
+
+
+def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_proposals_space(demo):
+    roles = sorted(demo.pack.scripts.sbir_config.SBIR_ROLES)
+    templates, proposals = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Submissions")
+    assert templates and proposals and templates["id"] != proposals["id"]
+    for space in (templates, proposals):
+        assert space["private"] is True and sorted(space["reach_roles"]) == roles   # the templates are read by no more people than the work
+    assert [d["owned_by"]["reference"] for d in templates_of(demo)] == [f"DocumentSpace/{templates['id']}"] * 2
+    demo.engine.start(demo.member("priya"), "openteams-sbir-monthly")
+    (batch,) = [b for b in demo.records.search("SbirBatch", limit=None)]
+    assert demo.owner_chain(batch)[-1] == f"DocumentSpace/{proposals['id']}"      # the month's batch is filed in SBIR Submissions
+    assert not [d for d in demo.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
+    assert demo.owner_chain(templates_of(demo)[0])[-1] == f"DocumentSpace/{templates['id']}"
+
+
+def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_there(firm):
+    assert sbir_space(firm, "SBIR Templates") is None and sbir_space(firm, "SBIR Submissions")
+    cfg = firm._lib.config.settings(firm)
+    assert cfg["templates_space"] == "SBIR Templates" and cfg["space"] == "SBIR Submissions"
+    made = tpl(firm).make_drafts(firm, firm.member("priya"), cfg)
+    assert [m["kind"] for m in made] == ["summary", "proposal"]
+    space = sbir_space(firm, "SBIR Templates")
+    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(firm.pack.scripts.sbir_config.SBIR_ROLES)
+    assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in templates_of(firm))
+    assert not firm.records.search("DocumentFolder", limit=None)                   # no Templates folder
+    assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Templates") == 1
+    assert tpl(firm).make_drafts(firm, firm.member("priya"), cfg) == []              # and not made twice
+
+
+def test_the_templates_space_takes_the_name_the_settings_give(firm):
+    firm.db.set_setting("organization_local", {"sbir": {**firm.organization["sbir"], "templates_space": "Forms"}})
+    tpl(firm).make_drafts(firm, firm.member("priya"), firm._lib.config.settings(firm))
+    assert sbir_space(firm, "Forms") and not sbir_space(firm, "SBIR Templates")
+    assert all(d["owned_by"]["reference"] == f"DocumentSpace/{sbir_space(firm, 'Forms')['id']}" for d in templates_of(firm))
+
+
+def test_a_template_kept_elsewhere_by_its_title_is_found_and_not_made_again(firm):
+    """An organization whose templates still sit in a Templates folder of the proposals space keeps working: they are found by title."""
+    priya, space = firm.member("priya"), sbir_space(firm, "SBIR Submissions")
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Templates", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    where = {"reference": f"DocumentFolder/{folder['id']}"}
+    old = firm.create_record(priya, "Document", {"title": SUMMARY, "owned_by": where, "parent": where, "template": True, "keeper": "priya"})
+    assert [d["id"] for d in tpl(firm).candidates(firm, SUMMARY)] == [old["id"]]
+    made = tpl(firm).make_drafts(firm, priya, firm._lib.config.settings(firm))
+    assert [m["kind"] for m in made] == ["proposal"]                                # only the one that is missing, in the new space
 
 
 def test_a_template_the_organization_already_has_is_not_made_again_by_the_upgrade(firm):

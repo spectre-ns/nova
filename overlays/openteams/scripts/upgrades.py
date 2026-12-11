@@ -22,7 +22,7 @@ def upgrade_space_roles(hub, actor):
 
 def upgrade_templates(hub, actor):
     """openteams-4-sbir-templates: the two Word templates a batch's and a proposal's own file are made from (``sbir_templates``) are
-    made as drafts in the SBIR space's Templates folder, kept by the lead, for a person to send for review and have released; a
+    made as drafts directly in the SBIR templates space (made when it is not there), kept by the lead, for a person to send for review and have released; a
     template that exists already (a document marked as one with its title) is left as it is, so a second run makes nothing. A batch or
     a proposal is made from a template only once it is released: until then it is written as a plain document, as before. None
     until document control's folders and documents are in force."""

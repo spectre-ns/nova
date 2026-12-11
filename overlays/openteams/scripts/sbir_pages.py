@@ -27,14 +27,15 @@ def _lb():
 SPACE_LINE = ("A folder for each month (December 2026) holds that month's SBIR work: Topics (the month's batch), Proposals (the "
               "proposals picked from it) and Submissions (each proposal's package of documents, made from the proposal template). "
               "The space is private: only the SBIR roles see it, and what is in it.")
+TEMPLATES_SPACE_LINE = ("The templates the SBIR work is made from: the monthly summary template, the proposal document template and the "
+                        "proposal's package template. The space is private: only the SBIR roles see it, and what is in it.")
 MONTH_PARTS = (("topics", "Topics"), ("proposals", "Proposals"), ("submissions", "Submissions"))
 MONTHS = "sbir_months"   # the setting that remembers each month's folders: {period: {month, topics, proposals, submissions}}
 
 
-def space_of(hub, cfg: dict) -> dict | None:
-    """The organization's SBIR document space ([organization.sbir] space: a document space by its name or key), or None when it
-    is not there."""
-    text = " ".join(str(cfg["space"] or "").split())
+def _space_named(hub, text) -> dict | None:
+    """A document space by its name or key, or None."""
+    text = " ".join(str(text or "").split())
     if not text:
         return None
     found = hub.find_key(None, text)
@@ -44,6 +45,17 @@ def space_of(hub, cfg: dict) -> dict | None:
         if " ".join(str(sp.get("name") or "").split()).casefold() == text.casefold():
             return sp
     return None
+
+
+def space_of(hub, cfg: dict) -> dict | None:
+    """The organization's SBIR document space ([organization.sbir] space: a document space by its name or key), or None when it
+    is not there."""
+    return _space_named(hub, cfg["space"])
+
+
+def templates_space_of(hub, cfg: dict) -> dict | None:
+    """The space the SBIR templates are kept in ([organization.sbir] templates_space, by its name or key), or None when it is not there."""
+    return _space_named(hub, cfg.get("templates_space"))
 
 
 def fill_roles(hub, actor, space: dict) -> dict:
@@ -61,19 +73,22 @@ def fill_roles(hub, actor, space: dict) -> dict:
     return hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, **want})
 
 
-def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
+def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -> dict:
     """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
     is made so (SBIR applications are private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
     one that lists no roles gets the four SBIR roles, and a list a document controller changed is left alone. A name that is a key and
-    finds nothing cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
-    found = space_of(hub, cfg)
+    finds nothing cannot be made: said in words. ``which``: ``"space"`` (where each month's work is filed) or ``"templates_space"``
+    (where the SBIR templates are kept: private with the same roles, so they are read by no more people than the work). ``owner`` is not
+    used (a space has no keeper); it stays so a caller that gives it still works."""
+    templates = which == "templates_space"
+    found = (templates_space_of if templates else space_of)(hub, cfg)
     roles = list(_lb().config.SBIR_ROLES)
     if found is not None:
         return fill_roles(hub, actor, found)
-    name = cfg["space"]
+    name = cfg[which]
     if re.fullmatch(r"[A-Z]+-\d+", name):
-        raise ValueError(f"The SBIR space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE, "private": True,
+        raise ValueError(f"The SBIR {'template ' if templates else ''}space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
+    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
                                                       **({"reach_roles": roles} if hub.record_type("DocumentSpace").field("reach_roles") else {})})
 
 
