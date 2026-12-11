@@ -6,10 +6,12 @@ import html
 import json
 import re
 
+import pytest
+
 from nova.web.assets import JS
 from nova import remarks
 from nova.web.workflow_editor import condition_words, editor_text, is_old_form, source_of
-from nova.workflows import parse
+from nova.workflows import DefinitionError, parse
 from test_web import call, server, token  # noqa: F401
 
 # what the editor holds after someone built a workflow in it: the controls' leftovers (blank text, empty lists,
@@ -138,3 +140,75 @@ def test_the_old_form_is_never_opened_in_the_diagram(hub, server):  # noqa: F811
     assert '<div id="wf-visual" hidden>' in page
     res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"source": OLD})[1])
     assert res["old"]
+
+
+def _loop_model(order):
+    """draft -> review -> draft (sent back), the states listed in ``order``."""
+    work = {"draft": [{"id": "write", "title": "Write it", "kind": "task", "role": "clinic-front-desk",
+                       "fields": [{"name": "note", "type": "text", "required": True}]}],
+            "review": [{"id": "check", "title": "Check it", "kind": "task", "role": "clinic-front-desk",
+                        "fields": [{"name": "ok", "type": "boolean", "required": True}]}]}
+    return {"id": "loopy", "title": "Loopy", "record": "Patient", "start": {"to": "draft"},
+            "state": [{"id": sid, "label": sid.capitalize(), "work": work[sid]} for sid in order],
+            "edge": [{"id": "send", "label": "Send", "from": "draft", "to": "review"},
+                     {"id": "back", "label": "Send it back", "from": "review", "to": "draft"}]}
+
+
+def test_the_forward_order_comes_from_the_graph_not_the_list_order():
+    """States listed in another order than the record walks them have no false loop: the way sent forward is not a
+    loop, the way sent back is, whichever is written first."""
+    ends = {}
+    for order in (["draft", "review"], ["review", "draft"]):
+        wf = parse(editor_text(_loop_model(order)))   # no problem: a state's way in is found
+        ends[tuple(order)] = {e["id"]: e["ends_pass"] for e in wf.shape["edges"]}
+    assert ends[("draft", "review")] == ends[("review", "draft")] == {"send": [], "back": ["draft"]}
+
+
+def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F811
+    """"+ State" puts the new state at the end of the list, and the ways in and out of it join it between two: the check
+    finds no loop and no state without a way in."""
+    model = _loop_model(["draft", "review"])
+    model["state"].append({"id": "state-1", "label": "New state", "work": [
+        {"id": "look", "title": "Look it over", "kind": "task", "role": "clinic-front-desk",
+         "fields": [{"name": "seen", "type": "boolean", "required": True}]}]})
+    model["edge"] = [{"id": "send", "label": "Send", "from": "draft", "to": "state-1"},
+                     {"id": "onward", "label": "Onward", "from": "state-1", "to": "review"},
+                     {"id": "back", "label": "Send it back", "from": "review", "to": "draft"}]
+    res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
+    assert res["ok"], res["problems"]
+    assert "function place(" in JS and "place(edge)" in JS   # the editor moves it after the state its first way comes from
+
+
+def test_a_state_without_a_way_in_says_what_to_do():
+    model = _loop_model(["draft", "review"])
+    model["state"].append({"id": "lost", "label": "Lost", "work": [
+        {"id": "find", "title": "Find it", "kind": "task", "role": "clinic-front-desk",
+         "fields": [{"name": "found", "type": "boolean", "required": True}]}]})
+    model["edge"].append({"id": "out", "label": "Out", "from": "lost", "to": "draft"})
+    with pytest.raises(DefinitionError) as exc:
+        parse(editor_text(model))
+    said = " ".join(exc.value.problems)
+    assert "no edge leads into it" in said and "add an edge whose to is 'lost'" in said
+
+
+def test_the_diagram_editor_lists_every_type_a_person_may_read_and_keeps_the_one_a_workflow_has(hub, server):  # noqa: F811
+    code, page = call(server, "GET", "/workflows/new", token(hub, "jo"))
+    boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1))
+    types = [t["id"] for t in boot["catalog"]["types"]]
+    assert boot["catalog"]["subject"] in types and len(types) > 1
+    assert types[0] == boot["catalog"]["subject"]           # the main subject first
+    assert "aboutOptions()" in JS and "wf.record && !types.some" in JS   # a type written as text stays in the list
+
+
+def test_the_starters_for_a_new_workflow_and_new_blocks_are_json_that_opens_with_no_problems(hub, server):  # noqa: F811
+    from nova import blocks as blockmod
+    from nova.web.server import NEW_BLOCKS, App
+    source = App(hub, dev=True)._new_workflow(hub.member("jo"))
+    assert remarks.is_json(source) and remarks.dumps(remarks.raw(source)) == source
+    hub.check_workflow(source)   # no problems
+    code, page = call(server, "GET", "/workflows/new", token(hub, "jo"))
+    boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1))
+    assert boot["data"] and not boot["problems"]
+    for runtime, text in NEW_BLOCKS.items():
+        assert remarks.is_json(text) and remarks.dumps(remarks.raw(text)) == text, runtime
+        assert blockmod.parse(text, hub.pack).runtime == runtime

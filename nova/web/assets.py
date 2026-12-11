@@ -2605,6 +2605,7 @@ function editor(root, boot) {
       const edge = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: to === s.id ? "Again" : "To " + stateName(to), from: s.id, to, do: [] };
       const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);
       wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, edge);
+      place(edge);
       sel = { type: "edge", obj: edge }; changed(true);
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
@@ -2782,9 +2783,29 @@ function editor(root, boot) {
   const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   function fresh(prefix, taken) { let n = 1, id; do { id = `${prefix}-${n++}`; } while (taken.has(id)); return id; }
   const stepIds = () => new Set(allSteps().map((o) => o.id));
+  // A state goes where its edges put it: the first way into one that has none yet moves it to just after the state that
+  // way comes from (the order the states are written in is only how they are listed: the hub reads the forward order
+  // from the graph).
+  function place(e) {
+    const to = stateById(e.to), from = stateById(e.from);
+    if (!to || !from || to === from || wf.start.to === to.id) return;
+    if (wf.edge.some((x) => x !== e && x.to === to.id)) return;
+    const was = wf.state.indexOf(to);
+    wf.state.splice(was, 1);
+    wf.state.splice(wf.state.indexOf(from) + 1, 0, to);
+  }
+  // The types the workflow may be about: every one the hub offers this person; one the workflow already names (written
+  // as text, or by someone with wider reach) stays in the list, so touching the diagram never drops it.
+  function aboutOptions() {
+    const types = (cat.types && cat.types.length ? cat.types : (cat.subject ? [{ id: cat.subject, label: cat.subject_label }] : []))
+      .map((t) => [t.id, `a ${String(t.label).toLowerCase()}`]);
+    if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, `a ${human(wf.record).toLowerCase()}`]);
+    return types;
+  }
   function addState() {
     const s = { id: fresh("state", new Set(wf.state.map((x) => x.id))), label: "New state", work: [] };
-    wf.state.push(s);
+    const at = sel && sel.type === "state" ? wf.state.indexOf(sel.obj) : -1;  // after the one being looked at
+    wf.state.splice(at < 0 ? wf.state.length : at + 1, 0, s);
     if (!wf.start.to && !wf.start.do.length) wf.start.to = s.id;
     sel = { type: "state", obj: s }; changed(true);
   }
@@ -2802,6 +2823,7 @@ function editor(root, boot) {
     const e = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: "Move on", from: s.id, to: other.id, do: [] };
     const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);  // with the others out of the same state
     wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, e);
+    place(e);
     sel = { type: "edge", obj: e }; changed(true);
   }
   function addDo(e) {
@@ -2924,7 +2946,7 @@ function editor(root, boot) {
       text("Label", e, "label", { help: "the button the person presses, and the history's word for the move" }),
       text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "lower-case letters, digits and single dashes" }),
       select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }),
-      select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true }),
+      select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) }),
       text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
           : "a condition on earlier work; without one it is always offered" }),
@@ -3039,7 +3061,7 @@ function editor(root, boot) {
     put(el("h2", {}, "Workflow"),
       text("Title", wf, "title"),
       text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" }),
-      select("About", wf, "record", cat.subject ? [[cat.subject, `a ${cat.subject_label.toLowerCase()}`]] : [], { blank: "nothing in particular" }),
+      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular" }),
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
         checks("Roles that may start it", wf.trigger, "starters", roles),

@@ -196,11 +196,32 @@ def _may_divert(edge: dict) -> bool:
     return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail")) for a in edge["do"])
 
 
-def _loops(edges: list[dict], order: list[str]) -> set:
-    """The (edge, state) moves that go back round a loop: to a state listed at or before the one the edge leaves,
-    from which the record can come back to it. Such a move never counts as the way into its state (``lands``): to one
+def _forward_order(edges: list[dict], order: list[str], first) -> list[str]:
+    """The states in the order a walk from the initial state reaches them (depth first, along the edges as listed,
+    and along the diversions their automations make); states it never reaches follow, as listed. The order is the
+    graph's: the list the states are written in does not matter."""
+    nxt: dict = {}
+    for e in edges:
+        nxt.setdefault(e["from"], []).extend(
+            [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]])
+    seen: list[str] = []
+    todo = [first] if first in order else []
+    while todo:
+        x = todo.pop()
+        if x in seen:
+            continue
+        seen.append(x)
+        todo += [y for y in reversed(nxt.get(x, [])) if y in order and y not in seen]
+    return seen + [sid for sid in order if sid not in seen]
+
+
+def _loops(edges: list[dict], order: list[str], first=None) -> set:
+    """The (edge, state) moves that go back round a loop: to a state the walk from the initial state ``first``
+    reached before (or at) the one the edge leaves, from which the record can come back to it. The order is the
+    graph's (``_forward_order``), not the list's. Such a move never counts as the way into its state (``lands``): to one
     of the record's statuses it ends the pass (the run ends there, and its type's workflow walks the next pass, a run of
     its own); to a stop inside a status, the run goes back round itself (``Engine._go_round``)."""
+    order = _forward_order(edges, order, first)
     pos = {sid: i for i, sid in enumerate(order)}
     nxt: dict = {}
     for e in edges:
@@ -387,7 +408,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             entry["open"] = start["open"]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
-    loops = _loops(edges, state_ids)
+    loops = _loops(edges, state_ids, start.get("to"))
     steps: list[dict] = []
     works: dict[str, list[dict]] = {}
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
@@ -549,7 +570,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         for w in works.get(sid, []):
             w["after"] = list(lands.get(sid, []))
             if not w["after"]:
-                problems.append(f"state {sid}: no edge leads into it, so its work is never done")
+                problems.append(f"state {sid}: no edge leads into it, so its work is never done: add an edge whose "
+                                f"to is {sid!r}, or make it the start's to")
             work_steps.append(w)
     shape = {"start": entry, "states": shape_states, "edges": edges}
     return work_steps + list(routes.values()) + steps, shape

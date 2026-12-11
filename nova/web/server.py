@@ -3419,10 +3419,23 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         from ..engine import CORE_ACTIONS
         return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {})
 
-    def _catalog(self) -> dict:
+    def _workflow_types(self, me) -> list[dict]:
+        """The record types a workflow may be about, for the editor's About list: every type of the organization the
+        person may read (a workflow reads its record), the main subject first. A person who is not known (a read-only
+        page) is offered the main subject only."""
+        hub = self.hub
+        if me is None:
+            return [{"id": self.main["type"], "label": self.main["label"]}] if self.main else []
+        main = self.main["type"] if self.main else None
+        rts = [t for t in hub.record_types().values() if not t.abstract and hub.may_read(me, t.id)]
+        rts.sort(key=lambda t: (t.id != main, t.label.lower()))
+        return [{"id": t.id, "label": t.label} for t in rts]
+
+    def _catalog(self, me=None) -> dict:
         from ..engine import CORE_PROVIDERS
         pack = self.hub.pack
         return {
+            "types": self._workflow_types(me),
             "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for p in (pack.all_parts() if pack else []) for r in p.roles],
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
                        for s in (pack.all_skills().values() if pack else [])},
@@ -3456,7 +3469,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                             ("APPROVER", approver), ("CLASS", rt.data_class if rt else "")):
             source = source.replace(word, value)
         if not self.main:  # about nothing in particular: the workflow names no record type
-            source = source.replace('record = ""\n', "")
+            source = source.replace('  "record": "",\n', "")
         return source if rt else source.replace('"record:", ', "")
 
     def page_workflow_edit(self, req, wid, *, source=None, note="", problems=None):
@@ -3480,7 +3493,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             data = None
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
-        boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(), "problems": problems or [],
+        boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
                            "words": condition_words(data) if visual else {}, "old": old,
                            "agent_work": self._draft_agent_work(source) if visual else [],
                            "locked_id": bool(wid)}, default=str).replace("</", "<\\/")
@@ -5862,141 +5875,177 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return self.hub.outbox_sent(me, oid, str(d.get("reference", "") or ""))
         return self.hub.outbox_failed(me, oid, str(d.get("reason", "") or ""))
 
+# The blocks a new one starts from, as JSON (what the editor reads and saves).
 NEW_BLOCKS = {
-    "python": """id = "my-block"
-title = "My block"
-runtime = "python"
-summary = "What it decides, in a sentence."
-
-code = '''
-def run(input):
-    total = input["amount"] * (1 + input["rate"] / 100)
-    return {"total": round(total, 2)}
-'''
-
-[[input]]
-name = "amount"
-type = "number"
-required = true
-
-[[input]]
-name = "rate"
-type = "number"
-default = 15
-help = "percent"
-
-[[output]]
-name = "total"
-type = "number"
-required = true
-""",
-    "prompt": """id = "my-prompt"
-title = "My prompt"
-runtime = "prompt"
-summary = "What the agent does, in a sentence."
-
-prompt = \"\"\"
-Summarise {{input.text}} in a {{input.style}} way, for the person who reviews it next.
-\"\"\"
-
-[[input]]
-name = "text"
-type = "text"
-required = true
-
-[[input]]
-name = "style"
-type = "choice"
-choices = ["short", "detailed"]
-default = "short"
-
-[[output]]
-name = "summary"
-type = "text"
-required = true
-""",
-    "external": """id = "my-engine-step"
-title = "My engine step"
-runtime = "external"
-engine = "webhook"
-target = "my-flow"
-summary = "What the engine does, in a sentence."
-
-[[input]]
-name = "reference"
-type = "string"
-required = true
-
-[[output]]
-name = "result"
-type = "string"
-required = true
-""",
+    "python": r'''{
+  "id": "my-block",
+  "title": "My block",
+  "runtime": "python",
+  "summary": "What it decides, in a sentence.",
+  "code": [
+    "def run(input):",
+    "    total = input[\"amount\"] * (1 + input[\"rate\"] / 100)",
+    "    return {\"total\": round(total, 2)}",
+    ""
+  ],
+  "input": [
+    {
+      "name": "amount",
+      "type": "number",
+      "required": true
+    },
+    {
+      "name": "rate",
+      "type": "number",
+      "default": 15,
+      "help": "percent"
+    }
+  ],
+  "output": [
+    {
+      "name": "total",
+      "type": "number",
+      "required": true
+    }
+  ]
+}
+''',
+    "prompt": r'''{
+  "id": "my-prompt",
+  "title": "My prompt",
+  "runtime": "prompt",
+  "summary": "What the agent does, in a sentence.",
+  "prompt": [
+    "Summarise {{input.text}} in a {{input.style}} way, for the person who reviews it next.",
+    ""
+  ],
+  "input": [
+    {
+      "name": "text",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "style",
+      "type": "choice",
+      "choices": ["short", "detailed"],
+      "default": "short"
+    }
+  ],
+  "output": [
+    {
+      "name": "summary",
+      "type": "text",
+      "required": true
+    }
+  ]
+}
+''',
+    "external": r'''{
+  "id": "my-engine-step",
+  "title": "My engine step",
+  "runtime": "external",
+  "engine": "webhook",
+  "target": "my-flow",
+  "summary": "What the engine does, in a sentence.",
+  "input": [
+    {
+      "name": "reference",
+      "type": "string",
+      "required": true
+    }
+  ],
+  "output": [
+    {
+      "name": "result",
+      "type": "string",
+      "required": true
+    }
+  ]
+}
+''',
 }
 
-# A workflow to start from. SUBJECT, STARTER, APPROVER and CLASS are the organization's own (App._new_workflow).
-NEW_WORKFLOW = '''id = "my-workflow"
-title = "My workflow"
-record = "SUBJECT"
-summary = """What this workflow is for, in a sentence or two."""
-
-[trigger]
-starters = ["STARTER"]
-
-[[input]]
-name = "reason"
-type = "string"
-required = true
-
-[start]
-to = "doing"
-
-[[state]]
-id = "doing"
-label = "Being done"
-[[state.work]]
-id = "do-it"
-title = "Do the work"
-kind = "task"
-role = "STARTER"
-context = ["record:CLASS", "input.reason"]
-[[state.work.fields]]
-name = "notes"
-type = "text"
-required = true
-
-[[edge]]
-id = "done"
-from = "doing"
-to = "approving"
-label = "Done"
-
-[[state]]
-id = "approving"
-label = "Waiting for approval"
-[[state.work]]
-id = "approve"
-title = "Approve"
-kind = "gate"
-role = "APPROVER"
-signer = "person"
-meaning = "I approve this"
-
-[[edge]]
-id = "approved"
-from = "approving"
-to = "closed"
-label = "Approve"
-
-[[edge]]
-id = "rejected"
-from = "approving"
-to = "doing"
-label = "Send it back"
-
-[[state]]
-id = "closed"
-label = "Closed"
+# A workflow to start from, as JSON. SUBJECT, STARTER, APPROVER and CLASS are the organization's own (App._new_workflow).
+NEW_WORKFLOW = r'''{
+  "id": "my-workflow",
+  "title": "My workflow",
+  "record": "SUBJECT",
+  "summary": "What this workflow is for, in a sentence or two.",
+  "trigger": {
+    "starters": ["STARTER"]
+  },
+  "input": [
+    {
+      "name": "reason",
+      "type": "string",
+      "required": true
+    }
+  ],
+  "start": {
+    "to": "doing"
+  },
+  "state": [
+    {
+      "id": "doing",
+      "label": "Being done",
+      "work": [
+        {
+          "id": "do-it",
+          "title": "Do the work",
+          "kind": "task",
+          "role": "STARTER",
+          "context": ["record:CLASS", "input.reason"],
+          "fields": [
+            {
+              "name": "notes",
+              "type": "text",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approving",
+      "label": "Waiting for approval",
+      "work": [
+        {
+          "id": "approve",
+          "title": "Approve",
+          "kind": "gate",
+          "role": "APPROVER",
+          "signer": "person",
+          "meaning": "I approve this"
+        }
+      ]
+    },
+    {
+      "id": "closed",
+      "label": "Closed"
+    }
+  ],
+  "edge": [
+    {
+      "id": "done",
+      "from": "doing",
+      "to": "approving",
+      "label": "Done"
+    },
+    {
+      "id": "approved",
+      "from": "approving",
+      "to": "closed",
+      "label": "Approve"
+    },
+    {
+      "id": "rejected",
+      "from": "approving",
+      "to": "doing",
+      "label": "Send it back"
+    }
+  ]
+}
 '''
 
 

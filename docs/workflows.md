@@ -195,7 +195,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
   by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
   the record's status field has no value for), the run goes back round to it, as for an edge back below.
-- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. Where it lands
+- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a walk from the start's state, along the edges as they are written, reaches the states in order, and an edge to a state reached earlier, that can come back to where the edge leaves from, is the loop. The order the states are listed in does not matter (the diagram's "+ State" puts a new state after the state its first way in comes from, only to keep the list readable). Where it lands
   decides what happens next:
   - *To a state the record's status has a value for*, the move changes the status, the run ends there, and a new
     run takes the record up in that state.
