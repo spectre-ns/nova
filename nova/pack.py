@@ -711,6 +711,12 @@ def check_base_dir(d: Path) -> None:
         raise ValueError(f"base.json: unknown key {extra[0]!r}")
 
 
+def base_version() -> str:
+    """The version the base organization on disk says (``base.json``), read alone, for a page that names it."""
+    doc = remarks.loads(remarks.read(definitions.unit_file(find_base(), "base")))
+    return str(doc.get("version") or "")
+
+
 @dataclass
 class BaseOrg:
     """The base organization as read from disk, for a caller that wants what it holds (settings, roles, members, views,
@@ -861,12 +867,14 @@ def _digest(pack_dir: Path, of_files) -> str:
 
 
 def load(name_or_path: str, kind: str = "organization", expect_sha256: str | None = None, *, run_modules: bool | None = None,
-         run_code: bool = True, in_force: bool = False) -> Pack:
+         run_code: bool = True, in_force: bool = False, leave_out_change: dict | None = None) -> Pack:
     """``in_force``: read for a hub that already has the pack installed (``Hub``'s open), where an ``[[internet.mcp]]``
-    server that names no tool, as an earlier core allowed, opens and gives none (``web_access.parse``)."""
+    server that names no tool, as an earlier core allowed, opens and gives none (``web_access.parse``).
+    ``leave_out_change``: what the organization changed in the browser of the overlay's own ``leave_out`` (``left_out_merged``):
+    the overlay is read with its list as changed."""
     pack_dir = find(name_or_path, kind)
     try:
-        return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force)
+        return _load(pack_dir, kind, expect_sha256, run_code, run_modules, in_force, leave_out_change)
     except (KeyError, TypeError, AttributeError, remarks.TextError, UnicodeDecodeError) as exc:
         # a file without an id, or not JSON or TOML at all: named, so the organization can say which module is broken
         raise ValueError(f"the {kind} {pack_dir.name} has a file that does not read: {type(exc).__name__} {exc}") \
@@ -886,7 +894,7 @@ def _unit_path(d: Path, kind: str) -> Path:
 
 
 def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
-          run_modules: bool | None = None, in_force: bool = False) -> Pack:
+          run_modules: bool | None = None, in_force: bool = False, leave_out_change: dict | None = None) -> Pack:
     layers = _layers(pack_dir, kind)
     code = _code(pack_dir) if kind != "organization" else None  # a module's pack.py; an overlay's code is its scripts/
     scripts = overlay_scripts.files(pack_dir) if kind == "organization" else None
@@ -1032,7 +1040,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind == "organization":  # what the overlay attaches from outside: checked against the modules it required
         from .connectors import attach
         attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
-        _apply_leave_out(pack, doc.get("leave_out"), f"the organization {pack_dir.name}")
+        _apply_leave_out(pack, doc.get("leave_out"), f"the organization {pack_dir.name}", leave_out_change)
         _apply_role_words(pack, doc.get("role_words"), f"the organization {pack_dir.name}")
     if kind == "organization" and pack.subjects:  # [[subjects]] (one or none) name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
@@ -1164,49 +1172,90 @@ def _walk(node):
             yield from _walk(v)
 
 
-def _left_out_uses(pack: Pack, left_out: dict) -> list[str]:
-    """What still names something left out, in words, among the definitions that stay: a record type that is walked by a
-    workflow left out, a workflow that starts one (``workflow.start``; one that says ``"optional": true`` is skipped when the
-    workflow is not in force, and is no problem), a view that lists one, and a type, workflow or view that names a type left
-    out. Code (a module's actions) is not read here: it asks the hub whether a workflow is in force."""
+def left_out_merged(base: dict, change: dict | None) -> dict:
+    """The overlay's own ``leave_out`` (``base``) as the organization changed it in the browser (``change``:
+    ``{"add": {key: ids}, "back": {key: ids}}``): what was added joins it, what was brought back leaves it. Sorted, empty
+    keys dropped."""
+    change = change or {}
+    out = {}
+    for key in LEAVE_OUT:
+        ids = (set(base.get(key, ())) | set((change.get("add") or {}).get(key, ()))) - set(
+            (change.get("back") or {}).get(key, ()))
+        if ids:
+            out[key] = sorted(ids)
+    return out
+
+
+def left_out_returned(part: Pack, fresh: Pack, key: str, did: str) -> None:
+    """Put one definition an organization left out back into ``part`` (a module as it was read with it left out), from
+    ``fresh``, the same module read in full: its text, what other modules add to it, and, for a type, its place in the
+    data classes and shortcuts."""
+    kind, attr = LEAVE_OUT[key]
+    if did in getattr(fresh, attr):
+        getattr(part, attr)[did] = getattr(fresh, attr)[did]
+    part.extensions.update({k: v for k, v in fresh.extensions.items() if k == (kind, did)})
+    if key == "types":
+        mine = {dc.get("id"): dc for dc in part.data_classes}
+        for dc in fresh.data_classes:
+            held = mine.get(dc.get("id"))
+            if held is not None and did in (dc.get("record_types") or []) and did not in held.setdefault("record_types", []):
+                held["record_types"].append(did)
+        shortcuts, now = fresh.organization.get("shortcuts"), part.organization.get("shortcuts")
+        if isinstance(shortcuts, list) and isinstance(now, list) and did in shortcuts and did not in now:
+            now.append(did)
+
+
+def left_out_uses(items, left_out: dict) -> list[str]:
+    """What still names something left out, in words, among the definitions that stay (``items``: each as ``(kind, id, text,
+    where)``, ``where`` said in the words): a record type that is walked by a workflow left out, a workflow that starts one
+    (``workflow.start``; one that says ``"optional": true`` is skipped when the workflow is not in force, and is no
+    problem), a view that lists one, and a type, workflow or view that names a type left out. Code (a module's actions) is
+    not read here: it asks the hub whether a workflow is in force."""
     flows, types = set(left_out.get("workflows", ())), set(left_out.get("types", ()))
     out = []
-    for part in pack.all_parts():
-        for kind, attr in (("type", "type_sources"), ("workflow", "workflow_sources"), ("view", "view_sources")):
-            for did, src in getattr(part, attr).items():
-                doc = remarks.loads(src)
-                at = f"the {kind} {did} ({part.id if part is not pack else 'the overlay'})"
-                wf = doc.get("workflow")
-                if kind == "type" and isinstance(wf, dict) and wf.get("id") in flows:
-                    out.append(f"{at} is walked by the workflow {wf['id']}: leave the type out too, or keep the workflow")
-                for node in _walk(doc):
-                    if node.get("action") == "workflow.start" and isinstance(node.get("params"), dict):
-                        w = node["params"].get("workflow")
-                        if w in flows and node["params"].get("optional") is not True:
-                            out.append(f"{at} starts the workflow {w} (step {node.get('id', '?')}): leave that out too, "
-                                       f"keep {w}, or say \"optional\": true in the step's params")
-                    if kind == "view" and isinstance(node.get("workflow"), str) and node["workflow"] in flows:
-                        out.append(f"{at} shows the workflow {node['workflow']}")
-                    if types:
-                        named = [t for key in ("type", "record", "extends", "of", "parent")
-                                 for t in [node.get(key)] if isinstance(t, str) and t in types]
-                        tg = node.get("target")
-                        named += [t for t in ([tg] if isinstance(tg, str) else tg if isinstance(tg, list) else [])
-                                  if isinstance(t, str) and t in types]
-                        out += [f"{at} names the type {t}" for t in dict.fromkeys(named)]
+    for kind, did, src, where in items:
+        doc = remarks.loads(src)
+        at = f"the {kind} {did} ({where})"
+        wf = doc.get("workflow")
+        if kind == "type" and isinstance(wf, dict) and wf.get("id") in flows:
+            out.append(f"{at} is walked by the workflow {wf['id']}: leave the type out too, or keep the workflow")
+        for node in _walk(doc):
+            if node.get("action") == "workflow.start" and isinstance(node.get("params"), dict):
+                w = node["params"].get("workflow")
+                if w in flows and node["params"].get("optional") is not True:
+                    out.append(f"{at} starts the workflow {w} (step {node.get('id', '?')}): leave that out too, "
+                               f"keep {w}, or say \"optional\": true in the step's params")
+            if kind == "view" and isinstance(node.get("workflow"), str) and node["workflow"] in flows:
+                out.append(f"{at} shows the workflow {node['workflow']}")
+            if types:
+                named = [t for key in ("type", "record", "extends", "of", "parent")
+                         for t in [node.get(key)] if isinstance(t, str) and t in types]
+                tg = node.get("target")
+                named += [t for t in ([tg] if isinstance(tg, str) else tg if isinstance(tg, list) else [])
+                          if isinstance(t, str) and t in types]
+                out += [f"{at} names the type {t}" for t in dict.fromkeys(named)]
     return list(dict.fromkeys(out))
 
 
-def _apply_leave_out(pack: Pack, table, where: str) -> None:
+def _left_out_uses(pack: Pack, left_out: dict) -> list[str]:
+    """``left_out_uses`` over the definitions of the overlay and its modules, as they are read."""
+    return left_out_uses(((kind, did, src, part.id if part is not pack else "the overlay")
+                          for part in pack.all_parts()
+                          for kind, attr in (("type", "type_sources"), ("workflow", "workflow_sources"),
+                                             ("view", "view_sources"))
+                          for did, src in getattr(part, attr).items()), left_out)
+
+
+def _apply_leave_out(pack: Pack, table, where: str, change: dict | None = None) -> None:
     """``leave_out`` in an overlay's pack.json: workflows, types and views of the modules (and connectors) it uses that this
     organization never installs: not active, not offered, started by nothing. Each id must be one a module or connector
     brings (a misspelt one is refused with the nearest) and not one the overlay (or the base organization) defines
     itself; what the definitions that stay still name of them is refused in words. An older core reads no such key, so an
-    overlay that uses it says ``requires_core`` 1.21."""
+    overlay that uses it says ``requires_core`` 1.21.
+    ``change``: what the organization changed in the browser (``left_out_merged``): the list is read as changed. It was
+    checked when it was approved, so what no module brings now is dropped from it quietly, and what the definitions that
+    stay name of it is not refused again here."""
     left = _leave_out_table(table, where)
-    pack.left_out = left
-    if not left:
-        return
     parts = [p for p in pack.all_parts() if p is not pack]
     for key, ids in left.items():
         kind, attr = LEAVE_OUT[key]
@@ -1220,10 +1269,20 @@ def _apply_leave_out(pack: Pack, table, where: str) -> None:
                 near = difflib.get_close_matches(did, sorted(brought), 1)
                 raise ValueError(f"{where}: leave_out.{key}: no module or connector the organization uses brings a "
                                  f"{kind} {did!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
+    if change:
+        added = {}
+        for key, ids in (change.get("add") or {}).items():
+            attr = LEAVE_OUT[key][1]
+            brought = {d for p in parts for d in getattr(p, attr)}
+            added[key] = [i for i in ids if i in brought and i not in getattr(pack, attr)]
+        left = left_out_merged(left, {**change, "add": added})
+    pack.left_out = left
+    if not left:
+        return
     for p in parts:
         left_out_of(p, left)
     problems = _left_out_uses(pack, left)
-    if problems:
+    if problems and not change:
         raise ValueError(f"{where}: leave_out: " + "; ".join(problems))
 
 
@@ -1424,7 +1483,7 @@ def _internet(doc, where: str, in_force: bool = False) -> dict:
     return parse(doc, where, in_force=in_force)
 
 
-SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice")
+SETTING_KINDS = ("text", "number", "yes_no", "words", "person", "choice", "url")
 SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", "required"}
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
@@ -1435,7 +1494,7 @@ CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "em
 def settings_schema(doc, where: str) -> list[dict]:
     """``settings``: the groups of an overlay's own organization settings. Each group is a table the overlay keeps in its
     ``organization`` (``organization.<group>``), with a ``key``, a ``label`` and a few words on what it is, and its ``fields``: each
-    a ``name``, a ``label``, a ``kind`` (text, number, yes_no, words, person or choice) and its ``help``; a choice names its
+    a ``name``, a ``label``, a ``kind`` (text, number, yes_no, words, person, choice or url: an https address) and its ``help``; a choice names its
     ``choices``, a number its ``min`` and ``max``. Settings shows the group and proposes a change to its fields (a second policy
     owner approves, as for a record type); a key of the table that no field names stays as the overlay wrote it. Checked here,
     with words saying what is wrong."""

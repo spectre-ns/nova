@@ -1121,7 +1121,30 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     if self.hub.is_policy_owner(me) else "")
             body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
                         f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
+        body.append(self._about_card())
         return self.layout(req, "Settings", "".join(body))
+
+    def _about_card(self) -> str:
+        """What the organization is built from, read-only: the base, each module with its version and the overlay with its.
+        None of it changes on a page: each changes when it is upgraded."""
+        pack = self.hub.pack
+        if pack is None:
+            return ""
+        try:
+            base = f"version {packmod.base_version()}"
+        except (OSError, ValueError):
+            base = "version not known"
+        rows = [("Base", base)]
+        reasons = self.module_reasons()
+        for mid in self.hub.installed_modules():
+            name = reasons.get(mid, (mid, ""))[0]
+            v = self.hub.module_version(mid)
+            rows.append((f"Module: {name}", f"version {v}" if v else "version not known"))
+        rows.append((f"Overlay: {pack.name}", f"version {pack.version}"))
+        table = "".join(f"<tr><th scope=\"row\">{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+        return ('<section class="admin-group about-organization"><h2>About this organization</h2><p class="muted">What it is '
+                'built from. None of this changes on a page: the base, each module and the overlay change when they are '
+                f'upgraded.</p><table class="kv">{table}</table></section>')
 
     ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
                        ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of the "
@@ -3925,7 +3948,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
                 f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
-                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>')
+                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
+                f'{self.not_used_list(req, "workflow")}')
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
@@ -5928,6 +5952,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, mid, out = self.hub, m["id"], []
         admin = hub.can(me, "member_admin", "organization:main")
         prof = {"max_risk": "low", "skills": [], **m["profile"]}
+        gone = hub.model_unlisted(m)
+        if gone:   # its model was stopped under Settings (or an upgrade took it away): said where the profile is shown
+            out.append(f'<div class="error" role="status" id="model-unlisted">{e(gone)}</div>')
         prop = hub.agent_profile_proposal(mid)
         if prop:
             new = prop["profile"]

@@ -111,20 +111,21 @@ def test_a_pending_retirement_shows_to_the_second_owner_and_once_approved_every_
     assert "Yard sweep" in page and "Workflow retired" in page
 
 
-def test_a_workflow_that_comes_with_a_module_is_left_out_by_the_overlay_not_retired(yard):  # noqa: F811
+def test_a_workflow_that_comes_with_a_module_is_not_used_here_not_retired(yard):  # noqa: F811
     hub, ids = yard
     una, finn = hub.member("una"), hub.member("finn")
     out = hub.propose_workflow(una, SWEEP, "a sweep")
     hub.approve_workflow(finn, "yard-sweep", out["version"])
     hub.db.workflow_versions.update({"workflow_id": "yard-sweep", "status": "active"}, {"$set": {"module": "yard-tools"}},
                                     many=True)
-    with pytest.raises(Invalid, match="comes with the yard-tools module: an organization's overlay leaves it out"):
+    with pytest.raises(Invalid, match="comes with the yard-tools module, so it is not retired: say it is not used here"):
         hub.retire(una, "workflow", "yard-sweep", "not wanted")
     code, page = _page(_app(hub), "/workflows/yard-sweep")
-    assert "comes with the yard-tools module" in page and "Propose stopping it" not in page
+    assert "comes with the yard-tools module" in page and "Propose stopping it" not in page \
+        and ">Not used here</button>" in page
 
 
-def test_a_workflow_a_module_provides_is_left_out_not_retired_even_as_the_overlays_own_copy(yard, monkeypatch):  # noqa: F811
+def test_a_workflow_a_module_provides_is_not_used_here_not_retired_even_as_the_overlays_own_copy(yard, monkeypatch):  # noqa: F811
     import dataclasses
     hub, ids = yard
     una, finn = hub.member("una"), hub.member("finn")
@@ -135,7 +136,7 @@ def test_a_workflow_a_module_provides_is_left_out_not_retired_even_as_the_overla
                                 skills={}, type_sources={}, view_sources={}, block_sources={}, subjects=[],
                                 workflow_sources={"yard-sweep": SWEEP})
     monkeypatch.setattr(hub.pack, "modules", [tools])
-    with pytest.raises(Invalid, match="comes with the yard-tools module: an organization's overlay leaves it out"):
+    with pytest.raises(Invalid, match="comes with the yard-tools module, so it is not retired: say it is not used here"):
         hub.retire(una, "workflow", "yard-sweep", "not wanted")
 
 

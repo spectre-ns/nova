@@ -47,14 +47,19 @@ restart. What still needs a file, or the command line, is listed after the table
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Access classes | `/settings/data-classes` | the kinds of information kept apart, and who may use each. Make a new one; a record type's form picks from them |
 | Roles | `/settings/roles` | what each role may read, change and do (an access class at a time, and whether it approves changes, manages members or opens withheld files), and whether only people may hold it |
-| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (and whether it may be given files on them), and the addresses agents with internet access may read |
+| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Your overlay's own settings | `/settings/declared/<key>` | the groups of settings the overlay declares (openteams: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
 
 Access classes, roles, the law, the overlay's own settings, listed models and internet addresses are **proposed by one policy
 owner and approved, signed, by another**, as a record type is: the page says in words what approving does, and a second
-policy owner approves it there or in Your work. A role or access class a pack or module brought changes only when that is
-upgraded; the pages show them, and the ones made here can be changed. A role marked **people only** (in a pack's role, or on
+policy owner approves it there or in Your work. A role or access class a module brought changes only when the module is
+upgraded. One the organization's overlay brought can be changed here too: the approved change is the organization's own version
+(the page says "changed here from the organization's overlay"), and a later upgrade of the overlay never overwrites it. If that
+upgrade says something different of the same role or class, the overlay's new text is proposed beside the organization's, and a
+policy owner other than the one who upgraded approves or declines it; one nobody changed here takes the new text at once. The
+Settings overview ends with an "About this organization" card: the base, each module and the overlay with their versions. They
+change when upgraded, not on a page. A role marked **people only** (in a pack's role, or on
 the page) is refused to an agent or a service, and an agent that held it before loses it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
 
@@ -261,6 +266,15 @@ For checks a schema cannot express, a module's `pack.py` (or an overlay's script
 returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
 not match the price list.
 
+### Deleting a comment
+
+The person who wrote a comment, or a reply, deletes it from the record's page (Delete, with a confirmation). It then shows to
+no one, but the record keeps what was written, marked deleted with who and when, and `comment.deleted` is on the track. A
+thread whose first comment was deleted while replies remain says "This comment was deleted" in its place; with nothing left
+to read, the thread is gone. Nobody deletes someone else's comment, an agent's, or a note a workflow wrote for a person's move
+(a send-back or decline note is part of the record of that decision). A notice already sent for an `@` in a deleted comment
+stays; an agent later given where it was mentioned is told the comment was deleted, not what it said.
+
 ### Mentioning an agent
 
 Write `@` and an agent's name in a comment on any record, or in a page's text, and the agent answers in that thread
@@ -319,7 +333,10 @@ It takes two keys, as for a model off the premises:
    that names the web waits for a person. A web agent's model is told that web access is off on this server
    (or, with no `internet.search` service set up, that it can read a page it is given but not search), so it says so
    rather than guess.
-2. The overlay, which is pinned with its other settings and changes only by a reviewed upgrade (an overlay may set it):
+2. The overlay, which is pinned with its other settings. It says which agents have internet access, with which tools
+   (`only`) and which may answer a mention (`comments`); a policy owner changes each of these agent by agent under Settings, Where
+   data goes, and a second approves it (an agent that holds a role that writes is refused). The organization's own version stands
+   over an overlay upgrade, which arrives as a proposal with the difference:
 
 ```json
 {
