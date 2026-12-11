@@ -22,7 +22,7 @@ import pytest
 
 import defs
 from conftest import item_for, make_doc, quiet, snapshot_hub
-from nova import keep, pack as packmod, remarks, schema, web_access, workflows
+from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
@@ -2163,8 +2163,18 @@ def notices(h, since=None):
     """Every notice on the board that tells of the process itself, as ``(who it is for, its words)``, oldest first. A follower's "N changes" notice (a person
     who was given work on a record follows it) is another thing, and left out."""
     rows = sorted((r for r in h.db.items.find({"kind": "notice"}) if not (r.get("output") or {}).get("follows")),   # not "SBIR-1: 5 changes": what a follower is told
-                  key=lambda r: str(r.get("created_at")))
+                  key=lambda r: (str(r.get("created_at")), r["n"]))      # made in one second: in the order they were made
     return [(r.get("assignee") or f"role:{r.get('role')}", r["title"]) for r in rows]
+
+
+def test_notices_made_in_one_second_come_back_in_the_order_they_were_made(firm):
+    """The helper that every notice test reads through: two notices of one second (whole-second ``created_at``) keep their order of
+    making, whatever their random ids sort as (the later one's id sorts first here)."""
+    same = "2027-03-01T10:00:00Z"
+    for iid, who in (("zz-made-first", "ethan"), ("aa-made-second", "priya")):
+        firm.db.items.insert(engmod._item_doc(firm, id=iid, kind="notice", title=f"told {who}", assignee=who, role=None,
+                                              created_at=same, updated_at=same))
+    assert [words for _, words in notices(firm) if words.startswith("told ")] == ["told ethan", "told priya"]
 
 
 def told_about(h, ref):
