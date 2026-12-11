@@ -772,8 +772,8 @@ A type says which workflow makes its records, so nobody makes one bare:
 
 `workflow` is the workflow's id (it need not be installed when the type is read) and `says` is what a person is told. No
 page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an agent
-is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words (a
-workflow's own step makes one). A type under it does not inherit it. A check that no person could meet has the same effect
+is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words. Only a step of a run of that same workflow makes one (a run of another workflow, a
+`record.create` there, or a copy a template makes is refused too). A type under it does not inherit it. A check that no person could meet has the same effect
 (and needs no key), but `made_by` names the workflow and says it in words. Core 1.35.
 
 ### A type whose records may hold an agent's kept words: `keep`

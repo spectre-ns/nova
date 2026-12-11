@@ -32,13 +32,25 @@ was never released is discarded by its own kind's history, and a folder, a templ
 kind (a folder as its own kind of document folder). A document made again from a template (or into a template from a folder) is held by the package or template it is made into, so it starts no workflow of its kind's own, once for each copy. A folder, a space, a template or a package page has a **Holds** list of the
 folders and documents directly in it, beside the tree.
 
-**Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31): a space, or a
+**Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31, one question since 36): a space, or a
 folder shown by its path (*Quality manual › PRC-1 Procedures*). The form asks it once; the record's `parent` follows it, as the
 owner always did. It offers only places the record may go: not a space or a folder of another space (a record already made moves
 within the space it is kept in), not the record itself or a folder inside it, and not a folder a package locks or keeps as it was
 (a released template's own folders). Use this template and Make a template from this folder ask the same Location, and their
 start checks it before anything is made: a locked or kept-as-it-was place, or the source itself or inside it, is refused in the
 start dialog, in words, and no run is started (so no failed run is left on the template).
+
+It is one question, `Places.problem` (`nova/places.py`), that the picker asks of each place, the start guards ask before anything
+runs and the server's own checks agree with, so what is offered is what the server accepts: a folder inside a template or package
+still being drafted is not offered for a new template or package either ("a package never holds another"), nor a closed place.
+The server keeps a record in its space: a person, an agent or a tool that changes where a folder tree's record is kept to a place of
+another space is refused ("... is kept in <space>: it moves only within it"); a workflow's step may move one across. The places are
+read once for a form (not once for each place), a list of more than 300 is a search box that finds any place by its path, and a path
+leaves out the name of a place the person may not read. The start inputs of Use this template and Make a template from this folder
+say what they make (`makes`), which is how the picker knows the type that is to be kept there.
+
+Both also copy a kind of document or folder that only its own workflow makes (`made_by`: an SBIR proposal) as a plain document or
+folder, so a template made from a month's Proposals folder holds documents and starts no proposal workflow.
 
 A folder's, a space's, a template's and a package's page has a **Holds** list (folders and documents directly in it), beside the
 tree, and the tree's "+" offers the types that may be kept there and that a person may make by hand: a type a workflow makes
