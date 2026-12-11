@@ -1038,6 +1038,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                   ("/access", "Access report", "who may read and write what", "access"),
                   ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
                  if owner else [])
+        if self._may_review_access(me):   # the policy owners and the people who manage members
+            audit.insert(2 if owner else 0, ("/settings/access", "Who may do what",
+                                             "what each person and group may do, by person and by group", "access"))
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
@@ -4237,6 +4240,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            'started. Work that began on it finishes on the version it began on.</p></div>')
         details = ('<aside class="details below"><h3>Details</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        if wf is not None:   # the workflow and who may start and move it, as tabs
+            main.insert(0, self.access_tabs(f"/workflows/{wid}", "first", "Workflow"))
         # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
         return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
                            crumbs=[("/workflows", "Workflows")],
