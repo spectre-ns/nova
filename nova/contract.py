@@ -94,7 +94,8 @@ CORE_CONTRACT = "1.44"  # 1.1: a decimal field (exact text) and a table field (a
 # and a type's and field's ``scheme`` (an access class is a scheme of its id; a kind may name its own), an organization's
 # ``access`` (a scheme's view, create, edit, delete and move lists, a workflow's start and exit lists, the organization's
 # policy_owner, member_admin and break_glass lists), and the one checker ``Hub.allowed``; ``role:`` and ``data_class:``
-# tuples are ``group:`` and ``scheme:`` ones
+# tuples are ``group:`` and ``scheme:`` ones; the core base type ``Group`` (a group's record: name, what it is for, only
+# people, no longer defined), and the type ``UserGroup`` under it that Nova keeps, one record for each group
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
