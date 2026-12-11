@@ -641,9 +641,9 @@ ACTION_PARAMS = {
          "help": "keeper (the document's keeper, or whoever wrote this revision), readers (whoever it asks to read it, or has read it), "
                  "or a member's id; one or a list"},
         {"name": "text", "label": "What it says", "type": "text", "required": True,
-         "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by}} (the person's name) are filled in"},
+         "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by_name}} (the person's name) are filled in; {{<step>.by}} is their id"},
         {"name": "by", "label": "Not told", "type": "string",
-         "help": "the member who did what it tells of, who is left out: {{<step>.by}}"},
+         "help": "the member who did what it tells of (their id, {{<step>.by}}), who is left out"},
         {"name": "document", "label": "Document", "type": "string",
          "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
     ],

@@ -6569,18 +6569,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _check_edit_by(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict,
                        run_id: str | None) -> None:
-        """A record in a state its lifecycle's ``edit_by`` names (a draft) is edited, by a person, only by someone it
-        names: a member a field of it names, one holding one of its roles, or (``authors``) one who wrote what it says
-        so far. Others comment. A move (the state changes), a workflow's own write, Nova's own automation and a pack
-        upgrade are kept as they are."""
+        """A record in a state its lifecycle's ``edit_by`` names (a draft) is edited, by a person or an agent, only by
+        someone it names: a member a field of it names, one holding one of its roles, or (``authors``) one who wrote
+        what it says so far. Others comment. A write that moves the record is held to it as much as any other: only the
+        move itself (the state, what its dialog asks for, what it stamps, what its code writes) is the mover's own, so
+        a person outside it still makes a move they may make, but changes nothing else with it. A workflow's own write
+        (a run's step), Nova's own automation and a pack upgrade are kept as they are."""
         lc = rt.lifecycle or {}
         by = lc.get("edit_by")
-        if not by or member.get("kind") != "person" or getattr(self, "_upgrading", False) or run_id is not None:
+        if not by or member.get("kind") == "automation" or getattr(self, "_upgrading", False) or run_id is not None:
             return
         state = schema.first(before, lc["path"])
-        if state not in by["states"] or schema.first(after, lc["path"]) != state:
+        if state not in by["states"]:
             return
-        bare = lambda r: {k: v for k, v in r.items() if k != "meta"}  # noqa: E731
+        new = schema.first(after, lc["path"])
+        t = rt.transition(state, new) if new != state else None
+        paths = [lc["path"]]
+        if t:  # the move's own: the state, what its dialog asks for, what it stamps, and what its code writes (if it is)
+            paths += [rt.field(n)["path"] for n in [*t.get("asks", []), *t.get("stamp", [])] if rt.field(n)]
+            if t.get("writes") and t["by"] != "workflow":
+                for n, v in self.code_move_writes(rt, t, ref, after).items():
+                    if schema.first(after, rt.field(n)["path"]) == v:
+                        paths.append(rt.field(n)["path"])
+
+        def bare(r):
+            r = {k: v for k, v in r.items() if k != "meta"}
+            for path in paths:
+                r = schema.put(r, path, None)
+            return r
         if bare(before) == bare(after):
             return
         named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
@@ -7520,6 +7536,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") != "automation":
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places
+        if member.get("kind") == "person" and run_id is None and not imported and not authors:
+            kf = rt.base_field("keeper")  # a keeper left empty, where the type says it starts as whoever makes the record
+            if kf and kf.get("form_default") == "me" and schema.first(data, kf["path"]) in (None, "", []):
+                data = schema.put(data, kf["path"], member["id"])  # whichever way it was made: the form, the API, a tool
         data = schema.with_references_held(rt, data)  # its references held as {reference}, whoever wrote them
         data = self.owner_follows_parent(rt, None, data)  # a page under a page is owned by it
         data = self._fill_from_files(rt, None, data, self._file_words(rt, data))
@@ -7866,8 +7886,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     out = rt.transition(old, new) if old != new else None
                     asked = ([rt.field(n)["path"] for n in out.get("asks", []) if rt.field(n)]
                              if out and out["by"] != "workflow" and not out.get("entry") else [])
-                    if asked is not None and out and out.get("writes") and out["by"] != "workflow":   # and what its code writes
-                        asked += [rt.field(n)["path"] for n in self.code_move_writes(rt, out, ref, after)]
+                    if asked is not None and out and out.get("writes") and out["by"] != "workflow":
+                        # and what its code writes: never what the person sent for those fields, but what the code says
+                        # (as the move's own write does), so a plain write making the move cannot set them to anything
+                        for n, v in self.code_move_writes(rt, out, ref, after).items():
+                            asked.append(rt.field(n)["path"])
+                            after = schema.put(after, rt.field(n)["path"], v)
 
                     def strip(r):
                         for path in (rt.lifecycle["path"], *asked):

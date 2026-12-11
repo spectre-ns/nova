@@ -952,6 +952,7 @@ class Engine:
         # (the member, the record) whose work the workflow's move of that record follows: ``event.by`` and ``event.by_kind``
         # of that record's event name them (a person's move by the work they did), ``event.by_workflow`` the workflow
         self._doing: tuple[dict, str] | None = None
+        self._retrying: tuple[str, str, dict] | None = None  # (run, step, {field path: value}): a retry's values, for the move
         self._settling: dict = {}  # run id -> what waits for it to finish advancing (``after_advancing``)
         # the people chosen, in the transition that is being made, for the work it sets going: "<workflow>/<step>" ->
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
@@ -1876,6 +1877,9 @@ class Engine:
                 f = rt.field(n)
                 if f and n in names and got.get(n) not in (None, ""):
                     moved = schema.put(moved, f["path"], got[n])
+            if self._retrying and self._retrying[:2] == (run["id"], step.id):
+                for path, v in self._retrying[2].items():  # what a policy owner typed at a retry: in the move's own write
+                    moved = schema.put(moved, path, v)
             by = (run["steps"].get(step.id) or {}).get("by")  # whoever did the step made the move: its stamp names them
             if step.kind == "automation" and step.on_edge:  # an edge's own move: whoever did the work it follows
                 by = next((run["steps"][s]["by"] for s in reversed(step.needs or [])
@@ -2043,7 +2047,9 @@ class Engine:
             ref = re.sub(r"\s+", "", str(s.params.get("ref") or "{{run.record}}"))
             if s.action != "record.update" or ref != "{{run.record}}" or s.skill:
                 written.add("*")  # it may write any of the record's fields (one a record.update wrote by name is taken as written)
+                known.clear()  # and it may write over what an earlier one said: nothing is known after it
                 continue
+            earlier = bool(written)  # what an earlier automation of the edge may have written before this one reads it
             for key in ("set", "append", "increment", "decrement"):
                 names = {str(p) for p in (s.params.get(key) or [])}  # a table's names, or a list of them
                 written |= names
@@ -2056,6 +2062,8 @@ class Engine:
                 reads = {m.group(1).split(".")[0] for m in wfmod.TEMPLATE.finditer(json.dumps(v, default=str))}
                 if reads & (mine - {step.id}):
                     continue  # made by an earlier automation of the edge: not known before it runs
+                if earlier and "record" in reads:
+                    continue  # the record as an earlier automation of the edge leaves it is not the record as it is now
                 try:
                     known[str(p)] = self._render(v, ctx)
                 except Exception:  # noqa: BLE001 - what cannot be worked out now is left to the edge
@@ -3282,6 +3290,7 @@ class Engine:
             raise Denied("only a policy owner may retry a failed step")
         with self.hub.db:
             run = self.run(run_id)
+            carried: dict = {}
             if values:
                 ref = run.get("record") or ""
                 asked = {f["name"]: f for f in self.missing_for_move(run, step_id)}
@@ -3289,12 +3298,13 @@ class Engine:
                 unknown = [k for k in values if k not in asked]
                 if rec is None or unknown:
                     raise Invalid("the record is not missing " + ", ".join(unknown or ["anything"]))
-                empty = [asked[n]["label"] for n in asked if not str(values.get(n) or "").strip()]
+                blank = lambda v: (v.strip() if isinstance(v, str) else v) in (None, "", [], {})  # noqa: E731
+                empty = [asked[n]["label"] for n in asked if blank(values.get(n))]
                 if empty:
                     raise Invalid(f"fill in {', '.join(empty)}")
-                for n, v in values.items():
-                    rec = schema.put(rec, asked[n]["path"], str(v).strip() if isinstance(v, str) else v)
-                self.hub.update_record(actor, ref, rec, run_id=run_id)
+                # written only as part of the move the step makes (``_move_record``), under that move's own checks: a plain
+                # write of them with the run's authority would skip a locked record's refusal and a field's own rules
+                carried = {asked[n]["path"]: str(v).strip() if isinstance(v, str) else v for n, v in values.items()}
             if run["status"] != "running":
                 raise Invalid(f"only running work can be retried; this is {run['status']}")
             st = run["steps"].get(step_id)
@@ -3311,7 +3321,11 @@ class Engine:
                                      {"$set": {"status": "done", "updated_at": utcnow()}}, many=True)
             seq = self.hub.track.append(actor, "step.retried", f"step:{step_id}", run_id=run_id,
                                         data={"step": step_id, "error": st.get("error"), "reason": reason})
-            self.advance(run_id, seq)  # in the same transaction: a worker's answer never lands halfway through it
+            before, self._retrying = self._retrying, (run_id, step_id, carried) if values else None
+            try:
+                self.advance(run_id, seq)  # in the same transaction: a worker's answer never lands halfway through it
+            finally:
+                self._retrying = before
 
     def _abandon(self, run: dict, cause: int, *, stranded_only: bool = False) -> None:
         """A run about a record was cancelled: move the record where its lifecycle says abandoned work goes
@@ -4486,10 +4500,21 @@ class Engine:
         held = self.holder(item)
         if not held:
             return False
-        _, _, step = self.step_of(item)
+        run, _, step = self.step_of(item)
         if getattr(step, "reassign_by", None):  # the step names who reassigns it: those roles alone, and whoever has it
-            return member.get("kind") == "person" and member.get("status") == "active" \
-                and (held == member["id"] or bool(set(step.reassign_by) & set(self.hub.roles_of(member["id"]))))
+            if member.get("kind") != "person" or member.get("status") != "active":
+                return False
+            if held == member["id"] or set(step.reassign_by) & set(self.hub.roles_of(member["id"])):
+                return True
+            # but work is never stuck with someone who is away: when none of those roles' people (other than who has it,
+            # and anyone the step's not_by keeps off it) is left to move it, the escalation role or a policy owner does
+            roles = {r for r in (getattr(step, "escalate_to", None), self.hub.organization.get("escalation_role")) if r}
+            if not (roles & set(member["roles"]) or self.hub.is_policy_owner(member)):
+                return False
+            return not any(m["id"] != held and m.get("status") == "active"
+                           and set(step.reassign_by) & set(self.hub.roles_of(m["id"]))
+                           and not self.not_by_bar(run, step, m)
+                           for m in self.hub.members("person"))
         if held == member["id"]:
             return False
         if member.get("kind") != "person" or member.get("status") != "active":

@@ -63,8 +63,9 @@ keeping it, a decline of the proposal, is not signed).
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
 - superseded: no longer in force; nothing walks it. Its page says "Superseded on <date> by <key> <title>" (linked; *Superseded
   on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
-  cleared, and what it holds is marked OBSOLETE when downloaded or printed (`obsolete`, contract 1.32: a PDF is stamped, another
-  file has OBSOLETE in its name). Each person asked to read it, and its keeper, get a notice (the action `dms.notify`).
+  cleared, and what it holds is marked OBSOLETE (`obsolete`, contract 1.32): a PDF download is stamped on every page (a PDF of more than
+  2000 pages is not stamped, only named), any other download has OBSOLETE in its name, and the Collabora view, print and export of
+  a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its keeper, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
   put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it

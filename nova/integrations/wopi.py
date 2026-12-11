@@ -296,7 +296,10 @@ class Wopi:
         rtype, rid = sess["ref"].split("/", 1)
         first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
         self.hub.note_view(member, sess["ref"], how="office")
+        rt = self.hub.record_type(rtype)
+        out_of_use = bool(rt) and self.hub.obsolete_state(self.hub.type_for(rt, rec), rec)
         return {
+            **({"WatermarkText": "OBSOLETE"} if out_of_use else {}),  # on the view, print and export of what is out of use
             "BaseFileName": sess["name"], "Size": int(meta.get("size") or 0), "Version": blob,
             "OwnerId": (first or {}).get("actor") or "organization", "UserId": member["id"],
             "UserFriendlyName": member["name"], "UserCanWrite": write, "ReadOnly": not write,
