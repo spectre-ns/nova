@@ -1219,7 +1219,7 @@ def test_accepting_is_refused_in_words_naming_the_topic_when_nothing_or_no_sme_i
     # an SME who was chosen and then lost the role, or left, is refused before the decision, by name and topic
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     firm.authz.delete([("role:sbir-sme", "assignee", member_ref("ethan"))])
-    assert say() == [f"{lead} Ethan Bouchard ({where}) does not hold the sbir-sme role: choose someone who does. {fix}"]
+    assert say() == [f"{lead} Ethan Bouchard ({where}) does not hold the SBIR subject-matter expert role: choose someone who does. {fix}"]
     firm.authz.write([("role:sbir-sme", "assignee", member_ref("ethan"))])
     firm.db.members.set("ethan", {"status": "inactive"})
     assert say() == [f"{lead} Ethan Bouchard ({where}) is not an active person of the organization: choose a person who is. {fix}"]
@@ -1856,7 +1856,7 @@ def test_a_choice_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_co
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)                                                                     # not an error out of the dialog: the move is answered
     title = next(r["title"] for r in read(firm, ref)["topics"] if r["topic_number"] == "DEMO-C01-01")
-    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) does not hold the sbir-sme role: choose someone who does.",
+    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) does not hold the SBIR subject-matter expert role: choose someone who does.",
                 "Read who each topic")
     assert ("Correct the choices in the Word document, then try again."
             in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"])
@@ -1876,7 +1876,7 @@ def test_each_refused_topic_is_named_at_the_accept_too(firm, monkeypatch):
     assert stop(firm, ref) == "under-review" and not proposals(firm)
     error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
     assert "Ethan Bouchard (Assignee for DEMO-C01-01, " in error and "is not an active person of the organization: choose a person who is." in error
-    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "does not hold the sbir-sme role" in error
+    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "does not hold the SBIR subject-matter expert role" in error
 
 
 def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, monkeypatch):
