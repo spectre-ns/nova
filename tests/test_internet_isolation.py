@@ -280,7 +280,7 @@ def test_a_web_agent_is_given_no_write_role_by_the_team_page_nor_when_it_is_made
 def test_a_web_agent_is_refused_at_every_mutation_path_even_when_forced_to_hold_every_write_role(team):
     h = team
     ref = a_document(h)
-    assert h.can(M(h, "priya"), "writer", "data_class:documents")  # the control: a person who holds the role may write
+    assert h.can(M(h, "priya"), "editor", "scheme:documents")  # the control: a person who holds the role may write
     R = arm(h, WEB)
     assert "director" in R["roles"] and R["profile"]["direct_writes"]
     for rel, obj in (("writer", "data_class:documents"), ("policy_owner", "organization:main"),

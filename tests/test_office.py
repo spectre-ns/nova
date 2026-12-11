@@ -694,7 +694,7 @@ def test_only_an_attachment_field_that_says_office_is_edited_in_the_office_suite
     assert json.loads(_call(w, "GET", fid, token)[2])["UserCanWrite"] is False
     assert _call(w, "POST", fid, token, b"x", x_cool_wopi_isexitsave="true")[0] == 403
     monkeypatch.undo()
-    bad = 'id = "Thing"\ndata_class = "service"\n[[field]]\nname = "title"\noffice = true\n'
+    bad = 'id = "Thing"\nscheme = "service"\n[[field]]\nname = "title"\noffice = true\n'
     with pytest.raises(Exception, match="office is for an attachment field"):
         hub.check_definition("type", bad)
 
