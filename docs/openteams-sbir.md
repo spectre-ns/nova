@@ -189,7 +189,7 @@ released revision**, never a draft one, so a new revision applies to the next ba
   person who may write documents and released by another who may release them (Priya and Ethan, one each way): the two-person rule holds. An overlay upgrade
   (`openteams-4-sbir-templates`) makes them as **drafts** on an existing organization, kept by the lead, for a person to send for review and have released; it makes
   nothing where a template with that title exists. Both are invented, built in code: no Word file is kept in the repository.
-- The two are controlled documents in force once released, so, like any released document of the SBIR space, the analyst may read them with the company's own.
+- The two are controlled documents in force once released, but they are forms, not company knowledge: a document ticked as a template is left out of the analyst's `type:Document@in_use` source (document control's `Document` says `pattern_field = "template"`, core 1.37), as are the skeleton documents a template package holds. So a fresh demo's analyst reads neither of them and cannot cite a blank form as a capability. A source that names a template (`record:Document/<id>`) would still read it.
 
 ## The agent only drafts
 
@@ -255,7 +255,7 @@ guidance) is its controlled documents, the ones a person loaded into the dms mod
 There is no page, no demo text and no setting that stands in for them. The analyst's drafting steps (the month's review
 and the redraft in the batch workflow, the application and its redraft in the proposal workflow) name
 `"sources": ["type:Document@in_use"]`: only the controlled documents that are released and in force, never a draft, one in
-review or a superseded one. The analyst searches them for each topic with `sources_search` and reads more of one with
+review or a superseded one. A document ticked as a template, and the skeletons a template package holds, are forms and are left out too. The analyst searches them for each topic with `sources_search` and reads more of one with
 `sources_read`, as the person the step is for (`sources_for`: the batch's keeper, the proposal's SME) may read them, and cites
 each document it relies on by its key, `[[DOC-12]]`. The skills tell it to say plainly when nothing in the documents fits a
 topic, and never to guess or invent a capability. The hard rule on a draft lets it cite a document only if the step showed it a

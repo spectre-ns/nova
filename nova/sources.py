@@ -5,7 +5,9 @@
     ``record:Type/id``   one record: its text fields (markdown, text) and the files it holds (a page, a document)
     ``files:Type/id``    the files a record holds, and not its fields
     ``tree:Type/id``     the record and every record under it (a folder and its tree)
-    ``type:Type``        every record of a type
+    ``type:Type``        every record of a type, but not a pattern: one its type marks as only a pattern to make others from
+                         (``pattern_field``, a template) or one a pattern package holds (``package.pattern``, its skeletons);
+                         a source that names such a record (``record:``, ``tree:``) still reads it
 
 Any of them may end ``@in_use`` (``type:Document@in_use``, or ``"in_use": true`` in the dict form): only the records that
 are in the state their type's lifecycle calls ``in_use`` (the approved, released revision people work from) are sources.
@@ -277,11 +279,18 @@ def _children(hub, ref: str) -> list[str]:
     return sorted(out)
 
 
+def _marked_pattern(hub, rec: dict) -> bool:
+    """Whether the record is ticked as a pattern by its type's ``pattern_field`` (a template): a form, not knowledge."""
+    rt = hub.record_type(rec.get("resourceType") or "")
+    path = getattr(rt, "pattern_field", None)
+    return bool(path and schema.first(rec, path))
+
+
 def _refs(hub, spec: dict, limit: int) -> list[str]:
     kind = spec["kind"]
     if kind == "type":
-        return [f"{r['resourceType']}/{r['id']}" for r in
-                hub.records.search(hub.family(spec["type"]), limit=limit + 1)]
+        rows = hub.without_patterns(hub.records.search(hub.family(spec["type"]), limit=limit + 1))
+        return [f"{r['resourceType']}/{r['id']}" for r in rows if not _marked_pattern(hub, r)]
     if kind != "tree":
         return [spec["ref"]]
     out, queue, seen = [], [spec["ref"]], set()

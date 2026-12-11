@@ -793,6 +793,18 @@ is given. Its create form says who makes one, and a person or an agent outside a
 `record.create` there, or a copy a template makes is refused too). A check that no person could meet has the same effect
 (and needs no key), but `made_by` names the workflow and says it in words. Core 1.35.
 
+### A type whose records may be only patterns: `pattern_field`
+
+A type names the yes/no field that marks a record as only a pattern to make others from (a template), so a step's broad
+source does not hand it to an agent as company knowledge:
+
+```json
+{ "pattern_field": "template" }
+```
+
+A `type:Type` source (`nova/sources.py`) leaves out a record with that box ticked, and what a `pattern` package holds; a source that
+names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the key. Core 1.37.
+
 ### A type whose records may hold an agent's kept words: `keep`
 
 A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:

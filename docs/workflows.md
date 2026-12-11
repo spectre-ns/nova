@@ -929,7 +929,7 @@ with a button per edge (unsigned).
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
 - `"sources": ["type:Document@in_use", "tree:DocumentFolder/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
   documents an agent doing this step may search and read, in the forms `type:Type`,
-  `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below.
+  `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below. A broad `type:Type` source leaves out a record its type ticks as a pattern (`pattern_field`) and what a pattern package holds; naming such a record (`record:`, `tree:`) still reads it.
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this role. A step that reads the web (`internet`) goes to it (when a person holds it), for people only, while the server's internet
