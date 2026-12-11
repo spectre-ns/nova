@@ -1312,11 +1312,16 @@ class CatalogMixin:
                     tid, fname = key.split(".", 1)
                     lrt = rt if tid == rt.id else self.record_type(tid)
                     f = lrt.field(fname) if lrt is not None else None
+                    hand = f is None and lrt is not None and next((x for x in lrt.links if x["rel"] == fname), None)
                     where = f"lifecycle.transition to {t['to']!r}: check: linked.{key}"
                     if tid not in known:
                         out.append(f"{where}: there is no record type {tid!r}")
                     elif lrt is None:
                         continue
+                    elif hand:  # a link its records make by hand: it must be one that may point at this type
+                        if "*" not in hand["to"] and not any(rt.is_a(x) for x in hand["to"]):
+                            out.append(f"{where}: {schema.a_an(schema.mid_sentence(lrt.label))}'s {hand['label'].lower()} does not point at a "
+                                       f"{schema.mid_sentence(rt.label)}")
                     elif f is None or f["type"] != "reference":
                         out.append(f"{where}: {schema.a_an(schema.mid_sentence(lrt.label))} has no reference field {fname!r}")
                     elif not any(x in ("*", schema.ROOT) or x == rt.id or rt.is_a(x) for x in f["target"]):

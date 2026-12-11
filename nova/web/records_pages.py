@@ -20,6 +20,7 @@ from .. import defaults, keep, listing, schema, visibility
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
+from ..records import fold
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
@@ -2484,6 +2485,9 @@ class RecordPages:
                 refs = groups.setdefault(link["back"], [])
                 if x["ref"] not in refs:
                     refs.append(x["ref"])
+        adders = self._back_adders(me, ref)  # a section is offered where a record may be made, though none is yet
+        for words in adders:
+            groups.setdefault(words, [])
         out, listed = [], set()
         for n, (words, refs) in enumerate(groups.items()):
             rows, seen = [], {r: rec for r in refs for rec in [self._seen(me, r)] if rec}
@@ -2504,11 +2508,42 @@ class RecordPages:
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")
                 loz = stops.get(r) or (self._state_loz(st, rt) if st else "")
                 rows.append(f'<li>{self._family_link(r, rec)} {loz}{progress}</li>')
-            if rows:
+            if rows or adders.get(words):
+                new = "".join(f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fname)}={e(urllib.parse.quote(ref))}" '
+                              f'data-modal>+ New {e(self._lower(hub.record_type(t).label))}</a>'
+                              for t, fname in adders.get(words, []))
                 out.append(f'<section class="children back-links" aria-labelledby="back-{n}-h"><h2 id="back-{n}-h">'
-                           f'{e(words)} <span class="count">{len(rows)}</span></h2><ul class="plain">'
-                           + "".join(rows) + "</ul></section>")
+                           f'{e(words)} <span class="count">{len(rows)}</span></h2>{new}'
+                           + (f'<ul class="plain">{"".join(rows)}</ul>' if rows else '<p class="muted">None yet.</p>')
+                           + "</section>")
         return "".join(out), listed
+
+    def _owner_open(self, rec: dict | None) -> bool:
+        """Whether a record takes new records made from it (a New on its page): it is there, not ended (``open_to_add``)
+        and not locked (``lifecycle.locked``)."""
+        rt = self.hub.record_type((rec or {}).get("resourceType") or "")
+        if not rec or not rt:
+            return False
+        lc = rt.lifecycle
+        return self.open_to_add(rt, rec) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
+
+    def _back_adders(self, me, ref: str) -> dict[str, list[tuple[str, str]]]:
+        """The kinds of record a "+ New" on the page of ``ref`` makes, by the words their link reads back from here
+        (``back``): each with the single reference field of it that is filled in with ``ref``. Nothing for a record
+        that is ended or locked, nor for a kind the member may not create or a field only a workflow fills in."""
+        hub = self.hub
+        rtype = ref.split("/", 1)[0]
+        out: dict[str, list[tuple[str, str]]] = {}
+        if not self._owner_open(hub.records.read(*ref.split("/", 1))):
+            return out
+        for t, rt in hub.record_types().items():
+            if rt.abstract or t in hub.member_types() or rt.part_of or not self._may_create(me, t):
+                continue
+            for f in rt.fields:
+                if (f["type"] == "reference" and f.get("back") and not f["path"].endswith(".*") and not f.get("list")
+                        and schema.written_by(rt, f) == "anyone" and any(hub.is_a(rtype, x) for x in f["target"])):
+                    out.setdefault(f["back"], []).append((t, f["name"]))
+        return out
 
     def owner_sections(self, me, ref: str, drawn: tuple = ()) -> tuple[str, list[tuple[str, str, int]], int]:
         """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
@@ -2520,13 +2555,15 @@ class RecordPages:
         rtype = ref.split("/", 1)[0]
         q = urllib.parse.quote(ref)
         parts, hidden = hub.parts(me, ref)
+        owned = hub.records.read(*ref.split("/", 1))
+        takes = owned is None or self._owner_open(owned)  # an ended or locked owner takes no new part
         out, rail = [], []
         for t, recs in parts.items():
             rt = hub.record_type(t)
             recs = sorted(recs, key=lambda r: schema.record_date(rt, r), reverse=True)  # by when, latest first
             f = self._owner_field(rt)
             add = (f'<a class="btn secondary" href="/records/{e(t)}/new?{e(f["name"])}={e(q)}" data-modal>'
-                   f'Add {e(self._lower(rt.label))}</a>' if self._may_create(me, t) else "")
+                   f'Add {e(self._lower(rt.label))}</a>' if takes and self._may_create(me, t) else "")
             none = "" if recs else f'<span class="muted none">None recorded</span>'
             out.append(f'<section class="chart-section{"" if recs else " empty-part"}" id="part-{e(t)}" '
                        f'aria-labelledby="part-{e(t)}-h"><header>'
@@ -2543,7 +2580,8 @@ class RecordPages:
         for x in hub.linked(me, ref):
             t, _, rid = x["ref"].partition("/")
             rt = hub.record_type(t)
-            if (not rt or rt.part_of or t in hub.member_types() or rt.abstract
+            if (not rt or (rt.part_of and x["rel"] == (rt.field(rt.part_of["field"]) or {}).get("rel"))
+                    or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
                     or (rt.parent and t in tree and x["rel"] == tree_rel(rt))
                     or (t in drawn and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
@@ -2577,7 +2615,7 @@ class RecordPages:
             how = (f' <span class="muted via">{e(self._lower(via[0]["label"]))}</span>'
                    if len(via) == 1 and not about else "")  # why it is linked, in the field's own words
             new = (f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fld["name"])}={e(q)}" data-modal>'
-                   f'New {e(self._lower(rt.label))}</a>' if fld and self._may_create(me, t) else "")
+                   f'New {e(self._lower(rt.label))}</a>' if takes and fld and self._may_create(me, t) else "")
             hn = "h2" if about else "h3"
             (own if about else links).append(
                          f'<section class="chart-section" id="link-{e(t)}" aria-labelledby="link-{e(t)}-h"><header>'
@@ -3580,8 +3618,8 @@ class RecordPages:
         return "".join(out)
 
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
-        """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to,
-        a Link button while there is room for another, and Unlink on each."""
+        """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
+        (and the state that record is in), a Link button while there is room for another, and Unlink on each."""
         if not rt.links:
             return ""
         have = self.hub.hand_links(me, ref)
@@ -3592,28 +3630,51 @@ class RecordPages:
                    f'data-modal>Link {e(a_an(self._link_noun(x)))}</a>'
                    if may and (x["many"] or not now) else "")
             items = "".join(
-                f'<li>{self.record_link(to)}'
-                + (f'<form method="post" action="{url}/unlink" class="inline">'
-                   f'<input type="hidden" name="rel" value="{e(x["rel"])}"><input type="hidden" name="to" value="{e(to)}">'
-                   f'<button class="subtle small" aria-label="Unlink this from {e(x["label"].lower())}">'
-                   f'Unlink</button></form>' if may else "") + "</li>" for to in now)
+                f'<li>{self.record_link(to)} {self._link_state(me, to)}'
+                + (self._unlink_form(me, f"{url}/unlink", x["rel"], ref, to, x["label"]) if may else "") + "</li>"
+                for to in now)
             rows.append(f'<div class="hand-link"><h3>{e(x["label"])}{add}</h3>'
                         + (f'<ul class="plain">{items}</ul>' if items else '<p class="muted small">None linked yet.</p>')
                         + (f'<p class="muted small">{e(x["help"])}</p>' if x.get("help") and may and not now else "")
                         + "</div>")
         return f'<section class="hand-links" id="links"><h2>Links</h2>{"".join(rows)}</section>'
 
+    def _link_state(self, me, ref: str) -> str:
+        """The state the record a link points at is in, as a lozenge ("" for one with no lifecycle or out of reach)."""
+        t, _, rid = ref.partition("/")
+        rt = self.hub.record_type(t)
+        if not rt or not rt.lifecycle or not self._may_read(me, t):
+            return ""
+        rec = self._seen(me, ref)
+        return self._state_loz(schema.first(rec, rt.lifecycle["path"]), rt) if rec else ""
+
+    def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "") -> str:
+        """Unlink, asking first (``data-confirm``): the link of ``rel`` from ``frm`` to ``to``, posted to the page
+        ``action`` of either record (``back``: where to come back to)."""
+        def name(ref):
+            rec = self._seen(me, ref)
+            return self.hub.short_title(rec) if rec else (self._lower(self.hub.record_type(ref.split("/", 1)[0]).label)
+                                                          if self.hub.record_type(ref.split("/", 1)[0]) else ref)
+        return (f'<form method="post" action="{e(action)}" class="inline">'
+                f'<input type="hidden" name="rel" value="{e(rel)}"><input type="hidden" name="to" value="{e(to)}">'
+                + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
+                + f'<button class="subtle small" data-confirm="Unlink {e(name(frm))} from {e(name(to))}?" '
+                f'aria-label="Unlink this from {e(label.lower())}">Unlink</button></form>')
+
     def _link_noun(self, x) -> str:
         """What a link links to, as a noun: its one type's label, or "record" for several."""
+        if x["to"] and all(t != "*" and self.hub.is_a(t, "Document") for t in x["to"]):
+            return "controlled document"  # a link to a document (any kind of one): the document control's words
         kinds = self.hub.concrete(x["to"])
         rt = self.hub.record_type(kinds[0]) if len(kinds) == 1 else None
         return self._lower(rt.label) if rt else "record"
 
-    def _link_choices(self, me, rt, ref: str, x) -> list[tuple[str, str]]:
-        """What a link may point at, for its picker: records of its types the member may read; for a part, those of
-        the same owner (a referral's results are its patient's)."""
+    def _link_choices(self, me, rt, ref: str, x, q: str = "") -> list[tuple[str, str]]:
+        """What a link may point at, for its picker: the records of its types the member may read (those whose words
+        have ``q``), less those in a state it refuses; those of the same owner only when the link says ``same_owner``
+        (a referral's results are its patient's)."""
         hub = self.hub
-        owner = hub.owner_of(hub.records.read(*ref.split("/", 1)) or {})
+        owner = hub.owner_of(hub.records.read(*ref.split("/", 1)) or {}) if x.get("same_owner") else None
         taken = set(hub.hand_links(me, ref).get(x["rel"], []))
         out = []
         for t in hub.concrete(x["to"]):
@@ -3625,11 +3686,14 @@ class RecordPages:
                     {"to_ref": owner, "from_ref": {"$regex": f"^{re.escape(t)}/"}}, fields=["from_ref"])]
                 recs = hub.within_reach(me, [r for r in (hub.records.read(*r.split("/", 1))
                                                          for r in dict.fromkeys(refs)) if r])
+                if q:
+                    recs = [r for r in recs if fold(q) in fold(hub.labelled(r))]
             else:
-                recs = hub.records.search(t, limit=PICK, **hub._reach_arg(me, [t]))
+                recs = hub.records.search(t, limit=PICK, text=q or None, **hub._reach_arg(me, [t]))
             for r in recs:
                 key = f"{t}/{r['id']}"
-                if key != ref and key not in taken:
+                st = schema.first(r, ort.lifecycle["path"]) if ort.lifecycle else None
+                if key != ref and key not in taken and (st is None or st not in (x.get("refuse_states") or [])):
                     out.append((key, f"{ort.label}: {hub.labelled(r)}"))
         return out[:PICK * 2]
 
@@ -3650,20 +3714,25 @@ class RecordPages:
         err = ""
         if error is not None:
             err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>'
-        choices = self._link_choices(me, rt, ref, x)
+        q = str(req["query"].get("q") or "").strip()
+        choices = self._link_choices(me, rt, ref, x, q)
         cur = str(k.get("to") or "")
+        owner = hub.owner_of(rec) if x.get("same_owner") else None
+        search = (f'<form method="get" action="{url}/link" class="filters" role="search"><input type="hidden" name="rel" '
+                  f'value="{e(rel)}"><label>Find <input type="search" name="q" value="{e(q)}" '
+                  f'placeholder="a word of its title"></label><button class="secondary">Search</button></form>')
         if choices:
             opts = "".join(f'<option value="{e(v)}"{" selected" if v == cur else ""}>{e(lbl)}</option>'
                            for v, lbl in choices)
             pick = (f'<label>{e(x["label"])} <select name="to" required><option value=""></option>{opts}</select>'
                     + (f'<small class="muted">{e(x["help"])}</small>' if x.get("help") else "") + "</label>")
         else:
-            pick = (f'<p class="muted">There is nothing to link yet: no {e(self._link_noun(x))} '
-                    f'{"of the same " + e(hub.subject_word(hub.subject_of(rec))) if hub.owner_of(rec) else ""} you may read.</p>'
+            pick = (f'<p class="muted">There is nothing to link {"matching " + e(q) if q else "yet"}: no {e(self._link_noun(x))} '
+                    f'{"of the same " + e(hub._label_of(owner.split("/", 1)[0])) if owner else ""} you may read.</p>'
                     f'<label>Or its address (Type/id) <input name="to" value="{e(cur)}" required '
-                    f'pattern="[A-Za-z]\\w*/[\\w.-]+"></label>')
+                    f'pattern="[A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.\\-]+"></label>')
         noun = self._link_noun(x)
-        body = (f'<div data-modal-body>{err}<form method="post" action="{url}/link" class="card stack" id="link">'
+        body = (f'<div data-modal-body>{err}{search}<form method="post" action="{url}/link" class="card stack" id="link">'
                 f'<p class="muted">{e(hub.short_title(rec))}</p>'
                 f'<input type="hidden" name="rel" value="{e(rel)}">{pick}'
                 f'<div class="filters"><button class="primary">Link</button>'
@@ -3684,23 +3753,39 @@ class RecordPages:
                 raise
             raise Rendered(403 if isinstance(exc, Denied) else 422,
                            self.page_link({**req, "query": {}}, rtype, rid, kept=f, error=exc)) from None
-        raise self._redirect(self.record_href(ref) + "#links")
+        back = self.safe_back(f.get("_back"))
+        raise self._redirect(back or self.record_href(ref) + "#links")
 
     def _links_panel(self, me, rt, rec, ref) -> str:
         out = []
         # each named the way the reader knows it: the field that holds it ("Referred by"), never its key or rel
-        outgoing = [(f.get("label") or self.human(f["name"]), r) for f in rt.references
+        outgoing = [(f.get("label") or self.human(f["name"]), r, "") for f in rt.references
                     for v in schema.get(rec, f["path"]) for item in (v if isinstance(v, list) else [v])
                     for r in [schema.ref_of(item)] if r]
-        outgoing += [(self.human(rel), to) for rel, to in self.hub.mention_links(rt, rec)]
+        outgoing += [(self.human(rel), to, "") for rel, to in self.hub.mention_links(rt, rec)]
+        for rel, tos in self.hub.hand_links(me, ref).items():  # the links made by hand, in the link's own words
+            x = rt.link(rel) or {}
+            outgoing += [(x.get("label") or self.human(rel), to, rel) for to in tos]
         if outgoing:
             out.append("<h2>This record points at</h2><ul class='plain'>" + "".join(
-                f"<li><span class='muted'>{e(rel)}</span> {self.record_link(to)}</li>" for rel, to in outgoing) + "</ul>")
+                f"<li><span class='muted'>{e(rel)}</span> {self.record_link(to)} {self._link_state(me, to)}</li>"
+                for rel, to, _ in outgoing) + "</ul>")
         incoming = self.hub.linked(me, ref)
         if incoming:
-            out.append("<h2>Records that point here</h2><ul class='plain'>" + "".join(
-                f"<li>{self.record_link(x['ref'])} <span class='muted'>{e(self.human(x['rel']).lower())}</span></li>"
-                for x in incoming) + "</ul>")
+            here = f"{self.record_href(ref)}#links"
+            rows = []
+            for x in incoming:
+                src = x["ref"]
+                srt = self.hub.record_type(src.split("/", 1)[0])
+                link = (srt.link(x["rel"]) if srt else None) or {}
+                words = (link.get("back") or self.human(x["rel"])).lower()  # the link's words for this side
+                unlink = ""
+                if x.get("hand") and srt and self._may_write(me, srt.id):
+                    unlink = self._unlink_form(me, self.record_href(src) + "/unlink",
+                                               x["rel"], src, ref, link.get("label") or words, back=here)
+                rows.append(f"<li>{self.record_link(src)} {self._link_state(me, src)} "
+                            f"<span class='muted'>{e(words)}</span>{unlink}</li>")
+            out.append("<h2>Records that point here</h2><ul class='plain'>" + "".join(rows) + "</ul>")
         return "".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"
 
     def _history_panel(self, me, rt, ref) -> str:
