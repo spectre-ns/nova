@@ -371,6 +371,17 @@ class DefinitionPages:
                              ok=True)
 
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
+        body, additions, labels = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok,
+                                                     focus=focus)
+        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
+                f'before the organization uses it.</p>'
+                + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
+        name = labels.get(did, did) if did else ""
+        crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", name)] if did else [])
+        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body, crumbs=crumbs)
+
+    def _builder_form(self, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
+        """The type builder's form for ``doc``, the module additions beside it, and the labels of the types."""
         hub = self.hub
         in_force = self._in_force("type", did)
         additions = schema.module_additions(in_force or "")
@@ -391,12 +402,7 @@ class DefinitionPages:
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
                               problems=problems or [], note=note, notice=notice, ok=ok, focus=focus, labels=labels,
                               parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force)
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the organization uses it.</p>'
-                + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
-        name = labels.get(did, did) if did else ""
-        crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", name)] if did else [])
-        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body, crumbs=crumbs)
+        return body, additions, labels
 
     def api_definition_check(self, req, kinds):
         kind, _, _ = KINDS[kinds]
@@ -547,10 +553,7 @@ def doc_from_form(f: dict) -> dict:
         fd: dict = {"name": s(p + "name")}
         if s(p + "label"):
             fd["label"] = s(p + "label")
-        if s(p + "type") and s(p + "type") != "string":
-            fd["type"] = s(p + "type")
-        if s(p + "required"):
-            fd["required"] = True
+        _written_defaults(s, p, fd)
         choices = _many(f, p + "choices")
         choices += [c for c in _split(s(p + "add")) if c not in choices]
         if choices:
@@ -635,7 +638,8 @@ def doc_from_form(f: dict) -> dict:
         for i in range(_count(f, "u.n")):
             names = _many(f, f"u.{i}.fields")
             if names:
-                keys.append(names[0] if len(names) == 1 else names)
+                # one name stays a list when the stored key was one ([["number"]]): saved unchanged, it is no change
+                keys.append(names if len(names) > 1 or s(f"u.{i}.list") else names[0])
         if keys:
             doc["unique"] = keys
     elif "unique" in keep:
@@ -675,6 +679,25 @@ def doc_from_form(f: dict) -> dict:
     return doc
 
 
+def _written_defaults(s, p: str, fd: dict) -> None:
+    """A field's or column's type and whether it is required, as the controls say, keeping what the text wrote: a
+    ``"type": "string"`` or a ``"required": false`` the writer set out is only what the default says, but it was
+    written, so it stays (a hidden ``type_kept`` or ``required_kept`` rides along with it, ``_kept_defaults``)."""
+    typ = s(p + "type")
+    if typ and (typ != "string" or s(p + "type_kept")):
+        fd["type"] = typ
+    if s(p + "required"):
+        fd["required"] = True
+    elif s(p + "required_kept"):
+        fd["required"] = False
+
+
+def _kept_defaults(p: str, d: dict) -> str:
+    """The hidden controls that say the text wrote out what the default says (``_written_defaults``)."""
+    return ((f'<input type="hidden" name="{p}type_kept" value="1">' if d.get("type") == "string" else "")
+            + (f'<input type="hidden" name="{p}required_kept" value="1">' if d.get("required") is False else ""))
+
+
 def _field_extras(f: dict, p: str, fd: dict, s) -> None:
     """What the form says of a field beyond its name, label, type, required, choices, target and help: its decimal
     places and unit, whether it names a record, what a new record's form starts it with, and a table's columns and
@@ -699,10 +722,7 @@ def _field_extras(f: dict, p: str, fd: dict, s) -> None:
         c: dict = {"name": s(q + "name")}
         if s(q + "label"):
             c["label"] = s(q + "label")
-        if s(q + "type") and s(q + "type") != "string":
-            c["type"] = s(q + "type")
-        if s(q + "required"):
-            c["required"] = True
+        _written_defaults(s, q, c)
         words = _split(s(q + "choices"))
         if words:
             c["choices"] = words
@@ -881,7 +901,8 @@ def _column_form(p: str, a: str, j: int, c: dict, text, select, btn, title: str)
     typ = str(c.get("type", "string"))
     words = str(c.get("label") or (schema.default_label(str(c.get("name"))) if c.get("name") else "New column"))
     ch = ", ".join(str(x) for x in c.get("choices") or [])
-    return (f'<fieldset class="fb-field fb-col"><legend>Column {j + 1}: {e(words)}</legend><div class="fb-grid">'
+    return (f'<fieldset class="fb-field fb-col"><legend>Column {j + 1}: {e(words)}</legend>{_kept_defaults(q, c)}'
+            f'<div class="fb-grid">'
             + text(f"{b}-name", q + "name", "Name", c.get("name", ""), help_="Letters, digits, _.")
             + text(f"{b}-label", q + "label", "Label", c.get("label", ""))
             + select(f"{b}-type", q + "type", "Type", [(t, t) for t in schema.COLUMN_TYPES], typ)
@@ -1209,7 +1230,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + text(f"{a}-max_rows", p + "max_rows", "Most rows", fd.get("max_rows", ""), extra=' inputmode="numeric"')
             + '</div></div>')
         form.append(
-            f'<div class="fb-field fb-fd"{at(a)}><details{opened}><summary><b>{i + 1}. {e(title)}</b>'
+            f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}<details{opened}><summary><b>{i + 1}. {e(title)}</b>'
             + (f' <code>{e(name)}</code>' if name else "") + f' <span class="muted">{e(gist)}</span></summary>'
             f'<div class="fb-body" role="group" aria-label="{e(title)}">{err(a)}<div class="fb-grid">'
             + text(f"{a}-name", p + "name", "Name", name, req=False, help_="The key in the record: letters, digits, _.")
@@ -1310,7 +1331,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                     f'together, whose values no two records share (an invoice number; a part and its serial).</p>'
                     f'<input type="hidden" name="u.n" value="{len(keys)}">{err("b-unique")}')
         for i, names_ in enumerate(keys):
-            form.append(f'<div class="fb-field">' + chips(f"b-u{i}", f"u.{i}.fields", f"Unique {i + 1}: fields", pick_opts,
+            form.append(f'<div class="fb-field">'
+                        + (f'<input type="hidden" name="u.{i}.list" value="1">' if not isinstance(uniq[i], str) else "")
+                        + chips(f"b-u{i}", f"u.{i}.fields", f"Unique {i + 1}: fields", pick_opts,
                                                           names_)
                         + '<div class="actions fb-row-actions">' + btn(f"del-unique:{i}", "Remove",
                                                                         aria=f"Remove unique {i + 1}") + '</div></div>')

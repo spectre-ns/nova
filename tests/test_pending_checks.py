@@ -187,3 +187,95 @@ def test_a_proposed_workflow_reaches_the_other_policy_owner_too(yard):  # noqa: 
     told = _notices(hub, "finn")
     assert len(told) == 1 and told[0]["output"]["waits"] == f"workflow:yard-job@{version}"
     assert told[0]["output"]["where"] == f"/workflows/yard-job#v{version}"
+
+
+# ---------------------------------------------------------------------------------------------- built on a waiting change
+def _structure_post(hub, who, label):
+    """A member adds a link on the structure page: what its form posts."""
+    import urllib.parse
+    form = urllib.parse.urlencode({"type": "Job", "op": "add-link", "label": label, "to": "Holder", "many": "1"})
+    code, _, _ = _app(hub).handle("POST", "/define/structure", {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin",
+                                                                 "content-type": "application/x-www-form-urlencoded"},
+                                  form.encode())
+    assert code == 303, code
+
+
+def _job_versions(hub):
+    return {v["version"]: v for v in hub.definition_versions("type", "Job")}
+
+
+def test_a_change_built_on_a_waiting_one_is_not_approved_by_whoever_wrote_that_one(yard):  # noqa: F811
+    from nova.hub import Denied
+    hub, _ = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    first = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "the first")["version"]
+    _structure_post(hub, "mel", "Survey report")   # mel is no policy owner: the change is built on una's, and is mel's
+    second = first + 1
+    rows = _job_versions(hub)
+    assert rows[second]["author"] == "mel" and rows[second]["based_on"] == first
+    assert {x["rel"] for x in remarks.raw(rows[second]["source"])["link"]} == {"photo-of-the-hull", "survey-report"}
+    with pytest.raises(Denied, match="you proposed a change this one builds on"):
+        hub.approve(una, "type", "Job", second)   # her own change would be in force with no second person
+    assert hub.approval_refusal(finn, rows[second]) is None
+
+
+def test_the_waiting_list_and_the_notices_leave_out_what_the_person_may_not_approve(yard):  # noqa: F811
+    hub, _ = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    first = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "the first")["version"]
+    _structure_post(hub, "mel", "Survey report")
+    second = first + 1
+    mine = lambda who: {w["href"].split("#")[-1] for w in hub.waiting_approvals(who) if "Yard job" in w["what"]}  # noqa: E731
+    assert mine(finn) == {f"v{first}", f"v{second}"}
+    assert mine(una) == set()   # hers, and the one built on hers: no Approve button, so no place on the list
+    assert [i["output"]["waits"] for i in _notices(hub, "una")] == []
+    assert f"type:Job@{second}" in [i["output"]["waits"] for i in _notices(hub, "finn")]
+
+
+def test_approving_the_change_built_on_a_waiting_one_closes_the_one_it_carries(yard):  # noqa: F811
+    hub, _ = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    first = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "the first")["version"]
+    _structure_post(hub, "mel", "Survey report")
+    second = first + 1
+    hub.approve(finn, "type", "Job", second)
+    rows = _job_versions(hub)
+    assert rows[second]["status"] == "active" and rows[first]["status"] == "withdrawn"
+    assert rows[first]["replaced_by"] == second
+    assert [i["status"] for i in _notices(hub, "finn")] == ["done", "done"]
+    assert [w for w in hub.waiting_approvals(finn) if "Yard job" in w["what"]] == []
+
+
+def test_a_declined_change_is_not_built_on(yard):  # noqa: F811
+    from nova.hub import Invalid
+    hub, _ = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    first = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "the first")["version"]
+    hub.withdraw(finn, "type", "Job", first, "not this")   # declined
+    _structure_post(hub, "mel", "Survey report")           # built on what is in force, not on the declined one
+    second = _job_versions(hub)[first + 1]
+    assert second.get("based_on") is None
+    assert {x["rel"] for x in remarks.raw(second["source"])["link"]} == {"survey-report"}
+    with pytest.raises(Invalid, match="no longer waiting for approval"):   # a change made on it meanwhile is refused
+        hub.propose("type", hub.member("mel"), second["source"], "late", based_on=first)
+
+
+# ---------------------------------------------------------------------------------------------- who issued the way in
+def test_whoever_issued_a_policy_owners_passphrase_does_not_approve_that_owners_proposals(yard):  # noqa: F811
+    from nova.hub import Denied
+    hub, _ = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    link = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "a link")["version"]
+    klass = hub.propose_data_class(una, "survey-notes", "Survey notes", "What the surveyor wrote", "a class")
+    hub.db.set_setting("module_removal:crm", {"by": "una", "at": "2026-12-10T09:00:00+00:00"})
+    assert hub.approval_refusal(finn, hub.db.type_versions.get(f"Job@{link}")) is None   # nothing issued yet
+    hub.issue_passphrase(finn, "una")   # finn can sign in as una now
+    why = "you issued a passphrase or a setup code to whoever proposed this change"
+    with pytest.raises(Denied, match=why):
+        hub.approve(finn, "type", "Job", link)                                           # a definition
+    with pytest.raises(Denied, match=why):
+        hub.approve_policy(finn, "data_class", "survey-notes", klass["version"])         # a policy change
+    with pytest.raises(Denied, match=why):
+        hub.approve_module_removal(finn, "crm")                                          # a module's removal
+    assert not [w for w in hub.waiting_approvals(finn) if "Yard job" in w["what"] or "Survey notes" in w["what"]
+                or "crm" in w["what"]]                                                    # and none is offered to them

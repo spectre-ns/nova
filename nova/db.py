@@ -100,15 +100,15 @@ SHAPES = {
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
     # definitions under change control: one document per version
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
-                                                   "approved_by approved_at module"),
+                                                   "approved_by approved_at module based_on replaced_by"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
-                                             "approved_at module"),
+                                             "approved_at module based_on replaced_by"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
-                                           "approved_at module"),
+                                           "approved_at module based_on replaced_by"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
-                                           "approved_at module"),
+                                           "approved_at module based_on replaced_by"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
-                                             "approved_at module"),
+                                             "approved_at module based_on replaced_by"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
