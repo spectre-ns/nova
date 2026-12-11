@@ -2,8 +2,8 @@
   "remark": [
     "A controlled document: a policy, a procedure (SOP) or a form, a page in the one page tree (the core's Page: title, body,",
     "parent, keeper; [[Title]] links). Only a signed review releases it; anyone who works on it may sign that they have read",
-    "it. Its text is its file: an OpenDocument file (.odt, .ods, .odp) is written in the browser, together, with Collabora",
-    "Online while the document is a draft (read only once it is sent for review), each save a new version; a PDF is kept as",
+    "it. Its text is its file: a Word file (.docx) or an OpenDocument file (.odt, .ods, .odp) is written in the browser,",
+    "together, with Collabora Online while the document is a draft (read only once it is sent for review), each save a new version; a PDF is kept as",
     "it was filed (a PDF a person uploads, or one a workflow files, stays as it is).",
     "version: a record that pins a document says which revision it keeps (\"revision 4\")",
     "Every revision is worked from draft to released by one workflow: written by its keeper, sent for review, released",
@@ -14,7 +14,8 @@
     "layout: a controlled document is its file, its review and its signatures: a record page, not a text page",
     "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
     "parent are one record, as a folder's are, and it is never under another kind of page: its parent is a document folder.",
-    "owner: not hidden: a document is listed and searched as any record is"
+    "owner: not hidden: a document is listed and searched as any record is",
+    "unique: no two documents share a document number (any kind of document); the refusal names the one that holds it"
   ],
   "id": "Document",
   "extends": "Page",
@@ -27,6 +28,7 @@
   "flag": "status",
   "version": "revision",
   "order": 10,
+  "unique": [["number"]],
   "workflow": {
     "id": "dms-document",
     "when": "record.status in ['draft', 'review', 'released', 'retiring']"
@@ -98,8 +100,8 @@
       "type": "attachment",
       "office": true,
       "help": [
-        "the document itself: an OpenDocument file (.odt, .ods, .odp) is edited together in the browser while it is a",
-        "draft; a PDF is kept as filed"
+        "the document itself: a Word file (.docx) or an OpenDocument file (.odt, .ods, .odp) is edited together in the",
+        "browser while it is a draft; a PDF is kept as filed"
       ]
     },
     {

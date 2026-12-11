@@ -423,7 +423,8 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     assert z.namelist()[0] == "mimetype" and z.read("mimetype") == cool.mime_of("ods").encode()
     assert z.infolist()[0].compress_type == zipfile.ZIP_STORED
     for kind in cool.BLANK_KINDS:
-        assert b"office:document-content" in zipfile.ZipFile(io.BytesIO(cool.blank_document(kind))).read("content.xml")
+        part, words = ("word/document.xml", b"<w:body>") if kind == "docx" else ("content.xml", b"office:document-content")
+        assert words in zipfile.ZipFile(io.BytesIO(cool.blank_document(kind))).read(part)
 
 
 def test_wopi_listener_serves_nothing_else(docs):

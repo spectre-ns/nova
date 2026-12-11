@@ -760,7 +760,8 @@ for an agent the same way and are shown as "kept from an agent".
 ### A file edited in the office suite
 
 An attachment field that says `"office": true` holds a file edited in the browser, together, in the office suite
-(Collabora Online, over WOPI): an OpenDocument file (`.odt`, `.ods`, `.odp`). The capability is the field's, not the
+(Collabora Online, over WOPI): a Word file (`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`); New document offers a blank
+one of each. The capability is the field's, not the
 type's (a core type names no module):
 
 ```json
