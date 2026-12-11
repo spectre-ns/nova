@@ -16,7 +16,7 @@ def install(hub, name, by="rana"):
 
 def head(tid="X", extends=None):
     """A record type's first lines: one of its own with a field, or one under ``extends`` (it has its parent's)."""
-    top = f'id = "{tid}"\nlabel = "{tid}"\ndata_class = "documents"\n'
+    top = f'id = "{tid}"\nlabel = "{tid}"\nscheme = "documents"\n'
     return top + (f'extends = "{extends}"\n' if extends else '[[field]]\nname = "title"\ntype = "text"\n')
 
 
@@ -176,7 +176,7 @@ def test_a_module_type_under_a_type_another_module_gave_a_link_takes_the_link_as
 
 
 def test_a_type_under_another_narrows_a_link_to_the_types_under_the_parent_s_and_never_to_others(hub):
-    plain = 'data_class = "workshop-service"\n[[field]]\nname = "name"\n'
+    plain = 'scheme = "workshop-service"\n[[field]]\nname = "name"\n'
     short = 'id = "Short"\nextends = "Leg"\nkey = "SHT"\n'
     for src, tid in ((f'id = "Stop"\nkey = "STP"\n{plain}', "Stop"),
                      (f'id = "Leg"\nkey = "LEG"\n{plain}[links]\nblocks = ["Leg", "Stop"]\n', "Leg"),

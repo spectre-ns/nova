@@ -228,7 +228,7 @@ def test_the_workflow_page_says_a_condition_by_its_status_name_and_an_automation
 def test_a_key_that_is_not_a_key_is_told_in_json_not_in_the_older_toml():
     from nova import schema
     with pytest.raises(Exception) as err:
-        schema.parse('id = "X"\ndata_class = "x"\nkey = "bad key!"\n')
+        schema.parse('id = "X"\nscheme = "x"\nkey = "bad key!"\n')
     said = " ".join(getattr(err.value, "problems", None) or [str(err.value)])
     assert '{"from": "project.code"}' in said and "key = {" not in said, said
 
@@ -250,8 +250,8 @@ def test_typing_a_key_in_the_search_box_suggests_nothing_to_a_member_who_may_not
     app = App(firm, dev=True)
     prop = firm.records.search("SbirProposal", limit=1)[0]
     key = firm.db.records.find_one({"_id": f"SbirProposal/{prop['id']}"}, fields=["key"])["key"]
-    jacob = firm.member("jacob")   # holds nothing of the SBIR data class
-    assert not firm.can(jacob, "reader", "data_class:sbir") and firm.find_key(jacob, key) is None
+    jacob = firm.member("jacob")   # holds nothing of the SBIR scheme
+    assert not firm.allowed(jacob, "view", ("scheme", "sbir")) and firm.find_key(jacob, key) is None
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=jacob"}, b"")
     assert code == 200 and f"SbirProposal/{prop['id']}" not in body.decode() and key not in body.decode()
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")

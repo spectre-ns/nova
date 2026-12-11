@@ -20,7 +20,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 JOB = '''id = "Job"
 key = "JOB"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
