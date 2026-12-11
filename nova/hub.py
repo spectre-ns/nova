@@ -47,6 +47,7 @@ from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
 from .retype import RetypeMixin
 from .policy import PolicyMixin
+from .groups import GroupsMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
@@ -280,7 +281,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
-          RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin):
+          RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin, GroupsMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
         self.state_dir = Path(state_dir) if state_dir else None
@@ -351,6 +352,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.retire_undefined_role_assignments(None, "found when Nova opened")
             except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.roles_clean_failed",
+                                  f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
+                                  data={"error": str(exc)[:500]})
+        if self.pack and pack is None and self._pack_in_force() is not None and not self.db.in_transaction():
+            try:  # one record for each group: made when the hub opens, for an organization that had none
+                self.sync_group_records()
+            except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again
+                self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.groups_failed",
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                                   data={"error": str(exc)[:500]})
         if self.pack and pack is None and self.pack.upgrades and self._pack_in_force() is not None:
@@ -651,7 +659,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held = {k: getattr(self.pack, k) for k in self.PACK_CONFIG} if isinstance(self.pack, packmod.Pack) else None
         code = self._reviewed_code_tables(p)
         try:
-            return self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held)
+            out = self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held)
+            self.sync_group_records()
+            return out
         except BaseException:
             if held is not None:
                 for k, v in held.items():
@@ -1911,6 +1921,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._defs_reset()
             self._modules_changed()
         self._modules_noted()
+        self.sync_group_records()   # one record for each group the organization and its modules define
         if demo and p.module is not None and hasattr(p.module, "demo"):
             p.module.demo(self)
         # an organization whose demo makes the records of modules it runs says so (``DEMO_REPLACES`` in its pack.py): their
@@ -2309,6 +2320,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise
         self._modules_noted(m.id)
         self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
+        self.sync_group_records()   # the groups it brings
         return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
 
     def _extended_source(self, src: str, mid: str, fragment: str | None) -> str:
@@ -2808,6 +2820,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise
         self._modules_noted(new.id)
         self._upgrades_after(actor)  # what the new version does to the records the old one left, when it can
+        self.sync_group_records()
         return {"module": new.id, "version": new.version, "proposed": proposed, "plan": plan,
                 **({"retyped": retyped} if retyped else {}), "unread": web_access.unread_list(new), **reach}
 
@@ -3005,6 +3018,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.module_problems.pop(name, None)
         self._modules_noted(name)
         self._defs_reset()
+        self.sync_group_records()   # a group nothing defines now is marked so
         return {"module": name, "retired": owned}
 
     @staticmethod

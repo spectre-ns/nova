@@ -524,6 +524,7 @@ class PolicyMixin:
                               data={"name": p["name"], "people_only": p["people_only"], "granted": sorted(map(list, want - held)),
                                     "revoked": sorted(map(list, held - want)), "taken_from": gone, "asked_by": row["author"]})
         self._defs_reset()
+        self.sync_group_records()   # the group's record says what its role now says
 
     # ------------------------------------------------------------------ settings
     def setting_fields(self, key: str) -> list[dict]:
