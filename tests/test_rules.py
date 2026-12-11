@@ -10,25 +10,18 @@ from bson import json_util
 
 import defs
 
-from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, openteams_full, make_doc, a_document_space
-from device_maker import company  # noqa: F401 - company is a fixture: the device maker's hub (tests/device_maker.py)
+from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, make_doc, a_document_space
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
 from nova import decimals, models, remarks, visibility
-from nova.models import PICTURE_TYPES, ModelError, ModelGateway, default_model
-from conftest import snapshot_hub
+from nova.models import ModelError, ModelGateway, default_model
 from nova import web_access
 # fixtures of the behaviour tests that the rules below stand on (none of these files imports this one at its top)
 from test_advance import barred, chores, guarded  # noqa: F401 - fixtures
 from test_move_refused_first import parcels  # noqa: F401 - fixture: a made-up type whose edges have code checks
-from test_internet_isolation import team as web_team  # noqa: F401 - the openteams team of the web agent's rules
 from test_outside import fake, other, reach  # noqa: F401 - fixtures: a fake outside service, and a second one
-from test_projects import firm as projects_firm  # noqa: F401 - fixture: the firm with projects
 from test_ticks import pollers  # noqa: F401 - fixture
 from test_web import server  # noqa: F401 - fixture
-from test_github import gh  # noqa: F401 - fixture: the firm with projects and github, a fake GitHub in place of the outside client
-from test_github_review import gh as review_gh  # noqa: F401 - fixture: the same with the review agent, a web agent, and opted in
-from test_github_review import review_pack_dir  # noqa: F401 - fixture the review one stands on (its own pack, with that agent)
 
 OFFICE = Path(__file__).parent / "packs" / "office"  # the consulting office: copied with no module where a rule needs a plain one
 
@@ -1087,26 +1080,24 @@ def install(hub, name, by="rana"):
     return hub.install_module(M(hub, by), name)
 
 
-def _qms_code_runs(hub) -> bool:
-    """The qms module's pack.py is running in this organization: only its own ``summarize`` names a CAPA this way."""
-    return hub.pack.summarize({"resourceType": "CAPA", "kind": "corrective", "title": "T"}) == "Corrective action: T"
+def _dms_code_runs(hub) -> bool:
+    """The dms module's pack.py is running in this organization: only its own ``summarize`` names a document this way."""
+    return hub.pack.summarize({"resourceType": "Document", "number": "SOP-1", "title": "T"}) == "SOP-1 T"
 
 
 @pytest.fixture
-def quality(hub):
-    """The demo organization with document control and quality installed, and their demo data."""
+def docs(hub):
+    """The demo organization with document control installed, and its demo data."""
     def build(hub):
         install(hub, "dms")
-        install(hub, "qms")
         for m in hub.pack.modules:
             m.module.demo(hub)
-    snapshot_onto(hub, "rules:quality", build, modules=["dms", "qms"])
+    snapshot_onto(hub, "rules:docs", build, modules=["dms"])
     return hub
 
 
 def _doc(hub):
     return f"Document/{hub.records.search('Document')[0]['id']}"
-
 
 
 def test_a_block_is_a_job_where_a_worker_runs_and_no_transaction_waits_on_its_engine(hub, monkeypatch):
@@ -1212,8 +1203,8 @@ def test_a_type_must_point_at_types_that_exist(hub):
         hub.propose("type", M(hub, "rana"), 'id = "Widget"\ndata_class = "no-such-class"\n')
 
 
-def test_a_lifecycle_move_reserved_to_workflows_is_refused_to_people(quality):
-    hub = quality
+def test_a_lifecycle_move_reserved_to_workflows_is_refused_to_people(docs):
+    hub = docs
     rana = M(hub, "rana")
     d = make_doc(hub, rana, {"title": "Draft policy"})
     assert d["status"] == "draft"
@@ -1227,89 +1218,15 @@ def test_a_lifecycle_move_reserved_to_workflows_is_refused_to_people(quality):
         hub.update_record(rana, ref, {"status": "no-such-state"})
 
 
-def test_modules_meet_at_the_record_a_capa_sends_its_documents_for_review(quality):
-    hub = quality
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    dref = _doc(hub)
-    draft = make_doc(hub, rana, {"title": "Cover rota"})
-    before = hub.records.read(*dref.split("/"))["revision"]
-    capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective",
-                                            "problem": "A critical result was not called",
-                                            "documents": [dref, f"Document/{draft['id']}"]})
-    assert {"rel": "affects", "ref": f"CAPA/{capa['id']}"} in hub.linked(rana, dref)
-    run = run_of(hub, "qms-capa")
-    i = item_for(hub, run, "investigate")
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"root_cause": "No cover named", "plan": "Name cover in the SOP"})
-    # the workflow itself acts on each linked document (for_each), with no code in the module
-    doc = hub.records.read(*dref.split("/"))
-    assert doc["status"] == "draft" and doc["revision"] == int(before or 0) + 1  # opened for revision
-    assert hub.engine.run(run["id"])["ctx"]["revise-documents"]["passed_over"] == [f"Document/{draft['id']}"]
-    # verification waits until every affected document is approved again
-    assert hub.engine.run(run["id"])["steps"]["documents-approved"]["state"] == "waiting"
-    assert not [i for i in hub.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"}})
-                if i["step_id"] == "verify"]
-    hub.update_record(rana, dref, {"body": "Name the cover technician in the SOP"})  # the author revises it
-    for ref in (dref, f"Document/{draft['id']}"):
-        hub.update_record(rana, ref, {"status": "review"})
-    for review in hub.db.runs.find({"workflow_id": "dms-document", "status": "running"}):
-        i = item_for(hub, hub.engine.run(review["id"]), "approve")
-        with pytest.raises(Denied):  # whoever wrote the document does not approve it
-            hub.engine.claim(rana, i)
-        hub.engine.claim(amara, i)
-        hub.engine.decide(amara, i, "approve")
-    assert hub.records.read(*dref.split("/"))["status"] == "released"
-    assert hub.engine.run(run["id"])["steps"]["documents-approved"]["state"] == "done"
-    v = item_for(hub, run, "verify")
-    with pytest.raises(Denied):  # whoever investigated does not also verify
-        hub.engine.claim(rana, v)
-    hub.engine.claim(amara, v)
-    hub.engine.decide(amara, v, "effective")
-    assert hub.records.read("CAPA", capa["id"])["status"] == "closed"
-
-
-def test_a_task_field_s_default_is_read_from_the_run_as_it_is_now(quality):
-    """``default = "{{record.documents}}"`` on a task's field: what the record holds when the work is opened starts
-    the answer, and is the answer where none is given for it (an agent's that leaves it out); one given is the answer.
-    The CAPA's investigation names the documents it affects so, starting from those the CAPA names."""
-    hub = quality
-    rana = M(hub, "rana")
-    dref, draft = _doc(hub), f"Document/{make_doc(hub, rana, {'title': 'Cover rota'})['id']}"
-
-    def investigate(named):
-        capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective", "problem": "P",
-                                                "documents": named})
-        ref = f"CAPA/{capa['id']}"
-        return ref, item_for(hub, [r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "qms-capa"][0],
-                             "investigate")
-
-    ref, i = investigate([draft])
-    (f,) = [f for f in hub.engine.context(rana, i)["fields"] if f["name"] == "documents"]
-    assert f["default"] == [draft]                     # read, not the placeholder
-    hub.update_record(rana, ref, {"documents": [draft, dref]})
-    (f,) = [f for f in hub.engine.context(rana, i)["fields"] if f["name"] == "documents"]
-    assert f["default"] == [draft, dref]               # as the record is now, not as it was when the work began
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"root_cause": "R", "plan": "P"})   # none given: what the CAPA names
-    assert hub.records.read(*ref.split("/"))["documents"] == [draft, dref]
-    assert hub.records.read(*dref.split("/"))["status"] == "draft"  # opened for revision as the plan is agreed
-
-    ref, i = investigate([])
-    hub.engine.claim(rana, i)
-    with pytest.raises(Invalid):                       # only a document is one to name
-        hub.engine.complete(rana, i, {"root_cause": "R", "plan": "P", "documents": [ref]})
-    hub.engine.complete(rana, i, {"root_cause": "R", "plan": "P", "documents": [draft]})  # given: the answer
-    assert hub.records.read(*ref.split("/"))["documents"] == [draft]
-
-
-def test_a_module_needs_the_modules_it_builds_on(hub):
+def test_a_module_needs_the_modules_it_builds_on(hub, mods):
+    _site_module(mods)
     with pytest.raises(Invalid):
-        install(hub, "qms")
+        install(hub, "dms-site")  # it builds on dms, which is not installed
 
 
 # ------------------------------------------------------------------------------------------- record signatures
-def test_people_sign_records_agents_never_do(quality):
-    hub = quality
+def test_people_sign_records_agents_never_do(docs):
+    hub = docs
     amara = M(hub, "amara")
     dref = _doc(hub)
     meaning = "I have read and understood this document"
@@ -1322,8 +1239,8 @@ def test_people_sign_records_agents_never_do(quality):
     assert sigs[0]["valid"] and sigs[0]["current"] and sigs[0]["by"] == "amara"
 
 
-def test_a_signature_stops_covering_a_record_that_changed(quality):
-    hub = quality
+def test_a_signature_stops_covering_a_record_that_changed(docs):
+    hub = docs
     amara = M(hub, "amara")
     dref = _doc(hub)
     hub.sign_record(amara, dref, "I have read and understood this document")
@@ -1335,12 +1252,12 @@ def test_a_signature_stops_covering_a_record_that_changed(quality):
 
 
 def test_an_office_document_saved_in_collabora_becomes_a_new_version_by_its_editors_and_a_released_one_opens_read_only(
-        quality):
+        docs):
     """An office document saved in Collabora becomes a new version of the record, by the people who edited it; a
     released document opens read-only."""
     from nova.integrations import collabora as cool
     from nova.integrations.wopi import EDITED_BY, Wopi
-    hub, rana, amara = quality, M(quality, "rana"), M(quality, "amara")
+    hub, rana, amara = docs, M(docs, "rana"), M(docs, "amara")
     w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
     att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Rota.odt", cool.mime_of("odt"))
     ref = f"Document/{make_doc(hub, rana, {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
@@ -1367,22 +1284,22 @@ def test_an_office_document_saved_in_collabora_becomes_a_new_version_by_its_edit
     assert put(rana, b"sneaky", **{"x-cool-wopi-isexitsave": "true"}) == 403
 
 
-def test_a_signature_can_be_limited_to_a_role_and_a_state(quality):
-    hub = quality
+def test_a_signature_can_be_limited_to_a_role_and_a_state(docs):
+    hub = docs
     rana = M(hub, "rana")
     meaning = "I checked this document against the audit"  # the modules' own meanings are their gates' now
     src = edited(hub.record_type("Document").source, lambda d: d.setdefault("signature", []).append(
-        {"meaning": meaning, "states": ["released"], "roles": ["quality-manager"]}))
+        {"meaning": meaning, "states": ["released"], "roles": ["document-controller"]}))
     hub.approve(M(hub, "amara"), "type", "Document", hub.propose("type", rana, src, "an audit check")["version"])
     draft = make_doc(hub, rana, {"title": "T", "body": "B"})
     with pytest.raises(Invalid):  # only while it is in force
         hub.sign_record(rana, f"Document/{draft['id']}", meaning)
-    with pytest.raises(Denied):  # only a quality manager
+    with pytest.raises(Denied):  # only a document controller
         hub.sign_record(M(hub, "liam"), _doc(hub), meaning)
 
 
-def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_makes(quality):
-    hub = quality
+def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_makes(docs):
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash."})
     ref = f"Document/{d['id']}"
@@ -1395,8 +1312,8 @@ def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_m
     assert sig["by"] == "amara" and sig["valid"] and sig["current"]  # approving did not leave it covering nothing
 
 
-def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(quality):
-    hub = quality
+def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(docs):
+    hub = docs
     rana = M(hub, "rana")
     d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
     ref = f"Document/{d['id']}"
@@ -1416,11 +1333,11 @@ def test_a_lifecycle_whose_states_only_workflows_leave_must_say_where_abandoned_
     assert any("abandoned" in p for p in e.value.problems)
 
 
-def test_a_signature_that_moves_a_record_waits_for_open_work_on_it(quality):
-    hub = quality
+def test_a_signature_that_moves_a_record_waits_for_open_work_on_it(docs):
+    hub = docs
     rana = M(hub, "rana")
     src = edited(hub.record_type("Document").source, lambda d: d.setdefault("signature", []).append(
-        {"meaning": "Withdrawn", "states": ["review"], "moves_to": "draft", "roles": ["quality-manager"]}))
+        {"meaning": "Withdrawn", "states": ["review"], "moves_to": "draft", "roles": ["document-controller"]}))
     p = hub.propose("type", rana, src, "a withdrawal signature")
     hub.approve(M(hub, "amara"), "type", "Document", p["version"])
     d = make_doc(hub, rana, {"title": "X", "body": "Y"})
@@ -1454,61 +1371,6 @@ def test_an_empty_ref_never_updates_the_runs_own_record(hub):
                           {"id": "a", "kind": "automation"})
 
 
-def test_work_due_by_a_date_its_record_holds_is_due_when_the_record_says(company):
-    """Rule: a step's ``due`` is a duration from when its work opens ("2d"), or a date the record (or the run) holds,
-    written as a wait's ``at`` is, moved by a duration or not ("{{record.due}} - 2d"): the work is due at the end of
-    that day in the organization, worked out as it opens, so the work says the date its record does. A report due on
-    the 26th is reviewed by the 24th and filed by the 26th, not "in 2 days". Anything else is refused, and the work's
-    page says it in words (``workflows.due_words``)."""
-    from datetime import datetime, timedelta
-    from nova import clock
-    from nova import workflows as wfmod
-    from device_maker import _agents, _complaint, _decided, _item, _today
-    work = lambda due: wfmod.parse(
-        'id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["x"]\n[start]\nto = "s"\n'
-        '[[edge]]\nid = "e"\nfrom = "s"\nto = "t"\n[[state]]\nid = "t"\n'
-        f'[[state]]\nid = "s"\n[[state.work]]\nid = "a"\nkind = "task"\nrole = "x"\ndue = "{due}"\n'
-        '[[state.work.fields]]\nname = "n"\n').step("a")
-    for good in ("2d", "{{record.due}}", "{{record.due}} - 2d", "{{record.on}}+4h"):
-        assert work(good).due == good
-    for bad in ("tomorrow", "{{record.due}} soon", "{{record.due}} - 2x", "{{a}} {{b}}"):
-        with pytest.raises(wfmod.DefinitionError, match="due is a duration"):
-            work(bad)
-    assert wfmod.due_words("2d") == "in 2 days"
-    assert wfmod.due_words("{{record.due}} - 2d", {"due": "Due"}) == "2 days before the date in Due"
-    assert wfmod.due_words("{{record.filed_by}}") == "by the date in Filed by"
-    # a date the placeholder moves on itself, as any placeholder may (a consent due as it lapses, two years on)
-    assert work("{{record.given + 2y}} - 1d").due == "{{record.given + 2y}} - 1d"
-    assert wfmod.due_words("{{record.given + 2y}} - 1d", {"given": "Given on"}) == \
-        "1 day before the date in Given on plus 2 years"
-    assert wfmod.due_words("{{record.ends - 1m}}") == "by the date in Ends less 1 month"
-    hub = company
-    omar = hub.member("omar")
-    ref = _complaint(hub, _today(hub) - timedelta(days=3))
-    _agents(hub)
-    _decided(hub, ref)
-    _agents(hub)  # the agent drafts each report
-    fda = hub.read_record(omar, ref)["fda_report"]
-    tz = hub.engine.zone()
-    end = clock.utc(datetime.fromisoformat(hub.read_record(omar, fda)["due"] + "T23:59:00"), tz)
-    review = _item(hub, fda, "check-draft")
-    assert review["due_at"] == clock.stamp(end - timedelta(days=2), tz)
-    hub.engine.decide(omar, review["id"], "approve", "Accurate as far as is known.")
-    assert _item(hub, fda, "file")["due_at"] == clock.stamp(end, tz)
-
-
-def test_overdue_work_is_escalated_once_per_time_allowed(quality):
-    from datetime import datetime, timedelta
-    hub = quality
-    rana = M(hub, "rana")
-    hub.create_record(rana, "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    later = datetime.now() + timedelta(days=6)
-    out = hub.engine.tick(later)
-    capa = [i for i in out["overdue"] if hub.engine.run(hub.engine.item(i)["run_id"])["workflow_id"].startswith("qms-")]
-    assert len(capa) == 1
-    assert hub.engine.tick(later)["overdue"] == []
-
-
 def test_a_released_item_must_have_been_claimed(worked):
     hub = worked
     run = visit_run(hub)
@@ -1522,35 +1384,31 @@ def test_a_released_item_must_have_been_claimed(worked):
 
 
 def test_a_module_install_that_fails_leaves_the_organization_as_it_was(hub, monkeypatch):
-    rana = M(hub, "rana")
-    install(hub, "dms")
-
     running = []
 
     def boom(*a, **k):
-        running.append(_qms_code_runs(hub))
+        running.append(_dms_code_runs(hub))
         raise Invalid("broken definition")
     monkeypatch.setattr(hub, "_install_definitions", boom)
     with pytest.raises(Invalid):
-        install(hub, "qms")
-    assert running == [True] and not _qms_code_runs(hub)  # its code ran while it installed, and was taken out again
-    assert [m.id for m in hub.pack.modules if m.id not in ROOT_MODULES] == ["dms"]
-    assert not hub.db.roles.exists({"_id": "quality-manager"})
-    assert hub.db.get_setting("modules") and all("qms" not in d for d in hub.db.get_setting("modules"))
+        install(hub, "dms")
+    assert running == [True] and not _dms_code_runs(hub)  # its code ran while it installed, and was taken out again
+    assert [m.id for m in hub.pack.modules if m.id not in ROOT_MODULES] == []
+    assert not hub.db.roles.exists({"_id": "document-controller"})
+    assert all("dms" not in d for d in (hub.db.get_setting("modules") or []))
 
 
 # ------------------------------------------------------------------------------------------- module lifecycle
-ROOT_MODULES = ("correspondence",)   # what the workshop overlay requires: not what these tests install
+ROOT_MODULES = ()   # what the workshop overlay requires (nothing): not what these tests install
 
 
 @pytest.fixture
 def mods(tmp_path, monkeypatch):
-    """A modules directory of our own, holding copies of dms and qms, that tests may change."""
+    """A modules directory of our own, holding a copy of dms, that tests may change."""
     import shutil
     from nova import pack as packmod
     d = tmp_path / "modules"
-    for name in ("dms", "qms", "correspondence"):   # the workshop overlay requires the last
-        shutil.copytree(packmod.MODULES_DIR / name, d / name)
+    shutil.copytree(packmod.MODULES_DIR / "dms", d / "dms")
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
     return d
 
@@ -1622,7 +1480,7 @@ def test_an_organization_change_keeps_what_a_module_added_and_never_takes_it_ove
     for bad, says in ((changed(remarks.raw(full)), "cannot be changed here"),
                       (unmarked(remarks.raw(full)), "added by the dms-site module"),
                       (with_fields(remarks.raw(full), {"name": "x", "added_by": "dms-site"}), "cannot be changed here"),
-                      (with_fields(remarks.raw(own), {"name": "q", "added_by": "qms"}), "only the module adds them"),
+                      (with_fields(remarks.raw(own), {"name": "q", "added_by": "dms-other"}), "only the module adds them"),
                       (with_fields(remarks.raw(own), {"name": "site", "label": "Site"}), "added by the dms-site module")):
         with pytest.raises(Invalid) as exc:
             hub.propose("type", rana, bad, "take it over")
@@ -1631,7 +1489,7 @@ def test_an_organization_change_keeps_what_a_module_added_and_never_takes_it_ove
 
 
 def _organization_bundling_dms_site(mods, tmp_path):
-    """An overlay on the base organization that requires correspondence and names dms and the dms-site module (which adds a
+    """An overlay on the base organization that requires no module and names dms and the dms-site module (which adds a
     field to dms's Document and a widget to its documents view) in its own ``modules``, in the wrong order: it is installed
     with them."""
     m = _site_module(mods)
@@ -1640,7 +1498,7 @@ def _organization_bundling_dms_site(mods, tmp_path):
         '[[widget]]\nkind = "chart"\ntitle = "By site"\ntype = "Document"\ngroup_by = "site"\n')
     d = tmp_path / "overlays" / "northside"
     d.mkdir(parents=True)
-    (d / "pack.toml").write_text('base = "base"\nrequires = ["correspondence>=1"]\nmodules = ["dms-site", "dms"]\n'
+    (d / "pack.toml").write_text('base = "base"\nrequires = []\nmodules = ["dms-site", "dms"]\n'
                                  '[organization]\nname = "Northside"\ntimezone = "America/Halifax"\n')
     return d
 
@@ -1762,28 +1620,27 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
     h = Hub(state, pack=workshop_overlay())
     h.install(workshop_overlay(), demo=True)
     install(h, "dms")
-    install(h, "qms")
     del h
     h = Hub(state)
-    assert _qms_code_runs(h) and not h.module_problems
-    code = mods / "qms" / "pack.py"
+    assert _dms_code_runs(h) and not h.module_problems
+    code = mods / "dms" / "pack.py"
     code.write_text(code.read_text() + "\n# changed on the server\n")
     h = Hub(state)
-    assert "qms" in h.module_problems and not _qms_code_runs(h)
-    assert h.db.events.exists({"action": "module.refused", "subject": "module:qms"})
+    assert "dms" in h.module_problems and not _dms_code_runs(h)
+    assert h.db.events.exists({"action": "module.refused", "subject": "module:dms"})
     assert h.track.verify()["ok"]
     with pytest.raises(Denied):  # new code is put in force only after a second policy owner reviewed it
-        h.upgrade_module(M(h, "rana"), "qms")
-    h.approve_module_code(M(h, "amara"), "qms")
+        h.upgrade_module(M(h, "rana"), "dms")
+    h.approve_module_code(M(h, "amara"), "dms")
     with pytest.raises(Denied):  # whoever reviewed it does not also put it in force alone
-        h.upgrade_module(M(h, "amara"), "qms")
-    h.upgrade_module(M(h, "rana"), "qms")  # a policy owner signs the new code in
+        h.upgrade_module(M(h, "amara"), "dms")
+    h.upgrade_module(M(h, "rana"), "dms")  # a policy owner signs the new code in
     h = Hub(state)
-    assert _qms_code_runs(h) and not h.module_problems
+    assert _dms_code_runs(h) and not h.module_problems
     import shutil
-    shutil.move(mods / "qms", tmp_path / "elsewhere")
+    shutil.move(mods / "dms", tmp_path / "elsewhere")
     h = Hub(state)  # a module that went missing does not stop the organization starting
-    assert "qms" in h.module_problems
+    assert "dms" in h.module_problems
 
 
 def test_for_each_is_for_automations_over_one_list():
@@ -1810,8 +1667,8 @@ def test_for_each_is_for_automations_over_one_list():
             wfmod.parse(base + bad)
 
 
-def test_finished_work_is_not_cancelled_again(quality):
-    hub = quality
+def test_finished_work_is_not_cancelled_again(docs):
+    hub = docs
     rana = M(hub, "rana")
     run = hub.db.runs.find_one({"status": "running"})
     hub.engine.cancel(rana, run["id"], "not needed")
@@ -1820,8 +1677,8 @@ def test_finished_work_is_not_cancelled_again(quality):
     assert hub.db.events.count({"action": "run.cancelled", "run_id": run["id"]}) == 1
 
 
-def test_a_stale_proposal_never_undoes_a_change_approved_since(quality):
-    hub = quality
+def test_a_stale_proposal_never_undoes_a_change_approved_since(docs):
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     src = hub.definition_versions("view", "dms-documents")[0]["source"]
     old = hub.propose("view", rana, edited(src, lambda d: d.update(title="Old idea: " + d["title"])), "first try")
@@ -1856,7 +1713,6 @@ def test_a_removed_module_installs_again_with_its_roles_and_its_definitions_back
 
 def test_an_upgrade_never_takes_over_what_another_module_or_the_organization_owns(hub, mods):
     install(hub, "dms")
-    install(hub, "qms")
     (mods / "dms" / "types" / "Customer.toml").write_text(
         'id = "Customer"\nlabel = "Mine now"\n[[field]]\nname = "x"\nlabel = "X"\ntype = "text"\n')
     plan = hub.module_plan("dms")
@@ -1896,14 +1752,15 @@ def test_a_module_is_not_installed_while_one_it_builds_on_has_upgrade_changes_wa
     defs.edit(mods / "dms" / "types" / "Document", lambda d: d.update(label="Controlled " + d["label"]))
     hub.approve_module_code(amara, "dms")
     (p,) = [x for x in hub.upgrade_module(rana, "dms")["proposed"] if x["id"] == "Document"]
-    hub.approve_module_code(amara, "qms")
+    _site_module(mods)
+    hub.approve_module_code(amara, "dms-site")
     with pytest.raises(Invalid) as e:
-        hub.install_module(rana, "qms")
+        hub.install_module(rana, "dms-site")
     assert "dms" in str(e.value) and "type Document" in str(e.value) and "approve them first" in str(e.value)
-    assert "qms" not in hub.installed_modules()
+    assert "dms-site" not in hub.installed_modules()
     hub.approve(amara, "type", "Document", p["version"])
-    hub.install_module(rana, "qms")
-    assert "qms" in hub.installed_modules() and hub.record_type("Document").label.startswith("Controlled")
+    hub.install_module(rana, "dms-site")
+    assert "dms-site" in hub.installed_modules() and hub.record_type("Document").label.startswith("Controlled")
 
 
 def test_an_upgrade_does_not_bring_back_what_the_organization_retired(hub, mods):
@@ -2014,8 +1871,8 @@ def test_people_role_must_be_a_role(hub):
 
 
 # ------------------------------------------------------------------------------------------- document control
-def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(quality):
-    hub = quality
+def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs):
+    hub = docs
     rana, amara, liam = M(hub, "rana"), M(hub, "amara"), M(hub, "liam")
     dref = _doc(hub)
     assert hub.read_record(liam, dref)  # service staff read the procedures they must follow
@@ -2040,8 +1897,8 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(quali
     assert hub.records.read(*dref.split("/"))["status"] == "released"
 
 
-def test_staff_keep_the_approved_version_while_a_document_is_revised(quality):
-    hub = quality
+def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
+    hub = docs
     rana, liam = M(hub, "rana"), M(hub, "liam")
     dref = _doc(hub)
     old = hub.read_record(liam, dref).get("body")
@@ -2233,9 +2090,9 @@ def test_a_version_in_force_that_a_newer_rule_refuses_stops_only_its_own_work(hu
     assert "workshop-appointment-request" in [w["workflow"].id for w in hub.workflows()]
 
 
-def test_only_the_authors_of_this_revision_may_not_approve_it(quality):
+def test_only_the_authors_of_this_revision_may_not_approve_it(docs):
     """Who wrote an earlier, approved revision may approve the next one; otherwise two controllers lock each other out."""
-    hub = quality
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     dref = _doc(hub)
 
@@ -2255,12 +2112,12 @@ def test_only_the_authors_of_this_revision_may_not_approve_it(quality):
     assert hub.records.read(*dref.split("/"))["status"] == "released"
 
 
-def test_whoever_had_a_document_open_to_edit_in_collabora_does_not_approve_it(quality):
+def test_whoever_had_a_document_open_to_edit_in_collabora_does_not_approve_it(docs):
     """An author never approves their own document. Collabora does not say who typed, and one person's words reach
     the hub in another's save: so everyone who had the document open to edit is one of its authors."""
     from nova.integrations import collabora as cool
     from nova.integrations.wopi import Wopi
-    hub, rana, amara = quality, M(quality, "rana"), M(quality, "amara")
+    hub, rana, amara = docs, M(docs, "rana"), M(docs, "amara")
     w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub"))  # no Collabora: no proof keys to check
     att = hub.add_file(amara, "Document", cool.blank_document("odt"), "Rota.odt", cool.mime_of("odt"))
     ref = f"Document/{make_doc(hub, amara, {'title': 'Rota', 'status': 'draft', 'file': att})['id']}"
@@ -3058,24 +2915,6 @@ def test_an_approved_pack_change_to_access_takes_effect(tmp_path, monkeypatch):
     hub.role("parts-clerk")
 
 
-def test_modules_the_pack_lists_are_installed_and_stay_installed(tmp_path, monkeypatch):
-    import shutil
-    from nova import pack as packmod
-    from nova.hub import Hub
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    copy = Path(workshop_overlay(tmp_path))
-    assert "modules" not in defs.meaning(copy / "pack")
-    defs.edit(copy / "pack", lambda d: d.update(modules=["dms", "qms"]))
-    state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy), demo=True)
-    hub = Hub(state)
-    assert [m for m in hub.installed_modules() if m not in ROOT_MODULES] == ["dms", "qms"]
-    assert not hub.module_problems, hub.module_problems
-    assert {m.id for m in hub.pack.modules} - set(ROOT_MODULES) == {"dms", "qms"}
-    hub.uninstall_module(M(hub, "rana"), "qms", "not used")
-    assert [m for m in Hub(state).installed_modules() if m not in ROOT_MODULES] == ["dms"]
-
-
 def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes(tmp_path, monkeypatch):
     """A client's organization is a custom overlay on the base organization: the modules it requires and names, its own
     [organization] keys and its own definitions by id. Its own code is scripts/ (no pack.py), it builds on the base
@@ -3092,7 +2931,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     base = tmp_path / "base"
     shutil.copytree(packmod.find_base(), base, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(packmod, "BASE_DIR", base)
-    other = Path(workshop_overlay(tmp_path / "bayside-src", requires=("correspondence>=1", "dms>=11")))
+    other = Path(workshop_overlay(tmp_path / "bayside-src", requires=("dms>=11",)))
     defs.edit(other / "pack", lambda d: d["organization"].update(name="Bayside Workshop"))
     wf = defs.load(packmod.MODULES_DIR / "dms" / "workflows" / "dms-periodic-review")  # the module's, re-worded by id
     defs.write(other / "workflows" / "dms-periodic-review", {**wf, "title": "Bayside periodic review"})
@@ -3386,7 +3225,6 @@ def test_overdue_work_keeps_escalating_past_whoever_is_late_and_can_be_taken_ove
     assert out["status"] == "open" and out["claimed_by"] is None
 
 
-
 def test_work_assigned_to_someone_away_can_be_moved_to_another_who_can_do_it(hub):
     """An item waiting, assigned to one technician, is not stuck when they are away: the escalation role moves it to
     another technician (or the queue) before it is late, or takes it over once it is; the one who had it is told."""
@@ -3534,26 +3372,6 @@ def test_a_screen_arranges_fields_and_a_bad_one_is_refused():
     rt = schema.parse(head.replace('to = "shut"\n', 'to = "shut"\nrequires = ["note"]\ncomment = true\n'))
     t = rt.transition("open", "shut")
     assert t["asks"] == ["note"] and t["requires"] == ["note"] and t["comment"]
-
-
-def test_a_move_that_requires_a_value_is_refused_without_it_whoever_makes_it(hub):
-    """A transition's ``requires`` holds for a person, a workflow step and a signature alike; its comment is kept."""
-    install(hub, "dms")
-    install(hub, "qms")
-    for m in hub.pack.modules:
-        m.module.demo(hub)  # its people: a quality manager among them
-    qm = next(m for m in hub.members() if "quality-manager" in (m.get("roles") or []) and m["kind"] == "person")
-    rana = M(hub, qm["id"])
-    capa = hub.create_record(rana, "CAPA", {"title": "T", "kind": "corrective", "problem": "P"})
-    ref = f"CAPA/{capa['id']}"
-    with pytest.raises(Invalid, match="fill in Why it was cancelled"):
-        hub.update_record(rana, ref, {"status": "cancelled"})
-    with pytest.raises(Invalid, match="fill in Owner"):
-        hub.update_record(rana, ref, {"status": "investigating"})
-    hub.update_record(rana, ref, {"status": "investigating", "owner": qm["id"]}, comment="  starting today ")
-    moved = next(x for x in hub.track.list(actor=qm["id"]) if x["action"] == "record.transitioned" and x["subject"] == ref)
-    assert moved["data"] == {"from": "open", "to": "investigating", "comment": "starting today"}
-    assert hub.record_type("CAPA").transition("investigating", "actions")["requires"] == ["root_cause", "plan"]
 
 
 # ------------------------------------------------------------------------- review panel: the track is trusted
@@ -4321,15 +4139,6 @@ def test_each_channels_deadline_and_hand_delivery_are_the_organizations_settings
 
 
 # ------------------------------------------------------------------------------------------- pages that link each other
-@pytest.fixture
-def docs(hub):
-    """The demo organization with document control installed, and its demo document."""
-    install(hub, "dms")
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    return hub
-
-
 def _procedures(hub):
     """The reference of the demo's folder of procedures."""
     folder = next(f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Procedures")
@@ -4454,525 +4263,6 @@ def test_a_folder_never_sits_under_itself(docs):
                      'target = ["Y"]\n')
 
 
-@pytest.fixture
-def products(hub):
-    """The demo organization with document control, quality, inventory and product lifecycle, and their demo data."""
-    for name in ("dms", "qms", "inventory", "plm"):
-        install(hub, name)
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    return hub
-
-
-def test_plm_needs_quality_document_control_and_inventory(hub):
-    install(hub, "dms")
-    with pytest.raises(Invalid):
-        install(hub, "plm")
-    install(hub, "qms")
-    with pytest.raises(Invalid) as e:   # its item is inventory's part
-        install(hub, "plm")
-    assert "inventory" in str(e.value) + " ".join(getattr(e.value, "problems", []) or [])
-
-
-def test_a_part_a_change_order_names_is_held_until_the_change_is_released(products):
-    """The product is inventory's part. Approved, a change order holds each part it names in draft: stock and builds
-    keep using the revision last released, the part's own workflow does not put it back in use (not even under a basic
-    policy, which puts any other draft part in use at once), and it is not approved on its own. The release puts it
-    back in use at its next revision."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    assert hub.record_type("Product") is None                        # folded into inventory's part
-    kit = next(p for p in hub.records.search("Part", limit=None) if p["code"] == "WC-100")
-    kref = f"Part/{kit['id']}"
-    gauze = next(p for p in hub.records.search("Part", limit=None) if p["code"] == "WC-201")
-    assert kit["status"] == "active" and not kit.get("revision")
-    assert [(r["part"], r["quantity"]) for r in kit["bom"]] == [(f"Part/{gauze['id']}", 2), (kit["bom"][1]["part"], 1)]
-    co = next(c for c in hub.records.search("ChangeOrder", limit=None))
-    cref = f"ChangeOrder/{co['id']}"
-    spec = co["documents"][0]
-    assert {"rel": "changes", "ref": cref} in hub.linked(rana, kref)  # the part shows the change on its Linked tab
-
-    hub.update_record(rana, cref, {"reason": co["reason"] + " Agreed at the service meeting."})  # rana writes it
-    hub.update_record(rana, cref, {"status": "review"})
-    run = run_of(hub, "plm-change")
-    i = item_for(hub, run, "review")
-    with pytest.raises(Denied):  # whoever wrote the change does not approve it
-        hub.engine.claim(rana, i)
-    hub.engine.claim(amara, i)
-    hub.engine.decide(amara, i, "approve")
-    assert hub.records.read("ChangeOrder", co["id"])["status"] == "approved"
-    kit = hub.records.read("Part", kit["id"])
-    assert (kit["status"], kit["held_by"]) == ("draft", cref)        # held for its next revision, basic policy or not
-    assert [x["to_ref"] for x in hub.db.links.find({"from_ref": kref, "rel": "held-by"})] == [cref]
-    with pytest.raises((Denied, Invalid)):                            # held: never approved on its own
-        hub.update_record(rana, kref, {"status": "in-review"})
-    larger = hub.create_record(rana, "Part", {"code": "WC-203", "name": "Sterile gauze 15x15"})
-    hub.update_record(rana, kref, {"bom": [{"part": f"Part/{larger['id']}", "quantity": 1}, kit["bom"][1]]})
-    assert _inv(hub).part_in_use(hub, hub.records.read("Part", kit["id"]))["bom"] == kit["bom"]   # stock: as released
-    doc = hub.records.read(*spec.split("/"))
-    assert doc["status"] == "draft" and doc["revision"] == 2
-    assert hub.engine.run(run["id"])["steps"]["documents-approved"]["state"] == "waiting"
-
-    # the specification goes through document control again (dms), by someone who did not write it
-    hub.update_record(rana, spec, {"body": doc["body"].replace("10x10", "15x15")})
-    hub.update_record(rana, spec, {"status": "review"})
-    review = next(r for r in hub.db.runs.find({"workflow_id": "dms-document", "record": spec, "status": "running"}))
-    d = item_for(hub, hub.engine.run(review["id"]), "approve")
-    hub.engine.claim(amara, d)
-    hub.engine.decide(amara, d, "approve")
-    assert hub.engine.run(run["id"])["steps"]["documents-approved"]["state"] == "done"
-
-    r = item_for(hub, run, "release")
-    with pytest.raises(Denied):  # the board member who approved it does not also release it
-        hub.engine.claim(amara, r)
-    with pytest.raises(Denied) as e:  # nor whoever revised a part it names: the release checks their revision
-        hub.engine.claim(rana, r)
-    assert "WC-100" in str(e.value) and "parts" in str(e.value)
-    hub.authz.write([("role:product-owner", "assignee", member_ref("noor"))])
-    noor = M(hub, "noor")
-    hub.engine.claim(noor, r)
-    hub.engine.decide(noor, r, "release")
-    kit = hub.records.read("Part", kit["id"])
-    assert (kit["status"], kit["revision"], kit.get("held_by") or "") == ("active", 1, "")
-    assert kit["bom"][0]["part"] == f"Part/{larger['id']}"                            # the new revision, in use
-    assert not list(hub.db.links.find({"from_ref": kref, "rel": "held-by"}))
-    assert not [r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == "inventory-part"
-                and r["record"] == kref and r["status"] == "running"]             # its own run ended with it
-    assert hub.records.read("ChangeOrder", co["id"])["status"] == "implemented"
-
-
-def _change(hub, who, *codes, title="Change the kit"):
-    """A change order naming the parts ``codes``, and no documents, written by ``who`` and sent for review."""
-    co = hub.create_record(who, "ChangeOrder", {"title": title, "reason": "Technicians asked for it.",
-                                                "parts": [_part_ref(hub, c) for c in codes]})
-    cref = f"ChangeOrder/{co['id']}"
-    hub.update_record(who, cref, {"status": "review"})
-    return cref
-
-
-def test_a_part_is_changed_by_one_change_at_a_time_and_not_while_in_its_own_review(products):
-    """Rule: a change order is approved only if each part it names is free: not held by another change, and not in a
-    review of its own. Otherwise it goes back to its author, saying which part and why, and holds nothing."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    first = _change(hub, rana, "WC-100", title="Larger gauze")
-    _sign(hub, amara, first, "plm-change", "review", "approve", "Agreed")
-    second = _change(hub, rana, "WC-100", "WC-202", title="Smaller saline")
-    _sign(hub, amara, second, "plm-change", "review", "approve", "Agreed too")
-    co = hub.records.read(*second.split("/"))
-    assert co["status"] == "rejected"
-    assert co["decision"] == (f"Not approved: WC-100 Wound care kit is held by {hub.key_of(first)} Larger gauze: one "
-                              f"change at a time changes a part")
-    assert _part(hub, "WC-202")["status"] == "active" and not _part(hub, "WC-202").get("held_by")  # held nothing
-    assert _part(hub, "WC-100")["held_by"] == first
-
-    _policy(hub, rana, "basic", part_approval=True)  # each part is approved before it is used
-    gauze = _part_ref(hub, "WC-201")
-    hub.update_record(rana, gauze, {"status": "draft"})
-    hub.update_record(rana, gauze, {"status": "in-review"})
-    third = _change(hub, rana, "WC-201", title="New gauze supplier")
-    _sign(hub, amara, third, "plm-change", "review", "approve")
-    co = hub.records.read(*third.split("/"))
-    assert co["status"] == "rejected" and "WC-201 Sterile gauze 10x10 is in review on its own: approve it or send it " \
-        "back first" in co["decision"]
-
-
-def test_a_change_lets_go_of_a_part_as_it_was_when_it_no_longer_names_it_or_is_cancelled(products):
-    """Rule: a part a change holds and no longer names (dropped after the change was returned), and every part a
-    cancelled change holds, is let go as it was before the change held it: in use, at its revision, its edits under
-    the change undone (they stay in its history)."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    hub.authz.write([("role:product-owner", "assignee", member_ref("noor"))])
-    noor = M(hub, "noor")
-    kit, gauze = _part(hub, "WC-100"), _part(hub, "WC-201")
-    cref = _change(hub, rana, "WC-100")
-    _sign(hub, amara, cref, "plm-change", "review", "approve", "Agreed")
-    hub.update_record(rana, _part_ref(hub, "WC-100"), {"name": "Wound care kit, small", "bom": kit["bom"][:1]})
-    _sign(hub, noor, cref, "plm-change", "release", "return", "Not yet")
-    assert hub.records.read(*cref.split("/"))["status"] == "draft"
-    assert _part(hub, "WC-100")["held_by"] == cref  # returned: it still holds the kit
-
-    hub.update_record(rana, cref, {"parts": [_part_ref(hub, "WC-201")]})  # the gauze, not the kit
-    hub.update_record(rana, cref, {"status": "review"})
-    _sign(hub, amara, cref, "plm-change", "review", "approve", "Agreed again")
-    back = _part(hub, "WC-100")
-    assert (back["status"], back.get("held_by"), back["name"], back["bom"], back.get("revision")) == \
-        ("active", None, kit["name"], kit["bom"], kit.get("revision"))
-    assert any(v["data"].get("name") == "Wound care kit, small"  # the edit stays in its history
-               for v in hub.db.record_versions.find({"type": "Part", "id": kit["id"]}))
-    assert (_part(hub, "WC-201")["status"], _part(hub, "WC-201")["held_by"]) == ("draft", cref)
-
-    _sign(hub, noor, cref, "plm-change", "release", "return", "Not now")
-    hub.update_record(rana, _part_ref(hub, "WC-201"), {"unit": "pack of 10"})
-    hub.update_record(rana, cref, {"status": "cancelled", "cancel_reason": "Kept as it is"})
-    after = _part(hub, "WC-201")
-    assert (after["status"], after.get("held_by"), after.get("unit")) == ("active", None, gauze.get("unit"))
-    assert not list(hub.db.links.find({"rel": "held-by", "to_ref": cref}))
-
-
-def _req_ref(hub, title):
-    return f"Requirement/{next(r for r in hub.records.search('Requirement', limit=None) if r['title'] == title)['id']}"
-
-
-def _requirement(hub, who):
-    """A requirement of the kit, derived from its need, written by ``who`` and sent for review."""
-    rec = hub.create_record(who, "Requirement", {
-        "title": "Pouch shows it was opened", "kind": "product", "product": _part_ref(hub, "WC-100"),
-        "parent": _req_ref(hub, "Opens with one hand"), "method": "inspection",
-        "statement": "A pouch once opened shall not close again."})
-    ref = f"Requirement/{rec['id']}"
-    hub.update_record(who, ref, {"status": "in-review"})
-    return ref
-
-
-def _no_run(hub, ref, wid):
-    return not [r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == wid and r["record"] == ref
-                and r["status"] == "running"]
-
-
-def test_a_requirement_is_reviewed_and_approved_by_a_change_board_member_and_then_locked(products):
-    """A requirement traces up to the need it derives from and to the product it is of. Sent for review, a change
-    board member signs its approval: it is approved at revision 1 and locked (it changes only under a change order),
-    its own workflow ends, and only a verification that passed and was reviewed makes it verified, not a person."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    ref = _requirement(hub, rana)
-    assert {"rel": "derives-from", "ref": ref} in hub.linked(rana, _req_ref(hub, "Opens with one hand"))
-    assert {"rel": "requirement-of-part", "ref": ref} in hub.linked(rana, _part_ref(hub, "WC-100"))
-    rec = _sign(hub, amara, ref, "plm-requirement", "approve", "approve", "Clear, and it can be checked")
-    assert (rec["status"], rec["revision"], rec.get("returned_because") or "") == ("approved", 1, "")
-    assert [s["meaning"] for s in hub._signatures_of(ref, rec) if s["current"]] == ["I approve this requirement"]
-    assert _no_run(hub, ref, "plm-requirement")
-    with pytest.raises((Denied, Invalid)):                     # approved: locked
-        hub.update_record(rana, ref, {"statement": "A pouch shall show it was opened."})
-    with pytest.raises((Denied, Invalid)):                     # verified only by a verification's review
-        hub.update_record(rana, ref, {"status": "verified"})
-    with pytest.raises(Invalid, match="a verification of it has passed and been reviewed"):
-        hub.update_record(HUB_ITSELF, ref, {"status": "verified"})
-
-
-def test_a_locked_record_says_what_reopens_it_and_never_names_a_move_that_only_moves_it_on(products):
-    """Rule: a locked record is not edited, and what refuses the edit (and its page) says how it changes: the move a
-    person makes back to a state it is edited in; else the move a workflow makes so; else that it only moves on. A
-    move to another locked or final state (making a requirement obsolete) is never named as the way to change it
-    (``schema.reopened_by``)."""
-    from nova import schema
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    ref = _requirement(hub, rana)
-    _sign(hub, amara, ref, "plm-requirement", "approve", "approve", "Clear, and it can be checked")
-    ways = schema.reopened_by(hub.record_type("Requirement"), "approved")
-    assert ways["hand"] == [] and ways["workflow"] == ["Held for revision by a change order"]
-    assert {"Make obsolete", "Verified"} <= set(ways["on"])
-    with pytest.raises(Invalid) as refused:
-        hub.update_record(rana, ref, {"statement": "A pouch shall show it was opened."})
-    assert "It changes once a workflow reopens it: Held for revision by a change order." in str(refused.value)
-    assert "obsolete" not in str(refused.value).lower()
-    assert schema.reopened_by(hub.record_type("InventoryPolicy"), "in-force")["hand"] == ["Revise"]
-    assert schema.reopened_words(hub.record_type("InventoryPolicy"), "in-force") == "Revise to change it."
-    assert schema.reopened_by(hub.record_type("Requirement"), "obsolete") == {
-        "hand": [], "workflow": [], "on": [], "cancelled": []}
-    # a change order under review: the board's rejection reopens it, and so does its review being cancelled; an
-    # approval a check refuses (it sends the change back) is still the approval, which moves it on
-    ways = schema.reopened_by(hub.record_type("ChangeOrder"), "review")
-    assert ways["workflow"] == ["Reject"] and ways["on"] == ["Approve"] and ways["cancelled"] == ["Draft"]
-    assert schema.reopened_words(hub.record_type("ChangeOrder"), "review") == (
-        "It changes once a workflow reopens it: Reject, or once its work is cancelled (back to Draft).")
-
-
-def test_a_write_that_changes_nothing_on_a_locked_record_writes_nothing_and_its_signatures_still_cover_it(products):
-    """Rule: a person's write to a locked record that changes nothing (the value it holds, sent again over the API)
-    writes nothing, with a note or without: no new version, no event, and the signature its approval made still
-    covers it (a version that is not its run's would leave that signature "before a later change"). A real edit is
-    still refused (``Hub.update_record``)."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    ref = _requirement(hub, rana)
-    _sign(hub, amara, ref, "plm-requirement", "approve", "approve", "Clear, and it can be checked")
-    current = lambda: [s["meaning"] for s in hub._signatures_of(ref, hub.records.read(*ref.split("/")))  # noqa: E731
-                       if s["current"]]
-    assert current() == ["I approve this requirement"]
-    rec = hub.read_record(rana, ref)
-    version, events = hub.record_version(ref), hub.db.events.count({"subject": ref})
-    for data, note in (({"statement": rec["statement"]}, None), ({k: v for k, v in rec.items() if k != "meta"}, None),
-                       ({"statement": rec["statement"]}, "Checked it again")):
-        same = hub.update_record(rana, ref, data, expected_version=rec["meta"]["versionId"], comment=note)
-        assert same["statement"] == rec["statement"]
-        assert (hub.record_version(ref), hub.db.events.count({"subject": ref})) == (version, events)
-    assert current() == ["I approve this requirement"]
-    with pytest.raises(Invalid, match="a requirement that is approved is not edited"):
-        hub.update_record(rana, ref, {"statement": rec["statement"] + " Changed."})
-
-
-def test_not_filled_in_names_only_what_a_person_fills_in_and_a_field_may_say_what_empty_means(products):
-    """Rule: a record page's "Not filled in" lists only what a person fills in on its form: not a field a workflow
-    or a move writes (a receipt's Received by, which its Receive move stamps), nor one a move asks for (why it was
-    cancelled) (``schema.filled_in_by_hand``). A field's ``empty`` says, in a few words, what leaving it empty means
-    where that is not "nothing" (a policy's switch left empty takes its level's setting): its form's empty choice
-    and its page say those words. A choice's empty card is never "None" beside a choice that is."""
-    from nova import schema
-    from nova.workflows import DefinitionError
-    from nova.web.records_pages import RecordPages
-    hub = products
-    rt = hub.record_type("GoodsReceipt")
-    assert schema.written_by(rt, rt.field("received_by")) == "workflow"
-    assert not schema.filled_in_by_hand(rt, rt.field("received_by"))
-    assert not schema.filled_in_by_hand(rt, rt.field("cancel_reason"))
-    assert schema.filled_in_by_hand(rt, rt.field("notes"))
-    pol = hub.record_type("InventoryPolicy")
-    assert RecordPages._unset_words(pol.field("signoff")) == "As its level sets"
-    assert RecordPages._unset_words(pol.field("fefo")) == "As its level sets"
-    head = 'id = "X"\ndata_class = "x"\n[[field]]\nname = "n"\ntype = "choice"\nchoices = ["none", "some"]\n'
-    plain = schema.parse(head)
-    assert plain.field("n")["empty"] is None and RecordPages._unset_words(plain.field("n"), [("none", "None")]) == "Not set"
-    assert schema.parse(head + 'empty = "As its level sets"\n').field("n")["empty"] == "As its level sets"
-    for bad in ('empty = ""\n', 'empty = 3\n', f'empty = "{"x" * 61}"\n'):
-        with pytest.raises(DefinitionError, match="empty is a few words"):
-            schema.parse(head + bad)
-
-
-def test_the_author_of_a_requirement_does_not_approve_it_and_one_returned_says_why(products):
-    """Whoever wrote a requirement does not approve it, change board member or not; nor does anyone else who edited
-    it. A board member returns it with why, which it shows to its author, and approving it clears that."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    ref = _requirement(hub, rana)
-    i = item_for(hub, _run(hub, ref, "plm-requirement"), "approve")
-    with pytest.raises(Denied):                                # rana is on the change board, and wrote it
-        hub.engine.claim(rana, i)
-    rec = _sign(hub, amara, ref, "plm-requirement", "approve", "return", "Say what shows it was opened")
-    assert (rec["status"], rec["returned_because"]) == ("draft", "Say what shows it was opened")
-    hub.update_record(amara, ref, {"statement": "A pouch once opened shall show a torn seal and not close again."})
-    hub.update_record(rana, ref, {"status": "in-review"})
-    i = item_for(hub, _run(hub, ref, "plm-requirement"), "approve")
-    for who in (rana, amara):                                  # each edited it: neither approves it
-        with pytest.raises(Denied):
-            hub.engine.claim(who, i)
-    hub.authz.write([("role:change-board", "assignee", member_ref("noor"))])
-    rec = _sign(hub, M(hub, "noor"), ref, "plm-requirement", "approve", "approve")
-    assert (rec["status"], rec["revision"], rec["returned_because"]) == ("approved", 1, "")
-
-
-def test_a_change_order_takes_an_approved_requirement_to_its_next_revision(products):
-    """Approved, a change order holds each requirement it names in draft, which is then not sent for review on its
-    own; the approved revision stays the one in use while it is edited. Whoever revised it does not release the
-    change, and the release approves it again at its next revision; its own workflow ends with it. A change that
-    names no part is not called a change of parts, in its work or in what its release signs."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    hub.authz.write([("role:product-owner", "assignee", member_ref("noor"))])
-    tref = _req_ref(hub, "Pouch opens at a tear notch")
-    before = hub.records.read(*tref.split("/"))
-    co = hub.create_record(rana, "ChangeOrder", {"title": "An easier pouch", "requirements": [tref],
-                                                 "reason": "People in thick gloves could not open it."})
-    cref = f"ChangeOrder/{co['id']}"
-    assert {"rel": "revises", "ref": cref} in hub.linked(rana, tref)
-    hub.update_record(rana, cref, {"status": "review"})
-    _sign(hub, amara, cref, "plm-change", "review", "approve", "Agreed")
-    held = hub.records.read(*tref.split("/"))
-    assert (held["status"], held["held_by"], held["revision"]) == ("draft", cref, 1)
-    with pytest.raises((Denied, Invalid), match="a change order holds it"):
-        hub.update_record(rana, tref, {"status": "in-review"})
-    hub.update_record(rana, tref, {"statement": "The pouch shall open at its tear notch with a pull of no more "
-                                                "than **8 N**.", "acceptance": "Ten pouches each open at 8 N or less."})
-    assert hub.in_use_version(rana, tref)["data"]["statement"] == before["statement"]   # still the one in use
-
-    r = item_for(hub, _run(hub, cref, "plm-change"), "release")
-    assert hub.db.items.find_one({"id": r})["title"] == "Make a change"
-    with pytest.raises(Denied) as e:                           # rana revised a requirement it names
-        hub.engine.claim(rana, r)
-    assert "requirements" in str(e.value)
-    with pytest.raises(Denied):                                # amara approved the change
-        hub.engine.claim(amara, r)
-    _sign(hub, M(hub, "noor"), cref, "plm-change", "release", "release")
-    after = hub.records.read(*tref.split("/"))
-    assert (after["status"], after["revision"], after.get("held_by") or "") == ("approved", 2, "")
-    assert "8 N" in after["statement"]
-    assert hub.records.read("ChangeOrder", co["id"])["status"] == "implemented"
-    assert sorted(s["meaning"] for s in hub.signatures(rana, cref)) == [
-        "I approve this change order", "I release the new revisions this change order makes"]
-    assert not list(hub.db.links.find({"from_ref": tref, "rel": "held-by"}))
-    assert _no_run(hub, tref, "plm-requirement")
-
-
-def test_a_requirement_released_at_its_next_revision_no_longer_reads_the_verification_that_ended_before(products):
-    """A verification that ended (passed or failed) was of the revision it ran on. While a change holds the
-    requirement it still reads so (it is still that revision, and cancelled the change lets it go verified); the
-    release, at the next revision, clears it, so the trace names no verification until the new revision is verified
-    again. One still under way at the release is kept, and writes how it ends."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    hub.authz.write([("role:product-owner", "assignee", member_ref("noor"))])
-    tref = _req_ref(hub, "Pouch opens at a tear notch")
-
-    def trace():
-        r = hub.records.read(*tref.split("/"))
-        return r["status"], r["revision"], r.get("verification"), r.get("verification_result")
-
-    def planned(title):
-        v = hub.create_record(amara, "Verification", {"title": title, "requirements": [tref], "executor": "rana",
-                                                      "acceptance": "Ten pouches each open at 10 N or less."})
-        return f"Verification/{v['id']}"
-
-    def passed(vref):
-        hub.update_record(rana, vref, {"status": "executed", "result": "pass", "findings": "6.1 to 7.4 N."})
-        _sign(hub, amara, vref, "plm-verification", "review", "pass", "The readings match the sheet")
-
-    def changed(title, n):
-        co = hub.create_record(rana, "ChangeOrder", {"title": title, "requirements": [tref],
-                                                     "reason": "People in thick gloves could not open it."})
-        cref = f"ChangeOrder/{co['id']}"
-        hub.update_record(rana, cref, {"status": "review"})
-        _sign(hub, amara, cref, "plm-change", "review", "approve", "Agreed")
-        held = trace()
-        hub.update_record(rana, tref, {"acceptance": f"Ten pouches each open at {n} N or less."})
-        _sign(hub, M(hub, "noor"), cref, "plm-change", "release", "release")
-        return held
-
-    first = planned("Pouch opening force, second lot")
-    passed(first)
-    assert trace() == ("verified", 1, first, "passed")
-    assert changed("An easier pouch", 8) == ("draft", 1, first, "passed")   # held: still revision 1, as it was
-    assert trace() == ("approved", 2, None, None)                          # released: revision 2 is not verified
-
-    again = planned("Pouch opening force, at revision 2")
-    assert trace() == ("approved", 2, again, "planned")
-    changed("An easier pouch still", 7)
-    assert trace() == ("approved", 3, again, "planned")                    # under way at the release: kept
-    passed(again)
-    assert trace() == ("verified", 3, again, "passed")
-
-
-def test_a_verification_is_run_by_one_person_and_reviewed_by_another_which_verifies_its_requirement(products):
-    """The person a verification is planned for runs it and records the result (its run is stamped with them); whoever
-    ran it does not review it. Reviewed and passed, its approved requirement is verified (the move's check reads
-    the verification's current signature); a later one that fails leaves it approved, not verified."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    tref = _req_ref(hub, "Pouch opens at a tear notch")
-    v = hub.create_record(amara, "Verification", {
-        "title": "Pouch opening force, second lot", "requirements": [tref], "method": "test", "executor": "rana",
-        "acceptance": "Ten pouches each open at 10 N or less."})
-    vref = f"Verification/{v['id']}"
-    assert {"rel": "verifies", "ref": vref} in hub.linked(rana, tref)
-    run = _run(hub, vref, "plm-verification")
-    i = item_for(hub, run, "execute")
-    assert hub.db.items.find_one({"id": i})["assignee"] == "rana"   # the person it is planned for
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"result": "pass", "findings": "Peak forces 6.1 to 7.4 N."})
-    done = hub.records.read("Verification", v["id"])
-    assert (done["status"], done["result"], done["executed_by"]) == ("executed", "pass", "rana")
-    assert done["executed_on"]
-
-    r = item_for(hub, run, "review")
-    with pytest.raises(Denied):                                # whoever ran it does not review it
-        hub.engine.claim(rana, r)
-    passed = _sign(hub, amara, vref, "plm-verification", "review", "pass", "The readings match the sheet")
-    assert (passed["status"], passed["review_note"]) == ("passed", "Passed: The readings match the sheet")
-    req = hub.records.read(*tref.split("/"))
-    assert (req["status"], req["revision"]) == ("verified", 1)
-    assert hub.in_use_version(rana, tref) is None              # verified: still the approved revision
-
-    again = hub.create_record(rana, "Verification", {
-        "title": "Pouch opening force, after the supplier change", "requirements": [tref], "executor": "amara",
-        "acceptance": "Ten pouches each open at 10 N or less."})
-    aref = f"Verification/{again['id']}"
-    hub.update_record(amara, aref, {"status": "executed", "result": "fail", "findings": "Three needed 12 N."})
-    failed = _sign(hub, rana, aref, "plm-verification", "review", "fail", "Raise a change to the pouch")
-    assert (failed["status"], failed["review_note"]) == ("failed", "Failed: Raise a change to the pouch")
-    assert hub.records.read(*tref.split("/"))["status"] == "approved"
-
-
-def test_an_approval_covers_what_a_requirement_says_not_the_verification_traced_on_it(products):
-    """What a signature covers leaves out a workflow's notes on the record (``note = true``): the verification
-    another workflow traces on an approved requirement (linked, run, passed) and its move to verified leave the
-    approval on this version. A real change, the requirement revised under a change order, still leaves it on the
-    version it was given on, said with what changed (the trace not among it)."""
-    from nova import schema
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    ref = _requirement(hub, rana)
-    _sign(hub, amara, ref, "plm-requirement", "approve", "approve", "Clear, and it can be checked")
-
-    def approval():
-        rec = hub.records.read(*ref.split("/"))
-        (sig,) = [s for s in hub._signatures_of(ref, rec) if s["meaning"] == "I approve this requirement"]
-        return sig["current"], hub.signed_covers(amara, ref, sig)
-    assert approval() == (True, "This version")
-    v = hub.create_record(amara, "Verification", {
-        "title": "Pouch stays open once opened", "requirements": [ref], "method": "inspection", "executor": "rana",
-        "acceptance": "Ten opened pouches each stay open."})
-    vref = f"Verification/{v['id']}"
-    traced = hub.records.read(*ref.split("/"))
-    assert (schema.ref_of(traced["verification"]), traced["verification_result"]) == (vref, "planned")
-    assert approval() == (True, "This version")                # the trace another run wrote is its note
-    i = item_for(hub, _run(hub, vref, "plm-verification"), "execute")
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"result": "pass", "findings": "All ten stayed open."})
-    _sign(hub, amara, vref, "plm-verification", "review", "pass", "The pouches match the sheet")
-    req = hub.records.read(*ref.split("/"))
-    assert (req["status"], req["verification_result"], req["revision"]) == ("verified", "passed", 1)
-    assert approval() == (True, "This version")                # verified: moved, and noted, nothing it says changed
-
-    hub.authz.write([("role:product-owner", "assignee", member_ref("noor"))])
-    co = hub.create_record(rana, "ChangeOrder", {"title": "A pouch that shows it", "requirements": [ref],
-                                                 "reason": "A reclosed pouch looked unopened."})
-    cref = f"ChangeOrder/{co['id']}"
-    hub.update_record(rana, cref, {"status": "review"})
-    _sign(hub, amara, cref, "plm-change", "review", "approve", "Agreed")
-    hub.update_record(rana, ref, {"statement": "A pouch once opened shall show a torn seal."})
-    current, words = approval()
-    assert not current and words.startswith("Signed version ") and "Requirement changed" in words, words
-    assert "it moved to Draft" in words and "Verification" not in words, words
-
-
-def test_a_signed_decision_covers_the_record_as_its_own_run_left_it(products, monkeypatch):
-    """Rule (``Hub._covered_since``): a signed decision covers the record as its own run left it carrying it out.
-    Another run's notes leave it current, however many (and its moves: the verification's, above); another run's
-    change to what it says, or its own run's write once another run has written, leaves it on its version (changed
-    back, it is covered again, as a plain signature is, comparing what the record says). Two versions are read whole
-    at most, however many came after."""
-    hub = products
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-
-    def approved():
-        ref = _requirement(hub, rana)
-        _sign(hub, amara, ref, "plm-requirement", "approve", "approve", "Clear")
-        (sig,) = [s for s in hub.signatures(amara, ref) if s["meaning"] == "I approve this requirement"]
-        return ref, hub.engine.automation_actor(hub.engine.run(sig["run"])), sig["run"]
-
-    def current(ref):
-        rec = hub.records.read(*ref.split("/"))
-        return [s["current"] for s in hub._signatures_of(ref, rec) if s["meaning"] == "I approve this requirement"]
-    ref, own, own_run = approved()
-    v = hub.create_record(amara, "Verification", {
-        "title": "Pouch stays open once opened", "requirements": [ref], "method": "inspection", "executor": "rana",
-        "acceptance": "Ten opened pouches each stay open."})
-    other_run = _run(hub, f"Verification/{v['id']}", "plm-verification")["id"]
-    other = hub.engine.automation_actor(hub.engine.run(other_run))
-    for i in range(30):  # another run's notes, version after version
-        hub.update_record(other, ref, {"verification_result": ("executed", "planned")[i % 2]}, run_id=other_run)
-    store, whole = hub.db.record_versions, []
-    for name in ("find", "find_one", "get"):
-        def counted(*a, _was=getattr(store, name), **k):
-            out = _was(*a, **k)
-            whole.extend(r for r in (out if isinstance(out, list) else [out] if out else []) if "data" in r)
-            return out
-        monkeypatch.setattr(store, name, counted)
-    assert current(ref) == [True] and 1 <= len(whole) <= 2, len(whole)  # counted: the run's last version, read
-    monkeypatch.undo()
-    hub.update_record(own, ref, {"statement": "A pouch once opened shall show it."}, run_id=own_run)
-    assert current(ref) == [False]                                      # its own run, once another has written
-
-    ref, own, own_run = approved()
-    said = hub.records.read(*ref.split("/"))["statement"]
-    hub.update_record(other, ref, {"statement": "A pouch once opened shall show it."}, run_id=other_run)
-    assert current(ref) == [False]                                      # another run's change to what it says
-    hub.update_record(other, ref, {"statement": said}, run_id=other_run)
-    assert current(ref) == [True]                                       # changed back: what it says is as signed
-
-
 def test_a_decision_noted_on_since_covers_its_pins_and_parts_only_as_they_were_signed(hub):
     """Rule (``Hub._covered_since``): another run's note on a record that pins records and covers parts leaves a
     decision signed on it covering it only while those pins and parts say what they did when it was signed."""
@@ -5050,648 +4340,6 @@ def test_a_navigator_is_only_for_a_tree_and_hides_only_its_own_states(hub):
     assert hub.propose("type", M(hub, "rana"), tree)
     with pytest.raises(Invalid):
         hub.propose("type", M(hub, "rana"), tree.replace('hide = ["gone"]', 'hide = ["nowhere"]'))
-
-
-@pytest.fixture
-def stock(hub):
-    """The demo organization with inventory and its demo data: a supply room, a cold store, a quarantine shelf, four
-    parts and their opening lots, under the module's own basic policy (no policy signed)."""
-    def build(hub):
-        install(hub, "inventory")
-        for m in hub.pack.modules:
-            m.module.demo(hub)
-    snapshot_onto(hub, "rules:stock", build, modules=["inventory"])
-    return hub
-
-
-def _inv(hub):
-    """The inventory module's own code (pack.py)."""
-    return next(m.module for m in hub.pack.modules if m.id == "inventory")
-
-
-def _part(hub, code):
-    return next(p for p in hub.records.search("Part", limit=None) if p["code"] == code)
-
-
-def _lot(hub, code, lot=""):
-    """A part's live lot by lot number (its only one when lot is empty)."""
-    ref = f"Part/{_part(hub, code)['id']}"
-    got = [x for x in hub.records.search("StockItem", limit=None) if x["part"] == ref
-           and x.get("status") in ("available", "quarantined", "inspection") and (not lot or x.get("lot") == lot)]
-    assert len(got) == 1, got
-    return got[0]
-
-
-def _place(hub, name):
-    return f"Location/{next(x for x in hub.records.search('Location', limit=None) if x['name'] == name)['id']}"
-
-
-def _move(hub, who, kind, quantity=None, *, lot=None, **more):
-    """A stock move written and submitted by ``who``; ``lot`` is a StockItem record."""
-    data = {"kind": kind, **({"quantity": quantity} if quantity is not None else {}),
-            **({"lot": f"StockItem/{lot['id']}"} if lot else {}), **more}
-    m = hub.create_record(who, "StockMove", data)
-    hub.update_record(who, f"StockMove/{m['id']}", {"status": "submitted"})
-    return hub.records.read("StockMove", m["id"])
-
-
-def _run(hub, ref, wid):
-    return next(r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == wid and r["record"] == ref
-                and r["status"] == "running")
-
-
-def _sign(hub, who, ref, wid, step, outcome, comment=""):
-    i = item_for(hub, _run(hub, ref, wid), step)
-    hub.engine.claim(who, i)
-    hub.engine.decide(who, i, outcome, comment)
-    return hub.records.read(*ref.split("/", 1))
-
-
-def _policy(hub, who, level, signer=None, step="sign-own", **switches):
-    """An inventory policy written and submitted by ``who`` and signed by ``signer`` (``who`` when not given)."""
-    rec = hub.create_record(who, "InventoryPolicy", {"level": level, **switches})
-    ref = f"InventoryPolicy/{rec['id']}"
-    hub.update_record(who, ref, {"status": "in-review"})
-    if hub.records.read("InventoryPolicy", rec["id"])["status"] == "in-review":
-        return _sign(hub, signer or who, ref, "inventory-policy", step, "in-force")
-    return hub.records.read("InventoryPolicy", rec["id"])
-
-
-def _open_items(hub):
-    return list(hub.db.items.find({"status": {"$in": ["open", "claimed"]}, "kind": {"$ne": "notice"},
-                                   "workflow_id": {"$in": ["inventory-post", "inventory-part", "inventory-policy"]}}))
-
-
-def test_a_lot_changes_only_when_a_move_posts_and_its_posted_moves_add_up(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    pack = _inv(hub)
-    gauze = _lot(hub, "GZ-10")
-    for who in (rana, amara):   # not a stock keeper, not a manager: nobody types in a lot
-        with pytest.raises(Denied):
-            hub.update_record(who, f"StockItem/{gauze['id']}", {"quantity": 999})
-        with pytest.raises(Denied):
-            hub.create_record(who, "StockItem", {"part": gauze["part"], "quantity": 5})
-    assert all(f.get("by") == "workflow" for f in hub.record_type("StockItem").fields)
-    assert gauze["quantity"] == 40 and gauze["lot"] == "GZ2291"
-
-    got = _move(hub, rana, "receive", 10, part=gauze["part"], location=_place(hub, "Supply room"),
-                lot_number="GZ3001", expiry="2030-01-31")
-    assert got["status"] == "posted" and got["level"] == "basic"
-    new = _lot(hub, "GZ-10", "GZ3001")
-    assert new["quantity"] == 10 and new["status"] == "available" and got["entries"][0]["lot"] == f"StockItem/{new['id']}"
-    issued = _move(hub, rana, "issue", 15, lot=gauze, reason="dressings, room 2")
-    assert issued["status"] == "posted" and (issued["before_quantity"], issued["after_quantity"]) == (40, 25)
-    line = issued["entries"][0]
-    assert (line["quantity_before"], line["quantity_after"]) == (40, 25)
-    assert _lot(hub, "GZ-10", "GZ2291")["quantity"] == 25
-    part = _part(hub, "GZ-10")
-    assert (part["on_hand"], part["available"], part["quarantined"]) == (35, 35, 0)   # summed from its lots
-    for lot in (gauze, new):
-        assert pack.ledger_problems(hub, f"StockItem/{lot['id']}") == []
-    # a lot changed behind the ledger's back is caught: its posted moves no longer add up to it
-    hub.records.update("StockItem", gauze["id"], {**hub.records.read("StockItem", gauze["id"]), "quantity": 26})
-    assert pack.ledger_problems(hub, f"StockItem/{gauze['id']}") == ["its posted moves leave 25; it holds 26"]
-
-
-def test_a_posted_move_s_ledger_lines_link_the_lots_they_changed_and_its_quantities_are_exact(stock):
-    """Rule: a stock move's ledger lines are a table (one typed row per lot it changes), and each row links the lot
-    it changed (``entry-lot``): a lot's history is found by those links. Quantities are exact to 3 places: a tenth
-    issued three times leaves exactly 0.3 less, and the posted moves still add up to what the lot holds."""
-    hub, rana = stock, M(stock, "rana")
-    pack, gloves = _inv(hub), _lot(hub, "GL-M")
-    ref = f"StockItem/{gloves['id']}"
-    moves = [_move(hub, rana, "issue", 0.1, lot=gloves) for _ in range(3)]
-    assert [m["status"] for m in moves] == ["posted"] * 3
-    line = moves[-1]["entries"][0]
-    assert (line["quantity_before"], line["quantity_after"]) == (Decimal("23.800"), Decimal("23.700"))
-    assert hub.records.read("StockItem", gloves["id"])["quantity"] == Decimal("23.700")
-    assert _part(hub, "GL-M")["on_hand"] == Decimal("23.7")
-    linked = {row["from_ref"] for row in hub.db.links.find({"to_ref": ref, "rel": "entry-lot"})}
-    assert {f"StockMove/{m['id']}" for m in moves} <= linked
-    assert pack.ledger_problems(hub, ref) == []
-
-
-def test_an_issue_never_goes_below_zero_and_a_refusal_says_why(stock):
-    hub, rana = stock, M(stock, "rana")
-    gloves = _lot(hub, "GL-M")
-    with pytest.raises(Invalid):   # a negative quantity would turn an issue into a receipt
-        _move(hub, rana, "issue", -4, lot=gloves)
-    short = _move(hub, rana, "issue", 500, lot=gloves)
-    assert short["status"] == "rejected"
-    assert short["reject_reason"] == "only 24 of GL-M Nitrile gloves, medium is in the untracked stock; this moves 500"
-    assert _lot(hub, "GL-M")["quantity"] == 24
-    hub.update_record(rana, f"StockMove/{short['id']}", {"status": "draft"})   # revised, it is walked again
-    hub.update_record(rana, f"StockMove/{short['id']}", {"quantity": 24})
-    hub.update_record(rana, f"StockMove/{short['id']}", {"status": "submitted"})
-    assert hub.records.read("StockMove", short["id"])["status"] == "posted"
-    with pytest.raises(Invalid):   # posted: people change nothing but the state
-        hub.update_record(rana, f"StockMove/{short['id']}", {"quantity": 5})
-    assert _part(hub, "GL-M")["on_hand"] == 0
-    assert hub.records.read("StockItem", gloves["id"])["status"] == "depleted"
-    again = _move(hub, rana, "issue", 1, lot=gloves)
-    assert again["status"] == "rejected" and "depleted" in again["reject_reason"]
-    wrong = _move(hub, rana, "receive", 5, part=gloves["part"], location=_place(hub, "Quarantine shelf"))
-    assert "keeps held stock" in wrong["reject_reason"]
-    site = _move(hub, rana, "receive", 5, part=gloves["part"], location=_place(hub, "Main workshop"))
-    assert "holds no stock" in site["reject_reason"]
-
-
-def test_a_one_person_basic_shop_is_never_blocked(stock):
-    hub, rana = stock, M(stock, "rana")
-    gloves = _lot(hub, "GL-M")
-    assert _inv(hub).policy_in_force(hub)["level"] == "basic"   # no policy signed: basic
-    for kind, q, more in (("count", 3, {}), ("adjust", 30, {}), ("scrap", 2, {}),
-                          ("hold", 5, {"location": _place(hub, "Quarantine shelf")})):
-        assert _move(hub, rana, kind, q, lot=gloves, reason="by myself")["status"] == "posted", kind
-    held = next(x for x in hub.records.search("StockItem", limit=None) if x.get("parent") == f"StockItem/{gloves['id']}")
-    assert _move(hub, rana, "release", lot=held, location=_place(hub, "Supply room"))["status"] == "posted"
-    assert _open_items(hub) == []   # nothing ever waited for a second person, or for anyone
-    assert hub.records.read("StockItem", gloves["id"])["quantity"] == 23 and \
-        hub.records.read("StockItem", held["id"])["status"] == "available"
-
-
-def test_a_write_off_is_never_signed_by_its_writer_when_a_second_person_signs(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    assert _policy(hub, rana, "tracked")["status"] == "in-force"   # tighter than basic: its writer may sign it
-    gloves = _lot(hub, "GL-M")
-    move = _move(hub, rana, "scrap", 4, lot=gloves, reason="a box got wet")
-    assert move["status"] == "submitted" and move["needs_signoff"].startswith("a write-off")
-    assert hub.records.read("StockItem", gloves["id"])["quantity"] == 24   # nothing moves before the signature
-    i = item_for(hub, _run(hub, f"StockMove/{move['id']}", "inventory-post"), "sign-other")
-    with pytest.raises(Denied):
-        hub.engine.claim(rana, i)
-    hub.engine.claim(amara, i)
-    hub.engine.decide(amara, i, "post")
-    assert hub.records.read("StockMove", move["id"])["status"] == "posted"
-    assert hub.records.read("StockItem", gloves["id"])["quantity"] == 20
-    no = _move(hub, rana, "scrap", 2, lot=gloves, reason="torn")
-    no = _sign(hub, amara, f"StockMove/{no['id']}", "inventory-post", "sign-other", "reject", "count it first")
-    assert no["status"] == "rejected" and "count it first" in no["reject_reason"]
-    assert hub.records.read("StockItem", gloves["id"])["quantity"] == 20
-    assert _move(hub, rana, "issue", 2, lot=gloves)["status"] == "posted"   # an issue is never held up
-
-    own = _policy(hub, rana, "tracked", amara, "sign-other", signoff="self")   # loosening: someone else signs it
-    assert own["status"] == "in-force"   # now a one-person workshop: a move's writer signs it
-    assert _policy(hub, rana, "regulated", signoff="self")["status"] == "draft"   # regulated never signs its own
-    mine = _move(hub, rana, "scrap", 1, lot=gloves, reason="dropped")
-    assert _sign(hub, rana, f"StockMove/{mine['id']}", "inventory-post", "sign-own", "post")["status"] == "posted"
-
-
-def test_a_signature_covers_only_the_stock_it_was_checked_against(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    _policy(hub, rana, "tracked")
-    gloves = _lot(hub, "GL-M")
-    adjust = _move(hub, rana, "adjust", 30, lot=gloves, reason="found a box")
-    assert (adjust["entries"][0]["quantity_before"], adjust["entries"][0]["quantity_after"]) == (24, 30)
-    assert _move(hub, rana, "issue", 4, lot=gloves)["status"] == "posted"   # the shelf moved while it waited
-    stale = _sign(hub, amara, f"StockMove/{adjust['id']}", "inventory-post", "sign-other", "post")
-    assert stale["status"] == "rejected" and "stock changed" in stale["reject_reason"]
-    assert hub.records.read("StockItem", gloves["id"])["quantity"] == 20   # not 30: the signed plan no longer held
-
-
-def test_small_counts_cannot_drain_a_lot_unsigned(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    _policy(hub, rana, "tracked")   # counts may drift 2% from what was last signed for
-    gauze = _move(hub, rana, "receive", 100, part=_part_ref(hub, "GZ-10"), location=_place(hub, "Supply room"),
-                  lot_number="GZ4000", expiry="2030-01-31")
-    lot = _lot(hub, "GZ-10", "GZ4000")
-    assert gauze["status"] == "posted" and lot["count_baseline"] == 100
-    assert _move(hub, rana, "count", 99, lot=lot)["status"] == "posted"
-    assert _move(hub, rana, "count", 98, lot=_lot(hub, "GZ-10", "GZ4000"))["status"] == "posted"
-    third = _move(hub, rana, "count", 97, lot=_lot(hub, "GZ-10", "GZ4000"))   # one more, but 3% from the baseline
-    assert third["status"] == "submitted" and "against 100" in third["needs_signoff"]
-    assert _sign(hub, amara, f"StockMove/{third['id']}", "inventory-post", "sign-other", "post")["status"] == "posted"
-    lot = _lot(hub, "GZ-10", "GZ4000")
-    assert (lot["quantity"], lot["count_baseline"]) == (97, 97)   # signed for: the new baseline
-    assert _move(hub, rana, "count", 96, lot=lot)["status"] == "posted"
-
-
-def _part_ref(hub, code):
-    return f"Part/{_part(hub, code)['id']}"
-
-
-def test_held_stock_is_split_off_and_only_a_signed_release_frees_it(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    _policy(hub, rana, "tracked")
-    flu = _lot(hub, "EP-2", "EP5102")
-    hold = _move(hub, rana, "hold", 10, lot=flu, location=_place(hub, "Quarantine shelf"), reason="fridge alarm")
-    assert hold["status"] == "posted"   # holding is free and immediate
-    child = next(x for x in hub.records.search("StockItem", limit=None) if x.get("parent") == f"StockItem/{flu['id']}")
-    assert (child["quantity"], child["status"], child["lot"], child["expiry"]) == (10, "quarantined", "EP5102",
-                                                                                    flu["expiry"])
-    assert hub.records.read("StockItem", flu["id"])["quantity"] == 10
-    part = _part(hub, "EP-2")
-    assert (part["on_hand"], part["available"], part["quarantined"]) == (30, 20, 10)
-    for kind, more in (("issue", {}), ("transfer", {"location": _place(hub, "Cold store")})):
-        refused = _move(hub, rana, kind, 1, lot=child, **more)
-        assert refused["status"] == "rejected", kind
-    assert "signed release" in refused["reject_reason"]
-    into = _move(hub, rana, "transfer", 1, lot=_lot(hub, "EP-2", "EP4410"), location=_place(hub, "Quarantine shelf"))
-    assert "hold" in into["reject_reason"]   # available stock goes into quarantine only by a hold
-    release = _move(hub, rana, "release", lot=child, location=_place(hub, "Cold store"), reason="alarm was false")
-    assert release["status"] == "submitted" and hub.records.read("StockItem", child["id"])["status"] == "quarantined"
-    _sign(hub, amara, f"StockMove/{release['id']}", "inventory-post", "sign-other", "post")
-    assert hub.records.read("StockItem", child["id"])["status"] == "available"
-    assert _part(hub, "EP-2")["available"] == 30
-
-    probe = hub.create_record(rana, "Part", {"code": "TH-1", "name": "Thermometer", "tracking": "serial"})
-    assert hub.records.read("Part", probe["id"])["status"] == "active"   # tracked asks for no part approval
-    two = _move(hub, rana, "receive", 2, part=f"Part/{probe['id']}", location=_place(hub, "Supply room"),
-                serials="T1\nT2")
-    assert two["status"] == "posted" and len(two["entries"]) == 2
-    one = next(x for x in hub.records.search("StockItem", limit=None) if x.get("serial") == "T1")
-    for kind, q, why in (("hold", 0.5, "moves whole"), ("count", 2, "counts 1 or 0")):
-        assert why in _move(hub, rana, kind, q, lot=one)["reject_reason"]
-    again = _move(hub, rana, "receive", 1, part=f"Part/{probe['id']}", location=_place(hub, "Supply room"),
-                  serials="T2")
-    assert "already has serial number T2" in again["reject_reason"]
-
-
-def test_expired_stock_is_never_issued_and_the_first_to_expire_goes_first_when_regulated(stock):
-    from datetime import datetime
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    early, late = _lot(hub, "EP-2", "EP4410"), _lot(hub, "EP-2", "EP5102")
-    assert _move(hub, rana, "issue", 1, lot=late)["status"] == "posted"   # basic: first expiry, first out is off
-    _policy(hub, rana, "regulated")
-    first = _move(hub, rana, "issue", 1, lot=late)
-    assert first["status"] == "rejected" and "expires first" in first["reject_reason"]
-    assert _move(hub, rana, "issue", 1, lot=early)["status"] == "posted"
-    year = int(early["expiry"][:4])
-    hub.engine._now = datetime(year + 1, 1, 5, 9, 0)   # the early lot is past its expiry
-    try:
-        gone = _move(hub, rana, "issue", 1, lot=early)
-        assert gone["status"] == "rejected" and "expired" in gone["reject_reason"]
-        assert _move(hub, rana, "issue", 1, lot=late)["status"] == "posted"
-        assert _part(hub, "EP-2")["available"] == 18   # the expired lot is on hand, never available
-        old = _move(hub, rana, "receive", 5, part=early["part"], location=_place(hub, "Cold store"),
-                    lot_number="FL1", expiry=f"{year}-12-31")
-        assert "expired" in old["reject_reason"]
-        release = _move(hub, rana, "hold", lot=_lot(hub, "EP-2", "EP4410"))
-        assert release["status"] == "posted"
-        back = _move(hub, rana, "release", lot=_lot(hub, "EP-2", "EP4410"))
-        assert "expired" in back["reject_reason"]
-    finally:
-        hub.engine._now = None
-
-
-def test_the_morning_check_holds_expired_stock_once_by_a_posted_move(stock):
-    from datetime import datetime
-    hub, rana = stock, M(stock, "rana")
-    early, late = _lot(hub, "EP-2", "EP4410"), _lot(hub, "EP-2", "EP5102")
-    year = int(early["expiry"][:4])
-    hub.engine._now = datetime(year + 1, 1, 5, 7, 0)   # the early lot is past its expiry; the late one is not
-    try:
-        hub.engine.tick(hub.engine._now)
-        held = _lot(hub, "EP-2", "EP4410")
-        assert (held["status"], held["quantity"], held["location"]) == ("quarantined", 10, early["location"])
-        assert _lot(hub, "EP-2", "EP5102")["status"] == "available"
-        hold = [m for m in hub.records.search("StockMove", limit=None) if m.get("lot") == f"StockItem/{early['id']}"
-                and m["kind"] == "hold"]
-        assert len(hold) == 1 and hold[0]["status"] == "posted" and "expired on" in hold[0]["reason"]
-        assert (hub.title(hold[0]), hub.title(held)) == ("hold EP-2 lot EP4410", "EP-2 lot EP4410")
-        assert _inv(hub).ledger_problems(hub, f"StockItem/{early['id']}") == []
-        assert _part(hub, "EP-2")["quarantined"] == 10
-        hub.engine._now = datetime(year + 1, 1, 6, 7, 0)
-        hub.engine.tick(hub.engine._now)   # the next morning: held already, so nothing more
-        assert len([m for m in hub.records.search("StockMove", limit=None) if m["kind"] == "hold"]) == 1
-        assert _move(hub, rana, "issue", 1, lot=_lot(hub, "EP-2", "EP4410"))["status"] == "rejected"
-        assert late["status"] == "available"
-    finally:
-        hub.engine._now = None
-
-
-def test_a_policy_is_never_looser_than_its_level_and_loosening_it_takes_a_second_person(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    pack = _inv(hub)
-    loose = _policy(hub, rana, "regulated", inspection=False, fefo="suggest")
-    assert loose["status"] == "draft"
-    assert loose["return_reason"] == ("regulated needs receiving inspection at least on; this policy says off; "
-                                      "regulated needs first expiry, first out at least enforce; this policy says suggest")
-    assert pack.policy_in_force(hub)["level"] == "basic"
-    tight = _policy(hub, rana, "tracked", fefo="enforce")   # stricter than its level is fine, and signed by its writer
-    assert tight["status"] == "in-force" and pack.policy_in_force(hub)["fefo"] == "enforce"
-    reg = _policy(hub, rana, "regulated")
-    assert reg["status"] == "in-force" and hub.records.read("InventoryPolicy", tight["id"])["status"] == "retired"
-    with pytest.raises(Denied):   # loosening a second-person policy: never by its writer
-        _policy(hub, rana, "basic", step="sign-other")
-    basic = next(p for p in hub.records.search("InventoryPolicy", limit=None) if p["status"] == "in-review")
-    assert pack.policy_in_force(hub)["level"] == "regulated"   # still in force while the change waits
-    _sign(hub, amara, f"InventoryPolicy/{basic['id']}", "inventory-policy", "sign-other", "in-force")
-    assert pack.policy_in_force(hub)["level"] == "basic"
-    assert [p["level"] for p in hub.records.search("InventoryPolicy", limit=None) if p["status"] == "in-force"] == \
-        ["basic"]
-
-
-def test_a_policy_signed_says_every_control_its_level_turns_on_and_a_revision_takes_its_new_levels(stock):
-    """Rule: a switch left empty is written with its level's setting as the policy is sent for signing, so what is
-    signed (and its page) says every control in force; ``effective`` reads it the same as before. A switch its author
-    set stays as set. Revised, or sent back, the switches its level wrote are emptied again, so a revision given another
-    level takes that level's settings."""
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    pack = _inv(hub)
-    tight = _policy(hub, rana, "tracked", fefo="enforce")
-    assert tight["status"] == "in-force"
-    assert {k: tight[k] for k in pack.SWITCHES} == {**pack.PRESETS["tracked"], "fefo": "enforce"}
-    assert set(tight["from_level"]) == set(pack.SWITCHES) - {"fefo"}
-    assert {k: v for k, v in pack.policy_in_force(hub).items() if k in pack.SWITCHES} == \
-        {**pack.PRESETS["tracked"], "fefo": "enforce"}
-    ref = f"InventoryPolicy/{tight['id']}"
-    hub.move_record(rana, ref, "draft", comment="Regulated from next month")
-    draft = hub.records.read("InventoryPolicy", tight["id"])
-    assert (draft["fefo"], draft["from_level"]) == ("enforce", [])
-    assert all(draft.get(k) in (None, "") for k in pack.SWITCHES if k != "fefo")
-    assert pack.policy_in_force(hub)["signoff"] == "second"   # the signed version holds while it is revised
-    hub.update_record(rana, ref, {"level": "regulated", "status": "in-review"})
-    reg = _sign(hub, amara, ref, "inventory-policy", "sign-own", "in-force")
-    assert {k: reg[k] for k in pack.SWITCHES} == pack.PRESETS["regulated"]
-    basic = _policy(hub, rana, "basic", signer=amara, step="sign-other")
-    assert {k: basic.get(k) for k in pack.SWITCHES} == pack.PRESETS["basic"]   # no tolerance at basic: left empty
-
-
-def test_a_part_is_approved_before_use_when_the_policy_asks_and_never_by_its_writer(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    # part approval alone (at regulated a delivery also comes in only on a goods receipt: test_inventory_levels.py)
-    _policy(hub, rana, "tracked", part_approval=True)
-    part = hub.create_record(rana, "Part", {"code": "IV-1", "name": "IV set", "tracking": "lot"})
-    ref = f"Part/{part['id']}"
-    assert hub.records.read("Part", part["id"])["status"] == "draft"
-    early = _move(hub, rana, "receive", 5, part=ref, location=_place(hub, "Supply room"))
-    assert "only a part in use is received" in early["reject_reason"]
-    hub.update_record(rana, ref, {"status": "in-review"})
-    i = item_for(hub, _run(hub, ref, "inventory-part"), "approve")
-    with pytest.raises(Denied):
-        hub.engine.claim(rana, i)
-    hub.engine.claim(amara, i)
-    hub.engine.decide(amara, i, "approve")
-    got = hub.records.read("Part", part["id"])
-    assert (got["status"], got["revision"]) == ("active", 1)
-    rcv = _move(hub, rana, "receive", 5, part=ref, location=_place(hub, "Supply room"))
-    assert rcv["status"] == "posted" and _lot(hub, "IV-1")["lot"].startswith("LOT-")   # numbered when none is given
-    with pytest.raises(Invalid):   # no two parts share a code
-        hub.create_record(rana, "Part", {"code": "iv-1", "name": "Another"})
-    hub.update_record(amara, ref, {"status": "draft"})   # revised: still received as it was last approved
-    assert _move(hub, rana, "receive", 1, part=ref, location=_place(hub, "Supply room"))["status"] == "posted"
-
-
-# ------------------------------------------------------------------------------------------- assemblies and builds
-def _build(hub, who, code, quantity, **more):
-    """A build of the part ``code``, written and submitted by ``who``."""
-    b = hub.create_record(who, "Build", {"part": _part_ref(hub, code), "quantity": quantity, **more})
-    hub.update_record(who, f"Build/{b['id']}", {"status": "submitted"})
-    return hub.records.read("Build", b["id"])
-
-
-def _stk(rec):
-    return f"StockItem/{rec['id']}"
-
-
-def _receive(hub, who, code, quantity, **more):
-    got = _move(hub, who, "receive", quantity, part=_part_ref(hub, code), location=_place(hub, "Supply room"), **more)
-    assert got["status"] == "posted", got.get("reject_reason")
-    return got
-
-
-def test_a_build_takes_its_bill_from_stock_and_what_it_makes_knows_what_went_in(stock):
-    """The demo's dressing kits (DK-1: 2 × PAD-5, 1 × SAL-10) were built five at once by a posted build, with inventory
-    installed alone. Each line of the bill is taken times the build's quantity, the first lot to expire first unless the
-    build names its lots; one short of anything is refused whole, saying every part it is short of."""
-    hub, rana = stock, M(stock, "rana")
-    pack = _inv(hub)
-    assert not {"plm", "dms", "qms"} & {m.id for m in hub.pack.modules}
-    demo = next(iter(hub.records.search("Build", limit=None)))
-    kits, pads, saline = _lot(hub, "DK-1"), _lot(hub, "PAD-5"), _lot(hub, "SAL-10")
-    assert demo["status"] == "posted" and demo["makes"] == "DK-1 lot DK0001" and demo["made"] == [_stk(kits)]
-    assert [(r["code"], r["quantity"]) for r in demo["bom_used"]] == [("PAD-5", 2), ("SAL-10", 1)]
-    assert (kits["quantity"], kits["built_by"], pads["quantity"], saline["quantity"]) == (5, f"Build/{demo['id']}", 20,
-                                                                                         15)
-    assert kits["contains"] == [{"lot": _stk(pads), "quantity": 10}, {"lot": _stk(saline), "quantity": 5}]
-    assert (_part(hub, "DK-1")["available"], _part(hub, "PAD-5")["available"]) == (5, 20)
-    for lot in (kits, pads, saline):
-        assert pack.ledger_problems(hub, _stk(lot)) == []
-    with pytest.raises(Invalid) as e:   # a bill never leads back to its own part, at any depth
-        hub.update_record(rana, _part_ref(hub, "PAD-5"), {"bom": [{"part": _part_ref(hub, "DK-1"), "quantity": 1}]})
-    assert any("would lead back to itself: PAD-5" in p and "DK-1" in p for p in e.value.problems)
-
-    year = int(pads["expiry"][:4])
-    _receive(hub, rana, "PAD-5", 4, lot_number="PD0900", expiry=f"{year - 1}-01-31")   # expires before PD1180
-    first = _build(hub, rana, "DK-1", 3, lot_number="DK0002", location=_place(hub, "Supply room"))
-    early = _lot(hub, "PAD-5", "PD1180")
-    assert first["status"] == "posted" and first["needs_signoff"] == ""   # basic: nothing is signed
-    got = {e["lot"]: [e["quantity_before"], e["quantity_after"]] for e in first["entries"]
-           if e["lot"] in (_stk(early), _stk(pads), _stk(saline))}
-    gone = next(e for e in first["entries"] if (e["status_before"], e["status_after"]) == ("available", "depleted"))
-    assert got == {_stk(pads): [20, 18], _stk(saline): [15, 12]} and \
-        [gone["quantity_before"], gone["quantity_after"]] == [4, 0]
-    _receive(hub, rana, "SAL-10", 10, lot_number="SA9000", expiry=f"{year}-01-31")
-    later = _lot(hub, "SAL-10", "SA9000")
-    named = _build(hub, rana, "DK-1", 1, consume=[{"lot": _stk(later)}])
-    assert named["status"] == "posted"
-    assert hub.records.read("StockItem", later["id"])["quantity"] == 9 and _lot(hub, "SAL-10", "SA7731")["quantity"] == 12
-    assert _lot(hub, "DK-1", named["makes"].split(" lot ")[1])["lot"].startswith("LOT-")   # numbered when none is given
-
-    short = _build(hub, rana, "DK-1", 100)
-    assert short["status"] == "rejected"
-    assert "short: 200 × PAD-5 (16 available), 100 × SAL-10 (21 available)" in short["reject_reason"]
-    gauze = _lot(hub, "GZ-10")
-    wrong = _build(hub, rana, "DK-1", 1, consume=[{"lot": _stk(gauze)}, {"lot": _stk(later), "quantity": 2}])
-    assert "GZ-10 lot GZ2291 is not in the bill of materials of DK-1" in wrong["reject_reason"]
-    assert "it names 2 of SAL-10; the build needs 1" in wrong["reject_reason"]   # and every other reason at once
-    assert _move(hub, rana, "hold", 1, lot=later)["status"] == "posted"
-    held = next(x for x in hub.records.search("StockItem", limit=None) if x.get("parent") == _stk(later))
-    assert "SAL-10 lot SA9000 is quarantined: only available stock goes into a build" in \
-        _build(hub, rana, "DK-1", 1, consume=[{"lot": _stk(held)}])["reject_reason"]
-    old = hub.create_record(rana, "Part", {"code": "OLD-1", "name": "Old pad", "tracking": "none"})
-    hub.update_record(rana, f"Part/{old['id']}", {"status": "obsolete", "obsolete_reason": "replaced"})
-    box = hub.create_record(rana, "Part", {"code": "BOX-1", "name": "Box", "bom": [
-        {"part": f"Part/{old['id']}", "quantity": 1}, {"part": _part_ref(hub, "SAL-10"), "quantity": 1}]})
-    boxed = _build(hub, rana, "BOX-1", 1)["reject_reason"]    # no place to keep it, and a part out of use: both said
-    assert "say which location" in boxed and "OLD-1 Old pad is obsolete: only a part in use goes into a build" in boxed
-    assert "has no approved bill of materials" in _build(hub, rana, "GZ-10", 1)["reject_reason"]
-    assert box["code"] == "BOX-1"
-    from datetime import datetime
-    hub.engine._now = datetime(year, 2, 5, 9, 0)   # SA9000 is past its expiry
-    try:
-        assert f"expired on {year}-01-31" in _build(hub, rana, "DK-1", 1, consume=[{"lot": _stk(later)}])["reject_reason"]
-    finally:
-        hub.engine._now = None
-    for lot in hub.records.search("StockItem", limit=None):
-        assert pack.ledger_problems(hub, _stk(lot)) == [], lot
-
-
-def test_a_serial_traces_back_to_everything_in_it_and_a_component_lot_forward_to_every_unit(stock):
-    """A monitor (serial) is built from a sensor (serial) and a dressing kit (itself built from pads and saline). A
-    serial that goes in is built-in; a row tied to one serial (into) goes into that one only, the rest into each."""
-    hub, rana, noor = stock, M(stock, "rana"), M(stock, "noor")
-    for code, tracking, bom in (("SEN-1", "serial", []), ("MON-1", "serial", [("SEN-1", 1), ("DK-1", 1)])):
-        hub.create_record(rana, "Part", {"code": code, "name": code, "tracking": tracking,
-                                         "bom": [{"part": _part_ref(hub, c), "quantity": q} for c, q in bom]})
-    _receive(hub, rana, "SEN-1", 3, serials="S1\nS2\nS3")
-    s1, s2 = (next(x for x in hub.records.search("StockItem", limit=None) if x.get("serial") == s) for s in ("S1", "S2"))
-    kits, pads = _lot(hub, "DK-1"), _lot(hub, "PAD-5")
-    miscount = _build(hub, rana, "MON-1", 2, serials="M1", location=_place(hub, "Supply room"))
-    assert "give one for each of the 2 made (1 given)" in miscount["reject_reason"]
-    stray = _build(hub, rana, "MON-1", 2, serials="M1\nM2", location=_place(hub, "Supply room"),
-                   consume=[{"lot": _stk(s1), "into": "M9"}])
-    assert "M9 is not a serial number this build makes (M1, M2)" in stray["reject_reason"]
-    built = _build(hub, rana, "MON-1", 2, serials="M1\nM2", location=_place(hub, "Supply room"),
-                   consume=[{"lot": _stk(s1), "into": "M1"}, {"lot": _stk(s2), "into": "M2"}])
-    assert built["status"] == "posted" and built["makes"] == "MON-1 serials M1, M2"
-    m1, m2 = (next(x for x in hub.records.search("StockItem", limit=None) if x.get("serial") == s) for s in ("M1", "M2"))
-    assert [(x["status"], x["quantity"]) for x in map(lambda r: hub.records.read("StockItem", r["id"]), (s1, s2))] == \
-        [("built-in", 0), ("built-in", 0)]
-    assert m1["contains"] == [{"lot": _stk(s1), "quantity": 1}, {"lot": _stk(kits)}]   # the kits: shared by both
-    assert m2["contains"] == [{"lot": _stk(s2), "quantity": 1}, {"lot": _stk(kits)}]
-    assert _part(hub, "SEN-1")["on_hand"] == 1 and _lot(hub, "DK-1")["quantity"] == 3
-
-    got = hub.graph_reach(noor, _stk(m1), "contains", "down")     # back: what is in M1, every level
-    rows, hidden = got["rows"], got["hidden"]
-    assert hidden == 0 and not got["more"] and {(d, ref) for d, ref, *_ in rows} == {
-        (1, _stk(s1)), (1, _stk(kits)), (2, _stk(pads)), (2, _stk(_lot(hub, "SAL-10")))}
-    rows = hub.graph_reach(noor, _stk(pads), "contains", "up")["rows"]      # forward: every unit the pads went into
-    assert {(d, ref) for d, ref, *_ in rows} == {(1, _stk(kits)), (2, _stk(m1)), (2, _stk(m2))}
-    rows = hub.graph_reach(noor, _stk(s1), "contains", "up")["rows"]
-    assert [ref for _, ref, *_ in rows] == [_stk(m1)]                # tied to M1: never in M2
-    for lot in (s1, s2, kits, m1, m2):
-        assert _inv(hub).ledger_problems(hub, _stk(lot)) == []
-
-
-def test_a_build_is_signed_when_the_policy_inspects_and_uses_the_bill_last_approved(stock):
-    hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    _policy(hub, rana, "tracked", inspection=True, signoff="self")   # one person, still inspecting what is made
-    own = _build(hub, rana, "DK-1", 1)
-    assert own["status"] == "submitted" and "inspects" in own["needs_signoff"]
-    assert _lot(hub, "DK-1")["quantity"] == 5                           # nothing moves before it is signed
-    assert _sign(hub, rana, f"Build/{own['id']}", "inventory-build", "sign-own", "post")["status"] == "posted"
-
-    _policy(hub, rana, "regulated")                                     # tighter: its writer signs it in
-    ref = _part_ref(hub, "DK-1")
-    hub.update_record(rana, ref, {"status": "draft"})                    # revised: built as last approved
-    hub.update_record(rana, ref, {"bom": [{"part": _part_ref(hub, "PAD-5"), "quantity": 3},
-                                          {"part": _part_ref(hub, "SAL-10"), "quantity": 1}]})
-    other = _build(hub, rana, "DK-1", 1)
-    assert other["status"] == "submitted" and [r["quantity"] for r in other["bom_used"]] == [2, 1]
-    i = item_for(hub, _run(hub, f"Build/{other['id']}", "inventory-build"), "sign-other")
-    with pytest.raises(Denied):                                         # regulated: never its own writer
-        hub.engine.claim(rana, i)
-    assert _sign(hub, amara, f"Build/{other['id']}", "inventory-build", "sign-other", "post")["status"] == "posted"
-    assert _lot(hub, "PAD-5")["quantity"] == 16
-
-    hub.update_record(rana, ref, {"status": "in-review"})
-    _sign(hub, amara, ref, "inventory-part", "approve", "approve")
-    assert _part(hub, "DK-1")["revision"] == 1
-    third = _build(hub, rana, "DK-1", 1)
-    assert [r["quantity"] for r in third["bom_used"]] == [3, 1] and third["part_revision"] == 1
-    stale = _build(hub, rana, "DK-1", 1)
-    _move(hub, rana, "issue", 1, lot=_lot(hub, "SAL-10"))               # the stock changes before it is signed
-    _sign(hub, amara, f"Build/{stale['id']}", "inventory-build", "sign-other", "post")
-    assert "the stock changed after this build was checked" in hub.records.read("Build", stale["id"])["reject_reason"]
-    _sign(hub, amara, f"Build/{third['id']}", "inventory-build", "sign-other", "post")
-    for lot in hub.records.search("StockItem", limit=None):
-        assert _inv(hub).ledger_problems(hub, _stk(lot)) == [], lot
-
-
-def test_what_a_build_makes_expires_with_the_first_of_what_went_in_and_its_count_follows_what_it_took(stock):
-    """Rule: what a build makes expires no later than the first lot in it: given no expiry it takes that one's, and a
-    later one is refused. A lot a build takes from is not missing at its next count (its count baseline drops by what
-    was taken), and a build that gives no day it was built is stamped with the day it posted."""
-    hub, rana = stock, M(stock, "rana")
-    pads, saline = _lot(hub, "PAD-5"), _lot(hub, "SAL-10")
-    first = min(pads["expiry"], saline["expiry"])
-    late = _build(hub, rana, "DK-1", 1, lot_number="DK0009", expiry="2999-12-31")
-    assert late["status"] == "rejected" and f"in it expires on {first}: give that date or earlier as its expiry" in \
-        late["reject_reason"]
-    built = _build(hub, rana, "DK-1", 2, lot_number="DK0010")
-    assert built["status"] == "posted" and built["built"] == hub.engine.now().date().isoformat()
-    assert _lot(hub, "DK-1", "DK0010")["expiry"] == first
-    assert hub.records.read("StockItem", pads["id"])["count_baseline"] == 16  # 20 counted, 4 taken
-    line = next(e for e in built["entries"] if e["lot"] == _stk(pads))
-    assert [line["baseline_before"], line["baseline_after"]] == [20, 16]
-    assert _move(hub, rana, "issue", 6, lot=hub.records.read("StockItem", pads["id"]))["status"] == "posted"
-    assert hub.records.read("StockItem", pads["id"])["count_baseline"] == 10  # an issue too: not missing at a count
-
-
-def test_a_part_being_revised_still_runs_low(stock):
-    """Rule: a part being revised is stocked as last approved, so it shows as running low like any part in use; an
-    obsolete one does not."""
-    from nova import views
-    hub, rana = stock, M(stock, "rana")
-    w = next(x for x in hub.view("inventory-stock").widgets if x.get("title") == "Running low")
-    low = lambda: {r["code"] for r in views.rows_for(hub, rana, w)[0]}
-    for code in ("PAD-5", "GZ-10"):
-        hub.update_record(rana, _part_ref(hub, code), {"minimum_stock": 1000})
-    assert {"PAD-5", "GZ-10"} <= low()
-    _policy(hub, rana, "basic", part_approval=True)  # a revised part waits in draft for its approval
-    hub.update_record(rana, _part_ref(hub, "PAD-5"), {"status": "draft"})
-    hub.update_record(rana, _part_ref(hub, "GZ-10"), {"status": "obsolete", "obsolete_reason": "replaced"})
-    assert _part(hub, "PAD-5")["status"] == "draft"
-    assert "PAD-5" in low() and "GZ-10" not in low()
-
-
-def test_a_build_named_past_a_lot_that_expires_first_is_refused_unless_it_empties_that_lot(stock):
-    """Rule: under first expiry, first out (enforce), a build that names a lot passes over one that expires first only
-    if the build itself takes all of that one."""
-    hub, rana = stock, M(stock, "rana")
-    _policy(hub, rana, "basic", fefo="enforce")
-    from datetime import timedelta
-    early = _lot(hub, "SAL-10")
-    soon = (hub.engine.now().date() + timedelta(days=30)).isoformat()
-    assert soon < early["expiry"]
-    _receive(hub, rana, "SAL-10", 3, lot_number="SA0100", expiry=soon)  # expires first
-    first = _lot(hub, "SAL-10", "SA0100")
-    skipped = _build(hub, rana, "DK-1", 1, consume=[{"lot": _stk(early)}])
-    assert skipped["status"] == "rejected"
-    assert f"SAL-10 lot SA0100 expires first ({soon}): use that first" in skipped["reject_reason"]
-    both = _build(hub, rana, "DK-1", 4, consume=[{"lot": _stk(first), "quantity": 3}, {"lot": _stk(early), "quantity": 1}])
-    assert both["status"] == "posted", both.get("reject_reason")
-    assert hub.records.read("StockItem", first["id"])["status"] == "depleted"
-
-
-def test_a_build_of_several_serials_says_which_each_serial_goes_into_when_the_policy_asks(stock):
-    """Rule: a serial goes into one unit. A build making several serials links a component serial it does not tie
-    to one (``into``) to each of them, unless the policy asks for exact genealogy (regulated does): then it is refused
-    until each is tied. A serial built in is gone: nothing of it is moved again."""
-    hub, rana = stock, M(stock, "rana")
-    for code, bom in (("SEN-1", []), ("MON-1", [("SEN-1", 1)])):
-        hub.create_record(rana, "Part", {"code": code, "name": code, "tracking": "serial",
-                                         "bom": [{"part": _part_ref(hub, c), "quantity": q} for c, q in bom]})
-    _receive(hub, rana, "SEN-1", 4, serials="S1\nS2\nS3\nS4")
-    sen = {s: next(x for x in hub.records.search("StockItem", limit=None) if x.get("serial") == s)
-           for s in ("S1", "S2", "S3", "S4")}
-    here = _place(hub, "Supply room")
-    loose = _build(hub, rana, "MON-1", 2, serials="M1\nM2", location=here,
-                   consume=[{"lot": _stk(sen["S1"])}, {"lot": _stk(sen["S2"])}])
-    assert loose["status"] == "posted", loose.get("reject_reason")  # basic: each unit names both (over-includes)
-    m1 = next(x for x in hub.records.search("StockItem", limit=None) if x.get("serial") == "M1")
-    assert {r["lot"] for r in m1["contains"]} == {_stk(sen["S1"]), _stk(sen["S2"])}
-    gone = _move(hub, rana, "issue", 1, lot=hub.records.read("StockItem", sen["S1"]["id"]))
-    assert gone["status"] == "rejected" and "is built-in: nothing of it is left to move" in gone["reject_reason"]
-
-    _policy(hub, rana, "regulated")
-    exact = _build(hub, rana, "MON-1", 2, serials="M3\nM4", location=here,
-                   consume=[{"lot": _stk(sen["S3"])}, {"lot": _stk(sen["S4"]), "into": "M4"}])
-    assert exact["status"] == "rejected"
-    assert "SEN-1 serial S3 is one serial and this build makes 2 (M3, M4): say which each goes into" in \
-        exact["reject_reason"]
-    tied = _build(hub, rana, "MON-1", 2, serials="M3\nM4", location=here,
-                  consume=[{"lot": _stk(sen["S3"]), "into": "M3"}, {"lot": _stk(sen["S4"]), "into": "M4"}])
-    assert tied["status"] == "submitted", tied.get("reject_reason")  # regulated: signed by a second person
-
-
-def test_stock_split_off_a_built_lot_keeps_where_it_was_built_and_traces_back_through_the_split(stock):
-    """Rule: stock split off a built lot (a part of it held) keeps the build that made it, and its trace back ("Made
-    from") goes through the lot it was split from to what went into that one."""
-    hub, rana = stock, M(stock, "rana")
-    kits, pads, saline = _lot(hub, "DK-1"), _lot(hub, "PAD-5"), _lot(hub, "SAL-10")
-    assert _move(hub, rana, "hold", 1, lot=kits, location=_place(hub, "Quarantine shelf"),
-                 reason="torn pouch")["status"] == "posted"
-    held = next(x for x in hub.records.search("StockItem", limit=None) if x.get("parent") == _stk(kits))
-    assert held["built_by"] == kits["built_by"] and held["built_by"].startswith("Build/")
-    rt = hub.record_type("StockItem")
-    group = next(g for g in rt.graph_groups if g["down"] == "Made from")
-    got = hub.graph_reach(rana, _stk(held), group["rels"], "down")
-    assert [(d, ref) for d, ref, *_ in got["rows"]] == [(1, _stk(kits)), (2, _stk(pads)), (2, _stk(saline))]
-    up = hub.graph_reach(rana, _stk(pads), group["rels"], "up")["rows"]
-    assert {(d, ref) for d, ref, *_ in up} == {(1, _stk(kits)), (2, _stk(held))}
 
 
 # ------------------------------------------------------------------------------------------- a record walked by its workflow
@@ -6188,62 +4836,6 @@ def test_a_move_withdraws_the_open_work_whose_when_no_longer_holds_in_every_run_
     assert hub.db.events.find_one({"action": "step.withdrawn", "run_id": own["id"], "data.step": "order"})
 
 
-def test_a_record_moved_out_of_its_workflow_s_hands_stops_its_open_run_on_the_track(hub):
-    """Rule: a correction (a move from any state, such as entered in error) or a move to a closing state, open to
-    whoever may write the record, stops its open run: its items are cancelled and ``run.stopped`` goes on the track,
-    caused by the move. Nothing is abandoned: the move already says where the record is."""
-    install(hub, "dms")
-    install(hub, "qms")
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    rana = M(hub, "rana")
-    capa = hub.create_record(rana, "CAPA", {"title": "Duplicate", "kind": "preventive", "problem": "P"})
-    ref = f"CAPA/{capa['id']}"
-    run = _own_run(hub, ref, "qms-capa")
-    hub.update_record(rana, ref, {"status": "cancelled", "cancel_reason": "A duplicate"})
-    stopped = hub.db.events.find_one({"action": "run.stopped", "run_id": run["id"]})
-    moved = hub.db.events.find_one({"action": "record.transitioned", "subject": ref, "data.to": "cancelled"})
-    assert stopped and stopped["cause"] == moved["seq"] and hub.engine.run(run["id"])["status"] == "cancelled"
-    assert not hub.db.items.find_one({"run_id": run["id"], "status": {"$in": ["open", "claimed", "waiting"]}})
-    assert hub.records.read("CAPA", capa["id"])["status"] == "cancelled"
-
-
-def test_not_by_keeps_off_whoever_did_the_step_in_any_earlier_pass_of_the_record(hub):
-    """Rule: the passes of a record (``run.previous``, all the way back) are one piece of work for ``not_by``:
-    whoever did a named step in any pass, not only the last pass that did it, does not take the step it names."""
-    from nova.hub import member_ref
-    install(hub, "dms")
-    install(hub, "qms")
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    hub.authz.write([("role:quality-manager", "assignee", member_ref(w)) for w in ("liam", "noor")])
-    rana, amara, liam, noor = (M(hub, w) for w in ("rana", "amara", "liam", "noor"))
-    capa = hub.create_record(rana, "CAPA", {"title": "Three passes", "kind": "corrective", "problem": "P"})
-    ref = f"CAPA/{capa['id']}"
-
-    def take(run, step, who, *, decide=None, data=None):
-        i = item_for(hub, run, step)
-        hub.engine.claim(who, i)
-        if decide:
-            hub.engine.decide(who, i, decide, "again")
-        else:
-            hub.engine.complete(who, i, data or {})
-
-    run = _own_run(hub, ref, "qms-capa")
-    take(run, "investigate", rana, data={"root_cause": "R", "plan": "P1"})
-    take(run, "verify", noor, decide="not-effective")
-    run = _own_run(hub, ref, "qms-capa")                  # pass 2: amara acts
-    take(run, "act", amara, data={"plan": "P2"})
-    take(run, "verify", noor, decide="not-effective")
-    run = _own_run(hub, ref, "qms-capa")                  # pass 3: liam acts
-    take(run, "act", liam, data={"plan": "P3"})
-    v = item_for(hub, run, "verify")
-    for who in (rana, amara, liam):  # investigated in pass 1, acted in pass 2, acted now
-        with pytest.raises(Denied):
-            hub.engine.claim(who, v)
-    hub.engine.claim(noor, v)
-
-
 # ------------------------------------------------------------------ round 7 core: records their workflows walk
 def test_records_nothing_walks_are_picked_up_after_an_approval_once_per_version_of_their_workflow(hub):
     """Rule: after a type or a workflow is approved (and when the hub opens), every record whose type's workflow
@@ -6379,29 +4971,8 @@ def test_unclaimed_overdue_work_reaches_its_escalate_to_role_even_someone_who_al
 
 def test_a_run_moving_a_record_nothing_walks_moves_it_and_its_workflow_picks_it_up_where_it_lands(hub):
     """Rule: a record its type's workflow is not walking (approved before an upgrade, or its run is over) is moved
-    by another workflow's run as any record is, rather than refused, and its own workflow starts where it lands; a
+    by another workflow's run as any record is, rather than refused; a
     run moving it must be about what the record is about (a run about one customer never moves another's visit)."""
-    install(hub, "dms")
-    install(hub, "qms")
-    for m in hub.pack.modules:
-        m.module.demo(hub)
-    rana = M(hub, "rana")
-    doc = hub.records.create("Document", {"resourceType": "Document", "title": "Old SOP", "body": "B",
-                                          "status": "released", "revision": 3, "keeper": "rana",
-                                          "owned_by": {"reference": a_document_space(hub)}})
-    dref = f"Document/{doc['id']}"
-    assert not hub.db.runs.find_one({"record": dref})   # approved before its type named a workflow
-    capa = hub.create_record(rana, "CAPA", {"title": "Old SOP", "kind": "corrective", "problem": "P",
-                                            "documents": [dref]})
-    run = _own_run(hub, f"CAPA/{capa['id']}", "qms-capa")
-    i = item_for(hub, run, "investigate")
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"root_cause": "R", "plan": "P"})
-    assert hub.records.read("Document", doc["id"])["status"] == "draft"
-    assert hub.engine.run(run["id"])["steps"]["revise-documents"]["state"] == "done"
-    walk = _own_run(hub, dref, "dms-document")
-    assert hub.engine.run(walk["id"])["steps"]["revise"]["state"] == "active"  # a task, the revision with its owner
-
     jo = M(hub, "jo")
     pats = hub.records.search("Customer")
     a, b = f"Customer/{pats[0]['id']}", f"Customer/{pats[1]['id']}"
@@ -6843,9 +5414,7 @@ def test_a_state_only_its_workflow_leaves_says_where_cancelled_work_leaves_it(hu
 
 # A standard's own codes that nothing the hub ships reaches. They stay values of the field so that a record brought
 # in from another system keeps the status it came with; anything else a state field lists, something must reach.
-STANDARD_CODES = {"ChargeItem": {"not-billable", "billed", "unknown"},  # the standard's status codes, kept as they came
-                  "Visit": {"unknown"},
-                  "PartsOrder": {"unknown"}}
+STANDARD_CODES: dict = {}   # a standard's status codes kept as they came (a type's states no workflow reaches); no shipped type has any
 
 
 def _writes(value, field):
@@ -7023,7 +5592,7 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         if fixed_by_parent(tid, rt):   # its parent's states: a status the parent's own workflow reaches is reached for its kinds too
             never &= unreached.get(rt.extends, never)
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
-    assert walked >= 20 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}
+    assert walked >= 4 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}  # dms's own four workflows' types, and the overlays'
     # the exception is that narrow: in the SBIR workflows only the two stops where a person reads an agent's draft qualify as such
     # (the other stops are stops inside a controlled document's draft, which its kind cannot widen)
     for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-proposal", {"to-keep", "to-keep-again"})):
@@ -7220,10 +5789,10 @@ def test_a_workflow_step_attaches_a_file_as_it_makes_the_record_and_nobody_else_
         hub.add_file(M(hub, "sam"), "Document", b"x", "x.txt", "text/plain")
 
 
-def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(quality):
+def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(docs):
     """Rule: on a file a record holds, an agent's suggestion is words; the hub never edits the file. Accepting it is a
     person with write access saying they made the change themselves (tests/test_office_mentions.py has the rest)."""
-    hub = quality
+    hub = docs
     from nova.hub import member_ref
     from nova.integrations import collabora as cool
     from nova.live import Live
@@ -7365,9 +5934,9 @@ def test_a_bulk_export_records_every_read_in_batches_each_its_own_transaction(hu
     assert hub.track.verify()["ok"]
 
 
-def test_a_record_exports_as_json_csv_a_spreadsheet_a_document_or_a_print_view_and_no_other(quality):
+def test_a_record_exports_as_json_csv_a_spreadsheet_a_document_or_a_print_view_and_no_other(docs):
     from nova import export
-    hub = quality
+    hub = docs
     assert export.offered(hub, "Document", "record") == ["json", "odt", "print"]
     assert export.offered(hub, "Document", "list") == ["csv", "ods", "print"]
     assert export.offered(hub, "Document", "file") == ["json", "odt", "print"]
@@ -7404,69 +5973,6 @@ def test_an_agents_proposed_decision_waits_for_its_sponsor_whatever_the_risk(hub
     assert hub.engine.item(iid)["status"] == "held"
     hold = hub.db.items.find_one({"run_id": run["id"], "kind": "hold"})
     assert hold["assignee"] == agent["sponsor"] and "(high risk)" not in hold["title"]
-
-
-# ------------------------------------------------------------------------------------------- consent (CASL)
-def test_a_commercial_message_goes_only_with_consent_that_holds_checked_when_queued_and_when_delivered(monkeypatch):
-    """Canada's anti-spam law: a commercial message goes only to someone whose consent is recorded: express (until
-    withdrawn) or implied (for two years), with its date and source, and not withdrawn. The hub refuses it, whatever
-    a page or an agent does: when the message is queued, and again when it is delivered."""
-    from nova.expr import shift_date
-    from nova.hub import Hub
-    from nova import schema
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    pack = str(OFFICE)   # the consulting office, with the CRM installed with it
-    h = Hub(None, pack=pack)
-    h.install(pack)
-    from nova.hub import member_ref
-    h.authz.write([("role:relationship-manager", "assignee", member_ref("lee")),
-                   ("data_class:messages", "reader", member_ref("lee"))])  # the firm names no message class
-    lee = h.member("lee")
-    today = h.engine.now().date().isoformat()
-
-    def contact(**kw):
-        rec = schema.set_in({}, ["name", "0", "text"], "Someone")
-        return f"Person/{h.create_record(lee, 'Person', {**rec, **kw})['id']}"
-
-    ok = contact(consent="express", consent_date=shift_date(today, "-", 5, "y"), consent_source="Signed form")
-    h.update_record(lee, ok, schema.set_in({}, ["telecom", "1"], {"system": "email", "value": "someone@example.com"}))
-    assert h.consent_problem(ok, "commercial") is None                       # express: until withdrawn
-    implied = dict(consent="implied", consent_source="Contract")
-    assert h.consent_problem(contact(**implied, consent_date=shift_date(today, "-", 23, "m")), "commercial") is None
-    assert "lapsed" in h.consent_problem(contact(**implied, consent_date=shift_date(today, "-", 2, "y")),
-                                         "commercial")                      # implied: two years, then no more
-    assert "no consent" in h.consent_problem(contact(), "commercial")
-    assert "does not permit" in h.consent_problem(contact(consent="none", consent_date=today, consent_source="x"),
-                                                  "commercial")
-    assert "no source" in h.consent_problem(contact(consent="express", consent_date=today), "commercial")
-    assert "no date" in h.consent_problem(contact(consent="express", consent_source="Form"), "commercial")
-    assert "after today" in h.consent_problem(
-        contact(consent="express", consent_source="Form", consent_date=shift_date(today, "+", 1, "d")), "commercial")
-    assert "withdrew" in h.consent_problem(
-        contact(consent="express", consent_source="Form", consent_date=today, consent_withdrawn=today), "commercial")
-    assert "not a record that holds consent" in h.consent_problem("someone@example.com", "commercial")
-    assert "commercial or transactional" in h.consent_problem(ok, None)  # a message to such a record says why
-    assert h.consent_problem(ok, "transactional") is None and h.consent_problem("x@example.com", None) is None
-    assert "purpose" in h.consent_problem(ok, "newsletter")
-
-    # queued: refused by message.send itself, so no workflow, page or agent gets around it
-    from nova.engine import act_message_send
-    run = {"id": "run-x", "workflow_id": "crm-follow-up", "version": 1}
-    step = h.workflow("crm-follow-up", 1)[0].step("email")
-    # refused with the reason in words, for the person who reads it on the record (not the action's name)
-    with pytest.raises(ValueError, match="^Someone has no consent to commercial messages"):
-        act_message_send(h.engine, run, step, {"to": contact(), "purpose": "commercial", "body": "Hi"}, lee)
-    with pytest.raises(ValueError, match="commercial or transactional") as no_purpose:
-        act_message_send(h.engine, run, step, {"to": ok, "body": "Hi"}, lee)  # no purpose said
-    assert "message.send" not in str(no_purpose.value)
-    sent = act_message_send(h.engine, run, step, {"to": ok, "purpose": "commercial", "body": "Hi"}, lee)
-    # withdrawn before it goes: delivering it, by hand or by a connector, refuses it instead
-    h.update_record(lee, ok, {"consent_withdrawn": today})
-    with pytest.raises(Invalid, match="withdrew"):
-        h.outbox_delivered_by_hand(lee, sent["message_id"], "Emailed it myself")
-    row = h.db.outbox.get(sent["message_id"])
-    assert row["status"] == "refused" and "withdrew" in row["note"]
-    assert any(ev["action"] == "outbox.refused" for ev in h.track.list(limit=200))
 
 
 # ------------------------------------------------------------------------------------- field-level data classes
@@ -7567,8 +6073,9 @@ def _two_processes(tmp_path, monkeypatch):
     return served, Hub(tmp_path / "cli")
 
 
-def test_a_running_hub_loads_a_module_the_command_line_installed(tmp_path, monkeypatch):
+def test_a_running_hub_loads_a_module_the_command_line_installed(tmp_path, monkeypatch, mods):
     from nova import mcp
+    _site_module(mods)
     served, cli = _two_processes(tmp_path, monkeypatch)
     cli.approve_module_code(M(cli, "amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
@@ -7577,26 +6084,27 @@ def test_a_running_hub_loads_a_module_the_command_line_installed(tmp_path, monke
     assert "dms" in {s["id"] for s in mcp.servers(served)}
     assert any(e["action"] == "modules.reloaded" for e in served.track.list(limit=20))
     assert not served.sync_modules()  # nothing changed since: two settings rows, nothing loaded again
-    # a module that builds on it installs from the served hub; and removing dms is refused while qms builds on it
-    served.approve_module_code(M(served, "amara"), "qms")
-    served.install_module(M(served, "rana"), "qms")
-    with pytest.raises(Invalid, match="qms builds on dms"):
-        cli.uninstall_module(M(cli, "rana"), "dms")  # the command line saw qms arrive, from the database
-    cli.uninstall_module(M(cli, "rana"), "qms", "not used")
+    # a module that builds on it installs from the served hub; and removing dms is refused while dms-site builds on it
+    served.approve_module_code(M(served, "amara"), "dms-site")
+    served.install_module(M(served, "rana"), "dms-site")
+    with pytest.raises(Invalid, match="dms-site builds on dms"):
+        cli.uninstall_module(M(cli, "rana"), "dms")  # the command line saw dms-site arrive, from the database
+    cli.uninstall_module(M(cli, "rana"), "dms-site", "not used")
     served.sync_modules()
-    assert {m.id for m in served.pack.modules} - set(ROOT_MODULES) == {"dms"} and "qms" not in {s["id"] for s in mcp.servers(served)}
+    assert {m.id for m in served.pack.modules} - set(ROOT_MODULES) == {"dms"} and "dms-site" not in {s["id"] for s in mcp.servers(served)}
 
 
-def test_a_running_hub_runs_only_module_code_the_track_sealed(tmp_path, monkeypatch):
+def test_a_running_hub_runs_only_module_code_the_track_sealed(tmp_path, monkeypatch, mods):
+    _site_module(mods)
     served, cli = _two_processes(tmp_path, monkeypatch)
     cli.approve_module_code(M(cli, "amara"), "dms")
     cli.install_module(M(cli, "rana"), "dms")
     # someone writes the install into the settings without a sealed install event: the served hub does not run it
-    cli.db.set_setting("modules", ["dms", "qms"])
+    cli.db.set_setting("modules", ["dms", "dms-site"])
     cli.db.set_setting("modules_rev", "forged")
-    st = served.module_status("qms")
+    st = served.module_status("dms-site")
     assert st["state"] == "not_running" and "signed install" in st["why"] and st["next"]
-    assert "qms" not in {m.id for m in served.pack.modules}
+    assert "dms-site" not in {m.id for m in served.pack.modules}
     assert served.module_status("dms")["state"] == "running"
 
 
@@ -7755,7 +6263,6 @@ def test_breaking_the_glass_needs_the_grant_and_a_reason_and_the_privacy_officer
     report = hub.access_report(M(hub, "rana"), ref)
     assert any(r.get("how") == "override" or (r.get("data") or {}).get("how") == "override" for r in report)
     assert "valueQuantity" not in hub.read_record(M(hub, "liam"), obs), "only for the one who broke the glass"
-
 
 
 def test_an_emergency_access_from_the_chart_is_never_told_to_whom_the_directive_excludes(hub):
@@ -7954,13 +6461,13 @@ def test_today_is_the_organizations_date_not_the_servers(hub, monkeypatch):
         time.tzset()
 
 
-def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(quality):
+def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(docs):
     """Rule: ``{{run.today}}`` in a step's or an edge's params, and in its conditions, is the organization's date when
     that step or edge is done (``Engine._live_ctx``), not the day its run began, which the run keeps
     (``ctx.run.today``). A document put up for review on 2 November and approved on 11 November is in force from
     the 11th, and due for review a year after that, not after the day its review began."""
     from test_module_workflows import open_run
-    hub = quality
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.engine._now = _utc(2026, 11, 2, 15, 0)  # 11:00 in Halifax
     d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
@@ -7979,11 +6486,11 @@ def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(q
     assert hub.engine.run(run["id"])["ctx"]["run"]["today"] == "2026-11-02"  # the day it began, as it was
 
 
-def test_a_step_done_keeps_its_doers_name_for_the_text_a_later_step_writes(quality):
+def test_a_step_done_keeps_its_doers_name_for_the_text_a_later_step_writes(docs):
     """Rule: a step done keeps who did it as their id (``{{step.by}}``, for a member field) and as their name then
     (``{{step.by_name}}``, for words a later step writes: "2026-11-30, Amara Okafor: approved"), never only the id."""
     from test_module_workflows import open_run
-    hub = quality
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
@@ -7998,12 +6505,12 @@ def test_a_step_done_keeps_its_doers_name_for_the_text_a_later_step_writes(quali
         f"{amara['name']}: approved"
 
 
-def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(quality):
+def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(docs):
     """Rule: where a person moves a record out of a state its workflow only routes from (approved, Revise), the edge
     the route then takes is that person's move (``ActivityMixin._moved_by_hand``): its banner is headed by it, with
     who and when, never as following on from whatever moved the record before ("After “Signed as read”")."""
     from test_module_workflows import open_run
-    hub = quality
+    hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
@@ -8017,153 +6524,6 @@ def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(qualit
     revised = [m for m in moves if m["edge"] == "revised"][-1]
     assert revised["after_person"] is True and revised["who"] == "rana" and revised["at"], revised
     assert hub.db.events.find_one({"seq": revised["seq"]})["action"] == "record.transitioned"
-
-
-def test_a_move_the_hub_makes_when_a_wait_ends_later_heads_its_own_block(quality):
-    """Rule: where a record leaves a state its workflow waits in because something outside its run ended the wait
-    later (another record moved, or time came), that move is the hub's own (``ActivityMixin._set_off``): it heads
-    its block, credited to the automation, with what set it off (the wait, the record that moved and where to). It is
-    never folded into the person's move before it, whose block had nothing to say of it ("After “Plan agreed”"
-    while the CAPA was already in Verification), and its block is shown though the move ran nothing."""
-    import html
-    from test_module_workflows import open_run
-    from nova.web.server import App
-    hub = quality
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    dref = _doc(hub)
-    capa = hub.create_record(rana, "CAPA", {"title": "Missed callback", "kind": "corrective",
-                                            "problem": "A critical result was not called", "documents": [dref]})
-    ref = f"CAPA/{capa['id']}"
-    i = item_for(hub, open_run(hub, "qms-capa", ref), "investigate")
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"root_cause": "No cover named", "plan": "Name cover in the SOP"})
-    app = App(hub, dev=False)
-    assert "After “Plan agreed”" in html.unescape(app._activity_html(rana, ref, "/x"))  # it waits: her move's
-    hub.update_record(rana, dref, {"body": "Name the cover technician in the SOP"})
-    hub.update_record(rana, dref, {"status": "review"})
-    i = item_for(hub, open_run(hub, "dms-document", dref), "approve")
-    hub.engine.claim(amara, i)
-    hub.engine.decide(amara, i, "approve")
-    assert hub.records.read("CAPA", capa["id"])["status"] == "verification"
-    moves = hub.record_activity(rana, ref)
-    ready = moves[-1]
-    assert ready["edge"] == "ready" and ready["ran"] == [] and ready["after_person"] is True, ready
-    assert ready["who"].startswith("workflow:qms-capa@") and ready["at"]
-    assert ready["set_off"] == {"wait": "Wait until every affected document is released", "timed_out": False,
-                                "time": False, "ref": dref, "readable": True, "change": "transitioned",
-                                "to": "released", "by": None, "via": None,
-                                "workflow": "Control a document"}  # the document's own workflow moved it
-    went = hub.db.events.find_one({"seq": hub.db.events.find_one({"seq": ready["seq"]})["cause"]})
-    assert (went["action"], went["subject"], went["data"]["to"]) == ("record.transitioned", dref, "released")
-    (plan,) = [m for m in moves if m["edge"] == "plan-agreed"]
-    assert plan["set_off"] is None and plan["who"] == "rana" and plan["ran"]  # her move keeps its own block
-    block = html.unescape(app._activity_html(rana, ref, "/x"))
-    assert "After “Ready for verification”" in block and "Plan agreed" not in block
-    assert '<span class="badge automation">automation</span>' in block and "Moved on by itself" in block
-    assert "“Wait until every affected document is released” was over when " in block
-    assert f'<a href="{app.record_href(dref)}">' in block and "</a> moved to Released by “Control a document”.</p>" \
-        in block
-
-
-def test_a_wait_another_records_work_ends_names_that_work(stock, monkeypatch):
-    """Rule: a wait ended by a change to its own record that another record's work made (an order whose last line a
-    goods receipt brought in) is the hub's own move too, headed by the wait and that work's record
-    (``ActivityMixin._set_off``, ``via``), never the order's earlier "After “Placed”"; one who may not read that
-    record is not told it."""
-    import html
-    from test_inventory_levels import _order, _place as _place_order, _receipt
-    from nova.web.server import App
-    hub, rana = stock, M(stock, "rana")
-    sup = next(f"Supplier/{s['id']}" for s in hub.records.search("Supplier", limit=None))
-    po = _order(hub, rana, sup, lines=(("GZ-10", 5, "1.25"),))
-    _place_order(hub, rana, po)
-    gr = _receipt(hub, rana, 5, order=po)
-    assert hub.records.read(*po.split("/", 1))["status"] == "complete"
-    done = hub.record_activity(rana, po)[-1]
-    assert (done["edge"], done["ran"], done["after_person"]) == ("complete", [], True), done
-    assert done["who"].startswith("workflow:inventory-purchase@")
-    assert done["set_off"] == {"wait": "Receive what was ordered", "timed_out": False, "time": False, "ref": po,
-                               "readable": True, "change": "updated", "to": None, "by": None, "via": gr,
-                               "workflow": "Receive a delivery"}
-    app = App(hub, dev=False)
-    block = html.unescape(app._activity_html(rana, po, "/x"))
-    assert "After “Everything came in”" in block and "After “Placed”" not in block and "Moved on by itself" in block
-    assert re.search(r"“Receive what was ordered” was over when it was changed by the work on "  # named by key, then title
-                     rf'<span class="key">[A-Z]+-\d+</span> <a href="{re.escape(app.record_href(gr))}">Receipt of ', block), block
-    monkeypatch.setattr(hub, "may_read", lambda viewer, rtype: rtype != "GoodsReceipt")  # one kept from receipts
-    assert hub.record_activity(rana, po)[-1]["set_off"]["via"] is None
-
-
-@pytest.fixture
-def relations(monkeypatch):
-    """test_crm's organization with crm (its ``firm``): Lee is a relationship manager."""
-    import test_crm
-    from conftest import snapshot_hub
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-
-    def build(h):
-        h.install(test_crm.PACK)
-        h.authz.write([("role:relationship-manager", "assignee", member_ref("lee"))])
-    return snapshot_hub("crm:firm", test_crm.PACK, build)
-
-
-def test_a_wait_another_run_ends_by_changing_the_record_names_that_runs_workflow(relations, monkeypatch):
-    """Rule: a wait ended by a change another run's automation made, with no person, agent or service making it (the
-    daily crm-follow-up-due sweep marking an interaction's follow-up as asked for, which the interaction's own
-    follow-up waits on), names that run's workflow by its title (``ActivityMixin._set_off``, ``workflow``), never
-    "... when it was changed." as if a person had; a viewer from whom that run is withheld is told what they were."""
-    import html
-    from test_crm import _follow_up, morning
-    from nova.web.server import App
-    hub, lee = relations, relations.member("lee")
-    _follow_up(hub, {})
-    hub.engine.tick(morning(hub))
-    intr = next(r for r in hub.engine.runs() if r["workflow_id"] == "crm-follow-up")["record"]
-    asked = [m for m in hub.record_activity(lee, intr) if m["edge"] == "asked"][-1]
-    assert asked["after_person"] is True and asked["who"].startswith("workflow:crm-follow-up@"), asked
-    so = asked["set_off"]
-    assert (so["wait"], so["ref"], so["change"], so["by"], so["via"]) == \
-        ("Wait for the follow-up date", intr, "updated", None, None)
-    assert so["workflow"] == "Follow-up dates that have come"
-    app = App(hub, dev=False)
-    said = "“Wait for the follow-up date” was over when it was changed"
-    assert f"{said} by “Follow-up dates that have come”.</p>" in html.unescape(app._activity_html(lee, intr, "/x"))
-    monkeypatch.setattr(visibility.Viewer, "run_withheld",  # the sweep's run kept from her: not named
-                        lambda self, run: "withheld" if run.get("workflow_id") == "crm-follow-up-due" else None)
-    assert [m for m in hub.record_activity(lee, intr) if m["edge"] == "asked"][-1]["set_off"]["workflow"] is None
-    assert f"{said}.</p>" in html.unescape(app._activity_html(lee, intr, "/x"))
-
-
-def test_another_runs_move_out_of_an_automated_state_heads_what_it_set_going(quality):
-    """Rule: where another run's automation moves a record out of a state its workflow only routes from (a CAPA
-    opening an approved document for revision), the edge the route then takes heads what it set going
-    (``ActivityMixin._moved_by_another_run``), credited to the record's own automation: the page reads
-    "After “Revise”", never "After “Signed as read”" (or whatever moved it before) with "Then, “Revise”"."""
-    from test_module_workflows import open_run
-    from nova.web.server import App
-    hub = quality
-    rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
-    ref = f"Document/{d['id']}"
-    run = open_run(hub, "dms-document", ref)
-    hub.update_record(rana, ref, {"status": "review"})
-    i = item_for(hub, run, "approve")
-    hub.engine.claim(amara, i)
-    hub.engine.decide(amara, i, "approve")
-    c = hub.create_record(rana, "CAPA", {"title": "Field breached", "kind": "corrective",
-                                         "problem": "The field was not kept sterile", "documents": [ref]})
-    (capa,) = hub.db.runs.find({"record": f"CAPA/{c['id']}"})
-    i = item_for(hub, capa, "investigate")
-    hub.engine.claim(rana, i)
-    hub.engine.complete(rana, i, {"root_cause": "No checklist", "plan": "Add a checklist"})
-    assert hub.records.read(*ref.split("/", 1))["status"] == "draft"  # the CAPA opened it for revision
-    moves = hub.record_activity(rana, ref)
-    revised = [m for m in moves if m["edge"] == "revised"][-1]
-    assert revised["run"] == run["id"] and revised["ran"], revised
-    assert revised["after_person"] is True and revised["who"].startswith("workflow:") and revised["at"], revised
-    assert all(not m["after_person"] for m in moves if m["seq"] > revised["seq"])  # it leads to the end
-    block = App(hub, dev=False)._activity_html(rana, ref, "/x")
-    assert "After “Revise”" in block and "Then, “Revise”" not in block, block
 
 
 READING = '''id = "Reading"
@@ -8468,7 +6828,6 @@ def test_an_emergency_access_nobody_may_fully_review_is_still_reviewed(hub):
     assert notes and all("Collapsed" not in json.dumps(n["output"]) for n in notes)
 
 
-
 # ------------------------------------------------------------------------------- reach, switch-off and directives
 def test_the_member_a_switch_off_is_about_does_not_withdraw_it(hub):
     _a_third_policy_owner(hub)
@@ -8649,7 +7008,6 @@ def test_an_agent_is_given_no_role_its_sponsor_does_not_reach_and_nothing_is_wri
     with pytest.raises(Invalid):
         hub.approve_roles(M(hub, "amara"), "portal")
     assert set(hub.authz.read(relation="assignee")) == before and "workshop-technician" not in M(hub, "portal")["roles"]
-
 
 
 # ------------------------------------------------------------------------------------------- what a signature says
@@ -9103,71 +7461,6 @@ def test_record_update_appends_one_entry_per_pass_and_never_an_empty_one():
     with pytest.raises(DefinitionError) as exc:
         parse(wf.format(append='append = "done"\n'))
     assert any("append is a table" in p for p in exc.value.problems)
-
-
-def test_an_update_that_only_clears_what_the_record_never_had_changes_nothing_and_is_not_told(quality):
-    """Rule: a workflow's record.update that would only clear values the record does not hold (a review approved
-    that was never sent back clears why it was sent back) changes nothing: no new version, and neither the move that
-    ran it on the record's page nor its history tells it, nor does the decision's dialog say it follows. Clearing a
-    value the record holds is a change, promised, made and told; so is one whose value is a placeholder (a reason
-    sent back, from the comment not yet typed)."""
-    from test_qms import open_run
-    hub = quality
-    hub.authz.write([("role:top-management", "assignee", member_ref("noor"))])
-    rana, noor = M(hub, "rana"), M(hub, "noor")
-    today = hub.engine.now().date().isoformat()
-
-    def held(title):
-        r = hub.create_record(rana, "ManagementReview", {
-            "title": title, "period_from": "2026-01-01", "period_through": "2026-06-30",
-            "inputs": [{"topic": "feedback", "summary": "Good."}],
-            "outputs": [{"decision": "Hire a second auditor", "kind": "resources"}]})
-        ref = f"ManagementReview/{r['id']}"
-        hub.update_record(rana, ref, {"status": "held", "held_on": today, "attendees": ["rana", "noor"]})
-        return ref
-
-    def decide(ref, outcome, comment=""):
-        g = item_for(hub, open_run(hub, "qms-management-review", ref), "approve")
-        hub.engine.claim(noor, g)
-        hub.engine.decide(noor, g, outcome, comment)
-
-    def version(ref):
-        return int(hub.records.read(*ref.split("/"))["meta"]["versionId"])
-
-    def told(ref):  # what each move ran, on the record's page and in its history
-        page = [s["title"] for m in hub.record_activity(rana, ref) for s in m["ran"]]
-        history = [s["title"] for st in hub.record_journey(rana, ref)["stages"] for m in st["moves"]
-                   for s in m["steps"]]
-        return page, history
-
-    def follows(ref, outcome):  # what the decision's dialog says follows it
-        run = open_run(hub, "qms-management-review", ref)
-        step = hub.workflow(run["workflow_id"], run["version"])[0].step("approve")
-        return [s.title for s in hub.engine.outcome_follows(run, step, outcome)]
-
-    clear = "No longer returned"
-    ref = held("Never sent back")
-    assert follows(ref, "approve") == ["Move to Approved"]
-    assert follows(ref, "return")[0] == "Back to preparing, saying why"  # its value is the comment: it is promised
-    before = version(ref)
-    decide(ref, "approve")
-    rec = hub.records.read(*ref.split("/"))
-    assert rec["status"] == "approved" and not rec.get("returned_because")
-    assert version(ref) == before + 1  # the move, and nothing more
-    page, history = told(ref)
-    assert clear not in page and clear not in history
-    # sent back, prepared and held again, then approved: the reason it was sent back is cleared, and that is told
-    ref = held("Sent back once")
-    decide(ref, "return", "Say who the auditor reports to")
-    assert hub.records.read(*ref.split("/"))["returned_because"] == "Say who the auditor reports to"
-    hub.update_record(rana, ref, {"status": "held"})
-    assert follows(ref, "approve") == [clear, "Move to Approved"]
-    before = version(ref)
-    decide(ref, "approve")
-    rec = hub.records.read(*ref.split("/"))
-    assert rec["status"] == "approved" and not rec.get("returned_because") and version(ref) == before + 2
-    page, history = told(ref)
-    assert clear in page and clear in history
 
 
 def test_who_did_a_step_is_named_in_a_sentence_and_stays_their_id_where_it_is_the_value(hub):
@@ -9914,124 +8207,6 @@ def _first(hub, rtype, **match) -> str:
     return f"{rtype}/{row['id']}"
 
 
-def test_what_a_member_may_not_do_is_each_move_once_with_the_reason_that_keeps_them_from_it(company):
-    """Rule: the moves out of where a record is that a member may not make are each listed once (a move its workflow
-    makes along one edge, to one of several states, is one action; so are the type's own move only its workflow makes,
-    in words no edge has, and its workflow's edge to the same state, refused for the same reason; two edges are two
-    actions, each in its own words, though they lead to the same state), each with the reason that applies to
-    them, said to them: the ``not_by`` that keeps them off the step that makes it ("you reported it"), the role it
-    needs, someone else holding it, or a check of the move that refuses it as the record is. "Only its workflow
-    moves it" is said only where no step of its workflow is open there, or of where ``abandoned`` sends it if its
-    work is cancelled; a move the open step's own form makes is not listed for whoever may do that step. A board
-    offers a card the moves its record page offers, from the same list (``Hub.move_options``)."""
-    hub = company
-
-    def may_not(who, ref):
-        out = [(m["label"], m["why"]) for m in hub.transition_screen(hub.member(who), ref)["may_not"]]
-        assert len({label for label, _ in out}) == len(out), out  # each action once
-        assert not [w for _, w in out if "only its workflow" in w and not w.endswith("if its work is cancelled")], out
-        return out
-
-    # a nonconformance's disposition, seen by whoever reported it: the gate that approves it is not theirs
-    nc = _first(hub, "Nonconformance", status="open")
-    kayla = hub.member("kayla")
-    hub.move_record(kayla, nc, "disposition", {"investigation": "Cracked in moulding", "disposition": "scrap"})
-    assert may_not("kayla", nc) == [(label, "you reported it: whoever reported it does not also do this")
-                                   for label in ("Approve the disposition", "Send back")]
-    # a goods receipt in inspection, seen by its receiver: the role it needs and what they did, once each
-    gr = _first(hub, "GoodsReceipt", status="inspection")
-    out = may_not("ken", gr)
-    assert [label for label, _ in out] == ["Release for use", "Reject"]
-    assert {w for _, w in out} == {"it needs the stock quality role; you wrote or changed it: whoever wrote or "
-                                   "changed this record does not also approve it"}
-    # a lot waiting for release, seen by whoever built it
-    dhr = _first(hub, "DeviceHistoryRecord", status="release-review")
-    out = dict(may_not("ken", dhr))
-    assert set(out) == {"Release", "Reject", "In production"}
-    assert all("you built it: whoever built it does not also do this" in out[a] for a in ("Release", "Reject"))
-    assert out["In production"] == "only its workflow moves it to in production, if its work is cancelled"
-    # a design project whose inputs are not all approved: the check that refuses it, before anyone tries, as its dialog says it
-    dp = _first(hub, "DesignProject", status="inputs")
-    assert ("Submit the inputs for review", "Can't define the design inputs: every requirement "
-            "of this project is approved before its inputs are reviewed.") in may_not("june", dp)
-    # the type's move there and its workflow's edge ("Submit for review") are one move: said once
-    assert [m["label"] for m in hub.transition_screen(hub.member("june"), dp)["may_not"]
-            if m["to"] == "inputs-review"] == ["Submit the inputs for review"]
-    # a verification, seen by whoever ran it: its review's every way on, once each, with why
-    v = _first(hub, "Verification", status="planned")
-    june = hub.member("june")
-    assert "executed" not in [m["to"] for m in hub.transition_screen(june, v)["may_not"]]  # her step's to make
-    hub.move_record(june, v, "executed", {"result": "pass", "findings": "All five within 2 g"})
-    assert may_not("june", v) == [(label, "you did 'Run the verification and record the result': whoever did it "
-                                          "does not also do this") for label in ("Passed", "Failed", "Run it again")]
-    # an approved document: what its workflow makes is no one's to make by hand, here or on a board; what people
-    # make (revise it, propose making it obsolete) is offered as the record page offers it
-    doc = _first(hub, "Document", status="released")
-    rt = hub.record_type("Document")
-    for who in ("kayla", "ruth", "ken"):
-        me = hub.member(who)
-        options = hub.move_options(me, rt, doc, hub.records.read(*doc.split("/")))
-        free = [o["t"]["to"] for o in options if not o["why"]]
-        assert all(o["t"]["by"] != "workflow" for o in options if not o["why"]), (who, options)
-        assert free == [m["to"] for m in hub.transition_screen(me, doc)["may"]], who
-        assert {o["t"]["label"]: o["why"] for o in options}["Send back for review"] == \
-            "only its workflow moves it to in review"
-    # a complaint at its close, seen by whoever investigated it: a close and a close with a corrective action both
-    # lead to Closed, and are two actions, each said in its own words
-    from device_maker import _at_closing
-    complaint = _at_closing(hub)
-    assert may_not("kayla", complaint) == [
-        (label, "you did 'Investigate the complaint': whoever did it does not also do this")
-        for label in ("Close", "Close, with a corrective action", "Decide reportability again")]
-
-
-def test_what_a_member_may_not_do_names_each_role_by_its_name_never_its_id(company):
-    """Rule: a reason a member may not do something names a role as people call it, never by its id: the role its
-    work needs (``Engine.eligibility``, and so what a record page says they may not do), the role an open step is
-    for, the roles a signature needs and the role whose taken-up work keeps a run from being cancelled. Each is said
-    mid-sentence (lower-cased, an acronym kept: "partner (CPA) role"), several as any one of them, and a role since
-    removed by its id (``Hub.role_name``)."""
-    from nova import schema
-    hub = company
-    kayla = hub.member("kayla")
-    rec = hub.create_record(kayla, "Complaint", {
-        "summary": "The handle got hot on its charger", "device": _first(hub, "Device"),
-        "received": hub.engine.now().date().isoformat(), "description": "Left on its charger overnight."})
-    ref = f"Complaint/{rec['id']}"
-    assert [(m["label"], m["why"]) for m in hub.transition_screen(kayla, ref)["may_not"]] == \
-        [("Triaged", "it needs the complaint intake role")]  # the role complaint-intake, by its name
-    item = hub.open_step(hub.record_type("Complaint"), ref)[3]
-    assert hub.engine.eligibility(kayla, item) == (False, "it needs the complaint intake role")
-    assert hub.role_name(["quality-manager", "regulatory-affairs"]) == "quality manager or regulatory affairs role"
-    assert hub.role_name("no-such-role") == "no-such-role role"
-    assert schema.mid_sentence("Partner (CPA)") == "partner (CPA)"
-
-
-def test_work_set_going_is_offered_only_to_people_it_would_let_take_it_and_a_barred_pick_is_refused(company):
-    """Rule: the people offered to do a piece of work a move or a step sets going are those who hold its role and
-    whom its ``not_by`` would not keep off it once the move is made (``Engine.assignable``, by
-    ``Engine.not_by_bar``: whoever does the step that makes the move counts as having done it, and the record is as
-    the move leaves it); the others are ``barred``, each with why, and a pick of one of them is refused in words,
-    on a page and by the API alike. Whoever is offered may take it (``Engine.eligibility`` agrees)."""
-    hub = company
-    june, paul = hub.member("june"), hub.member("paul")
-    v = _first(hub, "Verification", status="planned")
-    (need,) = hub.move_assignments(v, "executed", june)
-    assert need["title"] == "Review the verification" and [m["id"] for m in need["people"]] == ["paul"]
-    assert need["barred"] == [{"id": "june", "name": "June Pyke", "why": "whoever did 'Run the verification and "
-                                                                         "record the result' does not also do this"}]
-    result = {"result": "pass", "findings": "All five within 2 g"}
-    with pytest.raises(Invalid) as exc:
-        hub.move_record(june, v, "executed", result, assign={need["key"]: "june"})
-    assert "“Review the verification” may not go to June Pyke: whoever did 'Run the verification and record the " \
-           "result' does not also do this" in exc.value.problems
-    assert hub.records.read(*v.split("/"))["status"] == "planned"
-    hub.move_record(june, v, "executed", result, assign={need["key"]: "paul"})
-    review = hub.open_step(hub.record_type("Verification"), v)[3]
-    assert review["assignee"] == "paul"
-    assert hub.engine.eligibility(paul, review)[0] and not hub.engine.eligibility(june, review)[0]
-
-
 # A vendor proposed is approved by a technician, two ways as the policy its move reads says: by someone other than
 # whoever wrote it (second), or by them too. {head} is how a run comes to walk the move to proposed: started by it,
 # the policy read on the start edge, or walking it already, read on the edge out of draft.
@@ -10244,60 +8419,6 @@ def test_a_portal_ask_says_only_its_own_help_never_the_type_s(hub):
     got = Portal(hub, dev=True).ask_fields({"type": rt.id, "fields": [f["name"], {"field": f["name"],
                                                                                    "help": "as you would say it"}]})
     assert [x["help"] for x in got] == ["", "as you would say it"]
-
-
-def _triage_refused_once(hub):
-    """A complaint read by the complaint agent, its stand-in's first answer saying no one was hurt (refused by the
-    pack's guard: the complaint says someone was), its second the stand-in's own. Returns the complaint and the gateway
-    and the item, the work not yet handled."""
-    from device_maker import _complaint, _item, _today
-    standin = hub.pack.standins["device-maker-complaint-triage"]
-    answers = []
-
-    def triage(ctx):
-        out = standin(ctx)
-        answers.append(out)
-        return out if len(answers) > 1 else {**out, "answer": {**out["answer"], "injury": "none"}}
-    ref = _complaint(hub, _today(hub))
-    return ref, ModelGateway(hub, standins={"device-maker-complaint-triage": triage}), _item(hub, ref, "read")
-
-
-def test_an_agent_s_answer_the_hub_refused_is_on_the_track_and_in_the_work_s_history(company):
-    """Rule: an agent's answer to its own work that the hub refuses (its fields, the pack's guard, a check) is on the
-    track (``item.answer_refused``): the step, which of its answers to the work it was, and the hub's reasons, never
-    the answer itself. It is written by the hub, so an agent on a remote runner has it written as one here does, and
-    it stays though the refused write is undone. The work's History says it under the work it was for: whoever
-    reviews the answer taken reads that one before it was refused, and why. A person's refused answer is said to
-    them, and is not one of these."""
-    hub = company
-    agent = hub.member("complaint-agent")
-    ref, gw, item = _triage_refused_once(hub)
-    AgentRunner(LocalClient(hub, "complaint-agent"), gw, quiet).handle(agent, hub.engine.item(item["id"]))
-    assert hub.engine.run(item["run_id"])["steps"]["read"]["state"] == "done"
-    (ev,) = hub.db.events.find({"action": "item.answer_refused", "subject": f"item:{item['id']}"})
-    assert (ev["actor"], ev["run_id"], ev["cause"]) == ("complaint-agent", item["run_id"], item["cause"])
-    assert ev["data"] == {"step": "read", "attempt": 1,
-                          "problems": ["the complaint says someone was hurt: harm is not none"]}
-    assert hub.track.verify()["ok"]
-    kayla = hub.member("kayla")
-    (line,) = [ln for st in hub.record_journey(kayla, ref)["stages"] for ln in st["lines"]
-               if ln.get("kind") == "work" and ln.get("refusals")]
-    assert line["status"] == "done" and line["by"]["id"] == "complaint-agent"
-    assert [(r["attempt"], r["by"]["id"], r["problems"]) for r in line["refusals"]] == [
-        (1, "complaint-agent", ["the complaint says someone was hurt: harm is not none"])]
-    # a second refusal of the same work is its second answer; a person's refusal is not tracked as one
-    other = _triage_refused_once(hub)[2]
-    for n in (1, 2):
-        with pytest.raises(Invalid):
-            hub.engine.complete(agent, other["id"], {"category": "other", "injury": "none", "malfunction": False,
-                                                     "may_be_reportable": False, "summary": "Broke", "reason": "-"})
-    assert [e["data"]["attempt"] for e in hub.db.events.find(
-        {"action": "item.answer_refused", "subject": f"item:{other['id']}"})] == [1, 2]
-    lot = _first(hub, "DeviceHistoryRecord", status="release-review")
-    check = hub.open_step(hub.record_type("DeviceHistoryRecord"), lot)[3]
-    with pytest.raises(Invalid):
-        hub.engine.decide(kayla, check["id"], "no-such-outcome", "")
-    assert not hub.db.events.find({"action": "item.answer_refused", "subject": f"item:{check['id']}"})
 
 
 def test_a_record_s_history_tells_its_edits_moves_and_steps_in_words_folding_what_the_viewer_may_not_read(hub):
@@ -12622,47 +10743,6 @@ def test_a_number_more_than_a_bound_refuses_the_bound(hub, monkeypatch, tmp_path
         hub.create_record(rana, "Kit", {"code": "KA", "bom": [{"part": f"Kit/{b['id']}", "quantity": 0}]})
     assert any("row 1: quantity must be more than 0" in p.lower() for p in exc.value.problems), exc.value.problems
     kit(hub, "KA", (b, 0.5))
-
-
-def test_a_decimal_more_than_a_bound_is_more_than_it_exactly(stock):
-    """Rule: a decimal with ``above`` must be more than it, compared exactly: a part's bill of materials gives each
-    line a quantity more than nothing, and the least it may give is the smallest step of its places."""
-    hub = stock
-    rana = M(hub, "rana")
-    pad = _part(hub, "PAD-5")
-    for q in ("0", "0.000", "-1"):
-        with pytest.raises(Invalid) as exc:
-            hub.create_record(rana, "Part", {"code": "KIT-X", "name": "Kit", "bom": [
-                {"part": f"Part/{pad['id']}", "quantity": q}]})
-        assert any("row 1: quantity must be more than 0" in p.lower() for p in exc.value.problems), exc.value.problems
-    made = hub.create_record(rana, "Part", {"code": "KIT-X", "name": "Kit", "bom": [
-        {"part": f"Part/{pad['id']}", "quantity": "0.001"}]})
-    assert str(made["bom"][0]["quantity"]) == "0.001"
-
-
-def test_a_reference_is_added_only_to_a_record_its_writer_may_read_and_said_alike_whether_it_exists(stock):
-    """Rule: a reference to any record (a part's specifications) is added only to one its writer may read; the refusal
-    says the same whether or not there is such a record, so a write never tells anyone what they may not read. A
-    reference to any record that names a member names one the hub has, or one of the hub's own actors (a workflow
-    that asked for a follow-up)."""
-    from nova.hub import member_ref
-    hub = stock
-    hub.authz.write([("role:stock-keeper", "assignee", member_ref("jo"))])  # front desk: no service record
-    jo = M(hub, "jo")
-    obs = hub.records.search("Reading", limit=1)[0]
-    for ref in (f"Reading/{obs['id']}", "Reading/no-such-one"):
-        with pytest.raises(Invalid) as exc:
-            hub.create_record(jo, "Part", {"code": "SPEC-1", "name": "Probe", "specs": [ref]})
-        assert exc.value.problems == [f"Part: specified-by names {ref}, which is not a record you may read"]
-    with pytest.raises(Invalid) as exc:
-        hub.create_record(M(hub, "rana"), "Part", {"code": "OWN-1", "name": "Probe", "specs": ["Practitioner/nobody"]})
-    assert exc.value.problems == ["Part: specified-by points at Practitioner/nobody: there is no such member"]
-    made = hub.create_record(M(hub, "rana"), "Part", {"code": "OWN-2", "name": "Probe",  # the hub's own actor: kept
-                                                      "specs": ["Practitioner/workflow:inventory-build@v1"]})
-    assert made["specs"] == ["Practitioner/workflow:inventory-build@v1"]
-    part = hub.create_record(M(hub, "amara"), "Part", {"code": "OWN-1", "name": "Probe",
-                                                          "specs": [f"Reading/{obs['id']}"]})
-    hub.update_record(jo, f"Part/{part['id']}", {"name": "Probe, sterile"})  # what it had before is kept
 
 
 def test_a_module_needs_the_version_it_names_of_what_it_builds_on_and_an_upgrade_keeps_what_is_there(
@@ -16696,7 +14776,7 @@ def test_a_move_may_name_code_that_works_out_fields_it_writes_and_code_not_loade
                for p in e.value.problems)
 
 
-# ===================================================================== the rules of the epic workflow's work
+# ===================================================================== rules held by running the behaviour tests of other files
 # Each of these states one row of AGENTS.md and holds the hub to it by running the behaviour tests that prove it. The
 # behaviour tests are in the files named; they are imported when the rule runs, since those files reach this one by their
 # own imports (test_keep through test_web_work). Each such test runs here and again in its own file.
@@ -16820,12 +14900,6 @@ def test_a_step_reads_the_web_in_a_first_stage_of_max_calls_calls_at_addresses_i
     t.test_the_hub_puts_its_mark_on_a_draft_and_takes_none_from_the_model()
 
 
-def test_the_bottom_refuses_a_forged_work_event_of_a_web_agent_and_the_install_event_says_what_goes_unread(web_team):
-    import test_web_work as t
-    t.test_a_forged_work_event_on_a_step_a_web_agent_may_not_draft_is_refused(web_team)
-    t.test_the_install_event_carries_what_the_code_lets_go_unread(web_team)
-
-
 def test_a_workflow_finishes_the_open_work_of_another_record_s_run_by_the_edge_to_a_state(chores):
     """``record.advance`` (``ref``, ``to``, ``answer``, ``assign``) takes the open task of a record's own run by the
     edge that leads to ``to``: who may do the work is skipped, the answer, the move's checks and its requirements hold,
@@ -16839,21 +14913,6 @@ def test_record_advance_s_say_is_the_move_s_history_line(chores):
     (tests/test_advance.py)."""
     import test_advance as t
     t.test_the_words_given_as_say_are_the_move_s_history_line_and_only_that_move_s(chores)
-
-
-def test_a_module_s_side_panel_reads_as_the_person_may_links_out_only_to_the_web_and_one_that_fails_hides(gh, monkeypatch):
-    """``PANELS``: checked at load; drawn for the person looking, as they may read (no Development panel for one who may
-    not read pull requests); escaped; a link outward only http or https without credentials, in a new tab; one that
-    raises draws nothing and the page still draws (tests/test_github.py)."""
-    import test_github as t
-    t.test_a_pack_s_side_panels_are_checked_when_it_loads()
-    web = t.ghweb.__wrapped__(gh)
-    base = next(web)
-    try:
-        t.test_a_story_page_has_a_development_panel_with_its_pull_requests_by_state_review_checks_and_links(gh, base)
-        t.test_a_side_panel_draws_only_a_web_link_opens_it_in_a_new_tab_and_one_that_fails_hides_itself(gh, base, monkeypatch)
-    finally:
-        next(web, None)
 
 
 def test_record_advance_checks_the_answer_and_the_move_as_a_person_s_is(chores):
@@ -16984,140 +15043,6 @@ def test_a_records_widget_whose_via_is_its_own_tree_field_reads_the_whole_subtre
     t.test_via_reads_the_links_of_a_record_found_by_a_type_above_its_own(hub)  # any other field: one level
 
 
-def test_a_stacked_bar_chart_is_one_bar_split_into_its_parts_by_their_share_in_their_states_tones(projects_firm):
-    """``stack = true`` on a chart: one bar, its parts (``[[widget.column]]``, each some states) as wide as their share,
-    a lifecycle's part in its first state's tone; a chart of states lists them in the lifecycle's order, counted or
-    worked out, so the epic's bars, numbers, charts and table agree (tests/test_projects_epic_page.py)."""
-    import test_projects_epic_page as t
-    with t.served(projects_firm) as web:
-        t.test_the_epic_says_how_far_it_is_by_issue_and_by_points_and_the_bars_agree_with_its_numbers(projects_firm, web)
-    t.test_the_new_view_options_are_checked_as_any_view_s_are(projects_firm)
-
-
-def test_a_widgets_add_offers_a_create_naming_the_viewed_record_only_to_whoever_may_create_one(projects_firm, monkeypatch):
-    """A widget's ``add`` links that type's create screen with its ``via`` field naming the viewed record (the person
-    makes it, as any create), only for a member who may create one; ``empty`` is its words with nothing to show
-    (tests/test_projects_epic_page.py)."""
-    import test_projects_epic_page as t
-    with t.served(projects_firm) as web:
-        t.test_add_a_story_opens_the_create_with_the_epic_filled_in(projects_firm, web)
-        lee = projects_firm.member("lee")  # an epic of its own: the first made the project WEB
-        epic = t.issue(projects_firm, lee, t.project(projects_firm, lee, "ADD"), "Search", kind="Epic")
-        t.test_add_is_offered_only_to_someone_who_may_create_one(projects_firm, web, monkeypatch, epic=epic)
-
-
-def test_a_timelines_progress_counts_what_is_done_under_each_bar_of_what_the_reader_may_read(projects_firm):
-    """A timeline's ``progress`` counts, under each bar, the records of its type whose ``via`` names the bar's record
-    (the whole subtree by a tree field) that hold ``where``, and of those the ones that hold ``done``; only what the
-    reader may read (tests/test_projects_epic_page.py)."""
-    import test_projects_epic_page as t
-    with t.served(projects_firm) as web:
-        t.test_the_roadmap_says_how_much_of_each_epic_is_done_of_what_the_reader_may_read(projects_firm, web)
-
-
-def test_an_epic_closes_by_itself_when_nothing_under_it_is_open_and_by_hand_it_is_refused_while_anything_is(projects_firm):
-    """``project-management-epic-close`` closes an epic through its own project's workflow once nothing under it at any level is
-    open and at least one is done; closing it by hand with anything open under it is refused, naming what is open
-    (tests/test_projects_epic_close.py)."""
-    import test_projects_epic_close as t
-    t.test_an_epic_closes_once_everything_under_it_at_every_level_is_done(projects_firm)
-
-
-def test_an_epic_with_everything_dropped_or_nobody_to_close_it_stays_open_and_the_lead_is_told(projects_firm):
-    import test_projects_epic_close as t
-    t.test_an_epic_with_everything_under_it_dropped_stays_open_and_the_lead_is_told(projects_firm)
-
-
-def test_closing_an_epic_by_hand_is_refused_while_anything_under_it_is_open(projects_firm):
-    import test_projects_epic_close as t
-    t.test_closing_an_epic_by_hand_is_refused_while_anything_under_it_is_open_at_any_level(projects_firm)
-
-
-def test_an_epic_nobody_has_is_closed_all_the_same_and_the_history_says_so(projects_firm):
-    """An epic in progress that nobody has is closed by Nova, and its History says "Closed by Nova: every issue under it is
-    complete (N done, M won't do)" (tests/test_projects_epic_close.py)."""
-    import test_projects_epic_close as t
-    t.test_an_epic_nobody_has_in_progress_is_closed_all_the_same_and_the_history_says_so(projects_firm)
-
-
-def test_an_epic_already_complete_before_an_upgrade_closes_at_the_next_issue_completed_under_it(projects_firm, monkeypatch):
-    import test_projects_epic_close as t
-    t.test_an_epic_already_complete_before_the_upgrade_is_closed_when_the_next_issue_under_it_is_completed(
-        projects_firm, monkeypatch)
-
-
-def test_an_epic_walks_a_workflow_of_its_own_from_drafting_stories_to_in_progress(projects_firm):
-    """The Epic type names ``project-management-epic``: a new epic starts in Drafting stories, the draft moves it to Reviewing
-    stories by itself, making the stories clears the draft and starts it (tests/test_projects_epics.py)."""
-    import test_projects_epics as t
-    t.test_a_new_epic_starts_in_drafting_stories_and_the_assistant_has_the_draft_to_do(projects_firm)
-
-
-def test_the_draft_moves_the_epic_to_reviewing_stories_by_itself(projects_firm):
-    import test_projects_epics as t
-    t.test_the_draft_moves_the_epic_to_reviewing_stories_on_its_own_with_the_rows_on_it(projects_firm)
-
-
-def test_making_the_stories_clears_the_table_hides_the_field_and_starts_the_epic(projects_firm):
-    import test_projects_epic_page as page
-    import test_projects_epics as t
-    with page.served(projects_firm) as w:
-        t.test_making_the_stories_clears_the_table_hides_the_field_and_starts_the_epic_with_someone_who_has_it(
-            projects_firm, w)
-
-
-def test_an_epic_with_nothing_to_work_on_is_not_started_and_is_told_what_to_do(projects_firm):
-    """"This epic can't be started yet: it has no draft stories to make and nothing under it. Add a story under it, or
-    draft again, then make the stories and start it." (``project-management.epic-has-work``; tests/test_projects_epics.py)."""
-    import test_projects_epic_page as page
-    import test_projects_epics as t
-    with page.served(projects_firm) as w:
-        t.test_making_the_stories_with_no_rows_and_nothing_under_the_epic_is_refused_in_words_and_it_stays(
-            projects_firm, w)
-
-
-def test_each_story_is_made_with_the_person_its_row_names_and_none_is_made_while_a_row_has_no_one(projects_firm):
-    """The lead picks a person for each draft row while approving (``project-management.story-people``; version 13 of projects)."""
-    import test_projects_epics as t
-    t.test_each_story_is_made_with_the_person_its_row_names_and_is_in_their_inbox(projects_firm)
-
-
-def test_a_row_naming_someone_off_the_project_is_refused_in_words(projects_firm):
-    import test_projects_epics as t
-    t.test_a_person_who_is_not_on_the_project_is_refused_for_a_row_and_the_agent_or_a_person_off_the_role_cannot_be_picked(
-        projects_firm)
-
-
-def test_an_epic_with_only_stories_added_by_hand_is_started_and_one_with_only_dropped_ones_is_not(projects_firm):
-    import test_projects_epics as t
-    t.test_making_the_stories_is_allowed_with_only_stories_added_by_hand_and_refused_with_only_dropped_ones(projects_firm)
-
-
-def test_drafting_again_and_asking_for_more_stories_go_back_to_drafting_stories_with_what_is_made(projects_firm):
-    import test_projects_epics as t
-    t.test_drafting_again_goes_back_to_drafting_stories_and_the_agent_is_given_what_was_asked_and_what_is_made(
-        projects_firm)
-
-
-def test_an_epic_that_is_not_in_progress_is_not_closed_by_a_story_under_it_being_done(projects_firm):
-    import test_projects_epic_close as t
-    t.test_an_epic_still_being_drafted_is_not_closed_by_the_story_under_it_being_done(projects_firm)
-
-
-def test_the_projects_upgrade_carries_each_epic_to_the_state_that_matches(projects_firm):
-    """Module ``UPGRADES`` and ``replaces``: To do with rows or stories, Reviewing stories; To do with neither,
-    Drafting stories; In progress and In review, In progress; closed left alone (tests/test_projects_epics.py)."""
-    import test_projects_epics as t
-    t.test_the_upgrade_carries_each_open_epic_to_the_state_that_matches_and_leaves_closed_ones_alone(projects_firm)
-
-
-def test_a_check_that_says_a_whole_sentence_is_not_led_by_cant_and_the_keys_are_in_natural_order(projects_firm):
-    """``schema.Sentence``: a refusal the check says as one sentence stands alone (no "Can't start the work:" before it);
-    "This epic can't be closed yet: 2 issues under it are still open: WEB-3, WEB-12." (tests/test_projects_epic_close.py)."""
-    import test_projects_epic_close as t
-    t.test_the_refusal_names_the_keys_in_natural_order_five_at_most_and_how_many_more(projects_firm)
-
-
 def test_advance_credits_only_the_record_it_advances_and_what_waits_for_a_run_to_settle_fails_alone(chores):
     """``Engine.on_record``: ``event.by_workflow`` is the workflow that asked only for the record it advances; and each
     ``Engine.after_advancing`` callback is made on its own, a failure noted and told (tests/test_advance.py)."""
@@ -17133,249 +15058,16 @@ def test_text_with_numbers_in_it_sorts_by_their_value():
     t.test_titles_with_numbers_sort_naturally_and_not_by_case()
 
 
-def test_a_breakdown_of_more_than_twenty_stories_is_refused(projects_firm):
-    """A breakdown drafts at most 20 stories, said to the model so it merges the smaller ones (tests/test_projects.py)."""
-    import test_projects as t
-    t.test_a_breakdown_of_more_than_twenty_stories_is_refused_so_the_model_merges_them(projects_firm)
-
-
-def test_a_long_planning_source_is_given_by_its_sections_and_the_stages_are_never_the_part_left_out(projects_firm):
-    """A page over 24,000 characters is its outline, the sections that lay the work out, its goal and scope, then the
-    rest in page order; what is left out or cut says so in its place, and a plan's stages past the 30,000th character
-    are all there; a page with no such section is cut from the top; a heading cannot imitate the frame (tests/test_projects.py)."""
-    import test_projects as t
-    t.test_a_long_page_is_given_by_its_sections_and_every_stage_is_in_what_the_agent_reads(projects_firm)
-
-
-def test_a_planning_source_with_no_stages_is_cut_from_the_top_and_says_so(projects_firm):
-    import test_projects as t
-    t.test_a_page_with_no_section_that_lays_out_the_work_is_cut_from_the_top_and_says_so(projects_firm)
-
-
-def test_no_heading_of_a_long_planning_source_or_its_outline_imitates_the_frame(projects_firm):
-    import test_projects as t
-    t.test_a_heading_cannot_imitate_the_frame_in_a_long_page_or_its_outline(projects_firm)
-
-
-def test_a_breakdown_from_a_source_with_stages_is_one_story_for_each_in_its_order(projects_firm):
-    """The stand-in drafts a story for each stage the source lays out, titled as the stage is, behind its phase
-    (tests/test_projects.py)."""
-    import test_projects as t
-    t.test_the_stand_in_drafts_one_story_for_each_stage_of_the_source_in_its_order_and_the_guard_takes_them(projects_firm)
-
-
-def test_the_stories_of_a_breakdown_take_the_epic_s_source_priority_labels_component_and_release(projects_firm):
-    import test_projects as t
-    t.test_stories_made_from_an_epic_take_its_source_priority_labels_component_and_release(projects_firm)
-
-
-def test_nothing_in_a_planning_source_can_imitate_the_frame_it_is_read_in(projects_firm):
-    """The record's title loses its brackets and quotes, a line of its text that opens with ``[`` is escaped, and only
-    our end mark closes the frame (tests/test_projects.py)."""
-    import test_projects as t
-    t.test_the_frame_around_a_planning_source_cannot_be_imitated_by_its_title_or_its_text(projects_firm)
-
-
-def test_a_story_is_finished_when_none_of_its_pull_requests_is_open_and_one_is_merged(gh):
-    """Finished: no pull request for the story is open or draft AND at least one is merged; one closed unmerged never
-    blocks it and alone finishes nothing (tests/test_github.py)."""
-    import test_github as t
-    t.test_a_story_is_finished_when_none_of_its_pull_requests_is_open_and_one_is_merged(gh)
-
-
-def test_a_closed_unmerged_pull_request_alone_finishes_nothing(gh):
-    import test_github as t
-    t.test_a_story_whose_pull_requests_were_all_closed_unmerged_is_not_finished_and_the_lead_is_told(gh)
-
-
-def test_a_to_do_story_with_a_merged_pull_request_walks_to_done_in_one_run_when_it_has_an_assignee(gh):
-    """The walk is ``follow.NEXT``: a To do story that is finished goes to Done in the one run, through In review where the
-    project reviews, with the pull request's mapped author as its assignee when it has none (tests/test_github.py)."""
-    import test_github as t
-    t.test_a_story_still_to_do_with_a_merged_pull_request_walks_to_done_in_the_one_run_with_an_assignee_from_the_author(gh)
-
-
-def test_a_reviewing_project_sends_the_finished_story_through_review_to_someone_who_does_not_work_it(gh):
-    import test_github as t
-    t.test_in_a_project_that_reviews_a_to_do_story_with_a_merged_pull_request_goes_through_review_to_done(gh)
-
-
-def test_a_to_do_story_nobody_can_work_stays_and_the_lead_is_told(gh):
-    import test_github as t
-    t.test_a_to_do_story_with_a_merged_pull_request_and_nobody_to_work_it_stays_and_the_lead_is_told(gh)
-
-
-def test_a_pull_request_for_a_finished_story_reopens_nothing_and_says_so(gh):
-    import test_github as t
-    t.test_a_pull_request_opened_for_a_finished_story_reopens_nothing_and_says_so(gh)
-
-
-def test_a_pull_request_is_matched_to_a_story_only_by_its_own_project_s_key_or_a_person_s_link(gh):
-    import test_github as t
-    t.test_a_pull_request_is_linked_to_the_stories_its_title_branch_or_body_name_by_key(gh)
-
-
-def test_only_a_pull_request_from_someone_nova_knows_is_matched_to_stories_and_only_such_a_review_counts(gh):
-    """A mapped login, or GitHub's OWNER, MEMBER or COLLABORATOR: its keys link stories (five at most) and its reviews count;
-    any other is recorded, its stories are untouched and the lead is told once; a person's link counts for any author
-    (tests/test_github.py)."""
-    import test_github as t
-    t.test_a_pull_request_from_someone_nova_does_not_know_is_recorded_and_moves_no_story_and_the_lead_is_told_once(gh)
-    gh.db.set_setting("github_sync", {})   # one hub for all of them: read the fake's repositories afresh each time
-    t.test_a_pull_request_that_names_more_than_five_stories_is_matched_to_none_and_five_are_all_matched(gh)
-    gh.db.set_setting("github_sync", {})
-    t.test_a_person_may_link_what_a_stranger_opened_and_it_then_counts_but_a_strangers_review_never_does(gh)
-
-
-def test_the_pull_request_class_is_read_by_people_only_and_a_stand_in_hub_says_so_once(gh, monkeypatch):
-    import test_github as t
-    t.test_the_pull_request_class_is_read_by_people_and_not_by_the_role_agents_hold(gh)
-    t.test_a_hub_that_is_not_a_demo_is_told_once_that_nothing_is_read_from_github_and_a_demo_is_not(gh, monkeypatch)
-
-
-def test_a_follow_that_could_not_start_is_started_again_by_a_later_poll(gh, monkeypatch):
-    import test_github as t
-    t.test_a_follow_that_could_not_start_is_started_again_by_a_later_poll(gh, monkeypatch)
-
-
-def test_a_move_the_story_s_workflow_refuses_leaves_nothing_behind_and_the_lead_is_told_why(gh, monkeypatch):
-    import test_github as t
-    t.test_a_move_the_story_s_workflow_refuses_says_why_in_words_leaves_no_trace_and_is_told_once(gh, monkeypatch)
-
-
-def test_the_poll_reads_with_the_read_token_alone_and_a_comment_goes_to_the_comments_address_only(gh):
-    import test_github as t
-    t.test_a_comment_goes_to_the_comments_path_only_is_signed_and_is_kept_on_the_pull_request(gh)
-    gh._fake.posted.clear()
-    gh._lib.sync.save_state(gh, {})   # the poll keeps its own pace: a second at the same moment would read nothing
-    t.test_the_comment_workflow_sends_only_what_its_starter_confirms(gh)
-
-
-def test_a_review_is_posted_by_the_one_unread_automation_once_for_each_request_and_a_stale_head_is_not_posted(review_gh):
-    """The review of a pull request: the comment address only, with the review token; the text checked twice; one review
-    for each request and head, at most three for a pull request; a stale head not posted; the findings written into no
-    record; the lead shown the findings to send by hand when the post fails; the workflow passes the core's check of
-    outside work (tests/test_github_review.py). Each test that starts from a pull request has a hub of its own."""
-    import test_github_review as t
-    t.test_a_review_asked_for_on_an_opted_in_repository_starts_a_run_and_its_findings_are_posted_once(review_gh)
-    t.test_the_review_workflow_passes_the_cores_check_of_outside_work(review_gh)
-
-
-def test_no_record_holds_what_the_review_agent_found(review_gh):
-    import test_github_review as t
-    t.test_no_record_holds_what_the_agent_found(review_gh)
-
-
-def test_a_review_of_a_head_that_moved_on_is_not_posted(review_gh):
-    import test_github_review as t
-    t.test_a_pull_request_that_moved_on_before_the_post_is_not_posted_and_is_asked_again_at_the_next_poll(review_gh)
-
-
-def test_the_review_is_not_started_past_the_caps_and_a_fourth_review_is_not_made(review_gh):
-    import test_github_review as t
-    t.test_the_hours_cap_holds_the_next_review_back(review_gh)
-
-
-def test_a_fourth_review_of_a_pull_request_is_not_made(review_gh):
-    import test_github_review as t
-    t.test_a_fourth_review_is_not_made(review_gh)
-
-
-def test_a_failed_review_post_falls_to_the_lead_who_is_shown_the_findings(review_gh):
-    import test_github_review as t
-    t.test_a_post_that_fails_lands_in_not_posted_with_the_lead_given_the_findings(review_gh, "unset", "GITHUB_REVIEW_TOKEN")
-
-
-def test_the_review_agent_is_shown_only_the_pull_request_framed_and_its_findings_are_checked(review_gh):
-    import test_github_review as t
-    t.test_the_provider_frames_caps_and_returns_nothing_of_novas_records(review_gh)
-
-
-def test_a_planted_instruction_in_a_pull_request_reaches_the_review_agent_only_inside_the_frame(review_gh):
-    import test_github_review as t
-    t.test_a_planted_instruction_in_a_patch_reaches_the_agent_only_inside_the_frame(review_gh)
-
-
-def test_the_review_post_checks_the_words_again_whatever_reached_it(review_gh):
-    import test_github_review as t
-    t.test_the_post_checks_the_words_again_whatever_reached_it(review_gh)
-
-
-def test_the_review_agent_is_a_web_agent_the_module_reads_for_it_as_the_workflow_and_a_plain_agent_is_refused_the_step(review_gh):
-    """The pull request is read by the module's own code, as the workflow (never as the agent, which has no client, token or
-    tool, only the framed text), for a review agent that is listed in ``[internet] agents``; an agent that is not is refused
-    the step and the role (tests/test_github_review.py)."""
-    import test_github_review as t
-    t.test_the_review_agent_a_web_agent_takes_the_step_with_the_servers_switch_off_and_writes_only_what_it_may(review_gh)
-    t.test_the_provider_reads_as_the_workflow_never_as_the_agent(review_gh)
-
-
-def test_a_review_starts_when_it_becomes_wanted_and_no_later_write_starts_a_second(review_gh):
-    """The trigger of ``github-review`` reads ``before``: a checks-only write, the follow's, a person's comment or a newer head
-    starts no second run while one is open (tests/test_github_review.py)."""
-    import test_github_review as t
-    t.test_later_writes_to_a_pull_request_start_no_second_review_while_one_is_open(review_gh)
-
-
-def test_findings_are_posted_only_against_the_head_the_agent_read(review_gh):
-    import test_github_review as t
-    t.test_findings_are_not_posted_against_a_head_the_agent_did_not_read_even_if_it_comes_back(review_gh)
-
-
-def test_the_review_comment_is_the_signature_then_the_findings_quoted_and_a_command_is_refused(review_gh):
-    import test_github_review as t
-    t.test_the_comment_starts_with_the_signature_and_every_line_of_the_findings_is_quoted(review_gh)
-
-
-def test_the_review_agents_words_are_kept_in_no_record_but_the_demos_and_a_persons_review_is_theirs_not_the_agents(review_gh):
-    """Rule: the review agent's findings are kept in no record, except under the stand-in (a demo, where nothing reaches GitHub),
-    where the comment is kept on the pull request exactly as it would have been posted, marked not sent; the code that keeps it
-    refuses to when ``stand_in`` is false. A review a person wrote after it was passed up to them is posted as their own comment
-    under their name and never under the agent's signature, and is kept under their name in a demo; the agent's is never
-    signed as a person's (tests/test_github_review.py)."""
-    import test_github_review as t
-    t.test_in_a_demo_the_review_is_kept_on_the_page_exactly_as_it_would_have_been_posted_and_marked_not_sent(review_gh)
-
-
-def test_the_stand_in_path_keeps_no_review_text_when_stand_in_is_off(review_gh):
-    import test_github_review as t
-    t.test_the_stand_in_path_cannot_keep_text_when_stand_in_is_false(review_gh)
-
-
-def test_a_review_a_person_wrote_is_posted_under_her_name_and_the_comment_link_is_built_not_taken(review_gh):
-    import test_github_review as t
-    t.test_a_review_a_person_wrote_is_posted_in_her_name_and_never_under_the_agents_signature(review_gh)
-
-
-def test_a_poll_that_finds_nothing_the_follow_reads_starts_no_follow(gh, monkeypatch):
-    """Rule: ``github-follow`` starts only on a pull request that is new or whose state, review, checks, stories, head or
-    people changed; an unchanged poll starts nothing (tests/test_github.py)."""
-    import test_github as t
-    t.test_an_unchanged_poll_starts_no_follow_and_only_a_change_the_follow_reads_starts_one(gh, monkeypatch)
-
-
 def test_a_formatted_text_field_in_a_views_table_is_shown_as_its_reader_sees_it_never_as_raw_marks():
     """Rule: a ``markdown`` field in a view's table shows its links, bold and code, never the marks (``markup.inline``); a
     value too long for a cell is cut to its plain words, so a mark is never cut in half."""
     from nova import markup
-    assert markup.inline("[a/b#3](https://github.com/a/b/pull/3)") == \
-        '<a href="https://github.com/a/b/pull/3" rel="noopener noreferrer">a/b#3</a>'
+    assert markup.inline("[a/b#3](https://example.org/a/b/3)") == \
+        '<a href="https://example.org/a/b/3" rel="noopener noreferrer">a/b#3</a>'
     assert markup.inline("**bold** and `code`\nsecond line") == "<strong>bold</strong> and <code>code</code> second line"
     assert markup.inline("[x](javascript:alert)") == "x"                               # an unsafe address is not a link
     long = markup.inline("[word](https://e.example/x) " * 120)
     assert "](" not in long and long.endswith("…")
-
-
-def test_a_review_that_could_not_be_posted_is_handled_by_the_lead_and_never_restarts(review_gh):
-    """The lead sends the findings as their own comment, or drops them; either way the pull request stops wanting a review
-    for that head and the head is marked handled."""
-    import test_github_review as t
-    t.test_a_lead_who_drops_a_review_that_failed_to_post_clears_it_and_nothing_starts_it_again(review_gh)
-
-
-def test_a_review_agent_that_is_not_a_web_agent_is_refused_the_step_and_the_role(review_gh, monkeypatch):
-    import test_github_review as t
-    t.test_a_plain_agent_that_holds_the_role_is_refused_the_step_and_is_not_routed_it(review_gh, monkeypatch)
 
 
 # ================================================================ which tools a web agent has, and the literal tables
@@ -17385,7 +15077,6 @@ def test_a_web_agent_is_given_every_internet_tool_unless_the_pack_s_only_table_n
     track (tests/test_web_work.py)."""
     import test_web_work as t
     t.test_an_agent_may_be_limited_to_the_internet_tools_the_pack_names_for_it()
-    t.test_the_openteams_reviewer_has_no_web_search_or_fetch()
 
 
 def test_a_call_by_name_for_a_tool_the_agent_is_not_limited_to_is_refused(monkeypatch):
@@ -17437,12 +15128,6 @@ def test_a_move_s_checks_are_decided_before_the_work_is_consumed(parcels):
     t.test_finishing_work_whose_edge_move_is_refused_is_refused_at_the_call_and_nothing_is_consumed(parcels)
 
 
-def test_an_epic_with_open_issues_under_it_is_not_closed_by_finishing_its_work(projects_firm):
-    """The same rule for the project-management module's check on closing an epic: refused in the dialog, the work still open."""
-    import test_move_refused_first as t
-    t.test_an_epic_with_open_issues_under_it_is_refused_at_the_call_with_its_work_still_open(projects_firm)
-
-
 # ------------------------------------------------------------------------------------- how hard an agent thinks
 def test_an_agent_s_thinking_level_in_automation_comes_only_from_its_reviewed_profile(hub):
     """Rule: an agent's thinking level in automation comes only from its reviewed profile: every step it works is sent
@@ -17474,33 +15159,6 @@ def test_an_agent_s_thinking_level_in_automation_comes_only_from_its_reviewed_pr
     assert asked == [None, None, "high"]
 
 
-def test_a_module_s_own_page_is_not_found_where_the_module_says_it_is_not_there_and_refused_to_who_may_not_use_it(gh, monkeypatch):
-    """``PAGES``: checked at load; ``/pages/<module>/<name>`` is a 404 where the module's ``exists`` says no, refused (403)
-    in words to a person its ``may`` says no to, every word escaped, and a change is only a POST that carries a verb; the
-    GitHub stand-in's page is the one use: its acts change the stand-in's own data, go on the track as stand-in acts of
-    the person, never as GitHub, and reach Nova only through the sync (tests/test_github_standin.py)."""
-    import test_github_standin as t
-    t.test_a_pack_s_own_pages_are_checked_when_it_loads()
-    web = t.ghweb.__wrapped__(gh)
-    base = next(web)
-    try:
-        t.test_the_page_is_not_found_unless_the_hub_is_a_stand_in_and_is_refused_to_who_may_not_change_project_work(gh, base)
-        t.test_a_module_page_escapes_every_word_it_is_given(gh, base, monkeypatch)
-    finally:
-        next(web, None)
-    t.test_every_act_is_on_the_track_as_the_person_on_the_stand_in_and_nothing_as_github(gh)
-
-
-def test_the_stand_in_keeps_its_pull_requests_apart_from_the_poll_s_state_so_neither_save_takes_the_other_back(gh, monkeypatch):
-    """The stand-in's held pull requests are in a setting of their own (``github_stand_in``), which the poll only reads, and
-    every change of the poll's own state (``github_sync``) is one load, change and save under one lock that no follow holds:
-    an act made on the page while the poll follows is not lost, nor is another thread's change of the poll's state; a demo
-    built before the split is moved on its first read (tests/test_github_standin.py)."""
-    import test_github_standin as t
-    t.test_an_act_on_the_page_during_a_follow_of_the_poll_is_not_lost_and_the_poll_keeps_its_own_waiting_follows(gh, monkeypatch)
-    t.test_the_stand_in_s_pull_requests_are_in_a_setting_of_their_own_and_a_demo_built_before_is_moved_on_its_first_read(gh)
-
-
 # ------------------------------------------------------------------------------------------- what is out of reach is not said
 
 
@@ -17517,41 +15175,5 @@ def test_a_cookie_session_changes_nothing_that_did_not_come_from_the_servers_own
 
 
 # ===================================================================== the phone walk-through's rules (tests/test_phone_fixes.py)
-@pytest.fixture
-def phone_web(projects_firm):
-    """The firm with projects, served as a browser reads it."""
-    import threading
-    from http.server import ThreadingHTTPServer
-    from nova.web.server import App, make_handler
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(projects_firm, dev=False)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{httpd.server_port}"
-    httpd.shutdown()
 
 
-def test_your_work_says_the_state_of_the_record_and_puts_work_given_on_a_story_in_progress_where_it_is_expected(
-        projects_firm, phone_web):
-    """Status is the record's state, and given work on a record that is under way is in progress with the person
-    (tests/test_phone_fixes.py)."""
-    import test_phone_fixes as t
-    t.test_work_given_to_you_on_a_story_that_is_in_progress_is_in_progress_with_you_and_says_so(projects_firm, phone_web)
-
-
-def test_a_follow_notice_says_the_state_of_its_record(projects_firm, phone_web):
-    import test_phone_fixes as t
-    t.test_a_follow_notice_says_the_state_of_the_record_it_is_about(projects_firm, phone_web)
-
-
-def test_a_move_on_finished_work_says_it_was_done(projects_firm, phone_web):
-    import test_phone_fixes as t
-    t.test_a_second_move_on_work_that_is_finished_says_it_was_done_by_whom_and_when_with_a_way_back(projects_firm, phone_web)
-
-
-def test_a_label_takes_a_or_an_in_every_message(projects_firm):
-    import test_phone_fixes as t
-    t.test_a_record_label_takes_a_or_an_by_how_it_is_said(projects_firm)
-
-
-def test_a_history_keeps_stopped_work_in_the_stage_it_was_stopped_in(projects_firm):
-    import test_phone_fixes as t
-    t.test_work_stopped_when_a_story_was_handed_to_another_workflow_stays_in_the_stage_it_was_stopped_in(projects_firm)
