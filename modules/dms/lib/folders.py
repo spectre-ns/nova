@@ -432,6 +432,15 @@ def _starter(hub, run: dict, actor: dict) -> dict:
         return actor
 
 
+def _package_kind(hub, kind) -> str:
+    """The type a new package is made as: ``kind`` when it is a kind of DocumentPackage (an organization's own, with moves
+    only its workflow makes, for instance), else the document package itself. Raises ValueError, in words."""
+    kind = str(kind or "").strip() or "DocumentPackage"
+    if kind != "DocumentPackage" and (hub.record_type(kind) is None or not hub.is_a(kind, "DocumentPackage")):
+        raise ValueError(f"{kind} is not a kind of document package, so no package is made as one.")
+    return kind
+
+
 def act_use_template(engine, run, step, params, actor, released: dict | None = None):
     """``dms.use-template``: make a document package in ``where`` (a document space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
@@ -451,13 +460,14 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
         raise ValueError("Give the new package a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
         raise ValueError("Say where the new package is kept: a document space or a folder.")
-    if (why := _place_words(hub, where, tpl, "package", "DocumentPackage")):
+    kind = _package_kind(hub, params.get("kind"))
+    if (why := _place_words(hub, where, tpl, "package", kind)):
         raise ValueError(why)
     reader = _starter(hub, run, actor)
     if not _may_read(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
         raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
     info = released or released_revision(hub, reader, tpl)[0]
-    package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
+    package, made_now = _make_or_find(hub, actor, kind, where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
         **({"every_field_required": True} if params.get("every_field_required") is True else {}),
         **({"no_task": True} if params.get("no_task") is True else {})},
@@ -621,10 +631,10 @@ def _keeper_of(hub, named, run: dict, actor: dict) -> str:
     return str(run.get("started_by") or actor["id"])
 
 
-def _find_package(hub, where: str, tpl: str, title: str, by: str, link: str) -> str | None:
-    """A package called ``title`` made from ``tpl`` already in ``where`` (by any run), else None. Refused in words when another
-    record has it in its ``link`` field."""
-    for ref in _same_name(hub, "DocumentPackage", where, title, tpl):
+def _find_package(hub, where: str, tpl: str, title: str, by: str, link: str, kind: str = "DocumentPackage") -> str | None:
+    """A package (of the kind ``kind``) called ``title`` made from ``tpl`` already in ``where`` (by any run), else None. Refused in
+    words when another record has it in its ``link`` field."""
+    for ref in _same_name(hub, kind, where, title, tpl):
         for row in (hub.db.links.find({"to_ref": ref, "rel": link}) if link else []):
             if row["from_ref"] != by:
                 raise ValueError(f"a package called {title} made from that template is already there, for another record")
@@ -650,11 +660,13 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     info, why = released_revision(hub, _starter(hub, as_keeper, actor), tpl)
     if info is None:
         raise ValueError(why)
-    found = _find_package(hub, where, tpl, title, ref, str(params.get("link") or ""))
+    kind = _package_kind(hub, params.get("kind"))
+    found = _find_package(hub, where, tpl, title, ref, str(params.get("link") or ""), kind)
     if found:
         return found, []
     made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper,
-                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task") if k in params}},
+                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task") if k in params},
+                                                      "kind": kind},
                             actor, released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])
 

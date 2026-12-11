@@ -708,6 +708,8 @@ ACTION_PARAMS = {
          "help": "said by the fill-in form beside each field Nova filled, as 'Filled from DOC-12': a short name of the record; or {{record.<field>}}"},
         {"name": "no_task", "label": "No task for its owner", "type": "boolean",
          "help": "the package gives its owner no task of its own to prepare it (the record that made it has the work); one that is returned to its owner gives one again"},
+        {"name": "kind", "label": "Kind of package", "type": "string",
+         "help": "the type the package is made as: a kind of Document package the organization defines (one whose moves only its workflow makes, for instance); none: a document package"},
         {"name": "every_field_required", "label": "Every field required", "type": "boolean",
          "help": "the package is not sent for review, approved or released while any field of its documents is empty, still shows the template's guidance, or is marked {REQUIRES INPUT}"},
     ],

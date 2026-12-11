@@ -145,3 +145,13 @@ def test_a_package_with_no_task_that_is_returned_is_walked_again_by_its_keeper(w
     assert len(runs) == 2 and any(r["status"] == "running" for r in runs)
     live = next(r for r in runs if r["status"] == "running")
     assert any(i["step_id"] == "prepare" for i in h.db.items.find({"run_id": live["id"]}))   # a returned package asks its keeper again
+
+
+def test_a_kind_that_is_not_a_kind_of_document_package_gives_the_note_and_makes_nothing_and_none_makes_a_document_package(work):
+    h, _, _, rec = work
+    out = make(h, rec, {**PARAMS, "kind": "Document"})
+    assert out["made"] is False
+    assert read(h, ref(rec))["change_summary"] == "No document package was made: Document is not a kind of document package, so no package is made as one."
+    assert not h.records.search("DocumentPackage", limit=None)
+    out = make(h, rec, {**PARAMS, "kind": "DocumentPackage"})
+    assert out["made"] is True and out["package"].startswith("DocumentPackage/") and read(h, ref(rec))["change_summary"] == ""

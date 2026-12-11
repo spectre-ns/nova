@@ -1,0 +1,31 @@
+{
+  "remark": [
+    "A proposal's package of Word documents: a document package that only its proposal's work makes and sends. The proposal's SME writes",
+    "the documents (each is editable while the package drafts) and the proposal's own task lists what is left; management's submission is",
+    "what sends the package for review, so no person sends it by hand, whoever holds it and whatever stage the proposal is at: before the",
+    "proposal was submitted it would reach document control while its application was still being written, and with the proposal's work",
+    "unaware of it. A package returned by the controller goes back to the SME through the proposal's own task (Fix the package and send it",
+    "again), which sends it again.",
+    "extends: a kind of DocumentPackage: its states, locks, signature, check that every field is filled, workflow and access are the package's",
+    "lifecycle: only the package's move Send for review is narrowed, to the workflow's (the proposal's, openteams.sbir-release-package); its",
+    "page then says why no one sends it by hand, before anyone tries",
+    "made_by: only the proposal's workflow makes one (openteams.sbir-make-package, document control's dms.make-package made as this kind)"
+  ],
+  "id": "SbirPackage",
+  "extends": "DocumentPackage",
+  "label": "Document package",
+  "plural": "Document packages",
+  "made_by": {
+    "workflow": "openteams-sbir-proposal",
+    "says": "making an SBIR proposal makes its package of documents"
+  },
+  "summary": "A proposal's package of Word documents: written by its SME, sent for review when management submits the proposal.",
+  "lifecycle": {
+    "transition": [
+      {
+        "label": "Send for review",
+        "by": "workflow"
+      }
+    ]
+  }
+}

@@ -421,7 +421,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=44"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=48"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -1280,13 +1280,13 @@ def test_a_released_template_makes_each_proposal_s_package_in_the_month_s_submis
         assert mine["title"] == firm.title(rec) and mine["keeper"] == sme and mine["status"] == "drafting"
         assert schema.ref_of(mine["made_from"]) == tpl and schema.ref_of(mine["owned_by"]) == folder   # in the month's Submissions folder
         assert mine["every_field_required"] is True                                                    # no field may be left empty
-    assert len({schema.ref_of(one["package"]), schema.ref_of(two["package"])}) == 2 and len(firm.records.search("DocumentPackage", limit=None)) == 2
+    assert len({schema.ref_of(one["package"]), schema.ref_of(two["package"])}) == 2 and len(firm.records.search("SbirPackage", limit=None)) == 2
     # run again, as a retry of the proposal's run does: the record names its package, so nothing more is made
     pr = ref_of("SbirProposal", one)
     run = run_of(firm, pr, "openteams-sbir-proposal")
     params = {"template": "SBIR proposal template", "keeper": "ethan", "link": "package", "note": "package_note"}
     out = firm.pack.actions["openteams.sbir-make-package"](firm.engine, run, SimpleNamespace(id="package"), params, firm.engine.automation_actor(run))
-    assert out["made"] is False and len(firm.records.search("DocumentPackage", limit=None)) == 2
+    assert out["made"] is False and len(firm.records.search("SbirPackage", limit=None)) == 2
 
 
 def test_an_sme_has_one_row_of_work_for_each_proposal_the_package_gives_its_keeper_no_task_and_its_documents_stay_editable(firm):
@@ -1411,7 +1411,7 @@ def test_a_proposal_s_package_has_what_nova_knows_filled_when_made_and_the_analy
     assert "marked" in said_by_proposal_draft(firm, ref)
     # the package is not sent for review while a field is unanswered: each document by its key and title, each field by its title
     with pytest.raises(Invalid) as e:
-        firm.update_record(firm.member("ethan"), pkg, {"status": "review"})
+        firm.update_record(firm.member("ethan"), pkg, {"status": "review"}, run_id="run-send")   # as the proposal's work sends it
     words = " ".join([str(e.value), *getattr(e.value, "problems", [])])
     assert f"{firm.key_of(cover)} Cover sheet: Principal investigator (marked {REQUIRES})" in words
     assert f"{firm.key_of(cost)} Cost workbook: Rate (marked {REQUIRES}), Start (marked {REQUIRES})" in words
@@ -1423,8 +1423,38 @@ def test_a_proposal_s_package_has_what_nova_knows_filled_when_made_and_the_analy
     assert "Ethan" in lead and REQUIRES not in lead and "FF0000" not in lead
     data = firm.db.get_file(read(firm, cost)["file"]["blob"])[0]
     assert not red_cell(data, "B3") and not red_cell(data, "B4")
-    firm.update_record(firm.member("ethan"), pkg, {"status": "review"})
+    firm.update_record(firm.member("ethan"), pkg, {"status": "review"}, run_id="run-send")
     assert read(firm, pkg)["status"] == "review"
+
+
+def test_nobody_sends_a_proposal_s_package_for_review_by_hand_whatever_stage_the_proposal_is_at(firm):
+    """The package is sent by the proposal's work (management's submission): an SME who sends it by hand while the proposal is early (at the
+    draft, at their own task, at management's review) is refused in words, and the proposal's own send still goes. The package is an
+    SbirPackage, the kind whose Send for review only a workflow makes."""
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = pref(firm, "DEMO-C01-01")
+    pkg = schema.ref_of(read(firm, ref)["package"])
+    assert pkg.startswith("SbirPackage/")
+    send = lambda: firm.update_record(firm.member("ethan"), pkg, {"status": "review"})   # noqa: E731 - what the Send for review button does
+    assert stop(firm, ref) == "to-keep" and "only a workflow" in refused(send, Denied)[0]            # the proposal is still a draft (docs3 shot 12)
+    keep_application(firm, "DEMO-C01-01", "ethan")
+    assert stop(firm, ref) == "sme-review" and "only a workflow" in refused(send, Denied)[0]                # the SME's own task
+    decide(firm, "ethan", ref, WF, "sme", "to-management", assign={f"{WF}/manage": "daniel"})
+    assert stop(firm, ref) == "review" and "only a workflow" in refused(send, Denied)[0]            # management's review
+    assert read(firm, pkg)["status"] == "drafting"
+    decide(firm, "daniel", ref, WF, "manage", "submitted", confirmation="CONF-DEMO-1", assign={f"{WF}/take": "priya"})   # the submission sends it
+    decide(firm, "priya", ref, WF, "take", "taken")
+    assert read(firm, pkg)["status"] == "review" and stop(firm, ref) == "package-review"
+
+
+def test_a_proposal_s_package_kind_leaves_send_for_review_to_the_workflow_and_the_step_texts_point_at_the_warning_not_a_list_above(firm):
+    t = firm.record_type("SbirPackage")
+    assert next(m for m in t.lifecycle["transition"] if m["label"] == "Send for review")["by"] == "workflow"
+    wf = firm.workflow(WF)[0]
+    for step in ("sme", "fix"):
+        text = wf.step(step).instructions
+        assert "list above" not in text and "the warning in the dialog that sends it" in text and "says what is left" in text, step
 
 
 def said_by_proposal_draft(h, ref: str) -> str:
@@ -1492,13 +1522,13 @@ def test_a_missing_or_unreleased_template_leaves_a_note_and_the_proposal_goes_on
     ref = proposed(firm, ("DEMO-C01-01",), ("ethan",))           # no template: a note, and the proposal is still made and walked
     p = proposal(firm, "DEMO-C01-01")
     assert not p.get("package") and "SBIR proposal template" in p["package_note"] and p["status"] == "draft"
-    assert stop(firm, pref(firm, "DEMO-C01-01")) == "to-keep" and not firm.records.search("DocumentPackage", limit=None)
+    assert stop(firm, pref(firm, "DEMO-C01-01")) == "to-keep" and not firm.records.search("SbirPackage", limit=None)
     from dmstree import doc, template
     space = ref_of("DocumentSpace", space_page(firm))
     template(firm, "priya", "SBIR proposal template", space)       # a template that is only a draft is not made from either
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
-    assert not firm.records.search("DocumentPackage", limit=None)
+    assert not firm.records.search("SbirPackage", limit=None)
 
 
 def test_accepting_reads_the_roles_and_classes_made_under_settings_once_not_for_each_record_it_writes(firm, monkeypatch):
@@ -4189,3 +4219,4 @@ def test_the_batch_and_proposal_forms_never_offer_the_stamps_revised_by_and_prop
     for kind in ("SbirBatch", "SbirProposal"):
         typed = {f["name"] for f in schema.form_fields(firm.record_type(kind))}
         assert typed and not typed & {"revised_by", "proposed_by"}, kind
+

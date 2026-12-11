@@ -243,8 +243,10 @@ content control with a tag, or a workbook's `fill_` name, as the template has th
    Management submits the proposal only once every field is filled, and the controller who takes its package sends it for review.
 
 The SME has one task on a proposal, not a track for each of its documents: **Write the proposal's package, then send it to management** is
-the proposal's own task, and the list above its form is the checklist, each document by its key and title with the titles of the fields
-still to fill (the package gives its owner no task of its own, `no_task`, until a controller returns it to them). Each document's own
+the proposal's own task, and the warning in the dialog that sends it on is the checklist, each document by its key and title with the titles of the fields
+still to fill (the package gives its owner no task of its own, `no_task`, until a controller returns it to them). The package is an `SbirPackage`, a kind
+of document package that only the proposal's work sends for review: its page does not offer **Send for review** to anyone, at any stage of the
+proposal (management's submission sends it, and the SME's **Fix the package and send it again** sends it again). Each document's own
 page keeps **Fill in its fields**. Its form is in words: each field is asked by its title in the document, never its tag, with what the template
 shows in it; a field Nova filled when the package was made holds those words and says where they came from (`Filled from SBIR-12`).
 

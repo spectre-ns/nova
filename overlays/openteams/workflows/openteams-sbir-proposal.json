@@ -216,7 +216,7 @@
           "warn": "openteams-sbir-package-left",
           "instructions": [
             "Write the proposal's package: improve the application in the proposal's Word document until you would put your name to it, and fill the",
-            "fields of the documents in its package (each document's page has Fill in its fields; the list above says what is left), then send it to",
+            "fields of the documents in its package (each document's page has Fill in its fields; the warning in the dialog that sends it says what is left), then send it to",
             "management: you pick the manager. If management sent it back, their note is at the top of this task and in the comments on the proposal",
             "(the latest is the last). Or withdraw the proposal, with a reason."
           ],
@@ -380,7 +380,7 @@
           "escalate_to": "sbir-manager",
           "instructions": [
             "The package of documents did not go to review, or the controller returned it: why is in the comments on the proposal. Fix the documents in",
-            "it (each document's page has Fill in its fields; the list above says what is left), then send it again: it goes to the same controller.",
+            "it (each document's page has Fill in its fields; the warning in the dialog that sends it again says what is left), then send it again: it goes to the same controller.",
             "Or withdraw the proposal, with a reason."
           ],
           "fields": [
