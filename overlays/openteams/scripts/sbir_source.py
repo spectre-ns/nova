@@ -1,5 +1,6 @@
 """Where the topics come from: SBIR.gov's public API (a page at a time, no key) and an export a person attaches (JSON in the
-API's own shape, or a CSV with a topic on each row), made into the same thing, a list of solicitations with their topics,
+API's own shape, or a CSV with a topic on each row, such as the file the Download button on SBIR.gov's topic search gives),
+made into the same thing, a list of solicitations with their topics,
 then filtered by the organization's settings and made into the rows of a batch.
 
 Everything here is words a stranger wrote: it is cleaned and cut as it comes in (``scripts.sbir_config.plain`` / ``block``), every
@@ -58,14 +59,33 @@ def solicitations_in(body, what: str) -> list[dict]:
 # --------------------------------------------------------------------------------------------------- the export
 CSV_NEEDS = ("topic_number",)
 CSV_FIELDS = ("topic_number", "topic_title", "topic_description", "sbir_topic_link", "solicitation_number",
-              "solicitation_title", "agency", "branch", "program", "phase", "close_date")
+              "solicitation_title", "agency", "branch", "program", "phase", "close_date", "release_date", "open_date",
+              "solicitation_agency_url", "current_status", "solicitation_year")
+HEADER_ALIASES = {"sbirtopiclink": "sbir_topic_link",       # SBIRTopicLink, whose words are not apart
+                  "solicitation_status": "current_status"}   # the API's name for "Solicitation Status"
+# what a row says of its solicitation, after the number and the title: the solicitation's own fields, copied onto the solicitation
+SOLICITATION_FIELDS = ("agency", "branch", "program", "phase", "close_date", "release_date", "open_date", "solicitation_agency_url",
+                       "solicitation_year", "current_status")
+# with no solicitation number, rows are one solicitation when they agree on all of these (the file has no number or title column)
+_SAME_SOLICITATION = ("agency", "program", "phase", "close_date", "release_date", "open_date", "solicitation_agency_url")
+
+
+def header_name(raw) -> str:
+    """A CSV header as the column it names: case, spacing and punctuation do not matter (``Topic Number``, ``topic_number`` and
+    ``TOPIC-NUMBER`` are one column), and ``SBIRTopicLink`` is ``sbir_topic_link``."""
+    name = re.sub(r"[^a-z0-9]+", "_", str(raw or "").casefold()).strip("_")
+    return HEADER_ALIASES.get(name, name)
 
 
 def parse_export(data: bytes, name: str = "") -> list[dict]:
     """The solicitations an attached export holds. JSON in the API's shape (a list, or an object with a list under
-    ``solicitations`` or ``results``), or a CSV with a topic on each row and a header naming its columns
-    (``topic_number``, ``topic_title``, ``topic_description``, ``sbir_topic_link``, ``solicitation_number``,
-    ``solicitation_title``, ``agency``, ``branch``, ``program``, ``phase``, ``close_date``). Anything else is refused, in words."""
+    ``solicitations`` or ``results``), or a CSV with a topic on each row and a header naming its columns: the file the Download
+    button on SBIR.gov's topic search (https://www.sbir.gov/topics) gives ("Topic Title", "Topic Description", "Topic Number",
+    Phase, Program, Agency, Branch, "Close Date", "Release Date", "Open Date", "Solicitation Agency URL", "Solicitation Status",
+    "Solicitation Year", SBIRTopicLink), or the same names in snake_case (``topic_number``, ``topic_title``, ``topic_description``,
+    ``sbir_topic_link``, ``solicitation_number``, ``solicitation_title``, ``agency``, ``branch``, ``program``, ``phase``,
+    ``close_date``, ``release_date``, ``open_date``, ``solicitation_agency_url``, ``current_status``, ``solicitation_year``). Headers are read ignoring case and spacing. A row with no solicitation number is grouped with the rows that
+    agree with it on agency, program, phase and dates (see ``_group``). Anything else is refused, in words."""
     if not data:
         raise ValueError("the export is empty")
     if len(data) > EXPORT_CAP:
@@ -73,7 +93,8 @@ def parse_export(data: bytes, name: str = "") -> list[dict]:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise ValueError("the export is not text (it is not UTF-8): export JSON or CSV from SBIR.gov") from None
+        raise ValueError("the export is not text (it is not UTF-8): use the Download button on SBIR.gov's topic search "
+                         "(https://www.sbir.gov/topics), or export JSON or CSV from SBIR.gov") from None
     lead = text.lstrip()[:1]
     if lead in ("[", "{"):
         try:
@@ -82,12 +103,14 @@ def parse_export(data: bytes, name: str = "") -> list[dict]:
             raise ValueError("the export looks like JSON but does not read as JSON: export it again from SBIR.gov") from None
         return solicitations_in(body, "the export")
     reader = csv.DictReader(io.StringIO(text))
-    head = [h.strip() for h in (reader.fieldnames or []) if h is not None]
+    head = [header_name(h) for h in (reader.fieldnames or []) if h is not None]
     if not text.strip() or not all(n in head for n in CSV_NEEDS):
-        raise ValueError("this is not an SBIR export Nova can read: attach JSON in the shape the SBIR.gov API gives, or a "
+        raise ValueError("this is not an SBIR export Nova can read: use the Download button on SBIR.gov's topic search "
+                         "(https://www.sbir.gov/topics) to get the file, or attach JSON in the shape the SBIR.gov API gives, or a "
                          "CSV with a header row naming the topic_number column (and topic_title, topic_description, "
                          "sbir_topic_link, solicitation_number, solicitation_title, agency, branch, program, phase, "
                          "close_date) and one topic on each row")
+    reader.fieldnames = [header_name(h) if h is not None else h for h in reader.fieldnames]
     try:
         rows = list(reader)
     except csv.Error as exc:
@@ -96,20 +119,46 @@ def parse_export(data: bytes, name: str = "") -> list[dict]:
 
 
 def _group(rows: list[dict]) -> list[dict]:
-    """CSV rows (a topic each) as solicitations with topics, by their solicitation number (and title)."""
+    """CSV rows (a topic each, headers already named by ``header_name``) as solicitations with topics. Rows with a solicitation
+    number are grouped by it (and the title). Rows without one (SBIR.gov's own file has none) are grouped by what they say of their
+    solicitation: agency, program, phase, close, release and open dates and the agency's address; rows that differ in any of
+    these never share a solicitation. Such a solicitation is given a number made of its agency, program and close date
+    (``NSF BOTH 2027-01-20``, with `` #2``... when two others read the same) so that each topic is still named once, by it and the
+    topic's own number, and the same topic number under two solicitations stays two rows."""
     out: dict = {}
     for r in rows:
         r = {str(k).strip(): (v or "") for k, v in r.items() if k is not None}
-        key = (r.get("solicitation_number", "").strip(), r.get("solicitation_title", "").strip())
-        sol = out.setdefault(key, {"solicitation_number": key[0], "solicitation_title": key[1],
-                                   "agency": r.get("agency", ""), "branch": r.get("branch", ""),
-                                   "program": r.get("program", ""), "phase": r.get("phase", ""),
-                                   "close_date": r.get("close_date", ""), "solicitation_topics": []})
+        number, title = r.get("solicitation_number", "").strip(), r.get("solicitation_title", "").strip()
+        if number:
+            key = ("number", number, title)
+        else:
+            key = ("said", title) + tuple(" ".join(r.get(f, "").split()).casefold() for f in _SAME_SOLICITATION)
+        sol = out.get(key)
+        if sol is None:
+            sol = out[key] = {"solicitation_number": number, "solicitation_title": title,
+                              **{f: r.get(f, "") for f in SOLICITATION_FIELDS}, "solicitation_topics": []}
+            if not number:
+                sol["solicitation_number"] = _made_number(sol, [s["solicitation_number"] for s in out.values() if s is not sol])
+        for f in SOLICITATION_FIELDS:   # a row that adds what the first one left empty
+            if not sol[f] and r.get(f):
+                sol[f] = r[f]
         sol["solicitation_topics"].append({"topic_number": r.get("topic_number", ""), "topic_title": r.get("topic_title", ""),
                                            "topic_description": r.get("topic_description", ""),
                                            "sbir_topic_link": r.get("sbir_topic_link", ""),
                                            "branch": r.get("branch", "")})
     return list(out.values())
+
+
+def _made_number(sol: dict, taken: list[str]) -> str:
+    """A solicitation's number when its file gave none: its agency, program and close date, and `` #2``, `` #3``... when
+    another solicitation of the file has the same."""
+    close = day_of(sol.get("close_date")) or " ".join(str(sol.get("close_date") or "").split())
+    base = " ".join(w for w in (sol.get("agency"), sol.get("program"), close) if w) or "SOLICITATION"
+    number, n = base, 1
+    while number in taken:
+        n += 1
+        number = f"{base} #{n}"
+    return number
 
 
 # ---------------------------------------------------------------------------------------------------- filtering
@@ -125,6 +174,19 @@ def agency_matches(wanted: list[str], agency: str) -> bool:
     name = " ".join(str(agency or "").split()).casefold()
     codes = {name, _initials(name, False).casefold(), _initials(name, True).casefold()} - {""}
     return any(w.casefold() in codes or w.casefold() in name.split() for w in wanted)
+
+
+def program_matches(wanted: list[str], program: str) -> bool:
+    """Whether a solicitation's program is one the organization follows (``SBIR``, ``STTR``). A value naming several programs
+    (``BOTH``, which SBIR.gov's file uses for SBIR and STTR, or ``SBIR/STTR``) matches any of them. Nothing listed follows every
+    program."""
+    if not wanted:
+        return True
+    value = " ".join(str(program or "").split()).upper()
+    names = {value} | {p for p in re.split(r"\s*(?:/|,|&|\+|\band\b)\s*", value) if p}
+    if "BOTH" in names:
+        names |= {"SBIR", "STTR"}
+    return bool(names & {w.upper() for w in wanted})
 
 
 def topic_matches(keywords: list[str], topic: dict) -> bool:
@@ -164,7 +226,7 @@ def narrow(cfg: dict, solicitations: list[dict], *, by_agency: bool) -> list[dic
     for s in solicitations:
         if not isinstance(s, dict):
             continue
-        if cfg["programs"] and cf.plain(s.get("program"), 20).upper() not in cfg["programs"]:
+        if not program_matches(cfg["programs"], cf.plain(s.get("program"), 20)):
             continue
         if by_agency and not agency_matches(cfg["agencies"], cf.plain(s.get("agency"), 120)):
             continue
