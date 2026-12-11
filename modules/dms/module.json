@@ -118,9 +118,10 @@
     "requires_core": "1.27",
     "id": "dms",
     "name": "Document control",
-    "version": "30",
+    "version": "31",
     "replaces": ["dms-review"],
     "changes": [
+      "31: a draft that was never released is not offered Propose superseding it (it has nothing to supersede: its way out is Discard draft); a draft that revises a released document still is. The move is two, from released and from draft, and the draft's refuses a document with no revision number. No stored data changes.",
       "30: while a document is revised, it is the revision in force that people see: its header, its status in views and counts (the Documents board counts it as Released), its dates and its file; the draft is shown beside it as \"Revision 2 (draft, not in force)\", with its own file for the people who write it, and readers are given the released file. Revise (and the revision a periodic review asks for) clears the draft's Effective from and Review by dates, and its release sets them again. Versions approved before keep running as they were.",
       "29: only a document's keeper or a document controller changes its kind (change_kind_by on Document, core 1.27); a kind change is refused while a workflow run is open on the document and between kinds whose lifecycles differ, and keeps its comments, followers, history and links. No stored data changes.",
       "28: no two documents share a document number (any kind of document: the refusal names the one that holds it, as its number and title); a kind of document shows its number in lists; a discarded draft is checked against its own kind's history; a folder, a template and the documents made from them are made as the source's own kind, not always Document; a Word file (.docx) is offered under New document and edits in the browser. No stored data changes.",

@@ -2633,7 +2633,7 @@ class RecordPages:
                     out.setdefault(f["back"], []).append((t, f["name"]))
         return out
 
-    def owner_sections(self, me, ref: str, drawn: tuple = ()) -> tuple[str, list[tuple[str, str, int]], int]:
+    def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False) -> tuple[str, list[tuple[str, str, int]], int]:
         """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
         button that opens the create dialog with the owner set. Then the records that link to it, grouped by type,
         each with its own New. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
@@ -2672,7 +2672,7 @@ class RecordPages:
                     or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
                     or (rt.parent and t in tree and x["rel"] == tree_rel(rt))
-                    or (t in drawn and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
+                    or ((t in drawn or container) and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
                     or (rt.link(x["rel"]) or {}).get("back")):
                 continue  # parts are under their own owner; a tree's children are under it already; a link that
                 # reads back from here is in its own section (``back_sections``)
@@ -3023,28 +3023,38 @@ class RecordPages:
                 f'<button class="btn secondary" aria-pressed="{"true" if on else "false"}">'
                 f'{"Unfollow" if on else "Follow"}</button></form>')
 
-    def _followers_html(self, ref: str, rec: dict) -> str:
-        """Who follows the record, by name (the people told when it moves, is commented on or changes): the ones its
-        type names (a reporter, an assignee) and the ones who asked."""
-        folk = self.hub.following.followers(ref, rec)
-        names = "".join(f'<li><a href="/team/{e(m["id"])}">{e(m["name"])}</a></li>' for m in folk)
-        return ("<h2>Followers</h2>" + (f'<ul class="plain followers">{names}</ul>' if names
-                                         else '<p class="muted">No one follows it yet.</p>'))
+    def header_actions(self, me, rt, ref: str, rec: dict, url: str, *, editable: bool, change_kind: bool,
+                       primary: bool, edit_live: str | None = None) -> str:
+        """The one action row of a record's header, the same for every kind: the one primary move (Edit, when the
+        member may edit and the workflow strip has no primary move of its own: ``primary`` False makes it a quiet
+        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change kind. ``edit_live``: the
+        page's own Edit (a page edited together in the live editor), in the place of the plain one."""
+        main = edit_live or (f'<a class="btn {"primary" if primary else "secondary"}" href="{url}?edit=1#edit" '
+                             f'accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
+        if edit_live and not primary:
+            main = main.replace('class="btn primary"', 'class="btn secondary"')
+        if editable and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
+            main = f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + main
+        more = [self.follow_button(me, ref), f'<a href="{url}/export" data-modal>Export</a>']
+        if change_kind:
+            more.append(f'<a href="{url}/kind" data-modal>Change kind</a>')
+        menu = ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" title="More actions">'
+                '…</summary><ul class="plain toc">' + "".join(f"<li>{x}</li>" for x in more if x) + "</ul></details>")
+        return main + menu
 
-    def facts_html(self, me, rt, rec: dict, ref: str, sigs: list, cur: list) -> str:
-        """What the Details tab holds besides the fields: who follows the record (and Follow), the signatures on it
-        at a glance, and the record's facts (its type, the data class it is kept with, its version, when it last
-        changed)."""
+    def facts_rows(self, me, rt, rec: dict, ref: str) -> str:
+        """What the Details tab's one table holds besides the record's values, as rows of it: who follows it (by
+        name; Follow is in the header's "…" menu only), the kind it is, the data class it is kept with, its version
+        and when it last changed. No cards: the header says the rest, and the Signatures tab its signatures."""
         m = rec.get("meta") or {}
-        say = f"{len(cur)} on this version" + (f", {len(sigs) - len(cur)} on earlier ones" if len(sigs) > len(cur) else "")
-        return ('<div class="rec-facts">'
-                f'<section class="rec-fact">{self._followers_html(ref, rec)}{self.follow_button(me, ref)}</section>'
-                f'<section class="rec-fact"><h2>Signatures</h2><p>{say} <a href="?tab=signatures#tabs">See them</a></p></section>'
-                f'<section class="rec-fact"><h2>Record</h2>'
-                f'<dl class="facts"><dt>Type</dt><dd>{e(rt.label)}</dd>'
-                f'<dt>Kept with</dt><dd>{e(self._class_in_a_sentence(rt.data_class))}</dd>'
-                f'<dt>Version</dt><dd>{e(str(m.get("versionId", "")))}</dd>'
-                f'<dt>Last changed</dt><dd>{self._at(m.get("lastUpdated", ""))}</dd></dl></section></div>')
+        folk = self.hub.following.followers(ref, rec)
+        names = ", ".join(f'<a href="/team/{e(x["id"])}">{e(x["name"])}</a>' for x in folk)
+        return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
+                f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
+                f"<tr><th>Kind</th><td>{e(rt.label)}</td></tr>"
+                f"<tr><th>Kept with</th><td>{e(self._class_in_a_sentence(rt.data_class))}</td></tr>"
+                f"<tr><th>Version</th><td>{e(str(m.get('versionId', '')))}</td></tr>"
+                f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
 
     def _draft_name(self, me, rt, rec: dict, ref: str, st) -> str:
         """What a revision being written is called beside the one in force: "Revision 2 (draft, not in force)"."""
@@ -3069,20 +3079,36 @@ class RecordPages:
     OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp",
                      "dotx", "xltx", "potx", "ott", "ots", "otp"}  # an office file (templates too) shown in the page when Collabora is set up
 
-    def files_html(self, me, rt, rec: dict, ref: str, unseen=()) -> str:
+    def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None) -> str:
         """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
-        an image as an image, an office file in Collabora's viewer, read only, when Collabora is set up (else a box
-        with its name, its size and a link to download it, saying the live view comes with Collabora), any other file
-        as such a box. Nothing for a record that holds none."""
+        an image as an image, an office file in Collabora's frame (the one the person may edit when they may edit
+        it, else a read only one; when Collabora is set up, else a box with its name, its size and a link to download
+        it, saying the live view comes with Collabora), any other file as such a box. Each file once. Nothing for a
+        record that holds none, unless ``waiting`` is given (the sentence saying who it waits for, "" for none): then
+        a box in place of its main file (the first of its attachment fields) says what will come and from whom."""
         out = []
+        main = None
         for f in rt.fields:
             if f["type"] != "attachment" or f.get("show", True) is False or f in unseen:
                 continue
+            main = main or f
             for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
                 for a in (v if isinstance(v, list) else [v]):
                     if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
                         out.append(self._file_slot(rec, a))
+        if not out and waiting is not None and main is not None:
+            who = (f'<p>{waiting}</p>' if waiting else
+                   '<p class="muted">Whoever may edit it attaches the file from Edit.</p>' if self._may_write_rec(me, rt, rec)
+                   else '<p class="muted">Nobody has attached it yet.</p>')
+            out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(main["label"])}</b></p>'
+                       f'<p class="muted">It is not here yet.</p>{who}</figure>')
         return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
+
+    def _may_write_rec(self, me, rt, rec: dict) -> bool:
+        """Whether the member may change this record now (the permission, and the state it is in: a locked one is
+        not edited)."""
+        lc = rt.lifecycle
+        return self.hub.may_write(me, rt.id) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
 
     def _file_slot(self, rec: dict, a: dict) -> str:
         """One file of the record, shown (``files_html``)."""
@@ -3104,9 +3130,15 @@ class RecordPages:
             src = self.office_embed_src(rec, a) if hasattr(self, "office_embed_src") else ""
             if src:
                 buttons = self.office_buttons(rec, a)
-                return (f'<figure class="rec-file">{head}{buttons}</p><iframe class="doc-frame doc-office" src="{e(src)}" '
+                n = next(_IDS)
+                # the frame takes focus only on a click, or on Enter on "Work in the document" (the page's script holds it
+                # inert until then); a link before it and one after it skip it
+                return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>'
+                        f'<p class="doc-skip"><a href="#doc-end-{n}">Skip the document</a> '
+                        f'<button type="button" class="btn secondary" data-doc-work hidden>Work in the document</button></p>'
+                        f'<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(src)}" '
                         f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen"></iframe>'
-                        f'</figure>')
+                        f'</div><p class="doc-skip"><a href="#tabs">Skip the document</a></p><span id="doc-end-{n}"></span></figure>')
             return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">The live view of an office '
                     f'document comes with Collabora. Until it is set up, download the file to read it.</p></figure>')
         return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
@@ -3192,6 +3224,8 @@ class RecordPages:
         def row(f):
             if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
                 return ""
+            if f["type"] == "attachment" and not req["query"].get("edit"):
+                return ""  # its file is the content: listed once, there
             if not req["query"].get("edit") and same_place(f):
                 return ""
             if not self._has_value(f, face) and not req["query"].get("edit"):
@@ -3226,7 +3260,7 @@ class RecordPages:
         gone = visibility.withheld(rec)
         if gone and gone.get("whole"):
             fields, prose, adv_rows = "", [], ""
-        details = (f"<table class='kv'>{fields}</table>"
+        details = (f"<table class='kv'>{fields}{self.facts_rows(me, rt, rec, ref)}</table>"
                    + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
                       f"</details>" if adv_rows else ""))
         locked = bool(lc and st in lc.get("locked", []))
@@ -3242,17 +3276,9 @@ class RecordPages:
         refused = (f'<div class="flash error" role="alert">{self.refusal_html(error, doing="save")}</div>'
                    if editing and error else "")
         is_page = rt.layout == "page"
-        edit_btn = (self.follow_button(me, ref) + f'<a class="btn secondary" href="{url}/export" data-modal>Export</a>'
-                    if not editing else "") + (
-            f'<a class="btn primary" href="{url}?edit=1#edit" accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>'
-            if editable and not editing else "")
-        if editable and not editing and not rt.abstract and hub.kinds_for_change(me, ref) \
-                and not isinstance(hub.kind_change_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec), Denied):
-            edit_btn += ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" '  # in "…"
-                         'title="More actions">…</summary><ul class="plain toc"><li>'
-                         f'<a href="{url}/kind" data-modal>Change kind</a></li></ul></details>')
-        if editable and not editing and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
-            edit_btn = (f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + edit_btn)
+        change_kind = (editable and not editing and not rt.abstract and bool(hub.kinds_for_change(me, ref))
+                       and not isinstance(hub.kind_change_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec), Denied))
+        edit_btn = ""  # the header's one action row (``header_actions``), made once the strip says whether it has a primary move
         rail: list = []
         notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
@@ -3294,6 +3320,7 @@ class RecordPages:
 
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
+        container = rtype in hub.space_types() or bool(rt.package) or hub.is_a(rtype, "Folder")
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         if not editing:
             if rt.parent and not drawn:
@@ -3314,9 +3341,9 @@ class RecordPages:
                         f'{self._kind_badge(rtype, k)}</li>'
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
-            if drawn and (rtype in hub.space_types() or rt.package or hub.is_a(rtype, "Folder")):
-                belongs.insert(1, self.contents_html(me, ref))   # the tree beside it draws what it holds; the page says it too
-            sections, rail, hidden = self.owner_sections(me, ref, drawn) if not is_page else ("", [], 0)
+            if container:   # a space, a folder, a template or a package: what it holds is its content
+                belongs.insert(1, self.contents_html(me, ref))
+            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
@@ -3327,7 +3354,7 @@ class RecordPages:
         beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
         parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing,
                                        in_force=lc["in_use"] if used and not editing else None, beside=beside)
-        status, work = parts["head"], parts["open"]
+        status, work, alerts = parts["head"], parts["open"], parts["alerts"]
         sigs = hub.signatures(me, ref)
         cur = [s for s in sigs if s["current"]]
         title = hub.short_title(face, seen=True)
@@ -3374,6 +3401,10 @@ class RecordPages:
 
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if lc else ""
+        # the header's one action row: one primary move on the page, the strip's if it has one
+        edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind,
+                                       primary=not re.search(r'class="(?:btn )?primary"', strip),
+                                       edit_live=lp.get("edit"))
         reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
         loose = ""  # work they may start and cancel, where no strip carries it
         if not lc and parts["starts"]:
@@ -3395,9 +3426,17 @@ class RecordPages:
                     + "</ul></details>")
             content.append(self._prose_html(prose, face))
         content.append(graphs)
-        content.append(self.files_html(me, rt, face, ref, unseen))
-        if used and not editing:  # the revision being written, beside the one in force
+        waiting = None if is_page else (parts["waits"][0] if parts.get("waits") else "")  # a page's text is its content
+        if used and not editing and may_write:  # writing the revision: its file leads, the one in force is folded under it
             content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write))
+            in_force_file = self.files_html(me, rt, face, ref, unseen)
+            if in_force_file:
+                content.append(f'<details class="in-force-file"><summary>The {e(lc["in_use"])} revision, in force now'
+                               f'</summary>{in_force_file}</details>')
+        else:
+            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting))
+            if used and not editing:  # the revision being written, beside the one in force
+                content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
@@ -3413,32 +3452,35 @@ class RecordPages:
 
         # the tabs, at the bottom: Details, then Signatures, Linked, History, Work and the module's other views
         views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
-        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})" if cur else "Signatures"),
-                ("links", "Linked"), ("history", "History"), ("work", "Work"), *views_tabs]
+        from ..following import FOLLOW_WORKFLOW
+        from ..mentions import MENTION_WORKFLOW
+        # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
+        # record), is that person's own, in their Your work: not work about the record, so not listed among its
+        # work, whoever reads the tab
+        notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
+        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
+        links_html, n_links = self._links(me, rt, rec, ref)
+        n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
+        # a count on each tab that lists things: what is in it before it is opened
+        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})"), ("links", f"Linked ({n_links})"),
+                ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
+                *views_tabs]
         if tab not in dict(tabs):
             tab = "details"
         nav_tabs = ('<nav class="tabs" id="tabs" aria-label="Sections">' + "".join(
             f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
             + "</nav>")
         if tab == "details":
-            panel = (details + read_only + attach + self.facts_html(me, rt, rec, ref, sigs, cur))
+            panel = details + read_only + attach
         elif tab in of_views:  # a view's tab is the view
             panel = self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
         elif tab == "signatures":
             panel = self._signatures_panel(me, rt, rec, ref, st, None if typed else kept, error)
         elif tab == "links":
-            panel = self._links_panel(me, rt, rec, ref)
+            panel = links_html
         elif tab == "history":
             panel = parts["recap"] + self._history_panel(me, rt, ref)
         else:
-            from ..following import FOLLOW_WORKFLOW
-            from ..mentions import MENTION_WORKFLOW
-            # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
-            # record), is that person's own, in their Your work: not work about the record, so not listed among its
-            # work, whoever reads the tab
-            notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
-            runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
-
             def work_name(r):
                 name = e(self.hub.run_title(req["me"], r))
                 if r.get("record") == ref:  # its own work: its steps are in History, where it is now at the top
@@ -3458,13 +3500,14 @@ class RecordPages:
 
         # the page: header, strip, open work, content, tabs, comments: one column, no side
         if is_page:
-            bar = self._page_bar(rt, body_rec, st, prose, False, url, lp.get("edit") or edit_btn)
-            head_ = bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
+            bar = self._page_bar(rt, body_rec, st, prose, False, url, "")
+            head_ = alerts + bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
         else:
-            head_ = strip + reasons + loose + "".join(notes)
-        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
+            head_ = alerts + strip + reasons + loose + "".join(notes)
+        # the page: alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
+        body = head_ + withheld + f'<div class="rec-page" id="content">{content}</div>' + work + tabbed + comments
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
-                           above=banner, actions="" if is_page else edit_btn, status=status)
+                           above=banner, actions=edit_btn, status=status)
 
     @staticmethod
     def _outward(link) -> str:
@@ -3556,6 +3599,8 @@ class RecordPages:
             toc = ('<details class="menu-pop"><summary class="btn secondary">On this page</summary>'
                    '<ul class="plain toc">' + "".join(f'<li class="l{lvl}"><a href="#{e(a)}">{e(w)}</a></li>'
                                                       for lvl, w, a in heads) + "</ul></details>") if len(heads) >= 3 else ""
+            if not toc and not edit_btn:
+                return ""  # nothing to hold: the header has the actions
             controls = f'<span class="grow"></span>{toc}{edit_btn}'
         return (f'<div class="page-bar">' + (f'<div class="page-meta">{"".join(meta)}</div>' if meta else "")
                 + f'<div class="page-controls">{controls}</div></div>')
@@ -3753,17 +3798,27 @@ class RecordPages:
         return "".join(out)
 
     def contents_html(self, me, ref: str) -> str:
-        """What a space, a folder or a package holds, as a plain list: its folders first, then its documents, each by name
-        and kind, only what the reader may see. The tree beside the page draws the same; this is the page's own words."""
+        """What a space, a folder, a template or a package holds, as a table: its folders first, then its documents,
+        each by name, kind and state, only what the reader may see. The tree beside the page draws the same; this is the
+        page's own content, there whether or not a tree is drawn."""
         hub = self.hub
         held = [r for r in (self._seen(me, x) for x in hub.owned_directly(ref)) if r]
         held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
-        rows = "".join(
-            f'<li>{self.key_tag_of(r, hub.title(r))}<a href="{e(self.record_href(f"{r["resourceType"]}/{r["id"]}"))}">'
-            f'{e(hub.title(r))}</a>{self._kind_badge("", r)}</li>' for r in held[:200])
-        return (f"<section class='children contents'><h2>Holds</h2>"
-                + (f"<ul class='plain'>{rows}</ul>" + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
-                   if held else "<p class='muted'>Nothing yet.</p>") + "</section>")
+        shown = held[:200]
+        stops = self.stop_lozenges(me, shown)
+        rows = ""
+        for r in shown:
+            k = f'{r["resourceType"]}/{r["id"]}'
+            krt = hub.record_type(r["resourceType"])
+            rows += (f'<tr><td>{self.key_tag_of(r, hub.title(r))}<a href="{e(self.record_href(k))}">{e(hub.title(r))}</a></td>'
+                     f'<td>{e(krt.label if krt else r["resourceType"])}</td>'
+                     f'<td>{stops.get(k) or (self._status_of(krt, r) if krt else "")}</td></tr>')
+        return (f"<section class='children contents' aria-labelledby='contents-h'><h2 id='contents-h'>Contents "
+                f"<span class='count'>{len(held)}</span></h2>"
+                + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Kind</th>"
+                   f"<th scope='col'>State</th></tr></thead><tbody>{rows}</tbody></table></div>"
+                   + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
+                   if held else "<p class='muted'>Nothing in it yet.</p>") + "</section>")
 
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
         """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
@@ -3905,36 +3960,70 @@ class RecordPages:
         raise self._redirect(back or self.record_href(ref) + "#links")
 
     def _links_panel(self, me, rt, rec, ref) -> str:
-        out = []
-        # each named the way the reader knows it: the field that holds it ("Referred by"), never its key or rel
-        outgoing = [(f.get("label") or self.human(f["name"]), r, "") for f in rt.references
-                    for v in schema.get(rec, f["path"]) for item in (v if isinstance(v, list) else [v])
-                    for r in [schema.ref_of(item)] if r]
-        outgoing += [(self.human(rel), to, "") for rel, to in self.hub.mention_links(rt, rec)]
-        for rel, tos in self.hub.hand_links(me, ref).items():  # the links made by hand, in the link's own words
+        return self._links(me, rt, rec, ref)[0]
+
+    def _links(self, me, rt, rec, ref) -> tuple[str, int]:
+        """The Linked tab and how many records it lists: each record once. What this record holds (what is owned by it, or has it as its parent)
+        is under "Contains"; every other record, whichever way the link points, is one row with the link's own name
+        (the field that holds it, "Referred by"; or, from the other side, the link's words for it), never the same
+        record under two names for one relation (the owner and the parent of a record that are one record)."""
+        hub = self.hub
+        structural = {f["name"] for f in (rt.field(rt.owner["field"]) if rt.owner else None, rt.field(rt.parent) if rt.parent else None)
+                      if f}  # the fields that put it somewhere: named only when nothing else links the two
+        rows: dict[str, dict] = {}   # the record -> its link names, and the hand links it has an Unlink for
+
+        def row(to):
+            return rows.setdefault(to, {"names": [], "hand": [], "weak": []})
+
+        def name(to, words, weak=False):
+            r = row(to)
+            (r["weak"] if weak else r["names"]).append(words)
+
+        for f in rt.references:   # each named the way the reader knows it: the field that holds it, never its key or rel
+            for v in schema.get(rec, f["path"]):
+                for item in (v if isinstance(v, list) else [v]):
+                    to = schema.ref_of(item)
+                    if to:
+                        name(to, f.get("label") or self.human(f["name"]), weak=f["name"] in structural)
+        for rel, to in hub.mention_links(rt, rec):
+            name(to, self.human(rel))
+        for rel, tos in hub.hand_links(me, ref).items():   # the links made by hand, in the link's own words
             x = rt.link(rel) or {}
-            outgoing += [(x.get("label") or self.human(rel), to, rel) for to in tos]
-        if outgoing:
-            out.append("<h2>This record points at</h2><ul class='plain'>" + "".join(
-                f"<li><span class='muted'>{e(rel)}</span> {self.record_link(to)} {self._link_state(me, to)}</li>"
-                for rel, to, _ in outgoing) + "</ul>")
-        incoming = self.hub.linked(me, ref)
-        if incoming:
-            here = f"{self.record_href(ref)}#links"
-            rows = []
-            for x in incoming:
-                src = x["ref"]
-                srt = self.hub.record_type(src.split("/", 1)[0])
-                link = (srt.link(x["rel"]) if srt else None) or {}
-                words = (link.get("back") or self.human(x["rel"])).lower()  # the link's words for this side
-                unlink = ""
-                if x.get("hand") and srt and self._may_write(me, srt.id):
-                    unlink = self._unlink_form(me, self.record_href(src) + "/unlink",
-                                               x["rel"], src, ref, link.get("label") or words, back=here)
-                rows.append(f"<li>{self.record_link(src)} {self._link_state(me, src)} "
-                            f"<span class='muted'>{e(words)}</span>{unlink}</li>")
-            out.append("<h2>Records that point here</h2><ul class='plain'>" + "".join(rows) + "</ul>")
-        return "".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"
+            for to in tos:
+                name(to, x.get("label") or self.human(rel))
+        here = f"{self.record_href(ref)}#links"
+        contains: list[str] = []
+        for x in hub.linked(me, ref):
+            src = x["ref"]
+            srt = hub.record_type(src.split("/", 1)[0])
+            link = (srt.link(x["rel"]) if srt else None) or {}
+            rel_of = lambda fname: (srt.field(fname) or {}).get("rel") or fname
+            holds = srt is not None and ((bool(srt.parent) and x["rel"] == rel_of(srt.parent))
+                                         or (bool(srt.owner) and x["rel"] == rel_of(srt.owner["field"])))
+            if holds and src not in contains:
+                contains.append(src)
+                continue
+            if holds:
+                continue
+            name(src, (link.get("back") or self.human(x["rel"])).lower())
+            if x.get("hand") and srt and self._may_write(me, srt.id):
+                row(src)["hand"].append((x["rel"], src, ref, link.get("label") or (link.get("back") or x["rel"]).lower()))
+        out = []
+        if contains:
+            out.append("<h2>Contains</h2><ul class='plain'>" + "".join(
+                f"<li>{self.record_link(c)} {self._link_state(me, c)}</li>" for c in contains) + "</ul>")
+        listed = []
+        for to, r in rows.items():
+            if to in contains or to == ref:
+                continue   # once: under Contains, or not linked to itself
+            words = list(dict.fromkeys(r["names"])) or list(dict.fromkeys(r["weak"]))[:1]
+            unlink = "".join(self._unlink_form(me, self.record_href(frm) + "/unlink", rel, frm, tgt, label, back=here)
+                             for rel, frm, tgt, label in r["hand"])
+            listed.append(f"<li><span class='muted'>{e(', '.join(words))}</span> {self.record_link(to)} "
+                          f"{self._link_state(me, to)}{unlink}</li>")
+        if listed:
+            out.append("<h2>Linked records</h2><ul class='plain'>" + "".join(listed) + "</ul>")
+        return ("".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"), len(contains) + len(listed)
 
     def _history_panel(self, me, rt, ref) -> str:
         """Its history nested by stage (``JourneyPages._journey_html`` over ``Hub.record_journey``): where it has

@@ -516,9 +516,16 @@ class WorkPanel:
             marks = {"visited": {s["state"] for s in journey["stages"]}, "current": st, "taken": taken}
             outline = (f'<details class="lc-moves"><summary>Its workflow, stage by stage</summary>'
                        f'{self._states_view(wf, marks)}</details>')
+        stop = hub.stops_of(me, [rec]).get(ref)
+        stages, here = self.workflow_stages(rt, st, stop["at"] if stop else None)
+        at = [x["id"] for x in stages].index(here) if here in [x["id"] for x in stages] else None
+        now_word = next((x["label"] for x in stages if x["id"] == here), rt.state_label(st))  # the stage, as the strip says it
+        stage_list = ('<ol class="wfs wfs-stages" aria-label="Its stages">' + "".join(
+            self.stage_html(x, "now" if n == at else "past" if at is not None and n < at else "future") + "</li>"
+            for n, x in enumerate(stages)) + "</ol>") if stages else ""
         body = (f'<div data-modal-body class="lc-modal"><h2>How {e(self._lower(rt.plural))} move</h2>'
-                f'<p class="muted">{e(hub.title(rec))} is <b>{e(rt.state_label(st))}</b>.{e(came)}</p>'
-                f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}{outline}'
+                f'<p class="muted">{e(hub.title(rec))} is <b>{e(now_word)}</b>.{e(came)}</p>'
+                f'{stage_list}{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}{outline}'
                 f'<div class="filters"><a class="btn secondary" href="{url}" data-modal-close>Close</a></div></div>')
         return self.layout(req, f"Workflow: {hub.title(rec)}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (url, hub.title(rec)),

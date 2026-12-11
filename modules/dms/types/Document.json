@@ -313,11 +313,29 @@
           "Superseding a document takes it out of use: whoever works on it proposes it and says why, and a document",
           "controller decides it and signs (the dms-document workflow's retire step). Kept, it goes back to where it was."
         ],
-        "from": ["draft", "released"],
+        "from": ["released"],
         "to": "retiring",
         "label": "Propose superseding it",
         "asks": ["obsolete_reason"],
         "requires": ["obsolete_reason"]
+      },
+      {
+        "remark": [
+          "A draft is proposed for superseding only when it is a revision of a document that was in force (its workflow numbered it:",
+          "revision is set once the first issue is approved). A draft that was never released has nothing to supersede: its way out",
+          "is Discard draft, so this move is not offered to it."
+        ],
+        "from": ["draft"],
+        "to": "retiring",
+        "label": "Propose superseding it",
+        "asks": ["obsolete_reason"],
+        "requires": ["obsolete_reason"],
+        "check": [
+          {
+            "must": "record.revision != null",
+            "message": "it was never released, so there is nothing to supersede: discard the draft instead"
+          }
+        ]
       }
     ]
   },

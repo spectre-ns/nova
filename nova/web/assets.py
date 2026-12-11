@@ -3950,6 +3950,33 @@ function holdOfficeScroll() {
   }, { passive: true });
 }
 
+// A frame of an office file in a record's page takes focus only on a click, or on Enter on "Work in the document":
+// until then it is inert (no focus, no keys, no pointer), so Collabora cannot take focus as the page loads and the
+// first Tab goes to the page's skip link. A click on it (it lands on the box round it while it is inert) or the
+// button wakes it and, for the button, puts focus in it. A browser that has no inert leaves the frame as it was (the
+// scroll hold above keeps the page where it is).
+function docFocus() {
+  const inert = "inert" in HTMLElement.prototype;
+  document.querySelectorAll("figure[data-doc]").forEach((fig) => {
+    const frame = fig.querySelector("iframe.doc-office"), wrap = fig.querySelector(".doc-wrap");
+    const btn = fig.querySelector("[data-doc-work]");
+    if (!frame || !wrap || !btn || !inert) return;
+    frame.inert = true;
+    btn.hidden = false;
+    const wake = (focus) => {
+      if (frame.inert) {
+        frame.inert = false;
+        wrap.classList.add("active");
+        btn.textContent = "Working in the document";
+        btn.setAttribute("aria-pressed", "true");
+      }
+      if (focus) frame.focus();
+    };
+    btn.addEventListener("click", () => wake(true));
+    wrap.addEventListener("pointerdown", () => wake(true));
+  });
+}
+
 window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick };  // for the live editor's script, which follows
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
@@ -3958,6 +3985,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (document.querySelector(".board [data-moves]")) boards(modal);
   if (document.querySelector("[data-ranked] [data-place]")) ranked(modal);
   liveSections();
+  docFocus();
   holdOfficeScroll();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
@@ -6573,10 +6601,14 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 @media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
-.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:var(--radius-sm)}
-.wfs-came .loz{opacity:.75}
-ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
-.wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
+.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
+@keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
+@media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
+.wfs-future>.loz{background:var(--loz-default-bg,var(--sunken));color:var(--subtlest);border:1px solid var(--border)}
+.wfs-waits,.wfs-also{flex-basis:100%;margin:0}.wfs-waits{font-size:var(--fs-2,14px)}
+.wfs-also{color:var(--subtle)}.wfs-also .rs-item+.rs-item{margin-left:12px}
+.wfs-more{display:flex;flex-wrap:wrap;gap:4px}
+ol.wfs-stages{margin:12px 0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
 .wfs-step{max-width:32ch;font-size:13px;line-height:18px;font-weight:600;overflow-wrap:anywhere}
 .wfs-act{padding-left:16px;border-left:2px solid var(--border)}.wfs-act>.wfs-k{text-transform:none;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
@@ -6596,19 +6628,22 @@ ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;
 .doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
 .doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-sm)}
 .rec-file-box{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
+.doc-skip{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--fs-2,14px)}
+.doc-wrap{position:relative}.doc-wrap:not(.active) .doc-frame{cursor:pointer}
+.doc-wrap:not(.active)::after{content:"Click to work in the document";position:absolute;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--sunken);border:1px solid var(--border);font-size:var(--fs-1,12px);color:var(--subtle);pointer-events:none}
+.in-force-file{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px}.in-force-file>summary{cursor:pointer;color:var(--subtle);font-size:var(--fs-2,14px)}.in-force-file[open]>summary{margin-bottom:8px}
 .rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
 .rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;min-width:0}
 .rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
-.rec-cards h2,.rec-fact h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
+.rec-cards h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
 .rec-cards .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
 #tabs{scroll-margin-top:72px}
 .rec-tab{margin:0 0 24px}
-.rec-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px;align-items:start}
-.rec-fact{border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;background:var(--surface);min-width:0}
-.rec-fact p{margin:0 0 4px}.rec-fact ul.followers{margin:0;padding:0}.rec-fact ul.followers li{margin:0 0 2px}
-.rec-fact form.inline{margin-top:8px}
 dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.facts dt{color:var(--subtle);font-size:12px;margin-top:6px}dl.facts dt:first-child{margin-top:0}dl.facts dd{margin:0;overflow-wrap:anywhere}
 .rw-ends{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+.page-comments.record-comments{max-width:none}.record-comments .c-new textarea{width:100%;box-sizing:border-box}
+details.menu-pop>ul form.inline{margin:0}details.menu-pop>ul .btn{border:0;background:none;padding:0;min-height:0;font-weight:400;color:var(--link,inherit);cursor:pointer}
+.pagehead .rec-status{min-height:0;font-size:var(--fs-2,14px)}
 @media (max-width:640px){.wf-strip{padding:8px 10px}.doc-frame{height:70vh;min-height:360px}.wfs-end{margin-left:0}}
 """
 CSS = CSS + RECPAGE_CSS

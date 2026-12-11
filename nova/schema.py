@@ -3330,7 +3330,10 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
                             f"label, e.g. {{\"label\": \"Revise\", \"drop\": true}}")
             continue
         where = f"lifecycle.transition {x['label']!r}"
-        i = next((j for j, t in enumerate(rows) if t is not None and named(t) == x["label"]), None)
+        # a label names every move of the parent's that is called so (a move the parent makes from different states
+        # in different ways is written once for each)
+        at = [j for j, t in enumerate(rows) if t is not None and named(t) == x["label"]]
+        i = at[0] if at else None
         if i is None and x.get("by") == "workflow" and "to" in x:  # its workflow's move, with checks of its own
             bad = _workflow_move_checked(parent, where, x)
             problems += bad
@@ -3348,23 +3351,32 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
         if "drop" in x and x["drop"] is not True:
             problems.append(f"{where}: drop is true (the move is not made of it), or left out")
         if x.get("drop") is True:
-            rows[i] = None
+            for j in at:
+                rows[j] = None
             continue
         if "by" in x:
             if x["by"] != "workflow":
                 problems.append(f"{where}: by is \"workflow\" (a type under {who} leaves a move to its workflow), never "
                                 f"a move made by more")
             else:
-                rows[i]["by"] = "workflow"
+                for j in at:
+                    rows[j]["by"] = "workflow"
         if "from" in x:
             frm = [x["from"]] if isinstance(x["from"], str) else x["from"]
-            was = rows[i].get("from", ["*"])
-            was = [was] if isinstance(was, str) else was
-            if not _strings(frm) or not frm or "*" in frm or ("*" not in was and not set(frm) <= set(was)):
+            wases = []
+            for j in at:
+                w = rows[j].get("from", ["*"])
+                wases.append([w] if isinstance(w, str) else w)
+            if not _strings(frm) or not frm or "*" in frm or not any(
+                    "*" in w or set(frm) <= set(w) for w in wases):
                 problems.append(f"{where}: from is some of the states {who}'s move is made from "
-                                f"({', '.join(map(str, was))}), never others")
+                                f"({', '.join(dict.fromkeys(str(s) for w in wases for s in w))}), never others")
             else:
-                rows[i]["from"] = list(frm)
+                for j, w in zip(at, wases):
+                    if "*" in w or set(frm) <= set(w):
+                        rows[j]["from"] = list(frm)
+                    else:
+                        rows[j] = None   # the move the parent makes from other states only is not this kind's
     out = {**theirs, "transition": [t for t in rows if t is not None]}
     ab = mine.get("abandoned")
     if ab is not None:
