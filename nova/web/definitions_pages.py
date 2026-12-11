@@ -1252,7 +1252,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         dis = lambda on: "" if on else " hidden"  # noqa: E731
         opened = " open" if (not name or any(k == a or k.startswith(a + "-") for k in errs)
                              or focus.startswith(a + "-")) else ""
-        gist = " · ".join([typ] + (["required"] if fd.get("required") else [])
+        gist = " · ".join([schema.field_type_words({**fd, "type": typ})] + (["required"] if fd.get("required") else [])
                           + ([f"narrows {parent_words}'s"] if parent is not None and parent.field(name) else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
                           + (["→ " + ", ".join(tg)] if tg else []))

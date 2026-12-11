@@ -1345,6 +1345,14 @@ class RecordPages:
         ups = [self.hub.title(o) for _, o in self.hub.owners_up(r) if o]
         return " › ".join([*reversed(ups), self.hub.labelled(r, key_last=True)])
 
+    @staticmethod
+    def _tail_last(label: str) -> str:
+        """A place's path label (Space › Folder › Title (KEY)) as a select box shows it: what tells it apart first, the
+        places above it after (Title (KEY), in Space › Folder). A narrow select box cuts the end of its text off, and a
+        path begins with the root every choice shares; the full path stays as the option's ``title``."""
+        *above, own = label.split(" › ")
+        return f"{own}, in {' › '.join(above)}" if above else label
+
     def _with_scope(self, label: str, r: dict, sf: dict) -> str:
         """A record's label with the record it is of (``same``): Crate 1 (North site)."""
         ref = schema.ref_of(schema.first(r, sf["path"])) if sf["type"] == "reference" else None
@@ -1435,7 +1443,9 @@ class RecordPages:
                 return self._labelled(f, ctl, cid, helps)
             if multi and len(options) <= self.CHIPS and options:  # a few to choose several of: chips to tick
                 return self._option_cards({**f, "name": name}, options, refs, multi=True)
-            opts = "".join(f'<option value="{e(v)}"{" selected" if v in refs else ""}>{e(lbl)}</option>'
+            where = self._is_place_field(f) or bool(rec and (self._within_owner(f, rec) or self._home_root(f, rec)))
+            opts = "".join(f'<option value="{e(v)}"{" selected" if v in refs else ""}'
+                           + (f' title="{e(lbl)}">{e(self._tail_last(lbl))}' if where else f'>{e(lbl)}') + '</option>'
                            for v, lbl in options)
             req = " required" if f.get("required") else ""
             cid, ids = self._control_id(name, bool(f.get("help")))

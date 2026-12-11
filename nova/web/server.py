@@ -3409,6 +3409,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return ref
                 if self.ID_RE.fullmatch(v):
                     return ""  # an internal id says nothing to a reader
+                if self.MARKED_RE.search(v) and (depth or len(v) > 160 or "\n" in v) and not self.ID_RE.fullmatch(v):
+                    # an agent's written text (a heading, a list, a table): formatted as the rest of Nova's text is,
+                    # never flattened into one run with its marks, and kept in a box that scrolls rather than a wall
+                    return (f'<div class="ev-text" tabindex="0">'
+                            f'{self.markdown_html(self.ID_RE.sub("", v), None, me)}</div>')
                 plain = " ".join(self.ID_RE.sub("", markup.plain(v, 10 ** 5) if self.MARKED_RE.search(v) else v).split())
                 if plain != v and plain.lower() in ("", "run", "item", "event"):
                     return ""
@@ -3417,6 +3422,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 parts = [x for x in (say(k, x, depth + 1) for x in v[:6]) if x]
                 return ", ".join(parts) + (" …" if len(v) > 6 else "")
             if isinstance(v, dict) and depth < 1:
+                if any(isinstance(x, str) and self.MARKED_RE.search(x) for x in v.values()):
+                    items = [f'<li><span class="muted">{e(self.human(kk))}:</span> {x}</li>'
+                             for kk, x in ((kk, say(kk, vv, depth + 1)) for kk, vv in v.items()
+                                           if kk not in self.EVENT_QUIET) if x]
+                    return f'<ul class="plain ev-fields">{"".join(items[:8])}</ul>'  # one line each, its text formatted
                 parts = [f"{e(self.human(kk))} {x}" for kk, x in ((kk, say(kk, vv, depth + 1)) for kk, vv in v.items()
                                                                     if kk not in self.EVENT_QUIET) if x]
                 return "; ".join(parts[:6]) + (" …" if len(parts) > 6 else "")
