@@ -4611,7 +4611,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     # ------------------------------------------------------------------------------------------ runs
     def post_retry(self, req, rid, sid):
         f = self.form(req)
-        self._run_verb(req, rid, f, lambda: self.hub.engine.retry(req["me"], rid, sid, f.get("reason", "")))
+        given = {k[6:]: v for k, v in f.items() if k.startswith("value_")}  # what the Stuck box asked for and was given
+        self._run_verb(req, rid, f, lambda: self.hub.engine.retry(req["me"], rid, sid, f.get("reason", ""), given))
 
     def post_move_to_version(self, req, rid):
         """A policy owner moves work still on an older version of its workflow to the version in force

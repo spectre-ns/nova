@@ -36,7 +36,7 @@ def _cool():
 
 
 def _ref(v) -> str:
-    return str(v.get("reference") or "") if isinstance(v, dict) else str(v or "")
+    return schema.ref_text(v)
 
 
 def template_problems(hub, doc: dict | None) -> list[str]:

@@ -3884,6 +3884,26 @@ def ref_of(v) -> str | None:
     return v if isinstance(v, str) and "/" in v else None
 
 
+def ref_text(v) -> str:
+    """A record named either way, as its text: ``"Type/id"`` or a reference field's value (``{"reference": "Type/id"}``);
+    "" when nothing is named. Nothing is checked: ``record_named`` is the reader that refuses what names no record."""
+    if isinstance(v, dict):
+        v = v.get("reference")
+    return v.strip() if isinstance(v, str) else ("" if v is None else str(v).strip())
+
+
+def record_named(v, who: str, what: str = "ref") -> str:
+    """The record an action's parameter names, as ``"Type/id"``: written as text or taken from a reference field (``{{record.owned_by}}``
+    holds ``{"reference": ...}``). One reader for every action parameter that names a record. Refused in words, led by
+    ``who`` (the action) and ``what`` (the parameter): none named, or something that is not a record's name."""
+    text = ref_text(v)
+    if not text:
+        raise ValueError(f"{who}: no record is named (\"{what}\" is empty)")
+    if "/" not in text or text.startswith("/") or text.endswith("/"):
+        raise ValueError(f"{who}: {text!r} does not name a record; name it as Type/id, or give a reference field's value")
+    return text
+
+
 # ----------------------------------------------------------------------------------------------- validation
 def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
     t, label = f["type"], f["label"]

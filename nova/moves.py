@@ -724,6 +724,8 @@ class MovesMixin:
                 text = f"Moving on by “{label}”, under way"
             elif any(a.get("state") in ("failed", "held") for a in ran):
                 text = f"Moving on by “{label}” did not go through"
+                if any(a.get("state") == "failed" for a in ran) and not m.get("settled", True):
+                    text += ", so the record did not move"
             else:
                 text = f"Moved on by “{label}”"
             out.append((seq, {"at": m.get("at"), "who": who(m.get("who")) if m.get("after_person", True) else "",

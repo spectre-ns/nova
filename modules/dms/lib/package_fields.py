@@ -250,9 +250,7 @@ def unfilled_fields(hub, pkg: str) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------------------- actions
 def _package(hub, run, params) -> str:
-    ref = str(params.get("package") or run.get("record") or "").strip()
-    if isinstance(params.get("package"), dict):
-        ref = str(params["package"].get("reference") or "")
+    ref = schema.ref_text(params.get("package")) or str(run.get("record") or "").strip()
     if "/" not in ref or not hub.is_a(ref.split("/", 1)[0], "DocumentPackage") or hub.records.read(*ref.split("/", 1)) is None:
         raise ValueError("Name the document package: DocumentPackage/<id>.")
     return ref

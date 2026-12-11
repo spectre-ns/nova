@@ -3046,8 +3046,15 @@ function editor(root, boot) {
         owner === wf.start ? null : select("Sends the record instead to", s, "to", stateOptions(), { blank: "nowhere else: it goes where the way goes", rebuild: true,
           help: "only when its condition holds: give it Only when as well" }),
         select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the organization is told", rebuild: true }),
-        checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
-          help: "it already waits for an earlier one whose answers it reads" })));
+        s.run_anyway
+          ? checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
+              help: "it already waits for an earlier one whose answers it reads" })
+          : el("label", {}, "Also waits for", el("div", { class: "checks" }, earlier.length ? earlier.map((o) => el("label", {},
+              el("input", { type: "checkbox", checked: true, disabled: true }), stepTitle(o))) : el("span", { class: "muted" }, "no earlier automation on this way")),
+              el("small", {}, "if an earlier one fails this one does not run, and the record does not move")),
+        earlier.length ? el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!s.run_anyway,
+          onchange: (ev) => { if (ev.target.checked) s.run_anyway = true; else delete s.run_anyway; changed(true); } }),
+          "Run anyway when an earlier automation fails") : null));
     }
     put(removeButton(type === "do" ? "Remove automation" : "Remove work"));
   }

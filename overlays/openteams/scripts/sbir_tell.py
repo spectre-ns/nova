@@ -45,7 +45,8 @@ def act_tell(engine, run, step, params, actor):
     lead and each manager the agency's answer. ``reason`` is the person's own words; ``answer`` is what the agency said, in
     words. People only: a notice is never sent to an agent."""
     hub = engine.hub
-    ref = str(params.get("ref") or run["record"])
+    from nova import schema
+    ref = schema.ref_text(params.get("ref")) or str(run["record"])
     what = _name(hub, ref)
     reason = " ".join(str(params.get("reason") or "").split())
     answer = " ".join(str(params.get("answer") or "").split())

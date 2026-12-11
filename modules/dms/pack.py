@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from nova import schema
+
 READ = "I have read and understood this document"   # the document's signature, and the training record's move
 DAYS = 30                                            # how long a person has to read a revision, unless it says
 OPEN = ("assigned", "overdue")                       # a training record still waiting to be read
@@ -27,7 +29,7 @@ def summarize(rec: dict, is_a=None) -> str:
 
 def _ref(v) -> str:
     """A reference as stored ("Document/7", or ``{"reference": "Document/7"}``), as its text."""
-    return str(v.get("reference") or "") if isinstance(v, dict) else str(v or "")
+    return schema.ref_text(v)
 
 
 def _today(engine) -> date:
