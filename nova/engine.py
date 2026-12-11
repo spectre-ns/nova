@@ -3878,7 +3878,9 @@ class Engine:
     def _did_before(self, run: dict, step_id: str, mid: str) -> bool:
         """A record's earlier passes (``run.previous``: an action reopened, a request sent back) are one piece of
         work: whoever did the step in any pass before this one is kept off a ``not_by`` naming it, all the way back
-        along the chain of passes, not only in the last pass that did it."""
+        along the chain of passes, not only in the last pass that did it. The piece of work ends where a pass put the
+        record in use (its lifecycle's ``in_use``: a document released): a pass after that is the next revision, so who
+        wrote an approved revision may approve the next one, and two controllers never lock each other out."""
         seen = {run["id"]}
         while True:
             prev = ((run.get("ctx") or {}).get("run") or {}).get("previous")
@@ -3886,7 +3888,7 @@ class Engine:
                 return False
             seen.add(prev)
             run = self.hub.db.runs.get(prev)
-            if run is None:
+            if run is None or self._put_in_use(run):
                 return False
             if self._answered(run["ctx"].get(step_id), mid) or self._approved(run, step_id, mid):
                 return True
@@ -3895,6 +3897,21 @@ class Engine:
                 if any(e.get("step") == step_id and mid in (e.get("by"), e.get("holder"))
                        for e in row.get("history") or []):
                     return True
+
+    def _put_in_use(self, run: dict) -> bool:
+        """Whether this run moved its record into its lifecycle's ``in_use`` state (a step landing there ran)."""
+        ref = run.get("record") or ""
+        rt = self.hub.record_type_for_reading(ref.split("/", 1)[0]) if "/" in ref else None
+        in_use = ((rt.lifecycle or {}).get("in_use") if rt is not None else None)
+        if not in_use:
+            return False
+        try:
+            wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        except Exception:  # noqa: BLE001 - a workflow no longer kept: no pass is known to have put it in use
+            return False
+        landing = [f"step:{s.id}" for s in wf.steps if s.state == in_use]
+        return bool(landing) and bool(self.hub.db.events.find_one({"run_id": run["id"], "action": "action.ran",
+                                                                    "subject": {"$in": landing}}))
 
     @staticmethod
     def what(item: dict) -> str:
