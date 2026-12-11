@@ -166,7 +166,9 @@ class McpPages:
                                f'connect, because: {e(req_["reason"])}</p><div class="mcp-btns">{btns}</div></div>')
             if owner and not s.get("unavailable"):
                 manage.append(self._manage_form(s, req_ or s["policy"] or {}, home))
-        warn = (f'<div class="flash warning" role="note"><p><b>Data stays in {e(home or "the organization")}.</b> An MCP client '
+        sent = self._hosted_sentences()  # the one exception to "stays in the organization", from models.hosted
+        away = f" Except: {e(' '.join(sent))}" if sent else ""
+        warn = (f'<div class="flash warning" role="note"><p><b>Data stays in {e(home or "the organization")}.</b>{away} An MCP client '
                 f'reads and changes whatever its member may, the most private records included, and many AI apps send what '
                 f'they read to servers elsewhere. Every server starts switched off. A policy owner names who may '
                 f'connect and which AI apps (clients) they may use, with where each sends what it reads; a second policy '

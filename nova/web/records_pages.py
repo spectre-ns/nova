@@ -312,7 +312,7 @@ class RecordPages:
                 f'<label>Mapping <span class="muted">(which column fills which field, and how a row finds a '
                 f'{e(self._lower(rt.label))} already there)</span><textarea class="mono" name="mapping" '
                 f'rows="{min(18, text.count(chr(10)) + 2)}" spellcheck="false">{e(text)}</textarea></label>'
-                f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv">'
+                f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv" data-max-bytes="{self.hub.MAX_FILE}">'
                 f'</label><label class="check"><input type="checkbox" name="dry_run" value="1"'
                 f'{" checked" if dry else ""}> Check only: say what it would do, and write nothing</label>'
                 f'<div class="filters"><button class="primary">Import</button>'
@@ -1417,7 +1417,7 @@ class RecordPages:
                 ["choose the file again"] if (kept or {}).get("_files") else [])
             cid, ids = self._control_id(name, True)
             req = " required" if f.get("required") else ""
-            out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req}>', cid, helps))
+            out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps))
         return "".join(out)
 
     def _graph_panels(self, me, rt, rec, ref: str) -> str:
@@ -3130,7 +3130,7 @@ class RecordPages:
                       + (f'<label>Attach as <select name="field">{pick}</select></label>' if len(files) > 1 else
                          f'<input type="hidden" name="field" value="{e(files[0]["name"])}">')
                       + f'<label>File (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
-                        f'<input type="file" name="file" required></label>'
+                        f'<input type="file" name="file" required data-max-bytes="{self.hub.MAX_FILE}"></label>'
                         f'<button>Attach</button></form>')
             if hasattr(self, "office_new_html"):  # a blank office document, when Collabora is set up
                 attach += self.office_new_html(rt, rec, files)
