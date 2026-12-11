@@ -259,8 +259,11 @@ restore.
 ```sh
 pip install -e '.[dev]'
 scripts/test-mongo.sh        # a one-node replica set in Docker on 127.0.0.1:27118; every test gets its own database
-python -m pytest -q
+python -m pytest -q tests/test_web.py   # the tests your change touches
 ```
+
+The whole suite runs on GitHub Actions on every pull request and every push to main (`.github/workflows/tests.yml`), so
+locally you run only the tests a change touches.
 
 ## Where next
 

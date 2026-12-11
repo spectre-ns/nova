@@ -210,6 +210,9 @@ If you change one of these, add or update a test in `tests/test_rules.py` that s
 
 ## Checks before you finish
 
+The whole suite runs on GitHub Actions (`.github/workflows/tests.yml`) on every pull request and every push to main, so
+locally you run only the tests your change touches (`-k`, or the one file), not the whole suite.
+
 ```sh
 scripts/test-mongo.sh   # a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database
 .venv/bin/python -m pytest -q
