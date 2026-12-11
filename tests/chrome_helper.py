@@ -94,8 +94,11 @@ def chrome_say(*, doc: str | None = None, url: str | None = None, window: tuple[
             ran = _run(exe, url, tmp, str(attempt), window, budget * (attempt + 1) if budget else None, timeout,
                        shot if attempt == 0 else None)
             stderr = ran.stderr
-            if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-                _unavailable("Chrome did not run: " + (ran.stderr[-300:] or f"exit {ran.returncode}, no <pre id=out> in the page"))
+            if ran.returncode != 0:
+                _unavailable(f"Chrome did not run (exit {ran.returncode}): " + ran.stderr[-300:])
+            if '<pre id="out">' not in ran.stdout:  # Chrome ran: it is the page that is wrong, never a reason to skip
+                pytest.fail("Chrome ran, but the page it dumped has no <pre id=out> (the page it was to reach never loaded); "
+                            "its stderr ended: " + ran.stderr[-300:], pytrace=False)
             said = htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
             if said.strip():
                 return said
