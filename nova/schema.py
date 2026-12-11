@@ -3364,7 +3364,8 @@ FIXED_KEYS = ("base", "lifecycle", "number", "reverses", "covers", "package", "p
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own
 # A field it narrows keeps these as its parent's field has them.
-FIELD_STAYS = ("type", "path", "list", "scheme", "by", "pin", "note", "rel", "with", "live", "scale", "unit",
+FIELD_STAYS = ("type", "path", "list", "data_class",   # (a field's ``scheme``: held in the field as ``data_class``)
+               "by", "pin", "note", "rel", "with", "live", "scale", "unit",
                "required_unless", "columns", "from_file", "graph", "identifier", "people", "key_code", "rank", "same", "change_by",
                "office")
 
@@ -3665,7 +3666,7 @@ def _narrows(pf: dict, f: dict, who: str, lf: str | None, catalog) -> list[str]:
     """What field ``f`` changes of ``pf``, its parent's field of the same name, beyond narrowing it: required, fewer
     choices or roles, tighter bounds, a target under the parent's, and its own label and help."""
     where = f"field {f['name']}"
-    out = [f"{where}: its {k} is {who}'s: a type under it narrows a field, never changes it"
+    out = [f"{where}: its {'scheme' if k == 'data_class' else k} is {who}'s: a type under it narrows a field, never changes it"
            for k in FIELD_STAYS if pf.get(k) != f.get(k)]
     if pf["required"] and not f["required"]:
         out.append(f"{where}: {who} requires it, and so does every type under it")
