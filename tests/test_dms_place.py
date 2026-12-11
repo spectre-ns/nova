@@ -286,9 +286,10 @@ def test_a_long_list_of_places_is_a_search_box_that_finds_any_place_by_its_path(
     assert target(pkg["owned_by"]) == ref(made["Zulu"])
 
 
-def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_there_are(dms):
+def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_there_are(dms, monkeypatch):
     from nova.web.server import App
     h = dms
+    monkeypatch.setattr("nova.restrictions._TTL", 3600.0)   # the restrictions are read once a couple of seconds: a slow machine making the places must not read them again inside the count
     rana = M(h, "rana")
     top = space(h, "Many")
     app = App(h, dev=False)
@@ -299,6 +300,7 @@ def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_the
             inner = folder(h, "rana", f"Folder {i}", folder(h, "rana", f"Group {i}", top))
             folder(h, "rana", f"Leaf {i}", inner)
         d = doc(h, "rana", f"Doc {n_more}", top)
+        h.restrictions.any()   # read before the count, as the page's own first read does
         count = {"n": 0}
         real = (h.records.read, h.records.search, h.records.read_many)
 

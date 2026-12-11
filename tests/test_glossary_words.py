@@ -272,5 +272,5 @@ def test_an_agent_s_page_tells_each_action_in_words_with_no_json(firm):  # noqa:
     from nova.web.server import App
     proposed(firm)
     app = App(firm, dev=True)
-    _said, raw = said_on(app, "priya", "/team/sbir-analyst")
+    _said, raw = said_on(app, "sophie", "/team/sbir-analyst")   # a member's actions list only for them and those who administer members or policy: the managing director
     assert "Recent actions" in raw and "<pre>" not in raw and "<summary class=\"meta\">Details</summary>" not in raw
