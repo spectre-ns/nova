@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import M, snapshot_onto, make_doc
+from nova.hub import Denied
 from nova.integrations import collabora as cool
 from nova.integrations.wopi import EDITED_BY, Wopi
 from nova.web.server import App, make_handler
@@ -491,3 +492,71 @@ def test_the_pod_restricts_collaboras_own_comment_commands(tmp_path):
     mod.main(str(src), str(tmp_path / "out.xml"), "http://127.0.0.1:8200")
     cmds = ET.parse(tmp_path / "out.xml").getroot().findall("restricted_commands")
     assert len(cmds) == 1 and ".uno:InsertAnnotation" in cmds[0].text.split() and "old" not in cmds[0].text
+
+
+# ------------------------------------------------------------------------------------------ a draft beside the released file
+def _revised(hub, ref):
+    """The draft's author (rana, who made it and so keeps it) has it released, then revised: the draft starts on the file in force."""
+    from dmstree import decide
+    rana = M(hub, "rana")
+    hub.update_record(rana, ref, {"status": "review"})
+    decide(hub, ref, "approve", "dr-amara", workflow="dms-document")
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Fix the wording"})   # Revise: the draft holds the same file as the one in force
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft"
+
+
+def _save(w, hub, ref, blob, words, who="rana", exit_save=True):
+    sess = w.open(M(hub, who), ref, "file", blob)
+    token, _ = w.issue(M(hub, who), sess["_id"], write=True, origin="http://hub.test")
+    claims = w.verify(token, sess["_id"])
+    w.check_file_info(M(hub, who), claims, sess)
+    return w.put_file(M(hub, who), claims, w.db.get(sess["_id"]),
+                      {"x-cool-wopi-isexitsave": "true"} if exit_save else {"x-cool-wopi-isautosave": "true"}, _odt(words))
+
+
+def test_after_the_author_saves_a_revision_the_file_in_force_still_opens_to_a_reader_and_the_writer(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    _revised(hub, ref)
+    assert _save(app.wopi, hub, ref, blob, "the revision")[0] == 200
+    now = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    assert now != blob   # the draft's file moved on; the released version still holds the first
+    for who, query in (("jo", "?view=1"), ("rana", "?view=1&embed=1"), ("rana", "?embed=1")):
+        code, headers, _ = _page(app, f"/records/{ref}/office/file/{blob}{query}", who)
+        assert code == 200 and "Location" not in headers, (who, query, code)   # not sent on to the draft's file
+    code, headers, _ = _page(app, f"/records/{ref}/office/file/{blob}?view=1", "jo")
+    assert code == 200
+
+
+def test_a_save_not_yet_a_version_is_made_one_before_the_record_moves_and_a_refused_save_is_not_lost(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    rana = M(hub, "rana")
+    assert _save(app.wopi, hub, ref, blob, "typed last", exit_save=False)[0] == 200   # kept as a working copy, no version yet
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == blob
+    hub.update_record(rana, ref, {"status": "review"})   # Send for review, from the same page
+    held = hub.records.read(*ref.split("/", 1))
+    assert held["status"] == "review" and held["file"]["blob"] != blob
+    assert b"typed last" in zipfile.ZipFile(io.BytesIO(hub.db.get_file(held["file"]["blob"])[0])).read("content.xml")
+    with pytest.raises(Denied):   # a save that comes after it locked is refused, and not dropped silently
+        _save(app.wopi, hub, ref, held["file"]["blob"], "too late")
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    assert any((s.get("refused") or {}).get("blob") for s in app.wopi.db.find({"ref": ref}))
+
+
+def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    hub.set_roles(M(hub, "rana"), "noor", [*M(hub, "noor")["roles"], "document-author"])   # writes documents, keeps and wrote none of this
+    if hub.role_request("noor"):
+        hub.approve_roles(M(hub, "dr-amara"), "noor")
+    assert hub.may_write(M(hub, "noor"), "Document")
+    theirs = _page(app, f"/records/{ref}", "noor")[2].decode()
+    assert ">Edit together<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
+    mine = _page(app, f"/records/{ref}", "rana")[2].decode()
+    assert ">Edit together<" in mine and "view=1&amp;embed=1" not in mine

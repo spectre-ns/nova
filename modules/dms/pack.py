@@ -215,7 +215,9 @@ def _readers(hub, doc_ref: str, doc: dict) -> list[str]:
 def act_notify(engine, run, step, params, actor):
     """dms.notify: a notice, with words of the workflow's own, to people about a document (``document``: the run's record).
     ``to`` is one or a list of: ``keeper`` (the document's keeper, or whoever wrote this revision when it has none),
-    ``readers`` (whoever it asks to read it, or read it) and a member's id. ``text`` is what it says. Only active people
+    ``readers`` (whoever it asks to read it, or read it), ``role:<id>`` (each person holding the role) and a member's id.
+    Only people who may read the document are told (``Engine.may_be_given``); when none is left, the escalation role's holders
+    who can, else the policy owners, else the escalation role. ``text`` is what it says. Only active people
     are told, once each, and never the one who did what it tells of (``by``, when given). A notice is not a comment: it
     is in each person's own notices, and done when they have read it."""
     hub = engine.hub
@@ -236,16 +238,36 @@ def act_notify(engine, run, step, params, actor):
             who += [keeper] if keeper else sorted(hub.revision_authors(ref))
         elif name == "readers":
             who += _readers(hub, ref, doc)
+        elif name.startswith("role:"):
+            who += [m["id"] for m in hub.active_holders(name[5:], persons_only=True)]
         else:
             who.append(name)
     skip = str(params.get("by") or "").removeprefix("member:")
-    told = []
+    told, unreached = [], False
     for mid in dict.fromkeys(who):
         m = hub.db.members.get(mid)
         if not m or m.get("kind") != "person" or m.get("status") != "active" or mid == skip:
             continue
+        if not engine.may_be_given(m, ref):  # a notice about a document out of someone's reach is not theirs to see
+            unreached = True
+            continue
         engine.alert(run, step, text, assignee=mid)
         told.append(m.get("name") or mid)
+    if not told and unreached:
+        # nobody who may read it was left: as a notice does, the escalation role's holders who can see it, then the policy
+        # owners, then the work waits on the escalation role
+        esc = hub.organization.get("escalation_role")
+        holders = hub.active_holders(esc, persons_only=True) if esc else []
+        next_up = [m for m in holders if engine.may_be_given(m, ref) and m["id"] != skip] or [
+            m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)
+            and engine.may_be_given(m, ref) and m["id"] != skip]
+        for m in next_up:
+            engine.alert(run, step, text, assignee=m["id"])
+            told.append(m.get("name") or m["id"])
+        if not next_up:
+            engine.alert(run, step, text, role=esc)
+        return {"told": told, "summary": ("Nobody who may read it was left to tell: " + (
+            "told " + ", ".join(told) if told else "its escalation role was told")) + "."}
     return {"told": told, "summary": ("Told " + ", ".join(told) + ".") if told else "Nobody was left to tell."}
 
 
@@ -641,9 +663,9 @@ ACTION_PARAMS = {
          "help": "keeper (the document's keeper, or whoever wrote this revision), readers (whoever it asks to read it, or has read it), "
                  "or a member's id; one or a list"},
         {"name": "text", "label": "What it says", "type": "text", "required": True,
-         "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by}} (the person's name) are filled in"},
+         "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by_name}} (the person's name) are filled in; {{<step>.by}} is their id"},
         {"name": "by", "label": "Not told", "type": "string",
-         "help": "the member who did what it tells of, who is left out: {{<step>.by}}"},
+         "help": "the member who did what it tells of (their id, {{<step>.by}}), who is left out"},
         {"name": "document", "label": "Document", "type": "string",
          "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
     ],

@@ -4015,6 +4015,35 @@ function docFocus() {
   });
 }
 
+// A move made from a record page that holds an editable office frame saves the document first: the frame is asked to save
+// (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
+// short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
+// record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+function saveBeforeMove() {
+  const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
+  let passing = false;
+  document.addEventListener("submit", (ev) => {
+    const form = ev.target;
+    if (passing || !form.action || !/[/]move$/.test(form.action.split("?")[0])) return;
+    const open = frames();
+    if (!open.length) return;
+    ev.preventDefault();
+    const submitter = ev.submitter;
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", heard);
+      passing = true;
+      try { form.requestSubmit ? form.requestSubmit(submitter || undefined) : form.submit(); } finally { passing = false; }
+    };
+    const heard = (m) => { if (m.origin === location.origin && m.data && m.data.nova === "saved") go(); };
+    window.addEventListener("message", heard);
+    open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
+    setTimeout(go, 2500);
+  }, true);
+}
+
 window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick };  // for the live editor's script, which follows
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
@@ -4025,6 +4054,7 @@ document.addEventListener("DOMContentLoaded", () => {
   liveSections();
   docFocus();
   holdOfficeScroll();
+  saveBeforeMove();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
   kindFields(document);

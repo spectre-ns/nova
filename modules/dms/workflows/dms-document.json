@@ -248,7 +248,7 @@
           "params": {
             "to": ["keeper"],
             "by": "{{approve.by}}",
-            "text": "{{approve.by}} returned “{{record.title}}” to you: {{approve.comment}}"
+            "text": "{{approve.by_name}} returned “{{record.title}}” to you: {{approve.comment}}"
           }
         }
       ]
@@ -360,7 +360,7 @@
           "title": "Tell its readers it is superseded",
           "action": "dms.notify",
           "params": {
-            "to": ["readers"],
+            "to": ["readers", "keeper"],
             "by": "{{retire.by}}",
             "text": "“{{record.title}}” ({{record.number}}) was superseded on {{run.today}}: do not follow it any more."
           }

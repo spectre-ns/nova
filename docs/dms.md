@@ -79,6 +79,11 @@ keeping it, a decline of the proposal, is not signed).
   author can discard a draft never released, or is told why not. **Revise** is the keeper's or a document controller's, and
   asks *What changes, and why* (`revision_reason`, kept on the revision and shown to its reviewer); a revision a periodic
   review asks for says so itself. **Send for review** asks *What changed since the last revision*, starting from that reason.
+  In the office suite a draft opens to edit only for those people; everyone else is given the read-only view (the page says they
+  can comment). Someone who only opens a draft to edit is no author of what is saved: only a person whose save changed the file
+  is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
+  Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
+  (`office.save_refused`) so it can be found.
 - review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
   because*). Not the keeper, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
   return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
@@ -93,8 +98,9 @@ keeping it, a decline of the proposal, is not signed).
   each field as it was and as it is now.
 - superseded: no longer in force; nothing walks it. Its page says "Superseded on <date> by <key> <title>" (linked; *Superseded
   on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
-  cleared, and what it holds is marked OBSOLETE when downloaded or printed (`obsolete`, contract 1.32: a PDF is stamped, another
-  file has OBSOLETE in its name). Each person asked to read it, and its keeper, get a notice (the action `dms.notify`).
+  cleared, and what it holds is marked OBSOLETE (`obsolete`, contract 1.32): a PDF download is stamped on every page (a PDF of more than
+  2000 pages is not stamped, only named), any other download has OBSOLETE in its name, and the Collabora view, print and export of
+  a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its keeper, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
   put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it

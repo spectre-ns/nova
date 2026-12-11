@@ -23,8 +23,9 @@ last person leaves (``IsExitSave``), or the unlock that ends the session (or a w
 makes one: the record's attachment is changed to the new blob through ``Hub.update_record``, so the history keeps
 every saved version, who saved it, and everyone who wrote it. Collabora does not say who typed: a save comes with one
 person's token (whoever saved, or edited last) and carries everyone's changes, so one person's words often reach the
-hub in another's save. The hub therefore counts as the version's **authors** everyone who had the document open to
-edit in that sitting (``joined``: each write token's CheckFileInfo), until the last of them leaves. They are named in
+hub in another's save. The hub therefore counts as the version's **authors** everyone who saved a change to
+the document in that sitting (``joined``: each person whose PutFile changed the file; opening it, with a write token or not,
+makes nobody one), until the last of them leaves. They are named in
 the version's comment and are its ``authors``, so a review that is "not by the record's editors" excludes each of
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
@@ -48,7 +49,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from .. import schema
-from ..hub import Denied, HubError, NotFound
+from ..hub import Denied, HubError, Invalid, NotFound
 from . import collabora as cool
 from .. import decimals
 
@@ -79,6 +80,7 @@ class Wopi:
     def __init__(self, hub, collabora: cool.Collabora):
         self.hub, self.cool = hub, collabora
         self.key = hmac.new(hub.track.secret.encode(), b"nova wopi v1", hashlib.sha256).digest()
+        hub.office_commit = self.commit_pending  # a move first makes a version of what an editor has saved
 
     @property
     def db(self):
@@ -164,7 +166,15 @@ class Wopi:
         """The hub's own write check for the record, and its lifecycle: a released document opens read-only. Only a
         field that says ``office = true`` is edited in the office suite; any other attachment opens to read only."""
         return (member.get("status") == "active" and self.hub.may_write(member, rec["resourceType"])
-                and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec))
+                and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec)
+                and not self.edit_by_refusal(member, rec))
+
+    def edit_by_refusal(self, member: dict, rec: dict) -> str | None:
+        """Why the member may not edit the record while it is as it is (a draft only its keeper, authors and a document
+        controller edit: ``Hub.edit_by_refusal``, the question a save asks too), or None."""
+        rtype = rec["resourceType"]
+        raw = self.hub.records.read(rtype, rec["id"]) or rec  # the record whole: who a field names is not redacted
+        return self.hub.edit_by_refusal(member, self.hub.type_for(self.hub.record_type(rtype), raw), f"{rtype}/{rec['id']}", raw)
 
     def open(self, member: dict, ref: str, field: str, blob: str) -> dict:
         """The session for this attachment: the open one whose current blob this is, else a new one. Reading the
@@ -204,7 +214,8 @@ class Wopi:
         if self.attachment(rec, field, blob) is not None:
             return None
         ref = f"{rec['resourceType']}/{rec['id']}"
-        for sess in sorted(self.db.find({"ref": ref, "field": field, "$or": [{"was": blob}, {"origin": blob}]}),
+        for sess in sorted(self.db.find({"ref": ref, "field": field, "in_force": {"$ne": True},
+                                         "$or": [{"was": blob}, {"origin": blob}]}),
                            key=lambda x: str(x.get("updated_at") or ""), reverse=True):
             now = sess.get("base")
             if now and now != blob and self.attachment(rec, field, now) is not None:
@@ -270,22 +281,51 @@ class Wopi:
         except HubError:
             return mid
 
+    def commit_pending(self, member: dict, ref: str) -> None:
+        """Before a record moves: each working copy an editor saved for it and nobody has made a version becomes one, as
+        the last person who edited it. A copy that cannot be committed stops the move, in words: the move would lock
+        the record on text the editor already holds."""
+        for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "in_force": {"$ne": True}}):  # the author's own
+            if sess["working"] == sess["base"]:
+                continue
+            try:
+                m = self.hub.member((sess.get("editors") or [member["id"]])[-1])
+                self.commit(m, sess, reason="before a move")
+            except HubError as exc:
+                self._lost(member, sess, str(exc))
+                raise Invalid("the document has saved changes that could not be made a version of it, so it is not moved "
+                              f"now ({exc}): save or discard them in the editor first") from None
+            self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
+
+    def _lost(self, member: dict, sess: dict, why: str, blob: str | None = None) -> None:
+        """A save the record refused (it locked, or moved on, since) is not dropped silently: the session is flagged with
+        the file the editor sent, and the track says so, so the text can be found."""
+        keep = blob or sess.get("working")
+        try:
+            self.db.update({"_id": sess["_id"]}, {"$set": {"refused": {"blob": keep, "by": member["id"], "why": why,
+                                                                       "at": _iso(_now())}}})
+            self.hub.track.append(member, "office.save_refused", sess["ref"], data={"blob": keep, "why": why})
+        except Exception:  # noqa: BLE001 - noting it never fails what was being done
+            pass
+
     def settle(self, ref: str) -> None:
         """Working copies of this record left idle (Collabora went away without its exit save) become versions,
         saved as the last person who edited them."""
         cutoff = _iso(_now() - timedelta(seconds=IDLE_COMMIT))
-        for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "updated_at": {"$lt": cutoff}}):
+        for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "in_force": {"$ne": True},
+                                 "updated_at": {"$lt": cutoff}}):
             lock = sess.get("lock")
             if lock and lock.get("exp", "") > _iso(_now()):
                 continue  # still open in Collabora
             editors = sess.get("editors") or []
+            m = None
             try:
                 m = self.hub.member(editors[-1]) if editors else None
                 if m and m["status"] == "active":
                     self.commit(m, sess, reason="idle")
                     self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # that sitting is over
-            except HubError:
-                pass
+            except HubError as exc:
+                self._lost(m or {"id": "hub", "kind": "automation", "name": "Nova"}, sess, str(exc))
 
     # ------------------------------------------------------------------------------------------ WOPI
     def handle(self, method: str, path: str, query: dict, headers: dict, body: bytes, raw_path: str):
@@ -340,12 +380,13 @@ class Wopi:
         blob = self.current_blob(sess)
         meta = self.hub.db.file_meta(blob) or {}
         write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"]) and not sess.get("in_force")
-        if write:
-            self._join(sess, member["id"])
         rtype, rid = sess["ref"].split("/", 1)
         first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
         self.hub.note_view(member, sess["ref"], how="office")
+        rt = self.hub.record_type(rtype)
+        out_of_use = bool(rt) and self.hub.obsolete_state(self.hub.type_for(rt, rec), rec)
         return {
+            **({"WatermarkText": "OBSOLETE"} if out_of_use else {}),  # on the view, print and export of what is out of use
             "BaseFileName": sess["name"], "Size": int(meta.get("size") or 0), "Version": blob,
             "OwnerId": (first or {}).get("actor") or "organization", "UserId": member["id"],
             "UserFriendlyName": member["name"], "UserCanWrite": write, "ReadOnly": not write,
@@ -384,7 +425,15 @@ class Wopi:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(member, sess["ref"])
         if not claims.get("w") or sess.get("in_force") or not self.may_edit(member, rec, sess["field"]):
-            raise Denied("you may read this document but not change it"
+            if self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) and not self.edit_by_refusal(member, rec) \
+                    and len(body) <= self.hub.MAX_FILE:
+                try:  # the record locked while they were typing: the text they sent is kept, and the track says so
+                    kept = self.hub.add_file(member, rec["resourceType"], body, sess["name"],
+                                             sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])))
+                    self._lost(member, sess, "the record was locked when this was saved", kept["blob"])
+                except HubError:
+                    self._lost(member, sess, "the record was locked when this was saved")
+            raise Denied(self.edit_by_refusal(member, rec) or "you may read this document but not change it"
                          + (": revise the record first" if self.locked(rec) else ""))
         stamp = hdr("timestamp")
         changed = self.attachment(rec, sess["field"], sess["base"]) is None  # replaced on the record page since
@@ -403,6 +452,8 @@ class Wopi:
         rtype = sess["ref"].split("/", 1)[0]
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
             cool.extension(sess["name"])))
+        if att["blob"] != sess["base"]:  # their save changed the file: only then are they an author of what it becomes
+            self._join(sess, member["id"])
         modified = _iso(_now())
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
         self.db.update({"_id": sess["_id"]}, {"$set": {"working": att["blob"], "modified": modified,

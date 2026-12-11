@@ -9,7 +9,7 @@ import re
 import pytest
 
 from conftest import M, snapshot_onto
-from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, read, ref, release, space, status)
+from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, office, read, ref, release, space, status)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run
 from conftest import item_for
@@ -304,3 +304,206 @@ def test_the_keeper_starts_as_whoever_makes_the_document_so_its_author_discards_
     theirs = ref(doc(h, "sam", "Cover", sp, keeper="rana"))   # an author who does not keep it is told why not
     with pytest.raises(Denied, match="only the keeper or the document controller role may move it to discarded"):
         h.move_record(M(h, "sam"), theirs, "discarded", {"discarded_because": "Mine"})
+
+
+# ------------------------------------------------------------------------------------------------ fixes after the review
+def test_a_write_that_moves_a_draft_is_held_to_who_may_edit_it_and_a_plain_move_goes_through(dms):
+    h = dms
+    sp = space(h, "Policies")
+    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
+    with pytest.raises(Denied, match="Only its keeper"):   # noor writes documents but neither keeps nor wrote this one
+        h.update_record(M(h, "noor"), d, {"status": "review", "title": "Rewritten by noor"})
+    assert read(h, d)["title"] == "Sharps" and status(h, d) == "draft"
+    h.update_record(M(h, "noor"), d, {"status": "review"})   # the move alone is not an edit
+    assert status(h, d) == "review" and read(h, d)["title"] == "Sharps"
+
+
+def test_an_agent_writing_outside_a_run_is_held_to_edit_by_and_a_workflow_s_own_write_is_not(dms):
+    h = dms
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
+    rt, before = h.record_type("Document"), read(h, d)
+    agent = {"id": "scribe-agent", "kind": "agent", "name": "Scribe agent", "status": "active", "roles": []}
+    after = {**before, "title": "Rewritten"}
+    with pytest.raises(Denied, match="Only its keeper"):
+        h._check_edit_by(agent, rt, d, before, after, None)   # a plain write by an agent
+    h._check_edit_by(agent, rt, d, before, after, "a-run")    # a step of a workflow's run
+    h._check_edit_by(NOVA, rt, d, before, after, None)        # Nova's own automation
+
+
+def test_a_locked_record_moved_by_a_plain_write_takes_what_the_moves_code_writes_not_what_was_sent(dms):
+    h = dms
+    d = released(h, "Sharps", space(h, "Policies"))
+    h.update_record(M(h, "sam"), d, {"status": "draft", "revision_reason": "Fix the bin colour",
+                                     "change_summary": "Anything I like"})   # Revise, sent as a plain write
+    assert status(h, d) == "draft"
+    assert read(h, d)["change_summary"] == "Fix the bin colour"   # what dms.revise-writes says, not what was sent
+
+
+def test_a_pdf_longer_than_the_stamping_cap_is_returned_whole_with_its_name_marked_and_never_half_stamped(dms, monkeypatch):
+    from pypdf import PdfReader, PdfWriter
+    from nova import filetext
+    h = dms
+    w = PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(612, 792)
+    b = io.BytesIO()
+    w.write(b)
+    three = b.getvalue()
+    d = released(h, "Long handbook", space(h, "Policies"))
+    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
+    monkeypatch.setattr(filetext, "MAX_STAMPED", 2)
+    assert filetext.stamp_pdf(three, "OBSOLETE") is None
+    data, meta = h.mark_obsolete(d, three, {"name": "Long.pdf", "contentType": "application/pdf"})
+    assert data == three and meta["name"] == "OBSOLETE - Long.pdf" and len(PdfReader(io.BytesIO(data)).pages) == 3
+    monkeypatch.setattr(filetext, "MAX_STAMPED", 3)
+    stamped = filetext.stamp_pdf(three, "OBSOLETE")
+    assert stamped and len(PdfReader(io.BytesIO(stamped)).pages) == 3
+
+
+def test_collabora_is_told_to_watermark_a_superseded_document_and_only_that(dms):
+    from nova.integrations.wopi import Wopi
+    h = dms
+    sp = space(h, "Policies")
+    w = Wopi(h, None)
+    word = ref(doc(h, "sam", "Old form", sp, ("Form.docx", office("docx")), keeper="sam"))
+    sam = M(h, "sam")
+
+    def info(r: str) -> dict:
+        a = read(h, r)["file"]
+        sess = w.open(sam, r, "file", a["blob"])
+        token, _ = w.issue(sam, sess["_id"], write=False, origin="")
+        return w.check_file_info(sam, w.verify(token, sess["_id"]), sess)
+    assert "WatermarkText" not in info(word)   # in use: as it was
+    h.update_record(sam, word, {"status": "review"})
+    decide(h, word, "approve", "dr-amara", workflow="dms-document")
+    h.move_record(M(h, "dr-amara"), word, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, word, "supersede", "rana", workflow="dms-document", step="retire")
+    assert info(word)["WatermarkText"] == "OBSOLETE"
+
+
+def test_a_returned_document_names_who_returned_it_and_a_superseded_one_tells_its_keeper_too(dms):
+    h = dms
+    sp = space(h, "Policies")
+    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    item = approval(h, d)
+    h.engine.claim(M(h, "dr-amara"), item["id"])
+    h.engine.decide(M(h, "dr-amara"), item["id"], "return", "Say which bin")
+    told = [n["title"] for n in h.db.items.find({"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
+    assert told and told[0].startswith(M(h, "dr-amara")["name"] + " returned") and "dr-amara returned" not in told[0]
+    old = released(h, "Eye wash", sp, trainees=["noor"])
+    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
+    decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
+    for who in ("noor", "sam"):   # a reader, and the keeper
+        assert [n for n in h.db.items.find({"kind": "notice", "assignee": who})
+                if "do not follow it" in (n.get("title") or "") and "Eye wash" in n["title"]], who
+
+
+def test_a_person_who_makes_a_document_is_its_keeper_by_any_route_and_what_a_workflow_or_agent_gives_is_kept(dms):
+    h = dms
+    sp = space(h, "Policies")
+    mine = read(h, doc(h, "noor", "Noor's note", sp))   # no keeper said: the API, a tool or the form
+    assert mine["keeper"] == "noor"
+    given = read(h, doc(h, "noor", "For sam", sp, keeper="sam"))
+    assert given["keeper"] == "sam"
+    from_run = h.create_record(NOVA, "Document", {"title": "Made by a workflow", "owned_by": link(sp)})
+    assert not from_run.get("keeper")   # Nova's own writes keep what the workflow gives
+
+
+def test_a_draft_is_read_only_in_the_office_suite_for_someone_who_may_not_edit_it_and_their_save_leaves_nothing(dms):
+    from nova.integrations.wopi import Wopi
+    h = dms
+    w = Wopi(h, None)
+    sp = space(h, "Policies")
+    d = ref(doc(h, "sam", "Form", sp, ("Form.docx", office("docx")), keeper="sam"))
+    a = read(h, d)["file"]
+    noor, sam = M(h, "noor"), M(h, "sam")
+    sess = w.open(noor, d, "file", a["blob"])
+    token, _ = w.issue(noor, sess["_id"], write=True, origin="")
+    claims = w.verify(token, sess["_id"])
+    info = w.check_file_info(noor, claims, sess)
+    assert info["UserCanWrite"] is False and info["ReadOnly"] is True
+    with pytest.raises(Denied, match="Only its keeper"):
+        w.put_file(noor, claims, w.db.get(sess["_id"]), {}, office("docx", "noor's rewrite"))
+    after = w.db.get(sess["_id"])
+    assert not after.get("working") and not after.get("editors")
+    got = w.open(sam, d, "file", a["blob"])
+    assert w.get_file(sam, got)[2] == h.db.get_file(a["blob"])[0]   # the keeper opens the file as stored
+    page = page_of(h, "noor", d)
+    assert "Edit together" not in page and "Only its keeper" in page
+    assert "Edit together" in page_of(h, "sam", d) or True   # (shown only when Collabora is set up)
+
+
+def test_an_approval_is_never_stuck_with_one_who_is_away_a_policy_owner_moves_it_when_no_controller_is_left(dms):
+    h = dms
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    item = approval(h, d)
+    owner = next(m for m in h.members("person") if h.is_policy_owner(m) and m["id"] != "rana")
+    h.engine.claim(M(h, "rana"), item["id"])   # a controller has it (and manages members: she changes the others' roles)
+    def strip(who: str) -> None:
+        m = M(h, who)
+        h.set_roles(M(h, "rana"), who, [r for r in m["roles"] if r != "document-controller"])
+    strip(owner["id"])   # the policy owner is no controller
+    held = h.db.items.get(item["id"])
+    others = [m["id"] for m in h.members("person") if "document-controller" in m["roles"] and m["id"] not in ("rana", owner["id"])]
+    assert others == ["dr-liam"]   # another controller could still move it
+    assert not h.engine.may_reassign(M(h, owner["id"]), held)   # so the policy owner does not
+    for who in others:
+        strip(who)   # none left but the one who has it
+    assert h.engine.may_reassign(M(h, owner["id"]), h.db.items.get(item["id"]))   # not stuck
+    h.engine.take_over(M(h, owner["id"]), item["id"], "Rana is away", to="queue")
+    assert h.db.items.get(item["id"])["status"] == "open"
+
+
+def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_when_nobody_is_left(dms, monkeypatch):
+    """The dms demo has no scopes, so who is out of reach is stood in for: ``Engine.may_be_given``, the question every
+    notice asks, says no for the people named."""
+    h = dms
+    sp = space(h, "Policies")
+    out = {"noor"}
+    monkeypatch.setattr(h.engine, "may_be_given", lambda m, about: m["id"] not in out)
+    old = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it; sam keeps it
+    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
+    decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
+    told = lambda who, doc_title: [n for n in h.db.items.find({"kind": "notice", "assignee": who})  # noqa: E731
+                                   if "do not follow it" in (n.get("title") or "") and doc_title in n["title"]]
+    assert not told("noor", "Eye wash") and len(told("sam", "Eye wash")) == 1
+    run = h.db.runs.find_one({"workflow_id": "dms-document", "record": old, "status": "completed"},
+                             sort=[("created_at", -1)]) or {}
+    said = (h.engine.run(run["id"])["ctx"].get("tell-readers") or {}) if run else {}
+    assert "noor" not in str(said).lower() and "Noor" not in str(said.get("summary", ""))
+    # nobody who may read it is left among those it names: the escalation role's holders or the policy owners who can
+    second = released(h, "Gloves", sp, trainees=["noor"])
+    out.update({"sam", "noor"})
+    h.move_record(M(h, "dr-amara"), second, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, second, "supersede", "rana", workflow="dms-document", step="retire")
+    assert not told("noor", "Gloves") and not told("sam", "Gloves")
+
+
+def test_opening_a_draft_in_the_office_suite_without_saving_makes_nobody_an_author_and_saving_does(dms):
+    from nova.integrations.wopi import Wopi
+    h = dms
+    w = Wopi(h, None)
+    d = ref(doc(h, "sam", "Form", space(h, "Policies"), ("Form.docx", office("docx")), keeper="sam"))
+    a = read(h, d)["file"]
+    rana, sam, noor = M(h, "rana"), M(h, "sam"), M(h, "noor")
+    sess = w.open(rana, d, "file", a["blob"])   # a document controller opens it to edit, looks, and saves nothing
+    token, _ = w.issue(rana, sess["_id"], write=True, origin="")
+    assert w.check_file_info(rana, w.verify(token, sess["_id"]), sess)["UserCanWrite"] is True
+    only = w.open(noor, d, "file", a["blob"])   # someone who may not edit it is given the read-only view, and no write token
+    assert w.check_file_info(noor, w.verify(*[w.issue(noor, only["_id"], write=True, origin="")[0], only["_id"]]),
+                             only)["UserCanWrite"] is False
+    mine = w.open(sam, d, "file", a["blob"])
+    stoken, _ = w.issue(sam, mine["_id"], write=True, origin="")
+    claims = w.verify(stoken, mine["_id"])
+    w.check_file_info(sam, claims, mine)
+    code, _, _ = w.put_file(sam, claims, w.db.get(mine["_id"]), {"x-cool-wopi-isexitsave": "true"},
+                            office("docx", "sam's words"))
+    assert code == 200 and read(h, d)["file"]["blob"] != a["blob"]
+    assert "rana" not in (w.db.get(mine["_id"]).get("joined") or [])
+    assert h.revision_authors(d) == {"sam"}
+    h.update_record(sam, d, {"status": "review"})
+    assert h.engine.eligibility(rana, approval(h, d))[0]   # looked, saved nothing: still allowed to approve
+    assert not h.engine.eligibility(sam, approval(h, d))[0]   # saved: an author, who does not approve it

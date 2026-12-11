@@ -293,8 +293,11 @@ class RecordWork:
                 if shown and hub.is_policy_owner(me):
                     lacks = eng.missing_for_move(run, sid)  # the move was stopped for want of a value: ask for it here
                     if lacks:
-                        ask = "".join(f'<label>{e(f["label"])} <input name="value_{e(f["name"])}" required></label> '
-                                      for f in lacks)
+                        # each as the record's own form shows it (a table, a choice, a reference, a yes or no), and sent
+                        # back under its own name for ``post_retry`` to read as that form is
+                        seed = {"resourceType": rt.id, **(rec or {})} if rt is not None else (rec or {})
+                        ask = "".join(self._input({**f, "required": True}, seed, me) for f in lacks) \
+                            + f'<input type="hidden" name="_fields" value="{e(",".join(f["name"] for f in lacks))}">'
                         retry = (f'<form method="post" action="/runs/{e(run["id"])}/steps/{e(sid)}/retry" '
                                  f'class="inline"><input type="hidden" name="_back" value="{e(back)}">'
                                  f'<input type="hidden" name="reason" value="a missing value was filled in">'

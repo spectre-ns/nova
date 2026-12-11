@@ -4816,7 +4816,19 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     # ------------------------------------------------------------------------------------------ runs
     def post_retry(self, req, rid, sid):
         f = self.form(req)
-        given = {k[6:]: v for k, v in f.items() if k.startswith("value_")}  # what the Stuck box asked for and was given
+        given = {k[6:]: v for k, v in f.items() if k.startswith("value_")}  # (an older box: one text input each)
+        names = [n for n in str(f.get("_fields") or "").split(",") if n]
+        run = self.hub.engine.run(rid)
+        ref = run.get("record") or ""
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
+        if names and rt is not None:  # what the Stuck box asked for, read as the record's own form reads it
+            rec = self.hub.records.read(*ref.split("/", 1)) or {}
+            rt = self.hub.type_for(rt, rec)
+            data = self._from_form(rt, f, partial=True, before=rec, only=names)
+            for n in names:
+                fld = rt.field(n)
+                if fld and fld["path"].removesuffix(".*") in data:
+                    given[n] = data[fld["path"].removesuffix(".*")]
         self._run_verb(req, rid, f, lambda: self.hub.engine.retry(req["me"], rid, sid, f.get("reason", ""), given))
 
     def post_move_to_version(self, req, rid):

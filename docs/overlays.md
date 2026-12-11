@@ -1702,9 +1702,14 @@ automation and an upgrade are not limited. No shipped module uses it now.
 Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors}` limits who edits a
 record by hand while it is in one of those states: a member named in one of the member `fields`, a holder of one of the
 `roles`, and (with `authors = true`) anyone who has changed the record before. Anyone else is refused in words that say who may
-and that they can comment instead. Moves, workflows and agents are not limited by it. `obsolete = {states, on, by}` says a
+and that they can comment instead. A write that moves the record is limited as much as any other: a person outside it still
+makes a move they may make, but changes nothing else with it (the move's own state, the fields its dialog asks, what it stamps
+and what its code writes are the move's). An agent's write outside a workflow's run is limited like a person's; a workflow's
+own step, Nova's own automation and an upgrade are not. A keeper field that says `"default": "me"` starts as whoever makes the
+record by hand, through any route (the form, the API, a tool), not only on the form. `obsolete = {states, on, by}` says a
 record in one of those states is out of use: its page says so ("Superseded on <the `on` date> by <the `by` record>"), and a
-download of its file is marked OBSOLETE (a PDF is stamped on every page; any other file has OBSOLETE in its name).
+download of its file is marked OBSOLETE (a PDF of up to 2000 pages is stamped on every page; any other download, a longer PDF
+included, has OBSOLETE in its name; the Collabora view, print and export carry an OBSOLETE watermark).
 
 A move can have code work out fields it writes (`writes`): `WRITES` in a module's pack.py or an overlay's script, `fn(record, ...)`,
 given the record as it would be once moved (by its field names, as stored) and `hub`, `ref`, `today` and `record_type`

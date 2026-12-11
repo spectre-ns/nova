@@ -669,13 +669,13 @@ def stamp_pdf(data: bytes, word: str) -> bytes | None:
     and left in the text layer, or None when it cannot be done (a password, a broken file, not a PDF): the caller
     then marks the file in its name alone. Nothing in the file is run or followed."""
     reader = _pdf(data)
-    if reader is None:
+    if reader is None or len(reader.pages) > MAX_STAMPED:  # a longer file is never stamped in part: it is named alone
         return None
     try:
         from pypdf import PdfWriter
         from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, NumberObject
         writer = PdfWriter()
-        for page in reader.pages[:MAX_STAMPED]:
+        for page in reader.pages:
             width, height = float(page.mediabox.width), float(page.mediabox.height)
             size = max(24.0, min(width, height) / 5)
             safe = "".join(c for c in word if c.isalnum() or c == " ")[:30]
