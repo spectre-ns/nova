@@ -1,5 +1,4 @@
-"""What is decided under Settings beyond record types (workflow 3.1, 3.6, 4.4 and UI 7.2): data classes and roles with their
-grants, the settings an overlay declares, the law, the models off the premises (and files on them), internet addresses, and a
+"""What is decided under Settings beyond record types (workflow 3.1, 3.6, 4.4 and UI 7.2): the settings an overlay declares, the law, the models off the premises (and files on them), internet addresses, and a
 passphrase an admin hands over. Each is proposed by one policy owner and approved by another. The boatyard (una and finn own
 policy; bo and mel do not; yard-agent is an agent) is the organization."""
 
@@ -31,85 +30,9 @@ def _post(app, mid, path, **form):
     return app.handle("POST", path, _as(mid), urllib.parse.urlencode(form).encode())
 
 
-# ------------------------------------------------------------------------------------------ data classes
-def test_a_data_class_made_under_settings_is_proposed_by_one_policy_owner_and_approved_by_another(yard):  # noqa: F811
-    hub, _ = yard
-    una, finn, bo = M(hub, "una"), M(hub, "finn"), M(hub, "bo")
-    with pytest.raises(Denied):
-        hub.propose_data_class(bo, "", "Harbour permits")  # only a policy owner proposes
-    row = hub.propose_data_class(una, "", "Harbour permits", "Permits for the harbour")
-    assert row["key"] == "harbour-permits" and "harbour-permits" not in hub.data_class_ids()
-    with pytest.raises(Denied, match="does not approve it"):
-        hub.approve_policy(una, "data_class", "harbour-permits", row["version"])
-    assert any(w["what"].startswith("A new access class") for w in hub.waiting_approvals(finn))
-    assert not any(w["what"].startswith("A new access class") for w in hub.waiting_approvals(una))
-    hub.approve_policy(finn, "data_class", "harbour-permits", row["version"])
-    assert "harbour-permits" in hub.data_class_ids() and "harbour-permits" in {d["id"] for d in hub.pack.all_data_classes()}
-    assert hub.db.data_classes.get("harbour-permits")["made_by"] == "una"
-    signed = hub.db.events.find_one({"action": "policy.approved", "subject": "policy:data_class:harbour-permits"})
-    assert signed["data"]["asked_by"] == "una" and signed["actor"] == "finn"
-    # the one a type's form lists is the one the hub reads: the new class is in it
-    assert "harbour-permits" in {d["id"] for d in hub.data_classes()}
-    # what the overlay brought is changed by proposal too (tests/test_pack_policy_edits.py)
-    assert hub.propose_data_class(una, "berths", "Berths and moorings")["status"] == "proposed"
-
-
-# ------------------------------------------------------------------------------------------ roles
-def test_a_role_made_under_settings_carries_its_grants_once_approved(yard):  # noqa: F811
-    hub, _ = yard
-    una, finn, bo = M(hub, "una"), M(hub, "finn"), M(hub, "bo")
-    cls = hub.propose_data_class(una, "", "Permits")
-    hub.approve_policy(finn, "data_class", "permits", cls["version"])
-    with pytest.raises(Invalid, match="no access class"):
-        hub.propose_role(una, "", "Permit clerk", read=["nothing-here"])
-    row = hub.propose_role(finn, "", "Permit clerk", "Keeps the harbour permits", read=["berths"], write=["permits"])
-    assert hub.db.roles.get("permit-clerk") is None  # nothing is in force until another approves it
-    hub.approve_policy(una, "role", "permit-clerk", row["version"])
-    assert "permit-clerk" in {r["id"] for r in hub.roles()} and hub.db.roles.get("permit-clerk")["made_by"] == "finn"
-    hub.set_roles(una, "bo", [*bo["roles"], "permit-clerk"])  # it reaches further than una does: another policy owner approves
-    hub.approve_roles(finn, "bo")
-    bo = M(hub, "bo")
-    assert hub.can(bo, "writer", "data_class:permits") and hub.can(bo, "reader", "data_class:berths")
-    assert not hub.can(bo, "writer", "data_class:berths")
-    # changing it: the grants are put as the proposal says, and what it no longer gives is taken back
-    again = hub.propose_role(una, "permit-clerk", "Permit clerk", read=["permits"], write=[])
-    hub.approve_policy(finn, "role", "permit-clerk", again["version"])
-    bo = M(hub, "bo")
-    assert hub.can(bo, "reader", "data_class:permits") and not hub.can(bo, "writer", "data_class:permits")
-    assert hub.role_grants("permit-clerk") == {"read": ["permits"], "write": [], "policy_owner": False,
-                                               "member_admin": False, "break_glass": False}  # berths taken back
-    assert hub.propose_role(una, "shipwright", "Shipwright", read=["berths"])["status"] == "proposed"  # the overlay's role too
-
-
-def test_a_role_marked_people_only_is_enforced(yard):  # noqa: F811
-    """Today it is advice: an agent was given a people-only role. Now an agent or a service is refused it, asked or approved,
-    and the agents that held it before it was marked lose it."""
-    hub, _ = yard
-    una, finn = M(hub, "una"), M(hub, "finn")
-    row = hub.propose_role(una, "", "Berth checker", "Looks over berths", read=["berths"])
-    hub.approve_policy(finn, "role", "berth-checker", row["version"])
-    hub.set_roles(una, "yard-agent", [*M(hub, "yard-agent")["roles"], "berth-checker"])  # allowed: not marked yet
-    hub.approve_roles(finn, "yard-agent")  # an agent given a role that reads data waits for a second policy owner
-    assert "berth-checker" in M(hub, "yard-agent")["roles"]
-    marked = hub.propose_role(una, "berth-checker", "Berth checker", "Looks over berths", read=["berths"], people_only=True)
-    hub.approve_policy(finn, "role", "berth-checker", marked["version"])
-    assert "berth-checker" not in M(hub, "yard-agent")["roles"]  # taken from the agent that held it
-    assert hub.db.roles.get("berth-checker")["people_only"] == 1 and hub.role_people_only("berth-checker")
-    with pytest.raises(Denied, match="for people only"):
-        hub.set_roles(una, "yard-agent", [*M(hub, "yard-agent")["roles"], "berth-checker"])
-    with pytest.raises(Denied, match="for people only"):
-        hub.add_member(una, {"id": "scribe-agent", "name": "Scribe agent", "kind": "agent", "sponsor": "finn",
-                             "roles": ["berth-checker"]})
-    hub.set_roles(una, "bo", [*M(hub, "bo")["roles"], "berth-checker"])  # a person holds it
-    assert [m["id"] for m in hub.active_holders("berth-checker")] == ["bo"]
-    # a role that approves changes or manages members is for people only whatever the form said
-    boss = hub.propose_role(una, "", "Dock boss", member_admin=True)
-    assert boss["payload"]["people_only"] is True
-
-
-def test_a_pack_role_that_says_people_only_is_kept_so_and_the_overlays_sbir_roles_say_it():
+def test_a_pack_group_that_says_people_only_is_kept_so_and_the_overlays_sbir_groups_say_it():
     doc = json.loads((packmod.find("openteams") / "pack.json").read_text())
-    said = {r["id"]: r.get("people_only") for r in doc["roles"]}
+    said = {r["id"]: r.get("people_only") for r in doc["groups"]}
     assert said["sbir-lead"] and said["sbir-manager"] and said["sbir-sme"] and not said.get("sbir-analyst")
 
 
@@ -406,33 +329,39 @@ def test_the_member_page_offers_it_shows_it_once_and_says_to_hand_it_over_privat
 def test_the_settings_pages_list_what_is_in_force_and_who_may_propose(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
-    for path in ("/settings/data-classes", "/settings/roles", "/settings/data-location"):
-        code, _, owner = app.handle("GET", path, _as("una"), b"")
-        code2, _, other = app.handle("GET", path, _as("mel"), b"")
-        assert code == 200 and code2 == 200
-        assert b'method="post"' in owner and b'method="post"' not in other and b"You may read what is in force" in other
+    code, _, owner = app.handle("GET", "/settings/data-location", _as("una"), b"")
+    code2, _, other = app.handle("GET", "/settings/data-location", _as("mel"), b"")
+    assert code == 200 and code2 == 200
+    assert b'method="post"' in owner and b'method="post"' not in other and b"You may read what is in force" in other
     code, _, landing = app.handle("GET", "/settings", _as("una"), b"")
-    assert b"/settings/data-classes" in landing and b"/settings/roles" in landing and b"/settings/data-location" in landing
+    assert b"/settings/data-location" in landing
     assert b"NOVA_ALLOW_EXTERNAL_MODELS" not in app.handle("GET", "/settings/data-location", _as("una"), b"")[2]
 
 
-def test_a_data_class_and_a_role_are_proposed_and_approved_on_the_pages(yard):  # noqa: F811
+def test_settings_has_no_roles_or_access_classes_pages_and_no_proposals_for_them(yard):  # noqa: F811
+    """Groups and schemes are the overlay's own: who is in a group is the people page, who may do what is a list on an Access
+    tab. Nothing is proposed under Settings for either, and a proposal made before (still waiting) is withdrawn."""
     hub, _ = yard
     app = _app(hub)
-    code, _, page = _post(app, "una", "/settings/data-classes", name="Harbour permits", description="Permits", note="needed")
-    assert code == 200 and b"Proposed" in page and b"Harbour permits" in page and b"Approve and sign" not in page
-    code, _, page = app.handle("GET", "/settings/data-classes", _as("finn"), b"")
-    assert b"Approve and sign" in page and b"Proposed by Una" in page
-    code, headers, _ = _post(app, "finn", "/settings/policy/approve", kind="data_class", key="harbour-permits", version="1")
-    assert code == 303 and "harbour-permits" in hub.data_class_ids()
-    code, _, page = _post(app, "una", "/settings/roles", name="Permit clerk", description="Keeps permits",
-                          **{"level-harbour-permits": "write", "level-berths": "read", "people_only": "1", "note": "ok"})
-    assert code == 200 and b"Proposed" in page
-    code, _, _ = _post(app, "finn", "/settings/policy/approve", kind="role", key="permit-clerk", version="1")
-    assert code == 303 and hub.db.roles.get("permit-clerk")["people_only"] == 1
-    assert hub.role_grants("permit-clerk")["write"] == ["harbour-permits"]
-    code, _, page = _post(app, "una", "/settings/roles", name="", description="x")
-    assert code == 422 and b"needs a name" in page
+    code, _, landing = app.handle("GET", "/settings", _as("una"), b"")
+    assert b"/settings/roles" not in landing and b"/settings/data-classes" not in landing
+    for path in ("/settings/roles", "/settings/data-classes"):
+        assert app.handle("GET", path, _as("una"), b"")[0] == 404
+        assert _post(app, "una", path, name="Harbour permits", description="Permits")[0] == 404
+    assert not hasattr(hub, "propose_role") and not hasattr(hub, "propose_data_class")
+    from nova.policy import KINDS
+    assert "role" not in KINDS and "data_class" not in KINDS
+
+
+def test_a_role_or_class_proposed_before_is_withdrawn_when_the_hub_opens_and_cannot_be_approved(yard):  # noqa: F811
+    hub, _ = yard
+    hub.db.policy_changes.insert({"_id": "role|permit-clerk@1", "kind": "role", "key": "permit-clerk", "version": 1,
+                                  "status": "proposed", "payload": {"name": "Permit clerk"}, "author": "una", "note": "",
+                                  "created_at": "2026-12-01T00:00:00+00:00", "approved_by": None, "approved_at": None})
+    with pytest.raises(Invalid, match="no longer changed here"):
+        hub.approve_policy(M(hub, "finn"), "role", "permit-clerk", 1)
+    hub._stored_names_upgraded()
+    assert hub.db.policy_changes.get("role|permit-clerk@1")["status"] == "withdrawn"
 
 
 # ------------------------------------------------------------------------------------------ a role no definition offers grants nothing
@@ -440,14 +369,14 @@ def test_a_role_nothing_defines_any_more_grants_nothing_but_its_holders_keep_it(
     hub, _ = yard
     hub.db.roles.insert({"_id": "old-clerk", "id": "old-clerk", "name": "Old clerk", "description": "", "module": "",
                          "people_only": 0, "made_by": None})   # a removed module's role: the row stays, no definition offers it
-    hub.authz.write([("data_class:berths", "writer", "role:old-clerk#assignee"),   # a grant the overlay or a person gave it
-                     ("organization:main", "policy_owner", "role:old-clerk#assignee"),
-                     ("role:old-clerk", "assignee", "member:mel")])
+    hub.authz.write([("scheme:berths", "editor", "group:old-clerk#member"),   # a grant the overlay or a person gave it
+                     ("organization:main", "policy_owner", "group:old-clerk#member"),
+                     ("group:old-clerk", "member", "member:mel")])
     hub._defs_reset()
     mel = M(hub, "mel")
     assert "old-clerk" in hub.undefined_role_ids() and hub.roles_of("mel") == ["dock-office"]
     assert not hub.can(mel, "policy_owner", "organization:main") and not hub.is_policy_owner(mel)
-    assert hub.can(mel, "writer", "data_class:berths")   # by dock-office's own grant: what the other role gave is not needed
+    assert hub.can(mel, "editor", "scheme:berths")   # by dock-office's own list: what the other role gave is not needed
     assert ("group:old-clerk", "member", "member:mel") in hub.authz.read(subject="member:mel")   # the assignment is kept
     hub.db.roles.set("old-clerk", {"made_by": "una"})   # defined again (a reinstall): all of it is back
     hub._defs_reset()

@@ -1,5 +1,5 @@
 """The install order is explicit: the modules an organization names, each after the ones it ``requires`` (whatever order
-they are listed in), then the organization itself (the base organization with its overlay) last. A role or code
+they are listed in), then the organization itself (the base organization with its overlay) last. A group or code
 id two modules both bring still refuses the later one and leaves the organization as it was."""
 
 from pathlib import Path
@@ -18,26 +18,20 @@ version = "{version}"
 summary = "A module of the load-order tests."
 requires = {requires}
 
-[[roles]]
+[[groups]]
 id = "{role}"
 name = "{role}"
 description = "x"
 
-[[data_classes]]
+[[schemes]]
 id = "{id}-data"
 name = "{id}"
 record_types = ["{type}"]
-
-[grants.{role}]
-read = ["{id}-data"]
-write = ["{id}-data"]
-policy_owner = true
-member_admin = true
 """
 TYPE = """id = "{type}"
 label = "{type}"
 plural = "{type}s"
-data_class = "{id}-data"
+scheme = "{id}-data"
 extends = "Subject"
 strict = true
 title = "{{name}}"
@@ -87,9 +81,12 @@ def make_root(where: Path, modules, *, extra: str = "", requires=()) -> Path:
     (d / "pack.toml").write_text(
         f'base = "base"\nmodules = {listed}\n[organization]\nrequires_core = "1"\nid = "order"\nkind = "order"\nname = "Order"\n'
         f'timezone = "America/Halifax"\nrequires = {reqs}\n\n[[members]]\nid = "lee"\nname = "Lee Fraser"\n'
-        f'roles = ["{modules[0]}-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
-        f'roles = ["{modules[0]}-lead"]\nowner = true\n'
-        f'\n[[subjects]]\ntype = "{modules[0].title().replace("-", "")}"\nlabel = "Thing"\nplural = "Things"\n'
+        f'groups = ["{modules[0]}-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
+        f'groups = ["{modules[0]}-lead"]\nowner = true\n'
+        f'\n[access.organization]\npolicy_owner = ["{modules[0]}-lead"]\nmember_admin = ["{modules[0]}-lead"]\n'
+        + "".join(f'\n[access.schemes.{m}-data]\n' + "".join(f'{a} = ["{modules[0]}-lead"]\n' for a in ("view", "create", "edit", "delete", "move"))
+                  for m in modules)
+        + f'\n[[subjects]]\ntype = "{modules[0].title().replace("-", "")}"\nlabel = "Thing"\nplural = "Things"\n'
         f'path = "things"\n' + extra)
     return d
 
