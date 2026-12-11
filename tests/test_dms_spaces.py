@@ -300,9 +300,9 @@ def test_the_navigator_beside_a_record_draws_the_same_tree_as_the_outline_with_t
     assert f'<span class="key">{key}</span> <span class="ot-title">Hand hygiene policy' in nav and "ot-key" not in nav
     assert f'title="{key} Hand hygiene policy and the long title of it that a narrow column must cut (Draft) · ' in nav   # the key too: a narrow column leaves it out
     # a draft is the same lozenge as the outline's, with its words; no kind badge on a row of another type
-    assert re.search(r'<span class="loz [a-z]+">Draft</span>', nav) and "badge" not in nav
+    assert re.search(r'<span class="ot-dot [a-z]+" role="img" title="Draft" aria-label="Draft"></span>', nav) and "badge" not in nav
     # a folder holds one below it, and says so on the right as the outline does
-    assert '<span class="ot-n" title="1 below">1</span>' in nav
+    assert re.search(r'<span class="ot-n" title="1 [a-z ]+" aria-label="1 [a-z ]+">1</span>', nav)
     # the same pieces as the outline: its icons and row classes, so one stylesheet draws both
     assert 'class="ot-name ot-document"' in nav and 'class="ot-name ot-folder"' in nav and 'class="ot-name ot-space"' in nav
     # folders before documents in a folder, as the outline has them

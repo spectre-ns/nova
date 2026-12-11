@@ -37,19 +37,22 @@ color:var(--fg);text-decoration:none;outline:none}
 /* the key, smaller and muted (the same in both places; the column drops it when it is narrow, below); the title may take
    two lines before it is cut, its whole text in the tooltip */
 .ot-name .key{flex:none;font-size:11px;line-height:16px;font-weight:500;color:var(--subtle)}
-.ot-title{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:18px}
+.ot-title{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal;line-height:18px}
 .ot-ico{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ot-space .ot-ico{color:var(--brand)}.ot-folder .ot-ico{color:var(--warning-icon)}
 .ot-page .ot-ico{color:var(--subtlest)}.ot-document .ot-ico{color:var(--discovery)}
 .ot-node.ot-space>details>summary .ot-title{font-weight:600}
 .ot-space>details>summary.ot-row{min-height:36px}
-/* a long state ("Draft · collecting topics") gives way to the title, cut to at most two fifths of the row: its whole text
-   is in the row's tooltip */
-.ot-row .loz{flex:0 1 auto;min-width:0;max-width:40%;margin-left:4px}
+/* a state is a small coloured dot (its name is its tooltip and its accessible name); a package's "Locked" shows once, on it */
+.ot-dot{flex:none;width:9px;height:9px;border-radius:50%;margin:0 4px;background:var(--loz-default-fg,var(--subtle))}
+.ot-dot.inprogress,.ot-dot.prog{background:var(--loz-inprogress-fg)}.ot-dot.success,.ot-dot.done{background:var(--loz-success-fg)}
+.ot-dot.removed,.ot-dot.bad{background:var(--loz-removed-fg)}.ot-dot.moved,.ot-dot.wait{background:var(--loz-moved-fg)}
+.ot-dot.new{background:var(--loz-new-fg)}
+.ot-row .ot-lock{flex:none;margin-left:4px}
 .ot-n{flex:none;margin-left:auto;min-width:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:var(--neutral);
 color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:center}
-.ot-row .loz+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
-.ot-row:has(.loz) .ot-n{margin-left:8px}.ot-row .ot-name+.loz{margin-right:auto}
+.ot-row .ot-dot+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
+.ot-row:has(.ot-dot,.ot-lock) .ot-n{margin-left:8px}.ot-row .ot-name+.ot-dot{margin-right:auto}
 .ot-empty{padding:6px 8px 6px 4px;color:var(--subtlest);font-size:13px;line-height:20px;font-style:italic}
 /* the "+" of a row: one menu of what may be made in it, over the end of the row where its count is (the count steps aside) */
 .otree .ot-add{position:absolute;top:0;right:4px;height:30px;display:flex;align-items:center;opacity:0}
@@ -147,7 +150,9 @@ OUTLINE_JS = r"""
       if (r.top < b.top + 56 || r.bottom > b.bottom - 16) box.scrollTop += r.top - b.top - box.clientHeight / 3;
     }
     requestAnimationFrame(() => requestAnimationFrame(() => tree.classList.remove("ot-still")));   // what was restored does not animate
-    tree.addEventListener("toggle", fit, true);
+    const expanded = () => nodes().forEach((d) => { const li = d.closest("li"); if (li) li.setAttribute("aria-expanded", d.open ? "true" : "false"); });
+    tree.addEventListener("toggle", () => { expanded(); fit(); }, true);
+    expanded();
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
     tree.addEventListener("keydown", (ev) => {
       const a = ev.target;

@@ -91,7 +91,7 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
     key = hub.key_shown(hub.records.read("Document", doc["id"]))
     assert f'<span class="key">{key}</span>' in html
     assert f'ot-document" href="/records/{ref_of(doc)}"' in html
-    assert 'class="loz' in html   # a document not yet in force says so
+    assert 'class="ot-dot' in html   # a document not yet in force says so, as a dot
     books = _page(server, hub, "rana", "/records/Notebook")
     assert 'data-tree="Notebook"' in books and "Quality manual" not in books and "Supplier checklist" not in books
     here = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(doc)}")
@@ -151,7 +151,7 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
         href = f"/records/{ref_of(rec)}"
         assert href in drawn and href in beside, href
         assert _same(drawn[href]).replace(" aria-current=page", "") == _same(beside[href]).replace(" aria-current=page", ""), href
-    assert 'class="loz' in beside[f"/records/{ref_of(doc)}"] and 'class="ot-n"' in beside[f"/records/{ref_of(procedures)}"]
+    assert 'class="ot-dot' in beside[f"/records/{ref_of(doc)}"] and 'class="ot-n"' in beside[f"/records/{ref_of(procedures)}"]
     # the column opens the way to the current record, and the current folder itself, since it holds some; another folded
     assert f'<details data-id="{ref_of(space)}" open>' in column and f'<details data-id="{ref_of(procedures)}" open>' in column
     assert f'<details data-id="{ref_of(nested)}">' in column and f'<details data-id="{ref_of(other)}">' in column
@@ -188,12 +188,31 @@ def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_
     assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT
 
 
-def test_a_long_state_in_the_tree_gives_way_to_the_title():
-    """Walk 4: "DRAFT · COLLECTING TOPICS" took the row and left the batch's title as "SB / I...". The state shrinks
-    (it is cut, with its whole text in the tooltip) and never takes more than two fifths of the row."""
+def test_the_tree_title_wins_and_breaks_at_word_ends():
+    """UI 1.6: a title takes one or two lines, is cut with an ellipsis and never breaks mid-word; the state is a dot."""
     from nova.web.outline_assets import OUTLINE_CSS
-    rule = re.search(r"\.ot-row \.loz\{([^}]*)\}", OUTLINE_CSS).group(1)
-    assert "flex:0 1 auto" in rule and "min-width:0" in rule and "max-width:40%" in rule and "flex:none" not in rule
+    rule = re.search(r"\.ot-title\{(min-width[^}]*)\}", OUTLINE_CSS).group(1)
+    assert "line-clamp:2" in rule and "text-overflow:ellipsis" in rule and "anywhere" not in rule
+    assert "max-width:40%" not in OUTLINE_CSS and ".ot-dot{" in OUTLINE_CSS
+
+
+def test_the_tree_has_roles_expanded_folders_a_dot_for_state_and_a_counted_noun(dms, server):
+    hub = dms
+    space, other, procedures, nested, doc, top = _tree(hub)
+    html = _page(server, hub, "rana", "/records/DocumentSpace")
+    assert 'role="tree"' in html and 'role="group"' in html and 'role="treeitem"' in html
+    assert re.search(r'<li class="ot-node ot-space" role="treeitem" aria-expanded="false" aria-label="Quality manual">', html)
+    assert re.search(r'<li class="ot-node ot-folder" role="treeitem" aria-expanded="false" aria-label="Procedures">', html)
+    assert re.search(r'<li class="ot-node ot-leaf" role="treeitem" aria-label="Quality policy">', html)
+    assert "aria-expanded" not in re.search(r'<li class="ot-node ot-leaf".*?</li>', html, re.S).group(0)
+    # a state is a dot named by its words, for the eye and for a screen reader; no state text on the row
+    dot = re.search(r'<span class="ot-dot [a-z]+" role="img" title="([^"]+)" aria-label="\1"></span>', html)
+    assert dot and "FROZEN" not in html and "frozen" not in re.sub(r"<script.*?</script>|<style.*?</style>", "", html, flags=re.S)
+    # a count says what it counts
+    assert re.search(r'<span class="ot-n" title="4 (items|[a-z ]+)" aria-label="4 [a-z ]+">4</span>', html)
+    assert 'title="1 below"' not in html
+    from nova.web.outline_assets import OUTLINE_JS
+    assert "aria-expanded" in OUTLINE_JS and "ArrowRight" in OUTLINE_JS and "Home" in OUTLINE_JS
 
 
 def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):
