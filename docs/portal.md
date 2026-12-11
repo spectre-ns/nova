@@ -112,8 +112,8 @@ The portal acts as the `portal.member`. The organization gives that member a rol
   that takes in documents gives each upload a type (a `ReceivedDocument`, say) whose workflow sorts and reads it, and
   a question about it comes to the person as a message on the portal.
 - **What anyone asks** (an ask: an enquiry, signed in or not) becomes a record of the ask's type (`Portal.ask`), made
-  through `hub.create_record`, so its type's own workflow takes it in. With the crm module, each is an `Enquiry` that
-  `crm-enquiry` gives an agent to read and a person to answer.
+  through `hub.create_record`, so its type's own workflow takes it in: an organization that takes questions gives
+  them a type (a `LessonRequest`, say) whose workflow has an agent read each and a person answer it.
 
 The code makes and cancels bookings in exactly one place each: `Portal._book` and `Portal._cancel` in
 `nova/portal.py`.
@@ -363,28 +363,28 @@ bookings**.
 
 Anyone may send the organization a question without signing in: an enquiry from someone who is not a client yet. The
 home page lists each ask under **Write to us** (`wording.ask_here`), at `/ask/<id>`. What they send becomes a record
-of the ask's type, written as the portal's member, and that type's own workflow takes it in. The crm module adds one
-(`portal.asks.enquiry` in `modules/crm/module.json`; shortened here):
+of the ask's type, written as the portal's member, and that type's own workflow takes it in. A sailing school's own
+(`portal.asks.lessons` in `tests/packs/sailing-school/pack.json`; shortened here):
 
 ```json
 {
   "portal": {
     "asks": {
-      "enquiry": {
-        "label": "Ask about our services",
-        "type": "Enquiry",
+      "lessons": {
+        "label": "Ask about lessons",
+        "type": "LessonRequest",
         "fields": [
           { "field": "name", "label": "Your name", "required": true },
           { "field": "email", "label": "Your email", "required": true, "help": "where we reply" },
-          { "field": "message", "label": "What you would like to ask", "required": true },
+          { "field": "message", "label": "What you would like to learn", "required": true },
           { "field": "consent", "label": "What we may email you", "required": true, "choices": { "implied": "Only a reply to this", "express": "A reply, and the organization's news" } }
         ],
         "today": ["received", "consent_date"],
-        "done": "Thank you. We have your message, and someone at the organization will reply.",
+        "done": "Thank you. We have your message, and a coach will reply.",
         "values": {
-          "title": "Enquiry from {{ask.name}}",
-          "source": "The portal's enquiry form",
-          "consent_source": "They asked through the portal's enquiry form on {{today}}"
+          "title": "Lessons for {{ask.name}}",
+          "source": "The portal's lesson form",
+          "consent_source": "They asked through the portal's lesson form on {{today}}"
         }
       }
     }
@@ -403,13 +403,13 @@ of the ask's type, written as the portal's member, and that type's own workflow 
 
 Nova checks an ask when it starts the portal. Every field must exist, and a field the type requires must be
 asked or given. An ask in the organization's own `portal` must name a type its member may write. An ask a module adds
-is offered only once the organization gives the portal's member a role that writes its type: for the enquiry form, the
-crm module's `enquiry-intake`. Until then it is not listed and `/ask/<id>` is not found.
+is offered only once the organization gives the portal's member a role that writes its type (the sailing school gives
+its portal `sail-intake`). Until then it is not listed and `/ask/<id>` is not found.
 
 **Its sponsor reaches as far.** The portal member's sponsor issues its token, so they must reach what it writes.
-An administrator who sponsors it may not reach enquiries. A member admin names a
-relationship manager as its sponsor first, and that person issues the portal's token
-(`nova token client-portal --as <them> --portal`). The crm module's demo names one.
+An administrator who sponsors it may not reach what it files. A member admin names someone
+who may as its sponsor first, and that person issues the portal's token
+(`nova token client-portal --as <them> --portal`).
 
 **What is kept.** Each field is trimmed: a line to 200 characters, a text to 4,000, control characters removed. An
 empty required field, or a choice that is not offered, is refused with the problem on the page, and what they wrote
@@ -420,4 +420,4 @@ towards everyone's `per_minute` ceiling. The form carries a submit token, so a s
 ## Gaps
 
 - `booking.book` books the calendar's slot length, not the kind's `minutes`. They are equal where the organization sets them so.
-- Until a code is used or expires, staff who may read correspondence can read it in the outbox.
+- Until a code is used or expires, staff who may read its data class (`organization.message_class`, `messages` by default) can read it in the outbox.

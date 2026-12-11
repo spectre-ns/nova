@@ -335,6 +335,9 @@ def test_a_wait_another_run_ends_by_changing_the_record_names_that_runs_workflow
     assert (so["wait"], so["ref"], so["change"], so["by"], so["via"]) == \
         ("Wait for the follow-up date", ref, "updated", None, None)
     assert so["workflow"] == "Follow-up dates that have come"
+    sweep = next(r for r in school.engine.runs() if r["workflow_id"] == "sail-follow-up-due" and r["record"] == ref)
+    moved = school.db.events.find_one({"action": "record.transitioned", "subject": ref, "data.to": "follow-up"})
+    assert moved["run_id"] == request_run(school, ref)["id"] != sweep["id"]  # moved by its own run, never the sweep
     app = App(school, dev=False)
     said = "“Wait for the follow-up date” was over when it was changed"
     assert f"{said} by “Follow-up dates that have come”.</p>" in html.unescape(app._activity_html(gus, ref, "/x"))
@@ -347,6 +350,46 @@ def test_a_wait_another_run_ends_by_changing_the_record_names_that_runs_workflow
     school.engine.complete(gus, item_for(school, request_run(school, ref), "win"), {"became": sailor})
     rec = school.read_record(gus, ref)
     assert rec["status"] == "won" and schema.ref_of(rec["became"]) == sailor
+
+
+# ------------------------------------------------------------------------------------ on the record's pages
+def test_a_member_field_with_roles_offers_only_the_people_who_hold_one(school):
+    """A ``member`` field with ``roles`` (a lesson request's owner: a coach) offers on the new record's page only the
+    people who hold one of them: never someone without it, nor an agent that holds it."""
+    import threading
+    from http.server import ThreadingHTTPServer
+    from test_web import call, token
+    from nova.web.server import App, make_handler
+    ruth = school.member("ruth")
+    school._create_member(ruth, {"id": "coach-agent", "kind": "agent", "name": "Coach agent", "sponsor": "ruth",
+                                 "roles": ["sail-coach"], "profile": {"model": "standin", "max_risk": "low"}})
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(school, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", "/records/LessonRequest/new", token(school, "ruth"))[1]
+    finally:
+        httpd.shutdown()
+    select = page.split('name="owner"', 1)[1].split("</select>", 1)[0]
+    owners = [v for v in re.findall(r'<option value="([^"]*)"', select) if v]
+    assert owners == ["gus"], owners
+    assert {"ruth", "nell"} <= {m["id"] for m in school.members("person")}
+
+
+def test_a_date_in_a_view_is_never_broken_across_lines(school):
+    """A view's dates and times are kept whole, in its tables, lists and cards alike: a narrow first column once broke
+    a follow-up date at its hyphen ("2026-11-" over "30")."""
+    from nova import views as viewmod
+    from nova.web.server import App
+    gus, day = school.member("gus"), today(school)
+    request(school, gus, follow_up=day, called=f"{day}T08:00:00")
+    app = App(school, dev=False)
+    req = {"me": gus, "query": {}, "path": "/views/x"}
+    for kind, more in (("table", {}), ("list", {}), ("board", {"group_by": "status"})):
+        one, wrong = viewmod.widget({"kind": kind, "type": "LessonRequest", "columns": ["follow_up", "called"], **more}, 0)
+        assert not wrong, wrong
+        shown = app.view_widget(req, gus, viewmod.compute(school, gus, viewmod.View(id="t", title="T", widgets=[one]))[0],
+                                live=False)
+        assert f'<span class="nobr">{day}</span>' in shown and f'<span class="nobr">{day} 08:00</span>' in shown, shown
 
 
 # ------------------------------------------------------------------------------------ where the data stays

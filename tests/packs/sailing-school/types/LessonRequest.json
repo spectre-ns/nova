@@ -109,6 +109,11 @@
       "type": "date"
     },
     {
+      "name": "called",
+      "label": "Last called",
+      "type": "datetime"
+    },
+    {
       "name": "follow_up_asked",
       "label": "Follow-up asked for",
       "type": "date",
