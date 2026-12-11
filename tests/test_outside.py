@@ -257,6 +257,15 @@ def test_a_path_is_joined_under_the_base_with_or_without_its_slash(reach):
     assert reach.hits[0]["headers"]["Host"] == reach.netloc
 
 
+def test_a_service_given_as_a_host_alone_has_its_paths_from_the_root(reach):
+    for base in (reach.url, reach.url + "/"):
+        status, _, data = outside.Service(base, read_env="OUTSIDE_READ").get("api/ok")
+        assert status == 200 and data["ok"] is True
+    assert [h["path"] for h in reach.hits] == ["/api/ok", "/api/ok"]
+    with pytest.raises(outside.Blocked):  # nothing but the host in its address lets a path climb out either
+        outside.Service(reach.url, read_env="OUTSIDE_READ").get("/api/../ok")
+
+
 # --------------------------------------------------------------------------------------------------- etag and 304
 def test_an_etag_is_sent_and_a_304_comes_back_with_no_body(reach):
     s = svc(reach)
