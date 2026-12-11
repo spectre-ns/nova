@@ -7181,6 +7181,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``origin`` (``{step, edge}``) says which step, on which edge, made it. ``imported`` (``{import, row}``): an
         import made it, from that row of its file (``importer``); its event says so."""
         rt = self._creatable(rtype)
+        if rt.made_by and not run_id and member.get("kind") != "automation":  # only its workflow makes one
+            one = schema.a_an(schema.mid_sentence(rt.label))
+            raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")
         if member.get("kind") != "automation":
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places

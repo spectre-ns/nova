@@ -750,6 +750,22 @@ least one. A type under another inherits it. A type that says nothing leaves it 
 may, a change is refused, in words, while a workflow run is open on the record (finish or stop the work first) and
 between kinds whose lifecycles differ (the kind is not offered). Core 1.27.
 
+### A type only a workflow makes: `made_by`
+
+A type says which workflow makes its records, so nobody makes one bare:
+
+```json
+{
+  "made_by": { "workflow": "monthly-check", "says": "the monthly check opens each month's batch" }
+}
+```
+
+`workflow` is the workflow's id (it need not be installed when the type is read) and `says` is what a person is told. No
+page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an agent
+is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words (a
+workflow's own step makes one). A type under it does not inherit it. A check that no person could meet has the same effect
+(and needs no key), but `made_by` names the workflow and says it in words. Core 1.29.
+
 ### A type whose records may hold an agent's kept words: `keep`
 
 A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:

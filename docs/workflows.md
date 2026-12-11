@@ -158,7 +158,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
 - **`start`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
   its own (`do`). A run that starts on its record again (a corrected result) enters by it too. `"open": "<id>"`
-  names one of its automations that makes a record (`record.create`): the person who started the workflow from its
+  names one of its automations that makes a record (`record.create`, or a module's action whose answer holds the
+  `reference` of what it made, as Use this template's): the person who started the workflow from its
   form lands on that record's page, once it is made and when they may read it, instead of back where they were.
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
   `done`...), `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the

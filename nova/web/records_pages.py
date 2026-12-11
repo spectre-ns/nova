@@ -1164,7 +1164,10 @@ class RecordPages:
         own. Records that still share a name are told apart. A new record that is owned and sits in a tree (its owner
         is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain; one
         already made, where it is kept and its place in the tree, only the root it is kept under (its space) and what
-        is inside that (``_home_root``). Either way each is named by its path (``_path_label``)."""
+        is inside that (``_home_root``). Either way each is named by its path (``_path_label``). A field that names a
+        place (a space or a folder, ``_is_place_field``) offers only the places the record may go (``_place_options``)."""
+        if self._is_place_field(f):
+            return self._place_options(me, f, refs, rec)
         options, many = [], False
         within = self._within_owner(f, rec)  # the owner a new record's parent must be in, or None
         home = None if within else self._home_root(f, rec)  # the root a record already made stays under, or None
@@ -1222,6 +1225,68 @@ class RecordPages:
             names[lbl] = names.get(lbl, 0) + 1
         # records that still share a name are told apart by the end of their address
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
+
+    def _is_place_field(self, f: dict) -> bool:
+        """Whether a reference field names a place: only spaces and folders (a document control space, a folder, a
+        template or a package, which are kinds of folder), one value."""
+        if f.get("list") or f["path"].endswith(".*"):
+            return False
+        kinds = self.hub.concrete(f["target"]) if "*" not in f["target"] else []
+        spaces = set(self.hub.space_types())
+        return bool(kinds) and all(t in spaces or (self.hub.record_type(t) is not None and self.hub.record_type(t).is_a("Folder"))
+                                   for t in kinds)
+
+    def place_problem(self, ref: str, source: str | None = None, rec: dict | None = None) -> str:
+        """Why a record may not be put in the place ``ref`` (a space or a folder), in words, or "": it is the record
+        itself or inside it, or what holds it is locked or kept as it was by a package (a released template's own
+        folders, a package in review), or sealed or closed. What ``_place_options`` leaves out."""
+        hub = self.hub
+        rec = rec or (hub.records.read(*ref.split("/", 1)) if "/" in ref else None)
+        rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), rec) if rec else None
+        if rec is None or rt is None:
+            return "there is no such place"
+        name = hub.short_title(rec)
+        if source and (ref == source or source in hub.owner_chain(rec, rt)):
+            return f"{name} is the record itself, or inside it"
+        if not self.open_to_add(rt, rec):
+            pkg = hub.package_lock(rec, rt, itself=True)
+            return hub.package_lock_words(pkg) if pkg is not None else f"{name} takes nothing new: it is closed"
+        return ""
+
+    def _place_options(self, me, f: dict, refs: list[str], rec: dict | None) -> tuple[list[tuple[str, str]], bool]:
+        """The places a record may go (a Location, or a start form's place): every space and folder the member may read,
+        each named by its path (``_path_label``), in path order, except those the record may not go into
+        (``place_problem``: the record itself and what is inside it, a folder a package locks or keeps as it was, a
+        closed one). The place the record is in now is always one. A record already made stays in the space it is kept
+        in; a new one that has its owner (a "+" on a folder) goes only in it or inside it. ``f["_source"]``: the record
+        a start form's work is about, for a form that is not the record's own (Use this template)."""
+        hub = self.hub
+        rt = hub.record_type((rec or {}).get("resourceType") or "")
+        own = rt is not None and self._folder_tree(rt) and f["path"] in (rt.owner["path"], rt.parent)
+        source = f.get("_source") or (f"{rt.id}/{rec['id']}" if rt is not None and rec and rec.get("id") else None)
+        top = None
+        if own and rec:
+            top = (hub.owner_chain(rec, rt) or [None])[-1] if rec.get("id") else hub.direct_owner(rec, rt)
+        found: list[tuple[str, dict]] = []
+        for t in hub.concrete(f["target"]):
+            if not hub.record_type(t) or not self._may_read(me, t):
+                continue
+            for r in hub.records.search(t, limit=None, **hub._reach_arg(me, [t])):
+                ref = f"{t}/{r['id']}"
+                if top and ref != top and top not in hub.owner_chain(r):
+                    continue
+                if ref not in refs and self.place_problem(ref, source, r):
+                    continue
+                found.append((ref, r))
+        options = sorted(((ref, self._path_label(r)) for ref, r in found), key=lambda o: o[1].casefold())
+        have = {v for v, _ in options}
+        for ref in refs:   # what it points at now is always one, even where it could not be put again
+            if ref not in have and "/" in ref and (r := hub.records.read(*ref.split("/", 1))) is not None:
+                options.insert(0, (ref, self._path_label(r) if self._may_read(me, ref.split("/", 1)[0]) else ref))
+        names: dict[str, int] = {}
+        for _, lbl in options:
+            names[lbl] = names.get(lbl, 0) + 1
+        return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options][:PICK], False
 
     def _within_owner(self, f: dict, rec: dict | None) -> str | None:
         """For the parent field of a type that is owned and in a tree, on a form for a record not made yet that has its
@@ -1500,18 +1565,27 @@ class RecordPages:
                 if tabs is not None else None
             rt = _Without(rt, skip)
         if tabs is not None:
-            out = self._tabbed(tabs, lambda f: self._input(f, rec, me), f"{op}-{rt.id.lower()}")
+            out = self._tabbed(tabs, lambda f: self._form_input(rt, f, rec, me), f"{op}-{rt.id.lower()}")
             if op == "edit":  # the whole values (as JSON) stay in reach below the screen, as without one
-                adv = "".join(self._input(f, rec, me) for f in self._advanced_off_screen(rt, op))
+                adv = "".join(self._form_input(rt, f, rec, me) for f in self._advanced_off_screen(rt, op))
                 if adv:
                     out += f'<details class="advanced"><summary>All values, as JSON</summary>{adv}</details>'
             return out
-        plain = "".join(self._input(f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
-        adv = "".join(self._input(f, rec, me) for f in self._editable(rt) if f.get("advanced"))
+        plain = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
+        adv = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if f.get("advanced"))
         if adv:
             plain += (f'<details class="advanced"><summary>All values, as JSON</summary><p class="muted">Only for what '
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')
         return plain
+
+    def _form_input(self, rt, f, rec, me) -> str:
+        """``_input`` for a field of the form of the type ``rt``. In a tree of folders that is one with its owners
+        (``_folder_tree``) a record's place is one choice, its Location (the owner field: a space, or a folder in it);
+        the parent field says the same thing again and is not asked, the record's owner and parent following each other
+        (``Hub.owner_follows_parent``)."""
+        if rt.parent and f["path"] == rt.parent and self._folder_tree(rt):
+            return ""
+        return self._input(f, rec, me)
 
     @staticmethod
     def _as_json(f, val) -> bool:
@@ -2207,20 +2281,28 @@ class RecordPages:
         return self.layout(req, f"Add {a_an(self._lower(rt.label))}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, "Add")])
 
-    def _create_pick(self, me) -> str:
-        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
+    def _create_types(self, me) -> tuple[list[str], list[tuple[str, object]]]:
+        """What the member may add by hand from Start: the organization's shortcuts first (type ids), then every other
+        type (id, type) in the organization's order. Not a type only a workflow makes (``made_by``), a part, a
+        subject, an abstract type or a member type: ``Hub.may_create``."""
         hub = self.hub
         short = self.shortcuts(me)
         rest = [(t, rt) for t, rt in sorted(hub.record_types().items(), key=lambda kv: (kv[1].order, kv[0]))
                 if t not in short and t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t)
                 and not rt.part_of and self._may_create(me, t)]
+        read = {t: hub.record_type(t) for t in short}  # each read once
+        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
+        return short, rest
+
+    def _create_pick(self, me) -> str:
+        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
+        hub = self.hub
+        short, rest = self._create_types(me)
 
         def li(t, rt):
             return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>'
                     f'<span class="muted">{e(rt.summary)}</span></a></li>')
-        read = {t: hub.record_type(t) for t in short}  # each read once
-        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
-        return ((f'<ul class="pick">{"".join(li(t, read[t]) for t in short)}</ul>' if short else "")
+        return ((f'<ul class="pick">{"".join(li(t, hub.record_type(t)) for t in short)}</ul>' if short else "")
                 + (f'<details{" open" if not short else ""}><summary>Everything else</summary><ul class="pick">'
                    f'{"".join(li(t, rt) for t, rt in rest)}</ul></details>' if rest else ""))
 
@@ -3182,12 +3264,12 @@ class RecordPages:
                  and f not in unseen]
         empty: list = []  # read, a field with nothing in it is not a row: they are named once, below
 
-        def same_place(f):  # the owner's row, when the parent's row beside it names that very record: said once
-            pf = rt.parent and rt.field(rt.parent)
-            if not (pf and rt.owner and rt.owner["path"] == f["path"] and pf is not f):
+        def same_place(f):  # the parent's row, when the owner's row beside it names that very record: said once, as Location
+            of = rt.owner and rt.field(rt.owner["field"])
+            if not (of and rt.parent == f["path"] and of is not f):
                 return False
             held = lambda g: next((schema.ref_of(v) for v in schema.get(face, g["path"]) if schema.ref_of(v)), None)
-            return held(f) is not None and held(f) == held(pf)
+            return held(f) is not None and held(f) == held(of)
 
         def row(f):
             if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):

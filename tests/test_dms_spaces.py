@@ -379,10 +379,10 @@ def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_nev
     def choices(query):
         code, html = call(server, "GET", f"/records/DocumentFolder/new?{query}", tok)
         assert code == 200
-        sel = html.split('<select name="parent"', 1)[1].split("</select>", 1)[0]
+        sel = html.split('<select name="owned_by"', 1)[1].split("</select>", 1)[0]   # the one Location
         return set(re.findall(r'<option value="([^"]+)"', sel)) - {""}
-    got = choices(f"owned_by={mref}")   # made in a space: its folders and packages, none of another space's
-    assert got >= {f"DocumentFolder/{here['id']}", f"DocumentFolder/{deeper['id']}"}
+    got = choices(f"owned_by={mref}")   # made in a space: it and its folders, none of another space's
+    assert got >= {mref, f"DocumentFolder/{here['id']}", f"DocumentFolder/{deeper['id']}"}
     assert not got & {f"DocumentFolder/{away['id']}", f"Template/{tpl['id']}", f"DocumentFolder/{inner['id']}"}   # nor a template, nor a folder in one
     got = choices(f"owned_by=DocumentFolder/{here['id']}")   # made in a folder: that folder and what is inside it
     assert got == {f"DocumentFolder/{here['id']}", f"DocumentFolder/{deeper['id']}"}
@@ -409,7 +409,8 @@ def test_a_documents_edit_form_moves_it_only_within_its_own_space_and_names_each
         sel = html.split(f'<select name="{name}"', 1)[1].split("</select>", 1)[0]
         return dict(re.findall(r'<option value="([^"]+)"[^>]*>([^<]*)</option>', sel))
     key = lambda rec: hub.records.read("DocumentFolder", rec["id"])["meta"]["key"]
-    for name in ("parent", "owned_by"):   # "In folder" and "Kept in"
+    assert '<select name="parent"' not in html   # the parent follows the Location: it is asked once
+    for name in ("owned_by",):
         got = options(name)
         assert f"DocumentFolder/{away['id']}" not in got and oref not in got, (name, got)   # nothing of another space
         assert got[f"DocumentFolder/{here['id']}"] == f"SBIR documents › {key(here)} Reviews", got
@@ -433,9 +434,9 @@ def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):
         assert code == 200
         return html.split("<table class='kv'>", 1)[1].split("</table>", 1)[0]
     page = details(inside)
-    assert "<th>In folder</th>" in page and "<th>Kept in</th>" not in page and page.count("Proposals") == 1, page
+    assert "<th>Location</th>" in page and "<th>Folder</th>" not in page and page.count("Proposals") == 1, page
     page = details(top)   # no folder: only the space it is at the top of, still said
-    assert "<th>Kept in</th>" in page and "<th>In folder</th>" not in page and page.count("SBIR documents") == 1, page
+    assert "<th>Location</th>" in page and "<th>Folder</th>" not in page and page.count("SBIR documents") == 1, page
 
 
 def test_the_new_space_dialog_has_cancel_alone_and_a_way_back_only_from_the_create_list(dms, server):
