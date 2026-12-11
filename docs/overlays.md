@@ -718,6 +718,26 @@ state moved to; whoever opens the record sees what they may read of it. Nobody i
 whoever may no longer read the record is told nothing more. Nova sends no email for this: a connector that delivers the
 outbox is how email gets out.
 
+### Changing a record's kind: `change_kind_by`
+
+A person changes a record to another kind of its family (a story to a bug, a document to a policy) from the "..." menu in
+its header: Change kind. The record keeps its id and gets the new kind's key, and its old key still opens it (the dialog
+says both). Its comments, followers, history (every earlier version, and the change itself as one line in it) and links,
+those made by hand to it and from it, go with it. Fields the new kind has no place for stay on the history.
+
+A type says who may do it:
+
+```json
+{
+  "change_kind_by": { "fields": ["keeper"], "roles": ["document-controller"] }
+}
+```
+
+`fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are role ids; at
+least one. A type under another inherits it. A type that says nothing leaves it to whoever may write both kinds. Whoever
+may, a change is refused, in words, while a workflow run is open on the record (finish or stop the work first) and
+between kinds whose lifecycles differ (the kind is not offered). Core 1.26.
+
 ### A type whose records may hold an agent's kept words: `keep`
 
 A type says that its records may hold words an agent wrote, kept by a person or by a workflow in a person's name:

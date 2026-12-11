@@ -856,7 +856,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def convert_record(self, actor: dict, ref: str, rtype: str, data: dict, *, into: str | None = None,
-                       repoint: bool = True, track_extra: dict | None = None) -> dict:
+                       repoint: bool = True, track_extra: dict | None = None, carry: bool = False) -> dict:
         """Turn a record into one of another type (a pack upgrade that merges two types): a new record with the same
         id, or, with ``into``, the existing record of ``rtype`` it already stood for, rewritten as ``data``. The record
         written is checked as any other, every record that pointed at the old one points at it instead, and the old one
@@ -866,7 +866,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         A record moved to another type of its family (the same top of the chain: a client become an individual) keeps
         its key, when the new type has the same, and its number, whose series the family shares. Into another
-        family, it is given its new type's key, and a numbered record is not moved."""
+        family, it is given its new type's key, and a numbered record is not moved.
+
+        Links made by hand follow the record, to it and from it. ``carry`` (a change of kind, ``change_kind``): the
+        record is whole under its new ref, as it was under the old: its versions (so its history), comments, followers,
+        mentions, open editing and finished runs are moved to it, and its history reads on from before the change
+        (``refs_of``). Without it (an upgrade merging two types) the old versions stay under the old ref."""
         old_type, rid = ref.split("/", 1)
         rt = self._creatable(rtype)
         new_id = into.split("/", 1)[1] if into else rid
@@ -908,6 +913,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {})}  # the mark stays
             rec = self.records.update(rtype, new_id, body, **pin) if into else \
                 self.records.create(rtype, body, key=kept, **pin)
+            if carry and not into:
+                self._carry_versions(ref, new_ref)  # first: the version written next goes on from them
             self._write_version(rt, rec, actor, None)
 
             def swap(v):
@@ -930,8 +937,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if ort is not None:
                         self._write_version(ort, upd, actor, None)
             self._keys.pop(ref, None)  # the ref is gone: the new record has its key under its own
+            self._repoint_hand_links(ref, new_ref)
             self.db.links.delete({"from_ref": ref})
+            self.db.mention_names.delete({"from_ref": ref})
             self.db.titles.delete({"_id": ref})
+            if carry and not into:
+                self._carry_over(ref, new_ref)
             if repoint:
                 self.repoint_work({ref: new_ref})
             keys = {"key": (rec.get("meta") or {}).get("key"), "from_key": key if key != kept else None}
@@ -939,6 +950,58 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"from": ref, "subject": self.subject_of(rec), "summary": self.title(rec),
                                     **{k: v for k, v in keys.items() if v}, **(track_extra or {})})
         return rec
+
+    def _carry_versions(self, ref: str, new_ref: str) -> None:
+        """A record's versions go to its new ref, numbered as they were (its history is one)."""
+        old_type, rid = ref.split("/", 1)
+        new_type = new_ref.split("/", 1)[0]
+        for v in self.db.record_versions.find({"type": old_type, "id": rid}, sort=[("version", ASC)]):
+            self.db.record_versions.delete({"_id": v["_id"]})
+            self.db.record_versions.insert({**v, "_id": f"{new_ref}@{v['version']}", "type": new_type})
+
+    def _repoint_hand_links(self, ref: str, new_ref: str) -> None:
+        """The links people made by hand, to the record and from it, are the new ref's: they are in ``links`` alone, not
+        in any record's data, so nothing else would move them."""
+        swap = lambda x: new_ref if x == ref else x  # noqa: E731
+        rows = {r["_id"]: r for r in [*self.db.links.find({"from_ref": ref, "hand": True}),
+                                      *self.db.links.find({"to_ref": ref, "hand": True})]}
+        for row in rows.values():
+            self.db.links.delete({"_id": row["_id"]})
+            fixed = {**row, "from_ref": swap(row["from_ref"]), "to_ref": swap(row["to_ref"])}
+            fixed["_id"] = f"{fixed['from_ref']}|{fixed['rel']}|{fixed['to_ref']}"
+            self.db.links.replace(fixed)
+
+    def _carry_over(self, ref: str, new_ref: str) -> None:
+        """What is kept about a record by its ref, but is not its data, goes to its new ref: who follows it, the
+        comments on it and what they mention, a live editing session and the files being edited, the documents read
+        for an agent's sources, and the runs that finished on it."""
+        swap = lambda x: x.replace(ref, new_ref, 1) if isinstance(x, str) and (x == ref or x.startswith(ref + "#")  # noqa: E731
+                                                                              or x.startswith(ref + "|")) else x
+        db = self.db
+        for row in db.follows.find({"ref": ref}):
+            db.follows.delete({"_id": row["_id"]})
+            db.follows.replace({**row, "_id": row["_id"].replace(ref, new_ref), "ref": new_ref})
+        for coll in ("mentions", "live_comments", "office_drafts"):
+            for row in db[coll].find({"ref": ref}):
+                db[coll].set(row["_id"], {"ref": new_ref})
+        for row in db.live_sessions.find({"ref": ref}):
+            db.live_sessions.delete({"_id": row["_id"]})
+            db.live_sessions.replace({**row, "_id": swap(row["_id"]), "ref": new_ref})
+            for op in db.live_ops.find({"session": row["_id"]}):
+                db.live_ops.set(op["_id"], {"session": swap(row["_id"])})
+            ended = db.live_ended.get(row["_id"])
+            if ended:
+                db.live_ended.delete({"_id": row["_id"]})
+                db.live_ended.replace({**ended, "_id": swap(row["_id"])})
+        for row in db.source_docs.find({"ref": ref}):
+            db.source_docs.delete({"_id": row["_id"]})
+            db.source_docs.replace({**row, "_id": swap(row["_id"]), "ref": new_ref})
+            for p in db.source_passages.find({"doc": row["_id"]}):
+                db.source_passages.delete({"_id": p["_id"]})
+                db.source_passages.replace({**p, "_id": swap(p["_id"]), "doc": swap(row["_id"]), "ref": new_ref})
+        for row in db.runs.find({"record": ref}):  # finished work (what is under way was repointed)
+            db.runs.set(row["_id"], {"record": new_ref, **({"refs": [swap(x) for x in row["refs"]]}
+                                                          if row.get("refs") else {})})
 
     def kinds_for_change(self, member: dict, ref: str) -> list[dict]:
         """The kinds a person or agent may change the record to: the other concrete types of its family (not abstract,
@@ -953,7 +1016,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for tid in self.concrete([self.root_of(old)]):
             rt = self.record_type(tid)
             if tid == rtype or rt is None or self.root_of(rt) != self.root_of(old) or not self.may_write(member, tid) \
-                    or schema.made_only_by_workflow(rt):
+                    or schema.made_only_by_workflow(rt) or not self._same_lifecycle(old, rt):
                 continue
             top = rt.top_keys()
             out.append({"id": tid, "label": rt.label,
@@ -962,12 +1025,44 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         "drops": sorted(k for k in before if k not in top and k not in ("id", "meta", "resourceType"))})
         return out
 
+    @staticmethod
+    def _same_lifecycle(a: schema.RecordType, b: schema.RecordType) -> bool:
+        """Two kinds go through the same stages: the same state field, states and first state (neither, or both)."""
+        la, lb = a.lifecycle, b.lifecycle
+        if not la or not lb:
+            return not la and not lb
+        return all(la.get(k) == lb.get(k) for k in ("path", "states", "initial"))
+
+    def kind_change_refusal(self, member: dict, rt: schema.RecordType, ref: str, before: dict) -> Denied | Invalid | None:
+        """Why ``member`` may not change the kind of the record ``before`` (of type ``rt``), in words, or None: only the
+        people its type names (``change_kind_by``: a member a field of the record names, a role) may, when it names any;
+        and never while work is still under way on it (a workflow's run), which names the record and would be left
+        on a record that is another kind. Nova's own automation is not limited by who."""
+        by = rt.change_kind_by
+        if by and member.get("kind") != "automation":
+            named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
+                     for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
+            if member.get("id") not in named and not set(by["roles"]) & set(self.roles_of(member["id"])):
+                who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
+                    schema.mid_sentence(self.role(r)["name"] if self._role_known(r) else r) + " role" for r in by["roles"]]
+                return Denied(f"{member.get('name') or member['id']} may not change the kind of this "
+                              f"{schema.mid_sentence(rt.label)}: only the {' or the '.join(who)} may")
+        run = self.db.runs.find_one({"record": ref, "status": "running"}, fields=["title"])
+        if run:
+            what = str(run.get("title") or "").split(": ", 1)[0]
+            return Invalid(f"{schema.a_an(schema.mid_sentence(rt.label)).capitalize()} with work still under way"
+                           f"{f' ({what})' if what else ''} keeps its kind: finish or stop that work first")
+        return None
+
     def change_kind(self, member: dict, ref: str, rtype: str, data: dict | None = None, *,
                     comment: str | None = None) -> dict:
         """A person or an outside agent changes a record to another concrete type of its family (a story to a bug):
         it keeps its id, number, links and, where the new type's key is the same, its key (``convert_record``). The
         member needs the write grant on both types and reach to the record, and the record must be one they may edit
-        (not sealed, not in a locked state). ``data``: values for the fields the new kind adds that are required; a
+        (not sealed, not in a locked state). Where its type says who changes a kind (``change_kind_by``) only they do;
+        no run may be open on the record; and the two kinds must go through the same stages. The record is given the
+        new type's key, and the old key still opens it. Its comments, followers, history and links go with it
+        (``convert_record``, ``carry``). ``data``: values for the fields the new kind adds that are required; a
         required field left without a value refuses the change and nothing is changed. Fields the new kind has no
         place for leave the record and are kept in the track entry (``dropped``), as is ``comment``."""
         old_type, rid = ref.split("/", 1)
@@ -980,6 +1075,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"{new.label} is of another")
         if schema.made_only_by_workflow(new):
             raise Invalid(f"{schema.a_an(schema.mid_sentence(new.label))} is made only by a workflow")
+        if not self._same_lifecycle(old, new):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} and {schema.a_an(schema.mid_sentence(new.label))} "
+                          f"go through different stages ({', '.join(old.state_label(x) for x in old.states()) or 'none'} "
+                          f"and {', '.join(new.state_label(x) for x in new.states()) or 'none'}): a record does not "
+                          f"change between them")
         if member.get("kind") != "automation":
             self.require_writer(member, old, f"change {self.records_words(old_type)}")
             self.require_writer(member, new, f"write {self.records_words(rtype)}")
@@ -989,6 +1089,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise NotFound(f"there is no {ref}")
             self._check_reach_before(member, old, ref, before)
             old = self.type_for(old, before)
+            why = self.kind_change_refusal(member, old, ref, before)
+            if why is not None:
+                raise why
             if old.lifecycle:
                 st = schema.first(before, old.lifecycle["path"])
                 if st in old.lifecycle.get("locked", []):
@@ -999,7 +1102,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             body = {k: v for k, v in before.items() if k in top and k not in ("id", "meta", "resourceType")}
             body.update({k: v for k, v in (data or {}).items() if k not in ("resourceType", "id", "meta")})
             body = {k: v for k, v in body.items() if v is not None}
-            return self.convert_record(member, ref, rtype, body, track_extra={
+            return self.convert_record(member, ref, rtype, body, carry=True, track_extra={
                 "kind_change": True, **({"dropped": dropped} if dropped else {}),
                 **({"comment": comment} if comment else {})})
 

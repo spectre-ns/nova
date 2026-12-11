@@ -521,8 +521,10 @@ class MovesMixin:
         fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc["path"])]
         versions = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)])
         events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.created", "record.updated",
-                                                                          "record.transitioned", "record.signed"]}},
+                                                                          "record.transitioned", "record.signed",
+                                                                          "record.converted"]}},
                                      sort=[("seq", ASC)])
+        events = [e for e in events if e["action"] != "record.converted" or (e.get("data") or {}).get("kind_change")]
         # what a restriction of its subject withholds from this viewer is not read here either: the whole record's
         # fields, or the ones it names
         kept = visibility.withheld(self.redact(viewer, versions[-1]["data"])) if versions else None
@@ -535,7 +537,7 @@ class MovesMixin:
             text = _item_words(self, viewer, f, v)
             return re.sub(r" \([A-Z][A-Za-z]*/[^)]+\)", "", text)
 
-        writes = [e for e in events if e["action"] in ("record.created", "record.updated")]
+        writes = [e for e in events if e["action"] in ("record.created", "record.updated", "record.converted")]
         # each version is written by the event of its write; versions written without one (seeded) come first
         lead = len(versions) - len(writes)
         at_seq = {e["seq"]: v for e, v in zip(writes[max(0, -lead):], versions[max(0, lead):])}
@@ -560,6 +562,14 @@ class MovesMixin:
             seen_ = [f for f in changed if top(f) not in gone]
             row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"),
                    "unread": len(seen_) < len(changed), "hide": None, "comment": v.get("comment") or None}
+            if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
+                was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])
+                row.update(kind="edit", comment=(e.get("data") or {}).get("comment") or row["comment"],
+                           changed=[f"its kind (from {was.label.lower() if was else 'another kind'} to {rt.label.lower()})",
+                                    *[f["label"] for f in seen_]])
+                out.append(row)
+                prev = data
+                continue
             if prev is None:
                 row.update(kind="created", state=schema.first(data, lc["path"]) if lc else None, unread=False,
                            run=e.get("run_id"))

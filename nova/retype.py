@@ -64,12 +64,24 @@ class RetypeMixin:
         return [o for o, n in self.type_renames().items() if n == tid]
 
     def refs_of(self, ref: str) -> list[str]:
-        """The refs a record has had: itself, then the ones from before its type was renamed. A query of the track by a
-        record asks for all of them."""
-        if "/" not in (ref or "") or not self.type_renames():
+        """The refs a record has had: itself, then the ones from before its type was renamed, then the ones it had
+        before its kind was changed (``Hub.change_kind``: the same id under another type, each change on the track
+        naming the ref it came from). A query of the track by a record asks for all of them."""
+        if "/" not in (ref or ""):
             return [ref]
         t, rid = ref.split("/", 1)
-        return [ref, *(f"{o}/{rid}" for o in self.former_types(t))]
+        names = [ref, *(f"{o}/{rid}" for o in self.former_types(t))] if self.type_renames() else [ref]
+        frontier = list(names)
+        while frontier and len(names) < 32:  # a kind changed, and again: each change names where it came from
+            came = self.db.events.find({"action": "record.converted", "subject": {"$in": frontier},
+                                        "data.kind_change": True}, fields=["data.from"])
+            frontier = []
+            for ev in came:
+                old = (ev.get("data") or {}).get("from")
+                if old and old not in names:
+                    names.append(old)
+                    frontier.append(old)
+        return names
 
     def _first_named(self, v):
         """A record's contents, or what a signature covers, with each renamed type read by the id it had first: a
