@@ -3,6 +3,14 @@
 # auto (the default): one shard per core, fewer if free memory allows less (about 700 MB a shard), at most 24.
 # The shards (and every other run on the machine) share one MongoDB, nova-test-mongo-shared; every test process
 # has databases of its own inside it.
+# The hubs the tests start from (an organization installed, its demo loaded...) are built once and kept as files, shared
+# by the shards and, by default, by later runs: ${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-hubs, files older than two
+# days removed at the start of each run. A file's name carries a fingerprint (a hash of nova/, modules/, overlays/,
+# connectors/, base/, tests/packs/, the tests' helper files, pyproject.toml and the lock files, the Python version, the
+# test file that defines the hub, and today's date in UTC, in the machine's zone and in each zone a pack names), so a
+# hub built from other code or on another day is not used: it is built again beside the old one. Runs at the same time
+# may share the directory (each file is behind a lock).
+# NOVA_SNAPSHOTS_FRESH=1: build every hub anew in a directory of this run's own, deleted when it ends (as CI does).
 set -u
 # Several runs at a time share the machine (NOVA_TEST_SLOTS, default half the cores): more queue here instead of
 # starving each other, and each run takes at most its share of cores and of free memory. A run holds its slot's lock on fd 9, which pytest and docker inherit until the run ends.
@@ -36,13 +44,19 @@ share=$(( $(nproc) / slots )); mem=$(awk '/MemAvailable/ {print int($2 / 1024 / 
 [ "$mem" -lt "$share" ] && share=$mem
 [ "$N" -gt "$share" ] && N=$share; [ "$N" -lt 1 ] && N=1
 echo "$N shards" >&2; out=$(mktemp -d); tag=$$; start=$(date +%s)
-# the hubs the tests start from (a pack installed, its demo...) are built once per run and shared by the shards
-mkdir "$out/snapshots"
+# the hubs the tests start from: kept between runs (see the top), or for this run alone with NOVA_SNAPSHOTS_FRESH=1
+if [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ]; then
+  snaps=$out/snapshots
+else
+  snaps=${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-hubs
+fi
+mkdir -p "$snaps"
+[ -z "${NOVA_SNAPSHOTS_FRESH:-}" ] && find "$snaps" -type f -mtime +2 -delete 2>/dev/null
 # One MongoDB serves every run on the machine (tests no longer create collections per test, so shards do not wait on
 # each other's catalog locks): it stays up between runs, and each test process drops its own databases when it ends.
 # Databases of a process that died (pht<pid>_...) are dropped here.
 name=nova-test-mongo-shared
-cleanup() { rm -rf "$out/snapshots"; }
+cleanup() { [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ] && rm -rf "$out/snapshots"; return 0; }
 trap cleanup EXIT INT TERM
 if ! flock "$lock.mongo" env NOVA_TEST_MONGO=$name NOVA_TEST_MONGO_PORT=auto NOVA_TEST_MONGO_CACHE_GB="${NOVA_TEST_MONGO_CACHE_GB:-1}" \
     scripts/test-mongo.sh >"$out/mongo.log" 2>&1; then
@@ -68,7 +82,7 @@ for name in c.list_database_names():
 PYEOF
 pids=""
 for i in $(seq 0 $((N - 1))); do
-  NOVA_SHARD=$i/$N NOVA_SNAPSHOTS="$out/snapshots" NOVA_TEST_DATABASE="$uri" \
+  NOVA_SHARD=$i/$N NOVA_SNAPSHOTS="$snaps" NOVA_TEST_DATABASE="$uri" \
     .venv/bin/python -m pytest -q -p no:cacheprovider "$@" >"$out/$i.log" 2>&1 &
   pids="$pids $!"
 done

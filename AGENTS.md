@@ -207,6 +207,10 @@ If you change one of these, add or update a test in `tests/test_rules.py` that s
 
 The whole suite runs on GitHub Actions (`.github/workflows/tests.yml`) on every pull request and every push to main, so
 locally you run only the tests your change touches (`-k`, or the one file), not the whole suite.
+`scripts/test-parallel.sh` keeps the hubs the tests start from in `${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-hubs` between runs
+(files older than two days are removed; a file's name carries a fingerprint of the code, packs, helpers and defining test
+file, and of today's date, so a changed hub is built again); `NOVA_SNAPSHOTS_FRESH=1` builds them all anew for that run.
+CI always builds fresh.
 
 ```sh
 scripts/test-mongo.sh   # a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database
