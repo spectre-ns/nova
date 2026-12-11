@@ -227,7 +227,8 @@ class RecordWork:
         """What a record's work says, in the pieces the page places apart: ``head`` (the status line beside the
         title); ``open`` (the open work: what asks something of the member, in a section with the ``work`` anchor);
         ``act`` (on a record with a workflow strip, the open step the member may do: ``{"title", "about",
-        "buttons": [(the state it leads to or None, its button)], "leads": the states its ways lead to}``, which the strip carries); ``screen``
+        "buttons": [(the state it leads to or None, its button)], "leads": the states its ways lead to}``, which the strip carries; ``acts`` is every such step, for a person who holds
+        more than one on the record, and ``act`` the first of them); ``screen``
         (``Hub.transition_screen``, for the moves the workflow strip draws); ``quiet`` (the moves and cancels the
         member may not make, each with why, as list items); ``starts`` (the work that walks the record
         they may start, as buttons); ``ends`` (cancelling the work, as buttons); ``recap`` (what the latest move ran,
@@ -263,7 +264,8 @@ class RecordWork:
                   else {"may": [], "may_not": []})
         by_move = {m["to"] for m in screen["may"] if m.get("does")}
         in_strip = rt is not None and bool(rt.lifecycle) and not editing  # the workflow strip carries the step's buttons
-        act = None  # the open step the member may do, for the strip: its title, words and buttons (see ``workflow_strip``)
+        acts: list[dict] = []  # the open steps the member may do, for the strip, one for each piece of work: its title, words and
+        # buttons (see ``workflow_strip``). A person may hold two on one record (the draft's own, and a fill-in of it): none hides the other
         stopped = None  # the lozenge of a stop only the run keeps: the strip rings it as the badge says it (``stop_loz``)
         stopped_at = None  # and the stop's id
         gone = hub.workflow_retired(rt.workflow["id"]) if rt is not None and rt.workflow else None
@@ -361,7 +363,7 @@ class RecordWork:
                     may_do = eng.eligibility(me, item)[0]
                     theirs = theirs or bool(may_do)
                     if in_strip and may_do and done_by_move:  # the move is the step: its words go up with its title
-                        act = {"title": step.title, "about": step.instructions, "buttons": []}
+                        acts.append({"title": step.title, "about": step.instructions, "buttons": []})
                     if not done_by_move and may_do:
                         err = mine.get("error")
                         refused = (f'<div class="flash error" role="alert">'
@@ -387,13 +389,13 @@ class RecordWork:
                                         if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
                                 said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}."
                                                 for b, why in shut)  # plain: the strip escapes it
-                                act = {"title": step.title,
+                                acts.append({"title": step.title,
                                        "about": " ".join(x for x in (w["about"], said) if x),
                                        "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
                                        if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "buttons": [(self._outcome_state(wf, step, b["outcome"]) if own else None,
                                                     self.work_button_html(b)) for b in w["buttons"]
-                                                   if all(b is not x for x, _ in shut)]}
+                                                   if all(b is not x for x, _ in shut)]})
                     verbs = self._item_actions(me, item, back=back)
                     if form or verbs:
                         steps.append('<div class="rw-step">' + ("" if in_strip else f'<h3>{e(step.title)}</h3>')
@@ -418,7 +420,8 @@ class RecordWork:
             if (ended := self._ended_stop(me, ref, rt, st)):  # its work ended at an outcome the status does not take
                 status[0] = stopped = ended[0]
                 stopped_at = ended[1]
-        reached = ({to for to, _ in act["buttons"] if to} | act.get("leads", set())) if act else set()  # the states the step's ways lead to
+        act = acts[0] if acts else None  # the first of them: what a page with one step reads (``parts["act"]``)
+        reached = {to for a in acts for to, _ in a["buttons"] if to} | {to for a in acts for to in a.get("leads", ())}  # the states the steps' ways lead to
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
             if m["to"] in reached:  # the step's own way makes that move (its button, or its own refusal in the strip): this one would contradict it
                 continue
@@ -465,7 +468,7 @@ class RecordWork:
                   if rt is not None and rec is not None and not editing else "")
         body = (f'<section id="work" class="rec-work" aria-label="Open work">{"".join(parts)}</section>'
                 if parts else '<span id="work"></span>')
-        return {"head": head, "now": now, "alerts": "".join(alerts), "open": body, "act": act, "screen": screen,
+        return {"head": head, "now": now, "alerts": "".join(alerts), "open": body, "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
                 "stop_at": stopped_at, "waits": waits}
 
@@ -893,7 +896,7 @@ class RecordWork:
         when the member may make them (the buttons of ``record_work_parts``' screen, the record page's one way to move
         a record: the same dialogs, the same checks); a move that leads to no stage shown has its buttons in a group of
         its own, and one the member may not make has none: why is in the strip's own disclosure, at its foot. The open
-        step the member may do is in it too (``parts["act"]``): its title at the stage it is at, each of its buttons
+        step the member may do is in it too (``parts["acts"]``, each of them when they hold more than one): its title at the stage it is at, each of its buttons
         beside the stage it leads to (or, where it leads to none shown, in a group of its own, named for the step) and
         its words under them. Empty for a type with no lifecycle. ``parts``: ``record_work_parts``."""
         lc = rt.lifecycle
@@ -903,10 +906,18 @@ class RecordWork:
         buttons, later = self.move_buttons_by_state(rt, rec, st, url, screen["may"])
         stages, here = self.workflow_stages(rt, st, parts.get("stop_at"))
         ids = [x["id"] for x in stages]
-        act = parts.get("act")
-        step_btns: dict[str | None, list[str]] = {}  # the open step's buttons, by the stage each leads to
-        for to, btn in (act["buttons"] if act else []):
-            step_btns.setdefault(to if to in ids and to != here else None, []).append(btn)
+        acts = parts["acts"] if "acts" in parts else ([parts["act"]] if parts.get("act") else [])  # a person may hold more than one
+        step_btns: dict[str | None, list[str]] = {}  # the open steps' buttons, by the stage each leads to
+        loose: list[tuple[str, list[str]]] = []  # and the ones that lead to no stage shown, each step's by its own title
+        for act in acts:
+            alone: list[str] = []
+            for to, btn in act["buttons"]:
+                if to in ids and to != here:
+                    step_btns.setdefault(to, []).append(btn)
+                else:
+                    alone.append(btn)
+            if alone:
+                loose.append((act["title"], alone))
         offered = {to: v for to, v in buttons.items() if v}
         items = []
         at = ids.index(here) if here in ids else None
@@ -921,14 +932,14 @@ class RecordWork:
         extra = ""
         if others:
             extra += f'<div class="wfs-more" role="group" aria-label="Other moves"><span class="wfs-do">{"".join(others)}</span></div>'
-        if step_btns.get(None):  # ways to end the step that lead to no stage shown above
-            or_ = '<span aria-hidden="true">Or</span>' if any(k for k in step_btns if k) else ""  # "Or" after the ones beside the stages
-            extra += (f'<div class="wfs-act" role="group" aria-label="{e(act["title"])}"><span class="wfs-k">'
-                      f'{or_}</span> <span class="wfs-do">{"".join(step_btns[None])}</span></div>')
+        for title, alone in loose:  # ways to end a step that lead to no stage shown above, a group for each step
+            or_ = '<span aria-hidden="true">Or</span>' if step_btns else ""  # "Or" after the ones beside the stages
+            extra += (f'<div class="wfs-act" role="group" aria-label="{e(title)}"><span class="wfs-k">'
+                      f'{or_}</span> <span class="wfs-do">{"".join(alone)}</span></div>')
         starts = f'<span class="wfs-starts" role="group" aria-label="Start work on it">{parts["starts"]}</span>' \
             if parts.get("starts") else ""
         view = f'<a class="btn subtle wfs-view" href="{url}/workflow" data-modal>View workflow</a>'
-        about = f'<p class="wfs-about muted small">{e(act["about"])}</p>' if act and act["about"] else ""
+        about = "".join(f'<p class="wfs-about muted small">{e(a["about"])}</p>' for a in acts if a["about"])
         return (f'<section class="wf-strip" aria-label="Its workflow"><ol class="wfs">{"".join(items)}</ol>'
                 f'<div class="wfs-end">{starts}{view}</div>{parts.get("now", "")}{extra}{about}'
                 + (later and f'<div class="wfs-later">{later}</div>') + self.reasons_html(parts) + '</section>')
