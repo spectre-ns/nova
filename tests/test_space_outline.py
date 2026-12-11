@@ -196,15 +196,17 @@ def test_the_tree_title_wins_and_breaks_at_word_ends():
     assert "max-width:40%" not in OUTLINE_CSS and ".ot-dot{" in OUTLINE_CSS
 
 
-def test_the_tree_has_roles_expanded_folders_a_dot_for_state_and_a_counted_noun(dms, server):
+def test_the_tree_is_nested_lists_with_native_open_and_shut_and_no_half_made_tree_roles(dms, server):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     html = _page(server, hub, "rana", "/records/DocumentSpace")
-    assert 'role="tree"' in html and 'role="group"' in html and 'role="treeitem"' in html
-    assert re.search(r'<li class="ot-node ot-space" role="treeitem" aria-expanded="false" aria-label="Quality manual">', html)
-    assert re.search(r'<li class="ot-node ot-folder" role="treeitem" aria-expanded="false" aria-label="Procedures">', html)
-    assert re.search(r'<li class="ot-node ot-leaf" role="treeitem" aria-label="Quality policy">', html)
-    assert "aria-expanded" not in re.search(r'<li class="ot-node ot-leaf".*?</li>', html, re.S).group(0)
+    # the focus moves between the links inside a row, so a tree role on the list item would announce the wrong thing:
+    # the lists and the <details> carry the structure, named once at the top
+    assert not re.search(r'role="(tree|treeitem|group)"', html) and "aria-expanded" not in re.search(
+        r'<div class="otree.*?</ul></div>', html, re.S).group(0)
+    assert re.search(r'<ul class="ot-list ot-top" aria-label="Document spaces">', html)
+    assert re.search(r'<li class="ot-node ot-space"><details data-id="DocumentSpace/[^"]+">', html)
+    assert re.search(r'<li class="ot-node ot-leaf"><div class="ot-row">', html)
     # a state is a dot named by its words, for the eye and for a screen reader; no state text on the row
     dot = re.search(r'<span class="ot-dot [a-z]+" role="img" title="([^"]+)" aria-label="\1"></span>', html)
     assert dot and "FROZEN" not in html and "frozen" not in re.sub(r"<script.*?</script>|<style.*?</style>", "", html, flags=re.S)
@@ -212,7 +214,37 @@ def test_the_tree_has_roles_expanded_folders_a_dot_for_state_and_a_counted_noun(
     assert re.search(r'<span class="ot-n" title="4 (items|[a-z ]+)" aria-label="4 [a-z ]+">4</span>', html)
     assert 'title="1 below"' not in html
     from nova.web.outline_assets import OUTLINE_JS
-    assert "aria-expanded" in OUTLINE_JS and "ArrowRight" in OUTLINE_JS and "Home" in OUTLINE_JS
+    assert "ArrowRight" in OUTLINE_JS and "Home" in OUTLINE_JS and "aria-expanded" not in OUTLINE_JS
+
+
+def test_a_count_says_what_it_counts_keeping_acronyms_and_counts_each_tree_once(dms, server):
+    from nova.web import outline
+    hub = dms
+    space, other, procedures, nested, doc, top = _tree(hub)
+    nodes = hub.outline(M(hub, "rana"), "DocumentSpace")
+    below = outline._kinds_below(nodes)
+    q = next(n for n in nodes if n["ref"] == ref_of(space))
+    assert below[ref_of(space)] == {"DocumentFolder": 2, "Document": 2} and below[ref_of(nested)] == {"Document": 1}
+    assert outline._counted_noun(hub, q, below) == "4 items"
+    n_nested = next(k for p in q["kids"] for k in p["kids"])
+    assert outline._counted_noun(hub, n_nested, below) == "1 controlled document"
+    # a label that is an acronym is kept as written, not lower-cased
+    rt = hub.record_type("Document")
+    saved = (rt.label, rt.plural)
+    rt.label, rt.plural = "SBIR proposal", "SBIR proposals"
+    try:
+        assert outline._counted_noun(hub, {"ref": "x", "n": 3}, {"x": {"Document": 3}}) == "3 SBIR proposals"
+        assert outline._counted_noun(hub, {"ref": "x", "n": 1}, {"x": {"Document": 1}}) == "1 SBIR proposal"
+    finally:
+        rt.label, rt.plural = saved
+
+
+def test_a_package_hold_is_marked_locked_for_now_or_for_good(dms):
+    from nova.web.outline import _hold_mark
+    assert "Locked for good" in _hold_mark(("TPL-1", "frozen", True)) and "for good" in _hold_mark(("TPL-1", "frozen", True))
+    now = _hold_mark(("TPL-1", "locked", True))
+    assert ">Locked</span>" in now and "locked for now" in now and "for good" not in now
+    assert _hold_mark(("TPL-1", "frozen", False)) == _hold_mark(("TPL-1", "editable", True)) == _hold_mark(None) == ""
 
 
 def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):

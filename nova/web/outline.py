@@ -75,29 +75,46 @@ def _dot_html(tone: str, name: str) -> str:
 
 def _hold_mark(gov) -> str:
     """"Locked", once, on the package that limits what may be done below it (``gov``: ``(the package's title, its hold,
-    whether this node is the package)``). The rows inside it say nothing: they are under the package's hold, not each
-    a lock of their own. Where it has let go, or is editable, nothing is said."""
+    whether this node is the package)``): "Locked" for a hold that ends (only its own run may change what is below it
+    now), "Locked for good" for a hold that does not (nothing may). The rows inside it say nothing: they are under the
+    package's hold, not each a lock of their own. Where it has let go, or is editable, nothing is said."""
     if not gov or gov[1] not in ("locked", "frozen") or not gov[2]:
         return ""
-    return f'<span class="loz moved ot-lock" title="{e(gov[0])} is locked">Locked</span>'
+    word, why = ("Locked", "locked for now: it is changed again once it is moved on or back") if gov[1] == "locked" else \
+        ("Locked for good", "locked for good: nothing below it can be changed")
+    return f'<span class="loz moved ot-lock" title="{e(gov[0])} is {why}">{word}</span>'
 
 
-def _counted_noun(hub, node: dict) -> str:
-    """What a node's count counts, in words: "3 documents" where everything below is of one kind, else "3 items"."""
-    kinds: dict[str, int] = {}
+def _kinds_below(nodes: list[dict], out: dict[str, dict[str, int]] | None = None) -> dict[str, dict[str, int]]:
+    """For each node of the tree (by reference), how many records of each type are below it: one walk for the whole tree,
+    not one for each row."""
+    out = {} if out is None else out
 
-    def walk(ns):
-        for n in ns:
-            kinds[n["rec"]["resourceType"]] = kinds.get(n["rec"]["resourceType"], 0) + 1
-            walk(n["kids"])
-    walk(node["kids"])
+    def walk(node: dict) -> dict[str, int]:
+        kinds: dict[str, int] = {}
+        for k in node["kids"]:
+            rt = k["rec"]["resourceType"]
+            kinds[rt] = kinds.get(rt, 0) + 1
+            for t, c in walk(k).items():
+                kinds[t] = kinds.get(t, 0) + c
+        out[node["ref"]] = kinds
+        return kinds
+    for n in nodes:
+        walk(n)
+    return out
+
+
+def _counted_noun(hub, node: dict, below: dict[str, dict[str, int]]) -> str:
+    """What a node's count counts, in words: "3 documents" where everything below is of one kind, else "3 items".
+    ``below``: ``_kinds_below`` of the tree. Acronyms keep their capitals ("3 SBIR proposals")."""
+    kinds = below.get(node["ref"], {})
     n = node["n"]
     if len(kinds) == 1:
         rt = hub.record_type(next(iter(kinds)))
         if rt is not None:
             word = (rt.label if n == 1 else (rt.plural or rt.label)) or ""
             if word:
-                return f"{n} {word.lower()}"
+                return f"{n} {schema.mid_sentence(word)}"
     return f"{n} {'item' if n == 1 else 'items'}"
 
 
@@ -121,6 +138,7 @@ class Tree:
         # the stops only a record's own run keeps, for the rows that have one (one read, for the types that can)
         self.stops = pages.stop_lozenges(me, list(flat(nodes))) if me is not None else {}
         self.spaces, self.kinds = set(self.hub.space_types()), {}
+        self.below = _kinds_below(nodes)   # what is under each node, counted once for the tree
         self.current, self.adds = current, adds
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
@@ -155,7 +173,7 @@ class Tree:
         shown = "" if kind == "space" else (hub.key_shown(rec) or "")
         tip = pages._tree_tip(rec, kind=True, key="" if title.startswith(shown) else shown)   # a narrow column cuts the title (and may leave the key out): all of it, its state and its kind are here
         here = node["ref"] == self.current
-        said = _counted_noun(hub, node) if node["n"] else ""
+        said = _counted_noun(hub, node, self.below) if node["n"] else ""
         count = f'<span class="ot-n" title="{e(said)}" aria-label="{e(said)}">{node["n"]}</span>' if said else ""
         return (f'<{tag} class="ot-row{" on" if here else ""}"><span class="ot-chev" aria-hidden="true"></span>'
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{tip}'
@@ -179,16 +197,14 @@ class Tree:
     def draw(self, node: dict, above=None) -> str:
         kind = self.kind(node["rec"])
         gov = self.governs(node, above) if self.held else None
-        name = e(self.hub.title(node["rec"]))
         if not node["kids"] and kind not in ("space", "folder"):   # nothing under it: no toggle
-            return (f'<li class="ot-node ot-leaf" role="treeitem" aria-label="{name}">{self.row(node, "div", gov)}'
+            return (f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}'
                     f'{self.plus(node)}</li>')
         inner = "".join(self.draw(k, gov or above) for k in node["kids"]) or \
-            '<li class="ot-empty" role="none">Nothing here yet</li>'
+            '<li class="ot-empty">Nothing here yet</li>'
         opened = " open" if node["ref"] in self.keep else ""
-        return (f'<li class="ot-node ot-{kind}" role="treeitem" aria-expanded="{"true" if opened else "false"}" '
-                f'aria-label="{name}"><details data-id="{e(node["ref"])}"{opened}>'
-                f'{self.row(node, "summary", gov)}<ul class="ot-list" role="group">{inner}</ul></details>{self.plus(node)}</li>')
+        return (f'<li class="ot-node ot-{kind}"><details data-id="{e(node["ref"])}"{opened}>'
+                f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details>{self.plus(node)}</li>')
 
 
 def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
@@ -259,4 +275,4 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
            f'{len(nodes)} {e(pages._lower(label if len(nodes) != 1 else (hub.record_type(space_type).label or label)))}'
            f'</span>{CONTROLS}</div>') if some else ""
     return (f'<div class="otree ot-still" data-tree="{e(space_type)}">{bar}'
-            f'<ul class="ot-list ot-top" role="tree" aria-label="{e(label)}">{"".join(tree.draw(n) for n in nodes)}</ul></div>')
+            f'<ul class="ot-list ot-top" aria-label="{e(label)}">{"".join(tree.draw(n) for n in nodes)}</ul></div>')

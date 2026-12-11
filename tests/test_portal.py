@@ -1320,8 +1320,8 @@ def test_a_bank_s_table_is_told_by_its_bytes(data, csv, ofx):
 
 @pytest.mark.parametrize("kind,value,says", [
     ("decimal", "$1,250.00", None), ("decimal", "1250", None), ("decimal", "-3.5", None),
-    ("decimal", "twelve", "write a number"), ("decimal", "1.2.3", "write a number"),
-    ("number", "3", None), ("number", "2.5", "write a whole number"), ("number", "", None),
+    ("decimal", "twelve", "write a number, such as 1250.00"), ("decimal", "1.2.3", "write a number, such as 1250.00"),
+    ("number", "3", None), ("number", "2.5", "write a whole number, such as 3"), ("number", "", None),
     ("date", "2025-03-01", None), ("date", "March 1", "year-month-day"), ("date", "2025-02-30", "year-month-day"),
 ])
 def test_a_figure_or_a_date_a_person_writes_is_read_as_one_or_refused_in_their_words(kind, value, says):

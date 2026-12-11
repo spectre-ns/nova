@@ -3640,7 +3640,7 @@ class RecordPages:
         tops = "".join(tree.draw(n) for n in nodes) or '<li class="ot-empty">None yet</li>'
         return (f'<nav class="subnav" aria-label="{e(label)} and pages"><div class="treenav">'
                 f'<div class="otree ot-nav ot-still" data-tree="{e(spaces[0] if spaces else "nav:" + rtype)}">{bar}'
-                f'<ul class="ot-list ot-top" role="tree" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
+                f'<ul class="ot-list ot-top" aria-label="{e(label)}">{tops}</ul></div></div></nav>')
 
     @staticmethod
     def _node_of(nodes: list[dict], ref: str) -> dict | None:

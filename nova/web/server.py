@@ -1304,7 +1304,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
         notice = self._residency_notice()
         if notice:  # a whole sentence that links to where it is explained
-            legal = f'{e(legal)} ' if legal else ""
+            legal = f'{e(legal)}. ' if legal else ""   # two sentences: the line, then the notice
             legal = f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
         else:
             legal = e(legal)
@@ -1374,12 +1374,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 ids = [a for a in kinds[files] if files or a not in kinds[True]]  # one that may read files is said once
                 if not ids:
                     continue
-                names, many = _and([self._agent_name(a) for a in ids]), len(ids) > 1
+                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the SBIR analyst agent"
+                many = len(ids) > 1
                 if files:
                     what = f"record text and the documents {'they' if many else 'it'} read{'' if many else 's'}"
                 else:
                     what = "record text only, never a document"
-                out.append(f"{names} {'send' if many else 'sends'} {what}, to {w}.")
+                out.append(f"{names[:1].upper()}{names[1:]} {'send' if many else 'sends'} {what}, to {w}.")
         return out
 
     def _residency_facts(self, p: dict) -> list[tuple[str, str]]:
@@ -3504,11 +3505,13 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         page) is offered the main subject only."""
         hub = self.hub
         if me is None:
-            return [{"id": self.main["type"], "label": self.main["label"]}] if self.main else []
+            return [{"id": self.main["type"], "label": self.main["label"], "about": schema.a_an(schema.mid_sentence(self.main["label"]))}] \
+                if self.main else []
         main = self.main["type"] if self.main else None
         rts = [t for t in hub.record_types().values() if not t.abstract and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
-        return [{"id": t.id, "label": t.label} for t in rts]
+        # "about": the phrase for the About list ("an agency", "an SBIR proposal"), made here, once, so one rule gives the article
+        return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
 
     def _catalog(self, me=None) -> dict:
         from ..engine import CORE_PROVIDERS
@@ -3522,6 +3525,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
             "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",
+            "subject_about": schema.a_an(schema.mid_sentence(self.main["label"])) if self.main else "",
             "blocks": {b["block"].id: {"id": b["block"].id, "title": b["block"].title, "runtime": b["block"].runtime,
                                        "kind": b["block"].step_kind, "capability": b["block"].capability,
                                        "active": b["row"]["version"] is not None,
@@ -3765,13 +3769,22 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""))
 
-    def too_large(self, method: str, raw_path: str, headers: dict, size: int, limit: int) -> tuple[int, dict, bytes]:
-        """The 413 for an upload over the limit, as the normal error page: how large it is, how large a file may be, and a
-        link back to the page it was sent from (never read: the body is not)."""
+    def too_large(self, method: str, raw_path: str, headers: dict, size: int | None, limit: int) -> tuple[int, dict, bytes]:
+        """The 413 for an upload over the limit: how large it is (``size``; None for a chunked upload, whose size is not
+        known: "more than N MB"), how large a file may be, and, as the normal error page, a link back to the page it was
+        sent from (never read: the body is not). A request under /api or /mcp/ gets its JSON error, in the shape those
+        routes use."""
         mb = lambda n: f"{n / (1024 * 1024):.1f}".removesuffix(".0")  # noqa: E731
         most = mb(self.hub.MAX_FILE)
-        said = f"This file is {mb(size)} MB; a file may be at most {most} MB." if size > limit else \
-            f"This file is larger than {most} MB; a file may be at most {most} MB."
+        said = f"This file is {mb(size)} MB; a file may be at most {most} MB." if size is not None and size > limit else \
+            f"This file is more than {most} MB; a file may be at most {most} MB."
+        path = urllib.parse.urlsplit(raw_path).path
+        if path.startswith("/mcp/"):
+            from .. import mcp
+            from .mcp_pages import JSON, _rpc
+            return 413, dict(JSON), _rpc(mcp.INVALID_REQUEST, said)
+        if path.startswith("/api/"):
+            return 413, {"Content-Type": "application/json"}, _json({"error": said})
         req = {"method": method, "path": urllib.parse.urlsplit(raw_path).path, "query": {}, "headers": headers,
                "body": b"", "me": None}
         try:
@@ -6235,14 +6248,16 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
             if chunked and body is None:
                 n = limit + 1
             if n < 0 or n > limit:  # refused before it is read: a request is never larger than a file and a form
-                code, page = (413, None) if n > 0 else (400, None)
+                code, page, page_type = (413, None, "text/html; charset=utf-8") if n > 0 else (400, None, "")
                 if code == 413 and hasattr(app, "too_large") and not only:  # a page in words, with the way back
                     try:
                         _, page_headers, page = app.too_large(self.command, self.path, {k.lower(): v for k, v in
-                                                                                         self.headers.items()}, n, limit)
+                                                                                         self.headers.items()},
+                                                              None if chunked else n, limit)
+                        page_type = page_headers.get("Content-Type") or page_type
                     except Exception:
                         page = None
-                    if page and n <= DRAIN_MAX:  # what was sent is read and dropped, or the browser sees a reset
+                    if page and not chunked and n <= DRAIN_MAX:  # what was sent is read and dropped, or the browser sees a reset
                         left = n
                         while left > 0:
                             got = self.rfile.read(min(left, 1 << 20))
@@ -6252,7 +6267,7 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
                 self.send_response(code)
                 self.send_header("Content-Length", str(len(page or b"")))
                 if page:
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Type", page_type)
                 self.send_header("Connection", "close")
                 self.end_headers()
                 if page and self.command != "HEAD":

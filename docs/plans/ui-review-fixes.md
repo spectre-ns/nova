@@ -274,9 +274,10 @@ Resolution:
 - A state is a small coloured dot with its name in the tooltip and for screen readers. A template's lock shows once,
   on the template, not on every row inside it.
 - A count says what it counts ("3 documents").
-- `role="tree"`, `treeitem` and `group`, with `aria-expanded` on folders and arrow-key movement.
+- Native structure, not tree roles: nested lists and `<details>`/`<summary>` give the open or shut state, and arrow-key movement
+  between the links (a tree role on the list item would announce the wrong element, as the focus sits on the link inside it).
 
-Tests: the outline tests check the roles and `aria-expanded`; screenshots at 1280 and 900 px.
+Tests: the outline tests check the nested lists, the native open and shut state and that no half-made tree roles are drawn; screenshots at 1280 and 900 px.
 
 ## Phase 2: blockers
 
