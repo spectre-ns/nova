@@ -50,7 +50,8 @@
       "work": [
         {
           "remark": [
-            "assign_to: the document's keeper writes its revisions; anyone with the role when it has none",
+            "assign_to: none. Whoever moves the document to draft (opens a revision, or returns it) picks who writes it, a document author, in the dialog",
+            "(a revision its periodic review asked for is opened by no one's move: it waits for the role until a controller gives it to a named person)",
             "when: proposed for retirement while it is written, the task is withdrawn",
             "moves: sent for review on its page (that does this task), proposed for retirement, or discarded (a draft never released)"
           ],
@@ -58,7 +59,6 @@
           "title": "Write the revision and send it for review",
           "kind": "task",
           "role": "document-author",
-          "assign_to": "{{record.keeper}}",
           "when": "record.status == 'draft'",
           "moves": ["review", "retiring", "discarded"],
           "due": "14d",
@@ -88,9 +88,9 @@
       "work": [
         {
           "remark": [
-            "not_by: whoever wrote it (record.editors), keeps it (record.keeper), opened its revision (record.revised_by) or sent it",
-            "for review (revise, the step that did it) never approves it. say_why: a return says why. reassign_by: only a document",
-            "controller, or whoever holds it, moves the approval to someone else.",
+            "not_by: whoever wrote it (record.editors), opened its revision (record.revised_by) or sent it for review (revise, the step",
+            "that did it) never approves it; its keeper may approve a revision someone else wrote (owner, 2026-12-11).",
+            "say_why: a return says why. reassign_by: only a document controller, or whoever holds it, moves the approval to someone else.",
             "warn: a document whose fields are still to fill (made from a template) says so above the decision; it does not stop it."
           ],
           "id": "approve",
@@ -98,7 +98,7 @@
           "kind": "gate",
           "role": "document-controller",
           "signer": "person",
-          "not_by": ["record.editors", "record.keeper", "record.revised_by", "revise"],
+          "not_by": ["record.editors", "record.revised_by", "revise"],
           "reassign_by": ["document-controller"],
           "meaning": "I approve this document for use",
           "say_why": ["return"],

@@ -340,12 +340,14 @@ type has one, so duplicate agencies went unnoticed.
 
 ### 4.1 Document control keeps its separation of duties
 
-- The approve gate in `modules/dms/workflows/dms-document.json:99` also excludes the keeper and whoever revised or
+- The approve gate in `modules/dms/workflows/dms-document.json:99` also excludes whoever revised or
   sent the document. `record.editors` counts only people who changed fields, and revise and send change none
   (`hub.py:5261-5300`).
 - The supersede decision excludes whoever proposed it.
 - A return needs a reason (`say_why`), and stays unsigned, as decided on 2026-12-10.
 - The keeper defaults to the author, so an author can discard her own never-released draft, or is told why not.
+- 2026-12-11, owner: the keeper may approve a revision someone else wrote. Only whoever wrote, revised or sent this
+  revision is barred.
 
 ### 4.2 Removing a module (D4)
 
@@ -605,7 +607,7 @@ One row per item, filled in as each one landed on `plans-int`.
 | 3.8 | done | 3c17ae74, ec68d403 | A change built on a waiting proposal records which one (`based_on`) and closes it; pending changes reach the approver's Your work |
 | 3.9 | done | a900a6a4 | No TOML syntax, module paths, "None", class names or raw ids in messages; the `/team/new` pattern is valid; role names on approval pages |
 | 3.10 | done | 19fe28b6 | A type with no base finds duplicates by its match fields |
-| 4.1 | done | 3d717fa3, 2e2084ec, 55c52556 | The approval excludes the keeper and whoever revised or sent the document; the supersede decision excludes its proposer; a return needs a reason and stays unsigned; the keeper starts as the maker; chains of passes for `not_by` stop where a pass put the record in use |
+| 4.1 | done | 3d717fa3, 2e2084ec, 55c52556 | The approval excludes whoever wrote, revised or sent the document (the keeper may approve a revision someone else wrote, owner 2026-12-11); the supersede decision excludes its proposer; a return needs a reason and stays unsigned; the keeper starts as the maker; chains of passes for `not_by` stop where a pass put the record in use |
 | 4.2 | done | 77918f1c | Removing a module needs a second policy owner (D4); people keep a removed module's roles; the refusal for running work names it |
 | 4.3 | done | 77918f1c, 447ee4e5 | A scope record may list the roles that reach it alone (`members.roles`); the SBIR documents space lists the four SBIR roles (D5), so another private space stays private; upgrade fills the roles in only when none are listed |
 | 4.4 | done | 08f3feb3 | Moving an agent from a hosted model back to one on the premises needs no second approval |

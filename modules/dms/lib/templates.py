@@ -453,7 +453,7 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     if problems:
         return problems
     name = hub.short_title(doc)
-    if not doc.get("to_fill"):
+    if not doc.get("to_fill") and not lib.package_fields.has_unfilled(hub, doc):   # noqa: F821 - a file attached later has them too
         return [f"{name} has no fields still to fill."]
     if not _has_fields(hub, doc):
         return [f"{name} has no fill-in fields (content controls with a tag) in its Word file, so there is nothing to fill "

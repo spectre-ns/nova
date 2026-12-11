@@ -993,6 +993,8 @@ class Engine:
         # the people chosen, in the transition that is being made, for the work it sets going: "<workflow>/<step>" ->
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
         self._picks: dict = {}
+        # (run id, event) while that run's automation acts: the event that set it going, kept on the versions it writes
+        self._via: tuple | None = None
         self._answer: dict = {}  # a move by hand that does the open step: that step's own answers, beside the move's
         self._answer_ref: str | None = None  # the record they were given for: no other record's step takes them
         # the words ``record.advance`` gives the move it makes, by the run whose work it finishes: the move's History
@@ -2626,9 +2628,9 @@ class Engine:
                                 if fn is None:
                                     raise ValueError(f"there is no action {step.action!r}")
                                 if step.for_each:
-                                    output, params = self._for_each(run, step, fn, actor, live)
+                                    output, params = self._for_each(run, step, fn, actor, live, cause)
                                 else:
-                                    output = self._act(fn, run, step, params, actor)
+                                    output = self._act(fn, run, step, params, actor, cause)
                             if step.state:
                                 self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
@@ -3232,16 +3234,20 @@ class Engine:
                              f"in {fname}; a step goes through {wfmod.MAX_EACH} records at most, so narrow them first")
         return [f"{x['record']['resourceType']}/{x['record']['id']}" for x in found]
 
-    def _act(self, fn, run, step, params, actor) -> dict:
+    def _act(self, fn, run, step, params, actor, cause=None) -> dict:
         """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores
         (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
         step was not done for, so its titles are worded for no one in particular, who is told only what is open to
         every reader, not for whoever's move happened to run the automation. A notice made for one person words its
         titles for them (``Mentions._send``, ``reading_as`` there), as before."""
-        with self.hub.reading_as(None):
-            return fn(self, run, step, params, actor) or {}
+        before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
+        try:
+            with self.hub.reading_as(None):
+                return fn(self, run, step, params, actor) or {}
+        finally:
+            self._via = before
 
-    def _for_each(self, run, step, fn, actor, live):
+    def _for_each(self, run, step, fn, actor, live, cause=None):
         items = self._each_of(step, live)
         if items is None or items == "":
             items = []
@@ -3263,7 +3269,7 @@ class Engine:
                 continue
             params = self._render(step.params, ctx)
             rendered.append(params)
-            outputs.append(self._act(fn, run, step, params, actor))
+            outputs.append(self._act(fn, run, step, params, actor, cause))
         return {"each": outputs, "passed_over": passed_over}, rendered
 
     def cancel(self, actor: dict, run_id: str, reason: str) -> None:

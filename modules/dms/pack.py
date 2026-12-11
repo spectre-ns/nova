@@ -391,7 +391,8 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         return [f"Approving it is refused. {lib.package_fields.refusal(hub, ref, left)}"] if left else []   # noqa: F821
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
-    left = [r for r, d in docs.items() if d.get("to_fill") and d.get("status") != "released"]
+    left = [r for r, d in docs.items() if d.get("status") != "released"
+            and (d.get("to_fill") or lib.package_fields.has_unfilled(hub, d))]   # noqa: F821 - a file attached later counts
     if not left:
         return []
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))

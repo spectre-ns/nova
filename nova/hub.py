@@ -7716,6 +7716,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row["comment"] = comment.strip()[:500]
         if authors:
             row["authors"] = list(dict.fromkeys(authors))
+        via = getattr(getattr(self, "engine", None), "_via", None) if run_id else None
+        if via and via[0] == run_id and via[1] is not None:
+            row["via"] = via[1]  # the event that set this automation going: ``writers_of`` finds whose action it was
         self.db.record_versions.insert(row)
         if any(f["type"] == "markdown" for f in rt.fields):
             self._retitle(rt, rec)

@@ -1361,12 +1361,18 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
     return value
 
 
-def _in_force_value(hub, value, held: dict[str, str], rtype: str):
+def _in_force_value(hub, value, held: dict[str, str], rtype: str, faces: dict | None = None, member: dict | None = None):
     """``value`` (a records widget's cell) reading the state a record is in force in (``Hub.in_force_states``: ``held``,
-    by ref) wherever its status is asked for, and as it stands for every other field."""
+    by ref) wherever its status is asked for, and as it stands for every other field. ``faces`` (a board's cards,
+    ``Hub.in_force_rows``): a card in the column of the revision in force reads that revision's values (its number, its
+    title), as the member may read them, not the draft's beside it."""
     def in_force(row: dict, path: str):
-        st = held.get(f"{row.get('resourceType') or rtype}/{row.get('id')}")
+        ref = f"{row.get('resourceType') or rtype}/{row.get('id')}"
+        st = held.get(ref)
         rt = hub.record_type(row.get("resourceType") or rtype) if st else None
+        if st and faces and faces.get(ref):
+            from . import visibility
+            row = visibility.redact(hub, member, {**faces[ref]["data"], "meta": row.get("meta")})
         if st and rt is not None and rt.lifecycle and path in (rt.lifecycle["path"], rt.lifecycle.get("field")):
             row = schema.put(row, rt.lifecycle["path"], st)
         return value(row, path)
@@ -2003,9 +2009,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                  else _item_value(hub, member) if w["source"] == "items" else _value)
         # a record being revised while a version of it is in use (a released document with a draft revision) reads in
         # the state in use, in a table's status column, a sort by it and a tree's lozenge, as its page and board say
-        held = hub.in_force_states(rows) if w["source"] == "records" and w.get("type") else {}
+        faces = hub.in_force_rows(rows) if w["source"] == "records" and w.get("type") else {}
+        held = {ref: hub.record_type(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in faces}
         if held:
-            value = _in_force_value(hub, value, held, w["type"])
+            value = _in_force_value(hub, value, held, w["type"], faces if w["kind"] == "board" else None, member)
         rank = _rank_of(hub, w)
         if rank:  # in the order people dragged them to: those not yet placed last, as they were
             placed = [r for r in rows if schema.first(r, rank["path"]) not in (None, "")]

@@ -71,7 +71,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
     run = open_run(hub, "dms-document", ref)  # making it started its workflow, about it
     assert step_state(hub, run, "revise") == "active"  # a task, with its owner (or a document author)
     w = hub.engine.item(item_for(hub, run, "revise"))
-    assert w["role"] == "document-author" and w.get("due_at") and w["assignee"] == "rana"  # its owner, who made it
+    assert w["role"] == "document-author" and w.get("due_at") and not w["assignee"]  # no move picked who writes it: it waits for the role
     hub.update_record(rana, ref, {"status": "review"})  # sent for review on its page: that does the task
     assert step_state(hub, run, "revise") == "done"
     i = item_for(hub, run, "approve")

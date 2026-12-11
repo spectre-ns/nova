@@ -10,7 +10,7 @@ import pytest
 from conftest import M, item_for, snapshot_onto
 from dmstree import build_dms, decide, doc, read, ref, release, space, status, template
 from nova.hub import Invalid
-from test_dms_templates import document_xml, dotx, para, sdt
+from test_dms_templates import document_xml, docx, dotx, para, sdt
 from test_dms_xlsx_fill import S1, book, cell, part
 from test_module_workflows import open_run
 
@@ -200,3 +200,20 @@ def test_words_written_over_the_red_mark_through_the_fill_in_lose_the_red_and_th
     after = wc.unmark(typed, ["lead"])
     assert "Sam" in word_field(after, "lead") and "FF0000" not in word_field(after, "lead")
     assert wc.unmark(xml, ["lead"]) == xml                        # a field still holding the mark keeps its red
+
+
+def test_a_file_attached_to_a_document_made_by_hand_is_read_for_its_own_fields_so_fill_in_is_offered_and_the_approval_warns(dms, monkeypatch):
+    """S6: a document nobody made from a template has no ``to_fill`` flag; a Word file with an empty field attached to it is read
+    for what it holds, as the package checklist reads it, so the page does not say there is nothing to fill."""
+    h = dms
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
+    d = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    assert not read(h, d).get("to_fill")
+    mod = next(m for m in h.pack.modules if m.id == "dms").module
+    assert mod.lib.package_fields.has_unfilled(h, read(h, d))
+    asked = {"run": {"record": d}, "by": {"id": "sam"}}
+    assert mod.lib.templates.fill_start_guard({}, asked, hub=h) == []               # Fill in its fields is offered
+    (line, *_) = mod.provide_still_to_fill(h.engine, {"record": d}, None, M(h, "amara"))
+    assert "still has fields to fill" in line                                         # and the approval warns of it
+    plain = ref(doc(h, "sam", "Notes", space(h, "Work"), ("Notes.docx", docx(para("Only words, no fields.")))))
+    assert "no fields still to fill" in mod.lib.templates.fill_start_guard({}, {**asked, "run": {"record": plain}}, hub=h)[0]

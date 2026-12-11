@@ -71,6 +71,17 @@ def test_a_document_being_revised_is_counted_as_released_in_the_documents_view(d
     assert _counts(h, "liam") == released
 
 
+def test_the_released_card_of_a_document_being_revised_shows_the_revision_in_force_not_the_draft_s_number(dms):
+    from nova import views as viewmod
+    h = dms
+    d, _first, _draft = _released_then_revised(h)
+    assert read(h, d)["revision"] == 1                                    # the draft beside it is revision 1
+    board = next(w for w in viewmod.compute(h, M(h, "sam"), h.view("dms-documents")) if w["kind"] == "board")
+    card = next(r for r in board["groups"]["released"] if f"Document/{r['id']}" == d)
+    assert board["value"](card, "revision") == 0                          # the card is in the Released column: its revision
+    assert read(h, d)["revision"] == 1                                    # and the stored draft is untouched
+
+
 def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_the_draft_beside_it(dms, server):
     h = dms
     d, first, draft = _released_then_revised(h)
