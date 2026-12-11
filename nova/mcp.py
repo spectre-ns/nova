@@ -659,16 +659,7 @@ def _core_tools(member: dict) -> list[dict]:
                              ["key"]),
          "annotations": {**READ, "title": "Find by key"}, "_call": ("key", None)},
     ]
-    if is_agent(member):  # people decide and sign on the item's page, with their own credential given for it
-        out.insert(4, {
-            "name": "propose_decision", "title": "Propose a decision",
-            "description": "Propose an outcome for a decision within the criteria agents may decide within. It is not "
-                           "applied: it waits for your sponsor, a person, to approve and sign it.",
-            "inputSchema": _obj({**item, "outcome": {"type": "string"}, "comment": {"type": "string"},
-                                 "seen": {"type": "string", "description": "seen, from read_item"}},
-                                ["item", "outcome", "seen"]),
-            "annotations": {**WRITE, "title": "Propose a decision"}, "_call": ("propose", None)})
-    else:  # a person sends work an agent passed up back to the agents
+    if not is_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
             "description": "Send work an agent passed up to people back to the agents, with a note: what changed, or "
@@ -862,11 +853,6 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
     if what == "complete":
         it = eng.complete(member, a["item"], a.get("output") or {})
         return {"item": it, "_text": f"the item is {it['status']}"}
-    if what == "propose":
-        if not is_agent(member):
-            raise Refused("people decide on the item's page")
-        it = eng.decide(member, a["item"], a["outcome"], a.get("comment") or "", seen=a["seen"], propose=True)
-        return {"item": it, "_text": "proposed: it waits for your sponsor to approve it"}
     if what == "ask_again":
         it = eng.ask_agent_again(member, a["item"], a.get("note") or "")
         return {"item": it, "_text": "sent back to the agents"}

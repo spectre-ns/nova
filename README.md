@@ -793,7 +793,7 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, for agents `propose_decision`, and for people `ask_agent_again` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, and for people `ask_agent_again` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`, `/mcp/qms`, ...) |
 
@@ -808,8 +808,8 @@ controlled documents in force that the member may read.
 Authority stays in Nova. A call uses the same methods as the pages and the API: data classes, grants, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.
-Nothing signs: there is no signature tool, and an agent's `propose_decision` waits for its sponsor to approve and sign
-it (the engine also refuses a signature from any agent, on any path). Moves that put a record into force are not offered to agents and are refused if called. Arguments are data,
+Nothing signs: there is no signature tool, and a decision is never offered to an agent (the engine also refuses a
+signature from any agent, on any path). Moves that put a record into force are not offered to agents and are refused if called. Arguments are data,
 checked against the schema and never evaluated.
 
 The `Origin` header is checked: another site gets a 403 (allow more with `NOVA_MCP_ORIGINS`). A member's token

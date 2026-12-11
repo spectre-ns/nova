@@ -177,3 +177,30 @@ def test_a_decision_is_never_offered_to_an_agent_and_a_task_only_when_its_step_a
     # a task that is for people only is not offered either, though the agent holds its role
     work = yard.workflow("yard-job")[0].step("work")
     assert work.role in agent["roles"] and not work.agents_may and not yard.engine.agents_could(work)
+
+
+def test_the_approver_is_told_when_a_change_lets_agents_take_a_task(yard):
+    """The approver's impact notes say which work agents may now take: a task made open to agents, not a decision."""
+    source = json.loads(yard.workflow("yard-job")[1]["source"])
+    step = next(s for st in source["state"] for s in st.get("work", []) if s["id"] == "work")
+    assert step["persons_only"] is True
+    step["persons_only"] = False
+    out = yard.propose_workflow(M(yard, "una"), json.dumps(source), "let agents do the work")
+    notes = yard.agent_impact("yard-job", out["version"])
+    assert any("may now" in n and "Do the work" in n for n in notes)
+
+
+def test_the_engine_refuses_a_signature_from_an_agent_and_the_agent_is_told_in_words(yard):
+    _workflow(yard, CHECK)
+    mel, agent = M(yard, "mel"), M(yard, "yard-agent")
+    run = yard.engine.start(mel, "yard-check", record=_job(yard), inputs={"kind": "routine"})
+    iid = yard.db.items.find_one({"run_id": run["id"], "step_id": "check"})["id"]
+    item = yard.engine.item(iid)
+    r, wf, step = yard.engine.step_of(item)
+    with pytest.raises(Denied):
+        yard.engine._finish(agent, item, r, step, {"outcome": "ok", "comment": ""}, action="gate.decided",
+                            signed={"meaning": "I confirm the check", "signer": agent["id"]})
+    with pytest.raises(Denied, match="only a person may decide this"):
+        yard.engine.decide(agent, iid, "ok", "")
+    assert not [e for e in yard.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
+    assert "propose_decision" not in {t["name"] for t in __import__("nova.mcp", fromlist=["x"])._core_tools(agent)}

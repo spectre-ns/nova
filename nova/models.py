@@ -435,9 +435,6 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
         parts.append("How to do it:\n" + skill["instructions"])
     if step.get("instructions"):
         parts.append("For this step:\n" + step["instructions"])
-    if step["kind"] == "gate":
-        parts.append(f"This is a decision. Choose one outcome of: {', '.join(step['outcomes'])}. "
-                     f"Your decision means: {step.get('meaning') or 'as stated'}.")
     fields = "\n".join((f"- {f['name']} ({f['type']}{', required' if f.get('required') else ''})"
                         if f.get("outcomes") is None else f"- {f['name']} ({f['type']}) {when_asked(f)}")
                        + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"])
