@@ -7,7 +7,7 @@ import pytest
 from conftest import M, visit_run
 
 CRATE = '''id = "Crate"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"

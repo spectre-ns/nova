@@ -9,7 +9,7 @@ from nova.workflows import DefinitionError
 HEAD = '''id = "Thing"
 extends = "Record"
 label = "Thing"
-data_class = "stuff"
+scheme = "stuff"
 {own}
 [[field]]
 name = "status"
