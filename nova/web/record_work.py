@@ -902,9 +902,7 @@ class RecordWork:
         at = ids.index(here) if here in ids else None
         for n, stage in enumerate(stages):
             kind = "now" if n == at else "past" if at is not None and n < at else "future"
-            li = self.stage_html(stage, kind)
-            if kind == "now" and act:
-                li += f'<span class="wfs-step">{e(act["title"])}</span>'
+            li = self.stage_html(stage, kind)  # the open step's title is not here: "Waiting for <who>: <title>" under the strip says it once
             do = step_btns.get(stage["id"], []) + offered.get(stage["id"], [])
             if do and kind != "now":
                 li += f'<span class="wfs-do">{"".join(do)}</span>'
@@ -914,7 +912,9 @@ class RecordWork:
         if others:
             extra += f'<div class="wfs-more" role="group" aria-label="Other moves"><span class="wfs-do">{"".join(others)}</span></div>'
         if step_btns.get(None):  # ways to end the step that lead to no stage shown above
-            extra += (f'<div class="wfs-act" role="group" aria-label="{e(act["title"])}"><span class="wfs-k">{e(act["title"])}'
+            or_ = '<span aria-hidden="true">Or</span>' if any(k for k in step_btns if k) else ""  # "Or" after the ones beside the stages
+            extra += (f'<div class="wfs-act" role="group" aria-label="{e(act["title"])}"><span class="wfs-k">'
+                      f'<span class="visually-hidden">{e(act["title"])}: </span>{or_}'
                       f'</span> <span class="wfs-do">{"".join(step_btns[None])}</span></div>')
         starts = f'<span class="wfs-starts" role="group" aria-label="Start work on it">{parts["starts"]}</span>' \
             if parts.get("starts") else ""
