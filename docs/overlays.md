@@ -896,7 +896,12 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   of its own extends `Page` and says the same owners itself.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
   `"links": {"blocks": ["Story", "Bug"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
-  or a `link` list of objects with `rel`, `to`, `many`, `label`, `help`, `back`; both are one list. A type under another has its
+  or a `link` list of objects with `rel`, `to`, `many`, `label`, `help`, `back`, `same_owner`, `refuse_states`; both are one list.
+  The picker offers every record of the link's types the person may read (with a search box); `"same_owner": true` offers
+  only those of the same owner as this record (a referral's results are its patient's), and `"refuse_states": ["closed"]`
+  leaves out (and refuses) a record in those states. `back` is what the record it points at calls these ("Reports on this"), on
+  its page and in its Linked tab; a back section also offers "+ New <type>" there, with the reference filled in, while the record
+  is neither ended nor locked. A type under another has its
   parent's links, adds its own, and may name a parent's rel again to narrow it: to some of its targets (or types under
   them), or to a single one; never to more. The core checks each link when it is made and refuses an unpermitted one;
   making or removing one is written on the track of both records, and each shows it (a backlink). A module's type
@@ -2073,8 +2078,9 @@ record (`of`) and the days (`from`, `through`).
 ### A view of a record of any type: `via`
 
 A view may be of a record of any type, not only one work is about. A widget of records says which field of them points
-at the viewed record (`via`), and lists the records whose reference field names it, read from the links index (by the
-record's own type or one above it):
+at the viewed record (`via`: a reference field, or the rel of a link the type allows by hand), and lists the records whose
+reference field names it (or that were linked to it by hand), read from the links index (by the record's own type or one
+above it):
 
 ```json
 {

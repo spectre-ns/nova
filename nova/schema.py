@@ -741,7 +741,7 @@ KEYS = {
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
     "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by"},
-    "link": {"rel", "label", "to", "many", "help", "back"},
+    "link": {"rel", "label", "to", "many", "help", "back", "same_owner", "refuse_states"},
     "screen": {"id", "on", "tab", "fields", "label"},
     "tab": {"label", "fields"},
     "navigator": {"tops", "hide"},
@@ -4042,11 +4042,16 @@ def _check_links(raw, rt: RecordType) -> tuple[list[dict], list[str]]:
         for k in ("label", "help", "back"):
             if k in x and not isinstance(x[k], str):
                 problems.append(f"{where}: {k} is text")
-        if "many" in x and not isinstance(x["many"], bool):
-            problems.append(f"{where}: many is true or false")
+        for k in ("many", "same_owner"):
+            if k in x and not isinstance(x[k], bool):
+                problems.append(f"{where}: {k} is true or false")
+        refuse = x.get("refuse_states", [])
+        if not isinstance(refuse, list) or not all(isinstance(s, str) and s for s in refuse):
+            problems.append(f"{where}: refuse_states is the list of states a record it points at may not be in")
+            refuse = []
         out.append({"rel": rel, "label": str(x.get("label") or state_words(rel).capitalize()), "to": list(to),
                     "many": bool(x.get("many", True)), "help": str(x.get("help") or ""), "back": str(x.get("back") or ""),
-                    "field": None})
+                    "same_owner": x.get("same_owner") is True, "refuse_states": list(refuse), "field": None})
     return out, problems
 
 

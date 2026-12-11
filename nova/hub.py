@@ -5450,10 +5450,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if make:
                 self.require(member, "reader", f"data_class:{trt.data_class}", f"read {ttype} records") \
                     if member.get("kind") != "automation" else None
-                if not self.records.read(ttype, tid):
+                target = self.records.read(ttype, tid)
+                if not target:
                     raise NotFound(f"there is no {to}")
                 if to == ref:
                     raise Invalid("a record is not linked to itself")
+                self._link_target_problem(rt, rec, x, trt, target, to)
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
             if schema.sealed(rt, st):
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is final: nothing links "
@@ -5479,6 +5481,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"rel": rel, "from": ref, "back": x.get("back") or x["label"]})
         return {"ref": ref, "rel": rel, "to": to, "changed": True}
 
+    def _link_target_problem(self, rt, rec: dict, x: dict, trt, target: dict, to: str) -> None:
+        """A hand link may refuse a record in some states (``refuse_states``) and, when it says ``same_owner``, one
+        that is not the same owner's as this record (a referral's results are its patient's). Raises ``Invalid`` in words."""
+        label = x["label"].lower()
+        st = schema.first(target, trt.lifecycle["path"]) if trt.lifecycle else None
+        if st is not None and st in (x.get("refuse_states") or []):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))}'s {label} is never linked to {schema.a_an(schema.mid_sentence(trt.label))} "
+                          f"that is {trt.state_label(st).lower()}: {self.title(target)} is")
+        owner = self.owner_of(rec) if x.get("same_owner") else None
+        if owner and self.owner_of(target) != owner and not self.db.links.exists({"from_ref": to, "to_ref": owner}):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))}'s {label} is linked only to {schema.a_an(schema.mid_sentence(trt.label))} of "
+                          f"the same {self._label_of(owner.split('/', 1)[0])}: {self.title(target)} is not")
+
     def _labels(self, types: list[str]) -> list[str]:
         return [(self.record_type(t).label.lower() if self.record_type(t) else t) for t in types]
 
@@ -5490,7 +5505,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             t = r["from_ref"].split("/")[0]
             rt = self.record_type(t)
             if rt and self.can(member, "reader", f"data_class:{rt.data_class}") and not reach.keeps_from(r["from_ref"]):
-                out.append({"rel": r["rel"], "ref": r["from_ref"]})
+                out.append({"rel": r["rel"], "ref": r["from_ref"], "hand": bool(r.get("hand"))})
         return out
 
     # ------------------------------------------------------------------ formatted text and trees of records
@@ -7763,16 +7778,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         stops reading after one more than that many, so a caller can tell there are more."""
         lrt = self.record_type(tid)
         f = lrt.field(fname) if lrt else None
-        if f is None or f["type"] != "reference":
+        hand = f is None and lrt is not None and any(x["rel"] == fname for x in lrt.links)  # a link made by hand
+        if not hand and (f is None or f["type"] != "reference"):
             return []
         out, seen = [], set()
-        for x in self.db.links.find({"to_ref": ref, "rel": f["rel"], "from_ref": self.family_rx(tid)},
-                                    fields=["from_ref"]):
+        for x in self.db.links.find({"to_ref": ref, "rel": fname if hand else f["rel"], "from_ref": self.family_rx(tid),
+                                     **({"hand": True} if hand else {})}, fields=["from_ref"]):
             if x["from_ref"] in seen:
                 continue
             seen.add(x["from_ref"])
             r = self.records.read(*x["from_ref"].split("/", 1))
-            if not r or ref not in {schema.ref_of(v) for v in schema.get(r, f["path"])}:
+            if not r or (not hand and ref not in {schema.ref_of(v) for v in schema.get(r, f["path"])}):
                 continue
             if limit is not None and len(out) > limit:
                 break
@@ -9078,8 +9094,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(f"step {s.id}: for_each {s.for_each}: the workflow is about no record for them to name")
             elif lrt is None:
                 problems.append(f"step {s.id}: for_each {s.for_each}: there is no record type {tid!r}")
-            elif f is None or f["type"] != "reference":
-                refs = [x["name"] for x in lrt.fields if x["type"] == "reference"]
+            elif (f is None or f["type"] != "reference") and not any(x["rel"] == fname for x in lrt.links):
+                refs = [x["name"] for x in lrt.fields if x["type"] == "reference"] + [x["rel"] for x in lrt.links]
                 problems.append(f"step {s.id}: for_each {s.for_each}: {lrt.label} has no reference field {fname!r}"
                                 + (f" (its references: {', '.join(refs)})" if refs else ""))
         return problems

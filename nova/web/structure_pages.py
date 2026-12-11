@@ -221,7 +221,9 @@ class StructurePages:
                         f'value="{e(x["rel"])}"><button class="subtle small" aria-label="Remove the link '
                         f'{e(x["label"])}">Remove</button></form>' if editable else "")
                 items.append(f'<li><b>{e(x["label"])}</b> <code class="muted">{e(x["rel"])}</code> → {e(to)}'
-                             f'{"" if x["many"] else " <span class=muted>(one)</span>"}{drop}</li>')
+                             f'{"" if x["many"] else " <span class=muted>(one)</span>"}'
+                             + (f' <span class="muted">read back as "{e(x["back"])}"</span>' if x.get("back") else "")
+                             + f'{drop}</li>')
             out.append(f'<ul class="plain st-links">{"".join(items)}</ul>')
         else:
             out.append('<p class="muted">None.</p>')
@@ -242,7 +244,11 @@ class StructurePages:
                        f'<label class="check"><input type="checkbox" name="many" value="1"'
                        f'{"" if k and not k.get("many") else " checked"}> more than one may be linked</label>'
                        f'<label>Help <input name="help" maxlength="200" value="{e(str(k.get("help") or ""))}" '
-                       f'placeholder="what to link, for the person linking"></label>{note}'
+                       f'placeholder="what to link, for the person linking"></label>'
+                       f'<label>Read from the other side as <input name="back" maxlength="80" '
+                       f'value="{e(str(k.get("back") or ""))}" placeholder="e.g. Reports on this"></label>'
+                       f'<small class="muted">What the record it points at calls these, in its own page. Leave it empty to '
+                       f'list them as "Linked here".</small>{note}'
                        f'<button>Propose</button></form>')
         out.append("</div>")
         return "".join(out)
@@ -263,7 +269,8 @@ class StructurePages:
         one = lambda k: (f.get(k)[0] if isinstance(f.get(k), list) else f.get(k)) or ""  # noqa: E731
         many = lambda k: [x for x in (f.get(k) if isinstance(f.get(k), list) else [f.get(k)]) if x]  # noqa: E731
         t, op, note = str(one("type")), str(one("op")), str(one("note")).strip()
-        kept = {"type": t, "label": one("label"), "to": many("to"), "many": one("many"), "help": one("help")}
+        kept = {"type": t, "label": one("label"), "to": many("to"), "many": one("many"), "help": one("help"),
+                "back": one("back")}
         try:
             source, words = self._structure_change(t, op, one, many)
             out = self.hub.propose("type", req["me"], source, note or words)
@@ -300,6 +307,8 @@ class StructurePages:
                 link["many"] = False
             if str(one("help")).strip():
                 link["help"] = str(one("help")).strip()
+            if str(one("back")).strip():
+                link["back"] = str(one("back")).strip()
             doc["link"] = [*(doc.get("link") or []), link]   # added at the end: the rest of the text stays as it was
             return json_dumps(doc), f"Add the link {label} to {rt.plural.lower()}"
         if op == "drop-link":

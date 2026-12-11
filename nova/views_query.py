@@ -406,11 +406,18 @@ def fill(keys, unit: str) -> list[str]:
 
 
 # ============================================================================================ via
-def via_field(rt, name: str) -> dict:
-    """The reference field of ``rt`` a widget's ``via`` names. Raises ValueError, in words (the checks and the
-    page say it as it is)."""
+def via_field(rt, name: str, hand: bool = True) -> dict:
+    """The reference field of ``rt`` a widget's ``via`` names, or (``hand``) the link made by hand that ``rt`` allows
+    (its ``[[link]]``, by its rel): read as a field with ``hand`` set and no path. Raises ValueError, in words (the
+    checks and the page say it as it is)."""
     f = next((f for f in rt.fields if name in (f["name"], f["path"])), None)
     refs = [x["name"] for x in rt.fields if x["type"] == "reference"]
+    if f is None and hand:
+        x = next((x for x in rt.links if x["rel"] == name), None)
+        if x:
+            return {"name": x["rel"], "rel": x["rel"], "path": None, "type": "reference", "target": list(x["to"]),
+                    "label": x["label"], "hand": True}
+    refs += [x["rel"] for x in rt.links] if hand else []
     if f is None:
         raise ValueError(f"via: {rt.label} has no field {name!r}"
                          + (f" (its references: {', '.join(refs)})" if refs else " (it has no reference field)"))
@@ -442,8 +449,9 @@ def via_ids(hub, rt, f: dict, refs: list[str]) -> list[str]:
 
 
 def _names(rec: dict, f: dict, refs) -> bool:
-    """Whether the record's field ``f`` names one of ``refs`` (a rel can be shared by two of a type's fields)."""
-    return any(schema.ref_of(x) in refs for v in schema.get(rec, f["path"]) for x in (v if isinstance(v, list) else [v]))
+    """Whether the record's field ``f`` names one of ``refs`` (a rel can be shared by two of a type's fields); a link
+    made by hand is in the links index only, which has said so already."""
+    return f.get("hand") or any(schema.ref_of(x) in refs for v in schema.get(rec, f["path"]) for x in (v if isinstance(v, list) else [v]))
 
 
 def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | None]:
@@ -459,7 +467,7 @@ def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | 
         f = via_field(rt, w["via"])
     except ValueError as exc:
         return [], f"it cannot be worked out: {exc}"
-    hidden = hides_path(hub, member, rt.id, f["path"])
+    hidden = hides_path(hub, member, rt.id, f["path"]) if f.get("path") else None
     if hidden:
         return [], f"needs access to {hidden.get('data_class')} records"
     got = hub.records.read_many(via_ids(hub, rt, f, refs))
@@ -473,7 +481,7 @@ def subtree_via(hub, w: dict) -> bool:
     rt = hub.record_type(w.get("type") or "") if w.get("via") and w.get("source", "records") == "records" else None
     f = rt.field(rt.parent) if rt and rt.parent else None
     try:
-        return bool(f) and via_field(rt, w["via"])["path"] == f["path"]
+        return bool(f) and via_field(rt, w["via"], hand=False)["path"] == f["path"]
     except ValueError:
         return False
 
@@ -684,7 +692,7 @@ class Pipeline:
         elif about:  # ... or the records about it, by its reference under any type it is
             first["subject"] = {"$in": list(about)}
         self.stages: list[dict] = [{"$match": {"$and": [first, self.reach_cond]} if self.reach_cond else first}]
-        if via:  # the field is read, to be sure of what a rel shared by two fields of a type says
+        if via and via.get("path"):  # the field is read, to be sure of what a rel shared by two fields of a type says
             held = _walk("$data", via["path"].removesuffix(".*"))
             named = {"$in": [_ref("$$v"), {"$literal": list(about or [])}]}
             self.stages.append({"$match": {"$expr": {"$let": {"vars": {"v": held}, "in": {"$cond": [
@@ -1172,7 +1180,8 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
             via = via_field(rt, w["via"])
         except ValueError as exc:
             return empty(f"it cannot be worked out: {exc}"), []
-        hidden = _rights(hub, member, rt, {"m": None, "g": None, "s": None, "x": None}, [via["path"]])
+        hidden = _rights(hub, member, rt, {"m": None, "g": None, "s": None, "x": None}, [via["path"]]) \
+            if via.get("path") else None
         if hidden:
             return empty(hidden), []
         if not (ctx or {}).get("about"):
