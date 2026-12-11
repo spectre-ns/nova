@@ -30,7 +30,7 @@ The series' closing line says it in three beats, one for each actor:
 > Agents prepare. People decide. Nova does the rest.
 
 "The rest" is what the videos must make visible: routing each step to a named person, opening the records the next
-step needs, working out deadlines, holding stock, asking readers, counting figures, chasing what is late, and writing
+step needs, working out deadlines, asking readers, counting figures, chasing what is late, and writing
 the audit trail.
 
 ## The seven beats of every video
@@ -59,8 +59,8 @@ For each state of the workflow, in order, three things are said and shown:
 Tie each to the pain it removes, in passing: "nobody forwarded it", "no one had to remember the date", "nothing is
 typed twice". Say it once per kind of automation, not at every step.
 
-A workflow that hands over to another one (a complaint opens reports; an audit opens a CAPA; a change order opens a
-document for revision) is followed through that one too, to its end, unless another video walks it. Then show the
+A workflow that hands over to another one (a complaint opens reports; an approved revision asks its readers) is
+followed through that one too, to its end, unless another video walks it. Then show the
 hand-over, say which video carries on, and return when it is done.
 
 What can't be waited for on camera (thirty days, a year) is shown from demo records whose dates have already come,
@@ -99,7 +99,7 @@ The voice to match is the overview's narration (scripts/overview.md): read it be
 |---|---|---|---|
 | `[Agent at work]` | violet | an agent read, sorted, drafted or suggested | "The agent read it first" |
 | `[Person decides]` | teal | a named person decided, and signed where it is a signature | "Omar decides, and signs" |
-| `[Automation]` | blue | the hub did this by itself when the work moved: opened a record, set a date, routed work, told someone, held stock, counted | "The hub opened both reports" |
+| `[Automation]` | blue | the hub did this by itself when the work moved: opened a record, set a date, routed work, told someone, counted | "The hub opened both reports" |
 | `[Rule]` | amber | something the hub checks or refuses, whoever asks | "Never signed by whoever investigated" |
 
 `[Automation]` is new. Use it on the "After “...”" lists, on due dates the hub worked out, on work that is already
@@ -226,42 +226,6 @@ visible. The script's author walks it on a scratch hub first and writes what the
   review is written into the project; the last approval marks the device's design transferred; a lot is offered for
   release only once every acceptance test passed; the record pins the document revisions it was built to; calibration
   that falls due is sent to production each morning.
-
-### 3. plm: design inputs you can trace
-- **For:** design, quality and regulatory leads who keep design inputs in a spreadsheet.
-- **Problem:** a spreadsheet of requirements can't say who approved a row, whether anyone verified it, or what changed
-  after approval. The trace matrix is built by hand the week before the audit.
-- **Walk:** one requirement from Draft to Verified (plm-requirement, plm-verification), then a change order from
-  Raised to Implemented (plm-change), with the changed document's own revision through document control.
-- **Automation to show:** the approved revision is numbered; a planned verification names itself on each requirement;
-  passing it marks them verified; an approved change holds what it names and opens its documents for revision; the
-  change moves on by itself once every document is approved; release puts the requirements back at their next
-  revision; the Trace view is the matrix, never built by hand.
-
-### 4. inventory: from the supplier to the shelf, and off it
-- **For:** quality and operations leads at small regulated manufacturers.
-- **Problem:** a part fails in the field. Which lot? How many are on the shelf, and who has stopped anyone using them?
-  Who approved the supplier, and was the lot tested? Today the answers are in a spreadsheet, a binder and a memory.
-- **Walk:** supplier approval (inventory-supplier), an order (inventory-purchase) from Draft to Complete, its delivery
-  (inventory-receive, inventory-result) from Draft to Released, and the bad lot's nonconformance
-  (inventory-nonconformance) from Open to Closed.
-- **Automation to show:** every move reads the policy in force; an order is checked and its lines frozen; a delivery
-  is checked against its order and waits in inspection; each result is judged against its limits; release is offered
-  only when every required test passed; the order completes by itself; a nonconformance holds its stock at once; the
-  signed disposition is carried out by the hub; expired lots and lapsing supplier approvals come round each morning.
-  One beat near the end: the same module, at a lower level, runs a small shop's stockroom.
-
-### 5. qms: after the audit
-- **For:** quality and regulatory managers who run audits, CAPAs and management reviews by hand.
-- **Problem:** the audit isn't the hard part. What follows is: each finding becomes a row in a tracker, someone has to
-  chase it, someone else has to check it worked, and twice a year someone builds the management review from five
-  sources.
-- **Walk:** an internal audit (qms-audit) from Planned to Closed; the CAPA it opens (qms-capa) from Open to Closed,
-  with the affected document's revision; a management review (qms-management-review) from Preparing to Approved.
-- **Automation to show:** closing the audit opens a CAPA for each nonconformity and plans the next audit; agreeing the
-  plan opens the affected documents for revision; the CAPA moves on by itself when they are approved; verification
-  goes to someone who did not do the work; the review counts its own figures and lays out the inputs the standard
-  lists.
 
 ### 6. dms: the right version, read by the right people
 - **For:** a quality or operations lead who keeps procedures on a shared drive and chases signatures by email.

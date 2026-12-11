@@ -2,7 +2,7 @@
 #
 # Seeded from the spoken forms in the script format (FORMAT.md): ISO 13485 [I-S-O thirteen four eighty-five],
 # 21 CFR 820 [twenty-one C-F-R eight-twenty], CAPA [KAP-uh], SOP [S-O-P], UDI [U-D-I], eMDR [e-M-D-R],
-# REQ-3 [requirement three].
+# DOC-5 [document five].
 #
 # A script may also give a spoken form in brackets after a word, the first time it is used:
 #     CAPA [KAP-uh]
@@ -27,17 +27,8 @@
 "eMDR" = "e. M. D. R."
 "MDR" = "M. D. R."
 "FDA" = "F. D. A."
-"QMS" = "Q. M. S."
-"PLM" = "P. L. M."
 "CRM" = "C. R. M."
 "DMS" = "D. M. S."
-"DHR" = "D. H. R."
-"DHF" = "D. H. F."
-"BOM" = "bomb"
-"BOMs" = "bombs"
-"ECO" = "E. C. O."
-"NC" = "N. C."
-"PO" = "P. O."
 "GST/HST" = "G. S. T. and H. S. T."
 "T1" = "T one"
 "T2" = "T two"
@@ -59,9 +50,6 @@
 # /kˈæpə/ is heard "capr" before a vowel; /kˈæpʌ/ is heard as the word ("kappa"), also in "a CAPA for the burn"
 "CAPA" = "[CAPA](/kˈæpʌ/)"
 "CAPAs" = "[CAPAs](/kˈæpʌz/)"
-# qms 5 and 6: aw-dih-TEE, the long first vowel. /ˌɔdɪtˈiː/ was heard "oddity" in "and the auditee never signs it";
-# /ˌɔːdᵻtˈiː/ was heard as the word in both scenes' sentences on a try
-"auditee" = "[auditee](/ˌɔːdᵻtˈiː/)"
 # as written it is "SPIH-roh-lite"; the bracket's forms have the right sounds but are heard "spiral light"
 "SpiroLite" = "Spy-ro-lite"
 # Kokoro knows these: the brackets' "Rahj's" drops the possessive syllable, "daynuh" and "yarmuth" stress the end
@@ -90,13 +78,8 @@
 # Record keys: a key and its number. "CMP-3" is said "complaint three". The number is read out as words by the
 # voice's own text front end.
 [patterns]
-'\bREQ-(\d+)\b' = "requirement \\1"
-'\bVER-(\d+)\b' = "verification \\1"
 '\bCMP-(\d+)\b' = "complaint \\1"
 '\bAER-(\d+)\b' = "adverse event report \\1"
 '\bDOC-(\d+)\b' = "document \\1"
-'\bNC-(\d+)\b' = "nonconformance \\1"
-'\bPO-(\d+)\b' = "P. O. \\1"
 '\bSOP-(\d+)\b' = "S. O. P. \\1"
-'\bBM-(\d\d)(\d\d)\b' = "B. M. \\1 \\2"
 '\bSL-(\d\d)(\d\d)-00(\d)\b' = "S. L. \\1 \\2, oh-oh-\\3"
