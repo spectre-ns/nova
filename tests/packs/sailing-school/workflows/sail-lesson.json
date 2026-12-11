@@ -7,6 +7,18 @@
   "trigger": {
     "starters": ["sail-desk", "sail-lead", "sail-online"]
   },
+  "input": [
+    {
+      "name": "crew",
+      "label": "Crew",
+      "type": "number"
+    },
+    {
+      "name": "start",
+      "label": "First day they could start",
+      "type": "date"
+    }
+  ],
   "new_record": {
     "asked": "{{run.today}}",
     "stage": "asked"

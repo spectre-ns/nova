@@ -60,7 +60,12 @@
     {
       "id": "sailors",
       "name": "Sailors",
-      "record_types": ["Sailor", "Craft"]
+      "record_types": ["Sailor", "Craft", "Enrolment"]
+    },
+    {
+      "id": "sail-papers",
+      "name": "Sailors' papers",
+      "record_types": ["Certificate"]
     },
     {
       "id": "sail-requests",
@@ -70,19 +75,19 @@
   ],
   "grants": {
     "sail-lead": {
-      "write": ["sailors", "sail-requests"],
+      "write": ["sailors", "sail-requests", "sail-papers"],
       "policy_owner": true,
       "member_admin": true
     },
     "sail-coach": {
       "read": ["sailors"],
-      "write": ["sail-requests"]
+      "write": ["sail-requests", "sail-papers"]
     },
     "sail-desk": {
       "write": ["sailors"]
     },
     "sail-online": {
-      "write": ["sail-requests"]
+      "write": ["sail-requests", "sail-papers"]
     },
     "sail-intake": {
       "write": ["sail-requests"]
@@ -112,7 +117,46 @@
         "description": "Ask for a lesson; a coach writes back with a time.",
         "mode": "request",
         "slot": "none",
-        "workflow": "sail-lesson"
+        "workflow": "sail-lesson",
+        "questions": [
+          {
+            "input": "crew",
+            "label": "How many are sailing?",
+            "help": "a whole number, such as 2"
+          },
+          {
+            "input": "start",
+            "label": "The first day you could start"
+          }
+        ]
+      }
+    },
+    "checklists": {
+      "needed": {
+        "remark": "What a sailor still has to send for their enrolment, on their page: the school keeps the list as papers come in.",
+        "type": "Enrolment",
+        "label": "Still needed for your enrolment",
+        "items": "still_needed",
+        "when": "record.status == 'open'",
+        "intro": "What we still need from you. Send papers with \"Send us your certificate\".",
+        "done": "We have everything we asked for. Thank you."
+      }
+    },
+    "uploads": {
+      "certificates": {
+        "remark": "What a sailor sends: each file a certificate of theirs, received from the portal today, which a coach files.",
+        "label": "Send us your certificate",
+        "description": "Your boating certificate or signed waiver, as a PDF or a photo.",
+        "type": "Certificate",
+        "file": "file",
+        "values": {
+          "status": "received",
+          "source": "portal"
+        },
+        "today": ["received_on"],
+        "max_files": 3,
+        "per_day": 4,
+        "notice": "Saltmarsh Sailing School keeps what you send in Canada, and a coach reads it here."
       }
     },
     "asks": {

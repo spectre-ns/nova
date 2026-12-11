@@ -1,0 +1,62 @@
+{
+  "remark": "The Certificate type names this workflow: a paper a sailor sent is looked at and filed by a coach.",
+  "id": "sail-certificate",
+  "title": "File a sailor's certificate",
+  "summary": "A coach looks at the paper a sailor sent and files it.",
+  "record": "Certificate",
+  "start": {
+    "to": "received",
+    "label": "Received"
+  },
+  "state": [
+    {
+      "id": "received",
+      "label": "Received",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "look",
+          "title": "Look at the certificate",
+          "kind": "task",
+          "role": "sail-coach",
+          "persons_only": true,
+          "due": "3d",
+          "instructions": "Open the file, check it is the sailor's, and file it.",
+          "fields": [
+            {
+              "name": "checked",
+              "label": "What you checked",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filed",
+      "label": "Filed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "filed",
+      "label": "Filed",
+      "from": "received",
+      "to": "filed",
+      "do": [
+        {
+          "id": "marked",
+          "title": "Mark it filed",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "status": "filed"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
