@@ -143,6 +143,7 @@ class RecordWork:
         stuck: list[str] = []  # what is wrong with the work: told whoever is looking
         context: list[str] = []  # what a step of theirs is read with: told only beside that step
         steps: list[str] = []
+        theirs = False  # a step here is theirs to do: its buttons may be up in the strip, with no box of its own
         quiet: list[str] = []
         ends: list[str] = []
         screen = (hub.transition_screen(me, ref) if rt is not None and rt.lifecycle and not editing
@@ -226,6 +227,7 @@ class RecordWork:
                     mine = again if again.get("iid") == item["id"] else {}
                     form = ""
                     may_do = eng.eligibility(me, item)[0]
+                    theirs = theirs or bool(may_do)
                     if in_strip and may_do and done_by_move:  # the move is the step: its words go up with its title
                         act = {"title": step.title, "about": step.instructions, "buttons": []}
                     if not done_by_move and may_do:
@@ -284,7 +286,7 @@ class RecordWork:
         # the open work: a refusal, what is wrong, and a step of the member's own with what it is read with; a pass
         # strip or a note alone asks nothing of them
         parts = [p for p in stuck if p]
-        if steps:
+        if steps or theirs:  # given to them and not yet taken, it is still theirs: the Note it came with is read with it
             parts += [p for p in context if p]
         if moved_err is not None:
             parts.insert(0, f'<div class="flash error" role="alert">{self.refusal_html(moved_err)}</div>')
