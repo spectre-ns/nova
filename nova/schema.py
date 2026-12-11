@@ -2280,19 +2280,22 @@ def plural_of(label: str) -> str:
 
 
 def _edit_by(v, states: list, problems: list) -> dict | None:
-    """A lifecycle's ``edit_by``: ``{ states, fields, roles, authors }``. While a record is in one of ``states``, a person
-    edits it only if a member field in ``fields`` names them (as it stands), they hold one of ``roles``, or (``authors``)
-    they wrote what it says now. Others comment. None when the lifecycle says nothing."""
+    """A lifecycle's ``edit_by``: ``{ states, fields, roles, authors, work }``. While a record is in one of ``states``, a
+    person edits it only if a member field in ``fields`` names them (as it stands), they hold one of ``roles``, (``authors``)
+    they wrote what it says now, or (``work``, step ids of the record's workflow) open work of one of those steps on it was
+    given to them or taken by them. Others comment. None when the lifecycle says nothing."""
     if v is None:
         return None
-    ok = (isinstance(v, dict) and set(v) <= {"states", "fields", "roles", "authors"} and _strings(v.get("states") or [])
+    ok = (isinstance(v, dict) and set(v) <= {"states", "fields", "roles", "authors", "work"} and _strings(v.get("states") or [])
           and v.get("states") and _strings(v.get("fields") or []) and _strings(v.get("roles") or [])
+          and _strings(v.get("work") or [])
           and isinstance(v.get("authors", False), bool)
-          and (v.get("fields") or v.get("roles") or v.get("authors")))
+          and (v.get("fields") or v.get("roles") or v.get("authors") or v.get("work")))
     if not ok:
         problems.append("lifecycle.edit_by: an object of who edits a record in some states: { \"states\": [\"draft\"], "
-                        "\"fields\": [\"keeper\"], \"roles\": [\"editor\"], \"authors\": true } (fields: member fields of the "
-                        "record; roles: role ids; authors: whoever wrote it so far); others comment")
+                        "\"fields\": [\"keeper\"], \"roles\": [\"editor\"], \"authors\": true, \"work\": [\"revise\"] } (fields: member fields of the "
+                        "record; roles: role ids; authors: whoever wrote it so far; work: steps whose open work on it makes "
+                        "its holder one); others comment")
         return None
     bad = [st for st in v["states"] if st not in states]
     for st in bad:
@@ -2300,7 +2303,7 @@ def _edit_by(v, states: list, problems: list) -> dict | None:
     if bad:
         return None
     return {"states": list(v["states"]), "fields": list(v.get("fields") or []), "roles": list(v.get("roles") or []),
-            "authors": v.get("authors") is True}
+            "authors": v.get("authors") is True, "work": list(v.get("work") or [])}
 
 
 def _obsolete(v, states: list, problems: list) -> dict | None:
@@ -4380,14 +4383,15 @@ def reopened_by(rt: RecordType, st) -> dict[str, list[str]]:
 
 def reopened_words(rt: RecordType, st) -> str:
     """What changes a record locked in ``st``, in a sentence its page and a refused edit both say: the move a person
-    makes back (``Revise to change it.``); else what a workflow does; else that it only moves on (``reopened_by``)."""
+    makes back (``Revise to change it.``); else that only the work on it sends it back; else that it only moves on (``reopened_by``)."""
     ways = reopened_by(rt, st)
     cancel = f"once its work is cancelled (back to {' or '.join(ways['cancelled'])})" if ways["cancelled"] else ""
     if ways["hand"]:
         return f"{' or '.join(ways['hand'])} to change it."
     if ways["workflow"]:
-        return (f"It changes once a workflow reopens it: {'; '.join(ways['workflow'])}"
-                + (f", or {cancel}." if cancel else "."))
+        # not the move's name: it is the workflow's, and no one is offered it here, so a page that named it would
+        # tell a person of something they cannot do
+        return ("It is edited again only if the work on it sends it back" + (f", or {cancel}." if cancel else "."))
     if cancel:
         return f"It changes only {cancel}."
     if ways["on"]:

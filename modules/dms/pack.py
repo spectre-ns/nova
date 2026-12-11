@@ -414,6 +414,23 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill}
 
 
+def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
+    """The card of a draft's page that says which of its fields are still to fill, read from its file (a copy made from a
+    template, a Word file attached later and one saved in the office editor alike): each by its title in the document and
+    how it is unfilled. None for a document that is not a draft, a template, or has none left."""
+    if rec.get("status") != "draft" or rec.get("template"):
+        return None
+    left = [f for f in lib.package_fields.document_fields(hub, rec) or [] if f["state"] != "filled"]   # noqa: F821
+    if not left:
+        return None
+    how = lib.package_fields.HOW   # noqa: F821
+    return {"title": "Fields still to fill", "lines": [f"{f['title']} ({how[f['state']]})" for f in left],
+            "note": "Fill them in with Fill in its fields, where it is offered, or write in the document itself (Edit)."}
+
+
+PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill}}
+
+
 def act_training_overdue(engine, run, step, params, actor):
     """dms.training-overdue: a training record not read by its due date is overdue (the run's record, chosen by the
     morning's clock). The document's owner is told, or, when they are the one late or are not on duty, a document

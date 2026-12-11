@@ -101,8 +101,8 @@ keeping it, a decline of the proposal, is not signed).
   dialog offers first the person making the move (Revise), then whoever opened this revision (a return goes back to them), then the
   owner (`default_to`, core 1.39); each only when a document author and not barred. A document just made, or a revision a
   periodic review asks for (no one's move), goes to its owner.
-  Only its owner, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.32); anyone else is
-  refused in words and can comment instead. The owner starts as whoever makes the document (the form's default), so its
+  Only its owner, whoever has written it, whoever the revision was given to (while it is theirs: `edit_by.work`, core 1.40) and a
+  document controller edit a draft (`edit_by`, contract 1.32); anyone else is refused in words and can comment instead. The owner starts as whoever makes the document (the form's default), so its
   author can discard a draft never released, or is told why not. **Revise** is the owner's or a document controller's, and
   asks *What changes, and why* (`revision_reason`, kept on the revision and shown to its reviewer); a revision a periodic
   review asks for says so itself. **Send for review** asks *What changed since the last revision*, starting from that reason.
@@ -190,10 +190,13 @@ written; Nova converts it once, which adds them, and fills it again.
 ## Fill in a draft's own fields (version 20)
 
 A document made from a Word template (by **Use this template**, or `dms.make-package` from a workflow) is a draft that keeps
-the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`). Its owner, or anyone who may write
-documents, starts **Fill in its fields** (`dms-document-fill`) on its page; the button is offered only while the document is a
-draft with that mark. Nothing is made if the document is not a draft, is a template, has no `.docx` file, or Collabora is not
-set up: the start is refused in a sentence.
+the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`, set only for such a copy). Its owner,
+or anyone who may write documents, starts **Fill in its fields** (`dms-document-fill`) on its page. The button is offered
+while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
+from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
+only where its start guard would let this person start it. A card on the page, **Fields still to fill**, names each field
+and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` file, has no field
+left to fill, or Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file.

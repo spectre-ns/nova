@@ -2953,6 +2953,9 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     got = page("daniel")
     assert _strip_now(got) == "In review · Management review"
     assert "that is <b>In review</b> is not edited." in got and "Management review</b>" not in got
+    # N9: what reopens it is the workflow's own move, which no one is offered here: the line does not name it
+    assert "is not edited. It is edited again only if the work on it sends it back" in got
+    assert "It changes once a workflow reopens it" not in got and "reopens it: Send back" not in got
     assert firm.record_type("SbirProposal").status_label("review") == "In review"
     assert firm.record_type("SbirProposal").state_label("review") == "Management review"   # the workflow's words stay
     assert firm.record_type("Document").status_label("review") == firm.record_type("Document").state_label("review")
@@ -3029,6 +3032,10 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     assert steps[0] == "Write down the portal&#x27;s confirmation and who submitted it"
     assert steps[-1] == "Take the proposal&#x27;s package of documents for review"
     assert len(asked(dlg)) == 1
+    # N6: the confirmation is the comment, so the dialog marks it required and says what it is for, as the step's own say_why does
+    assert re.search(r"<label>Comment <span class=\"req\"[^>]*>\*</span><textarea name=\"comment\" rows=\"3\" required>", dlg), dlg
+    assert "Required: give the confirmation the agency&#x27;s portal showed." in dlg
+    assert "Required: say why." in call(web, "GET", f"/items/{iid}/decide?outcome=send-back", tok)[1]   # a send-back still says why
     follows = lambda o: [s.id for s in firm.engine.outcome_follows(run, firm.workflow("openteams-sbir-proposal")[0].step("manage"), o)]
     assert "send-back--to" not in follows("submitted") and "to-management--to" not in follows("send-back")
 

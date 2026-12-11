@@ -383,6 +383,25 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
         hub.engine.retry(M(hub, "rana"), run["id"], "decide")
     assert str(not_failed.value) == f"'{hub.workflow('says-why')[0].step('decide').title}' has not failed"
     hub.engine.decide(M(hub, "jo"), iid, "send-back", "The budget is missing")  # with its reason, it goes through
+
+
+def test_a_gate_says_what_the_comment_of_an_outcome_is_for_when_it_is_not_why(hub):
+    """``why_words``: the comment an outcome needs may be a receipt, not a reason; the refusal and the dialog say so."""
+    from conftest import M, item_for
+    from nova.hub import Invalid
+    doc = SAYS_WHY.replace('say_why = ["send-back"]', 'say_why = ["approve", "send-back"]\nwhy_words = { approve = "give the receipt" }')
+    p = hub.propose_workflow(M(hub, "jo"), doc.replace('id = "says-why"', 'id = "says-receipt"'), "saying what for")
+    hub.approve_workflow(M(hub, "rana"), "says-receipt", p["version"])
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
+    run = hub.engine.start(M(hub, "jo"), "says-receipt", record=pat)
+    iid = item_for(hub, run, "decide")
+    with pytest.raises(Invalid) as no_receipt:
+        hub.engine.decide(M(hub, "jo"), iid, "approve", " ")
+    assert str(no_receipt.value) == "Approve needs a comment: give the receipt."
+    with pytest.raises(Invalid) as no_why:   # an outcome without words of its own still says why
+        hub.engine.decide(M(hub, "jo"), iid, "send-back", "")
+    assert str(no_why.value) == "Send back to the SME needs a comment: say why."
+
     assert hub.engine.run(run["id"])["at"] == "returned"
 
 
