@@ -687,7 +687,9 @@ class _Journey:
                 where_said = self.stage_at(stages, ev["seq"])
                 line = {"kind": "handover", "what": what, "title": step.title or sid, "at": ev["at"],
                         "by": self.who(ev["actor"], ev.get("actor_kind")),
-                        "note": note if isinstance(note, str) and note and not withheld else None}
+                        "note": note if isinstance(note, str) and note and not withheld
+                        and what in ("released", "reassigned", "passed")
+                        and self.hub.engine.may_read_handoff_note(self.viewer, ev) else None}
                 if what in ("reassigned", "switched-off", "passed-on"):  # who it was with, and who has it now
                     line["from"] = self.who(data["from"]) if data.get("from") else None
                     line["to"] = self.who(data["to"]) if data.get("to") else None
@@ -766,7 +768,8 @@ class _Journey:
                                           "up": gave["action"] == "item.escalated",
                                           "off": (self.who((gave.get("data") or {}).get("from"))
                                                   if (gave.get("data") or {}).get("switched_off") else None),
-                                          "note": note if isinstance(note, str) and note and not withheld else None}
+                                          "note": note if isinstance(note, str) and note and not withheld
+                                          and self.hub.engine.may_read_handoff_note(self.viewer, gave) else None}
                 kids = [self.items[i] for i in (st.get("each") or []) if i in self.items] if step.for_each else []
                 if kids:
                     # done once per person: each person's piece is its own child item, so it is they who hold it,

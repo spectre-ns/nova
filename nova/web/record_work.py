@@ -72,7 +72,10 @@ class RecordWork:
                 except Exception:  # noqa: BLE001 - a workflow that cannot be read says no step
                     step = None
                 if item["status"] == "waiting":
-                    body.append(f'<p><span class="muted">Now:</span> {e(str(item.get("waiting") or "waiting for the workflow to go on"))}</p>')
+                    if step is None or self.may_see_item(me, item, r):  # (a step the member may not see is not named)
+                        body.append(f'<p><span class="muted">Now:</span> {e(str(item.get("waiting") or "waiting for the workflow to go on"))}</p>')
+                    else:
+                        body.append('<p><span class="muted">Waiting at a step you may not see.</span></p>')
                 elif step is not None and self.may_see_item(me, item, r):
                     body.append(f'<p><span class="muted">Now:</span> <b>{e(step.title)}</b> <span class="muted">·</span> '
                                 f'{self.holder_html(item)}{self._urgency(item)}</p>')

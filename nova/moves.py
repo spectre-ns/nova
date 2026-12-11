@@ -279,7 +279,7 @@ class MovesMixin:
         if assign is not None or assign_required:
             picks = self.engine.pick_problems(self.move_assignments(ref, to, actor, values), assign,
                                               required=assign_required)
-        with self.engine.holding(picks), self.engine.answering(answer):
+        with self.engine.holding(picks), self.engine.answering(answer, ref):
             return self._move_record(actor, ref, to, values, signature, comment=comment,
                                      expected_version=expected_version)
 
@@ -373,7 +373,7 @@ class MovesMixin:
             return False
         run, wf, step, item = opened
         names = {f["name"] for f in self.engine.fields_for(step, run)}
-        answer = {k: v for k, v in self.engine._answer.items() if k in names}  # what the dialog asked for the step
+        answer = {k: v for k, v in self.engine.answer_for(run).items() if k in names and k != "outcome"}  # what the dialog asked for the step
         for n in t["asks"]:
             f = rt.field(n)
             if n in names and f:
@@ -812,8 +812,9 @@ class MovesMixin:
                                         f"was switched off",
                         "passed-on": f"{name} passed on to {then}", "late": f"{name} missed its deadline"}[handover]
                 note = data.get("note")
-                if isinstance(note, str) and note and handover in ("released", "reassigned", "passed", "switched-off"):
-                    text += f": {note}"
+                if isinstance(note, str) and note and handover in ("released", "reassigned", "passed") \
+                        and self.engine.may_read_handoff_note(viewer, e):
+                    text += f": {note}"  # (a hand-off's note is for its parties; a switch-off's reason, for no one)
                 out.append((e["seq"], {"at": e["at"], "who": "" if handover in ("late", "switched-off") else actor,
                                        "text": text}))
                 continue
