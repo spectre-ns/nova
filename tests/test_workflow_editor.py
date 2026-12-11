@@ -144,11 +144,11 @@ def test_the_old_form_is_never_opened_in_the_diagram(hub, server):  # noqa: F811
 
 def _loop_model(order):
     """draft -> review -> draft (sent back), the states listed in ``order``."""
-    work = {"draft": [{"id": "write", "title": "Write it", "kind": "task", "role": "clinic-front-desk",
+    work = {"draft": [{"id": "write", "title": "Write it", "kind": "task", "role": "workshop-front-desk",
                        "fields": [{"name": "note", "type": "text", "required": True}]}],
-            "review": [{"id": "check", "title": "Check it", "kind": "task", "role": "clinic-front-desk",
+            "review": [{"id": "check", "title": "Check it", "kind": "task", "role": "workshop-front-desk",
                         "fields": [{"name": "ok", "type": "boolean", "required": True}]}]}
-    return {"id": "loopy", "title": "Loopy", "record": "Patient", "start": {"to": "draft"},
+    return {"id": "loopy", "title": "Loopy", "record": "Customer", "start": {"to": "draft"},
             "state": [{"id": sid, "label": sid.capitalize(), "work": work[sid]} for sid in order],
             "edge": [{"id": "send", "label": "Send", "from": "draft", "to": "review"},
                      {"id": "back", "label": "Send it back", "from": "review", "to": "draft"}]}
@@ -169,7 +169,7 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
     finds no loop and no state without a way in."""
     model = _loop_model(["draft", "review"])
     model["state"].append({"id": "state-1", "label": "New state", "work": [
-        {"id": "look", "title": "Look it over", "kind": "task", "role": "clinic-front-desk",
+        {"id": "look", "title": "Look it over", "kind": "task", "role": "workshop-front-desk",
          "fields": [{"name": "seen", "type": "boolean", "required": True}]}]})
     model["edge"] = [{"id": "send", "label": "Send", "from": "draft", "to": "state-1"},
                      {"id": "onward", "label": "Onward", "from": "state-1", "to": "review"},
@@ -182,7 +182,7 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
 def test_a_state_without_a_way_in_says_what_to_do():
     model = _loop_model(["draft", "review"])
     model["state"].append({"id": "lost", "label": "Lost", "work": [
-        {"id": "find", "title": "Find it", "kind": "task", "role": "clinic-front-desk",
+        {"id": "find", "title": "Find it", "kind": "task", "role": "workshop-front-desk",
          "fields": [{"name": "found", "type": "boolean", "required": True}]}]})
     model["edge"].append({"id": "out", "label": "Out", "from": "lost", "to": "draft"})
     with pytest.raises(DefinitionError) as exc:

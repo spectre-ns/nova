@@ -128,4 +128,4 @@ def test_work_at_a_state_with_no_work_of_its_own_is_in_that_state_s_column(yard,
     page = body.decode()
     col = page.split('data-col="stage-done"', 1)[1].split("</section>", 1)[0]
     first = page.split('data-col="stage-estimating"', 1)[1].split("</section>", 1)[0]
-    assert code == 200 and f"/items/{iid}" in col and f"/items/{iid}" not in first
+    assert code == 200 and f'data-card="{iid}"' in col and f'data-card="{iid}"' not in first  # a card is the item, which opens on its record's page
