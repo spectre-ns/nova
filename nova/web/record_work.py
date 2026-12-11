@@ -110,7 +110,7 @@ class RecordWork:
     def stop_loz(self, run: dict, wf, rt, st=None) -> str | None:
         """The lozenge of the stop a record's own workflow keeps where the record's state field has no value for it
         (a decision stop where a person reads an agent's draft): where the run is, as the record's page says the
-        record is, after the record's status ``st`` when it is given (``Draft · SME review``: the status is never
+        record is, after the record's status ``st`` when it is given (``Draft · Peer review``: the status is never
         hidden by the stop). None when the run is at a state of the record (its own state field says it) or at none."""
         at = run.get("at")
         if not at or rt is None or not rt.lifecycle or wf.id not in self.hub.own_workflows(rt) or at in rt.states():
@@ -125,8 +125,8 @@ class RecordWork:
 
     def ended_loz(self, run: dict, wf, rt, st) -> str | None:
         """The lozenge of the stop a record's own workflow ended at, when that stop is no state of the record (an
-        outcome its work wrote down: Selected for award) and the record is still in the state the edge into it left
-        (``Released · Selected for award``, ``states.resting_stops``), as ``stop_loz`` says a stop. None for work that
+        outcome its work wrote down: Accepted) and the record is still in the state the edge into it left
+        (``Released · Accepted``, ``states.resting_stops``), as ``stop_loz`` says a stop. None for work that
         did not complete there, or a record moved on since."""
         from ..states import resting_stops
         at = run.get("at")
@@ -214,7 +214,7 @@ class RecordWork:
         h = holder(item)
         who = self.holder_html(item)
         agent = bool(h["member"]) and (self.hub.db.members.get(h["member"]) or {}).get("kind") == "agent"
-        lead = (f'<span class="muted">Waiting for{" the" if agent else ""}</span> {who}'   # "the SBIR analyst agent"
+        lead = (f'<span class="muted">Waiting for{" the" if agent else ""}</span> {who}'   # "the review agent"
                 if h["member"] else who)  # a role's already says it
         due = item.get("due_at")
         when = (f' <span class="muted">· due {self._at(due)}</span>'

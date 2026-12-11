@@ -204,7 +204,7 @@ def _in(container: str) -> dict:
 
 def _made_as(hub, kind: str, base: str) -> str:
     """The type a copy of a ``kind`` of folder or document is made as: the kind itself, unless it is one only its own workflow
-    makes (``made_by``: an SBIR proposal), which is then made as the nearest type it is a kind of that anyone may make (a plain
+    makes (``made_by``: a proposal), which is then made as the nearest type it is a kind of that anyone may make (a plain
     Document), keeping its file and the fields that type has. A folder that is not a kind of ``base`` is made as ``base``."""
     rt = hub.record_type(kind)
     if rt is None or not hub.is_a(kind, base):
@@ -485,7 +485,7 @@ def _known_values(hub, actor, package: str, made_now: bool, params: dict, run_id
     values = {k: v for k, v in values.items() if v not in (None, "", []) and not isinstance(v, (dict, bool))}
     if not values:
         return 0
-    source = " ".join(str(params.get("values_from") or "").split())[:80]   # where the words came from: "SBIR-12"
+    source = " ".join(str(params.get("values_from") or "").split())[:80]   # where the words came from: "DOC-12"
     return lib.package_fields.fill_package(hub, actor, package, values, run_id=run_id,   # noqa: F821
                                            said=f"Filled from {source}" if source else "Filled from what was known when it was made",
                                            source=source)["filled"]

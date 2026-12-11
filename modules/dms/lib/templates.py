@@ -150,7 +150,7 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
     """The form a person fills (``fields_from`` of the step that asks): a field for each fill-in field, labelled by its
     title in Word (its tag in words when it has none), what it holds or shows now and the words it takes as the field's
     help, said in plain words and never as the tag. A field Nova filled when the document was made (``prefilled``: tag ->
-    ``{"from", "words"}``) holds those words and says where they came from (``Filled from SBIR-12``). Words for a text
+    ``{"from", "words"}``) holds those words and says where they came from (``Filled from DOC-12``). Words for a text
     field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a field
     stays as it is, still to fill)."""
     out = []

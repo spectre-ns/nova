@@ -1584,8 +1584,8 @@ class Engine:
         return bool(edge) and step.state in (edge.get("ends_pass") or [])
 
     def _go_round(self, run: dict, wf, cause) -> bool:
-        """A run that moved its record back round a loop of its own to a stop inside an earlier status (a proposal
-        sent back from management to the SME's review, an automation's ``on_fail`` back to the decision it follows)
+        """A run that moved its record back round a loop of its own to a stop inside an earlier status (a document
+        sent back from approval to its review, an automation's ``on_fail`` back to the decision it follows)
         goes back round itself: the work of that stop, of every state the record can come to from there, and of the
         edges out of them is set to be done again (pending), and the run goes on from the stop as it went on from it
         the first time. Nothing before the stop runs again (the start edge's automations, the work of the states before
@@ -2899,7 +2899,7 @@ class Engine:
     def _reads_outcome_of(when: str, ids) -> bool:
         """Whether the condition ``when`` reads the outcome of one of the steps ``ids`` (``manage.outcome``): by the
         path it reads, never by the letters of the step's id appearing anywhere in the text (a step ``manage`` is not
-        read by ``sme.outcome == 'to-management'``)."""
+        read by ``review.outcome == 'to-approval'``)."""
         try:
             return any(p.split(".", 1)[0] in ids and ".outcome" in p for p in expr.paths(when))
         except Exception:  # noqa: BLE001 - a condition that does not parse reads nothing
@@ -5125,7 +5125,7 @@ class Engine:
 
     @staticmethod
     def outcome_label(step, outcome: str) -> str:
-        """An outcome as people see it: its edge's label (Send back to the SME), or its code in words where it has
+        """An outcome as people see it: its edge's label (Send back to review), or its code in words where it has
         none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
         return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
 

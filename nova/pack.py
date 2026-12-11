@@ -1434,7 +1434,7 @@ CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "em
 
 def settings_schema(doc, where: str) -> list[dict]:
     """``settings``: the groups of an overlay's own organization settings. Each group is a table the overlay keeps in its
-    ``organization`` (``organization.sbir``), with a ``key``, a ``label`` and a few words on what it is, and its ``fields``: each
+    ``organization`` (``organization.<group>``), with a ``key``, a ``label`` and a few words on what it is, and its ``fields``: each
     a ``name``, a ``label``, a ``kind`` (text, number, yes_no, words, person or choice) and its ``help``; a choice names its
     ``choices``, a number its ``min`` and ``max``. Settings shows the group and proposes a change to its fields (a second policy
     owner approves, as for a record type); a key of the table that no field names stays as the overlay wrote it. Checked here,

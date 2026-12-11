@@ -3124,7 +3124,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
 
     def declared_groups(self) -> dict[str, dict]:
-        """The overlay's own settings groups by key (``{"sbir": {key, label, description, fields}}``)."""
+        """The overlay's own settings groups by key (``{"<group>": {key, label, description, fields}}``)."""
         return {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
 
     def organization_editable(self) -> tuple[str, ...]:

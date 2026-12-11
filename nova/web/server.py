@@ -1513,7 +1513,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 ids = [a for a in kinds[files] if files or a not in kinds[True]]  # one that may read files is said once
                 if not ids:
                     continue
-                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the SBIR analyst agent"
+                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the review agent"
                 many = len(ids) > 1
                 if files:
                     what = f"record text and the documents {'they' if many else 'it'} read{'' if many else 's'}"
@@ -3909,7 +3909,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         main = self.main["type"] if self.main else None
         rts = [t for t in hub.record_types().values() if not t.abstract and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
-        # "about": the phrase for the About list ("an agency", "an SBIR proposal"), made here, once, so one rule gives the article
+        # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
 
     def _catalog(self, me=None) -> dict:
@@ -6343,7 +6343,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def _class_in_a_sentence(self, cid: str) -> str:
         """A data class's name in the middle of a sentence: each word whose only capital is its first letter is
-        lowercased ("Project work" -> "project work"); a word with any other capital stays ("OpenTeams", "SBIR")."""
+        lowercased ("Project work" -> "project work"); a word with any other capital stays ("McKay", "RFQ")."""
         return " ".join(w.lower() if w[:1].isupper() and w[1:] == w[1:].lower() else w
                         for w in self._class_title(cid).split(" "))
 

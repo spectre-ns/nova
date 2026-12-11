@@ -602,7 +602,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     type with no workflow gives every state of its lifecycle. ``scope``: the record the cards are of, when it is the
     one whose choice names their workflow (``workflow.from``): a board of it with no card yet has the states of the
     workflow its cards will follow, not the type's default. ``outcomes``: a board's columns, where each end of those
-    workflows that is no status, which a record rests at in one (``states.resting_stops``: Selected for award, in
+    workflows that is no status, which a record rests at in one (``states.resting_stops``: Accepted, in
     Released), comes after the status it rests in, so a card is where its page says it is (``board_key``). The one
     place that says it."""
     order = rt.states()
@@ -648,8 +648,8 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
 
 def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None):
     """What puts a record on a board of its type's states in its column: its state, or, when its own work is at a stop
-    that is no state (Collecting topics, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
-    Selected for award, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
+    that is no state (Collecting items, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
+    Accepted, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
     def plain(r):
         return str(_value(r, w["group_by"]) or "none")
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
@@ -1752,8 +1752,8 @@ def context(hub, member: dict, view: View, of: str | None = None, start: str | N
 
 
 def _labelled(hub, w: dict) -> dict:
-    """The widget with each column that has no label of its own headed by its field's label (``Topic count`` of
-    ``topic_count`` is the field's "Topics found"), not by its path put into words. A path the type has no field for keeps
+    """The widget with each column that has no label of its own headed by its field's label (``Item count`` of
+    ``item_count`` is the field's "Items found"), not by its path put into words. A path the type has no field for keeps
     the words made of it."""
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
     if rt is None or not w.get("columns"):
@@ -1882,7 +1882,7 @@ def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None, stops: dict
 
 def _running_stops(hub, member: dict, rt, rows: list, stops: dict | None = None) -> list[dict]:
     """The stops (``Hub.stops_of``) the cards of a board wait at while their own work is at one its status has no value
-    for (Collecting topics, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
+    for (Collecting items, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
     they are in."""
     out: dict = {}
     for s in (hub.stops_of(member, rows) if stops is None else stops).values():

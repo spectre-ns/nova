@@ -56,7 +56,7 @@ order a pass goes through them: an edge back into a state the walk of the graph 
   moves there and the run ends; the record's own workflow walks the next pass, a run of its own (``run.previous`` is
   this one), so such a run never loops. The status is the record's own: whoever reads it sees the record start
   again, and work that follows a status (its type's ``when``) follows it.
-- back to a stop the record's status has no value for (a proposal sent back from management to the SME's review,
+- back to a stop the record's status has no value for (a document sent back from approval to its review,
   a stop inside its draft status), the run goes back round itself (``Engine._go_round``): the record's status goes back
   to the one the stop is inside (``status_inside``), and the work of the stop and of every state it can reach is
   set to be done again in the same run, which goes on from the stop. Nothing before the stop runs again (the start
@@ -106,7 +106,7 @@ START = "start"
 def moved_by(wf, edge: dict, landed_step: str | None) -> str | None:
     """The title of the diversion that put the record where it is, when the move is the entry's (``[start]``) and a
     diversion of it, not the entry's own move, did: a pass that starts again where an earlier one ended (a loop's
-    next pass) is entered by that diversion ("Sent back to the SME"), not by what a record is first filed as ("Picked
+    next pass) is entered by that diversion ("Sent back to review"), not by what a record is first filed as ("Picked
     from a batch"). None for any other move, or a diversion with no words."""
     if edge.get("id") != START or not landed_step or landed_step not in (edge.get("steps") or []):
         return None
@@ -117,7 +117,7 @@ def moved_by(wf, edge: dict, landed_step: str | None) -> str | None:
 def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str | None:
     """The record's status a stop its status field has no value for is inside: the last of the record's statuses
     listed before the stop in the workflow's states (a pass goes through them in that order), else the status a
-    record starts in (``initial``). A proposal's SME review, after its drafting stops, is inside its draft status."""
+    record starts in (``initial``). A document's review, after its drafting stops, is inside its draft status."""
     order = [s["id"] for s in shape.get("states") or []]
     before = order[:order.index(stop)] if stop in order else []
     return next((s for s in reversed(before) if s in statuses), initial)
@@ -126,7 +126,7 @@ def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str 
 def resting_stops(shape: dict, statuses) -> dict[str, str]:
     """The ends of a workflow its record's status has no value for, that the record rests at in one of its statuses:
     a state with no work and no edge out, that is no status, entered only from one status (an outcome its work wrote
-    down: a submitted proposal Selected for award stays Released). ``{stop: the status it rests in}``, in the order the
+    down: a submitted proposal Accepted stays Released). ``{stop: the status it rests in}``, in the order the
     workflow lists them. Each list, board and strip that says where a record is reads its outcome from here."""
     statuses = set(statuses or ())
     edges = [e for e in shape.get("edges") or [] if e.get("id")]
