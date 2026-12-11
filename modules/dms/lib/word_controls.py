@@ -316,3 +316,67 @@ def unmark(xml: str, tags) -> str:
             if new != inside:
                 xml = xml[:c.inner[0]] + new + xml[c.inner[1]:]
     return xml
+
+
+# ------------------------------------------------------------------------------------------------------- drop-down lists
+_ITEM = re.compile(r"<w:listItem\b([^>]*?)/?>")
+_LIST_TAG = re.compile(r"<w:dropDownList\b[^>]*>")
+_ATTR_SHOWN = re.compile(r'\bw:displayText="([^"]*)"')
+_ATTR_VALUE = re.compile(r'\bw:value="([^"]*)"')
+_ATTR_LAST = re.compile(r'\bw:lastValue="([^"]*)"')
+
+
+def list_items(c: Control) -> list[tuple[str, str]]:
+    """The choices of a drop-down list, ``(the words it shows, its value)`` in order; an item with no words of its own shows its value."""
+    out = []
+    for m in _ITEM.finditer(c.props):
+        shown, value = _ATTR_SHOWN.search(m.group(1)), _ATTR_VALUE.search(m.group(1))
+        v = unescape(value.group(1)) if value else ""
+        out.append((unescape(shown.group(1)) if shown else v, v))
+    return out
+
+
+def dropdown(c: Control) -> dict:
+    """What a drop-down list control holds: ``{tag, alias, items, shown, value}``. ``value`` is the value of the choice whose words it
+    shows (two choices that show the same words are told apart by the ``lastValue`` Word keeps); ``None`` when it cannot be told."""
+    items = list_items(c)
+    shown = " ".join(unescape(c.shown).split())
+    head = _LIST_TAG.search(c.props)
+    last = _ATTR_LAST.search(head.group(0)) if head else None
+    last = unescape(last.group(1)) if last else None
+    same = [v for words, v in items if " ".join(words.split()) == shown]
+    if len(same) == 1:
+        value = same[0]
+    elif same:
+        value = last if last in same else None
+    else:
+        value = last if last is not None and last in [v for _, v in items] and not shown else None
+    return {"tag": c.tag, "alias": c.alias, "items": items, "shown": shown, "value": value}
+
+
+def dropdowns(xml: str) -> list[dict]:
+    """Every tagged drop-down list of ``xml``, in order (:func:`dropdown` of each)."""
+    return [dropdown(c) for c in scan(xml) if c.kind == "drop-down-list" and c.tag]
+
+
+def choose(xml: str, c: Control, value: str) -> str | None:
+    """``xml`` with the drop-down list ``c`` (found by :func:`scan` of this same text) showing the choice whose value is ``value``
+    (its words, and Word's ``lastValue``), the look of the words it held kept and its placeholder's left off; None when it has
+    no such choice or holds paragraphs of its own."""
+    words = next((w for w, v in list_items(c) if v == value), None)
+    if words is None or c.kind != "drop-down-list" or c.inner[1] < c.inner[0] or xml[:c.inner[0]].endswith("/>"):
+        return None
+    inside = xml[c.inner[0]:c.inner[1]]
+    if re.search(r"<w:p[\s>]", inside):
+        return None
+    run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", inside, re.S)
+    rpr = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else ""
+    props = xml[c.open_end:c.open_end + len(c.props)].replace("<w:showingPlcHdr/>", "")
+    head = _LIST_TAG.search(props)
+    if head:
+        tag = head.group(0)
+        tag = (_ATTR_LAST.sub(lambda m: f'w:lastValue="{escape(value, {chr(34): "&quot;"})}"', tag) if _ATTR_LAST.search(tag)
+               else tag[:-1].rstrip("/") + f' w:lastValue="{escape(value, {chr(34): "&quot;"})}">')
+        props = props[:head.start()] + tag + props[head.end():]
+    content = f'<w:r>{rpr}<w:t xml:space="preserve">{escape(_BAD_CHARS.sub("", words))}</w:t></w:r>' if words else f"<w:r>{rpr}</w:r>"
+    return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
