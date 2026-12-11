@@ -7134,6 +7134,11 @@ COLS_CSS = r"""
   .shell::before,.shell.has-subnav::after{content:"";position:absolute;top:0;bottom:0;pointer-events:none;border-right:1px solid var(--border)}
   .shell::before{left:0;width:var(--side-w,240px);background:var(--header)}
   .shell.has-subnav::after{left:var(--side-w,240px);width:var(--nav-w,340px)}
+  /* the sidebar (sticky, so a stacking context of its own) is stacked above the navigator and the page's content, which come after
+     it: a flyout from a rail link (z-index 30 inside the sidebar) is then not painted over by a board's columns. The resizers
+     (6, after it in the markup) and the pane buttons (7) still paint over its edge; the top bar (20), its menus, the ribbon (10) and
+     dialogs stay above. */
+  .side{z-index:6}
   .col-resizer{display:block;position:absolute;top:0;bottom:0;width:9px;z-index:6;cursor:col-resize;touch-action:none;
     outline:0;left:calc(var(--side-w,240px) - 5px)}
   .col-resizer[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,340px) - 5px)}
