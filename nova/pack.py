@@ -327,7 +327,7 @@ class Pack:
             problems.append(f"deadline: there is no role {wf.deadline_escalate_to!r} (roles: {', '.join(sorted(roles))})")
         for r in getattr(wf, "cancel_by", None) or []:
             if r not in roles:
-                problems.append(f"cancel_by: there is no role {r!r} (roles: {', '.join(sorted(roles))})")
+                problems.append(f"cancel_by: there is no group {r!r} (groups: {', '.join(sorted(roles))})")
         if getattr(wf, "start_guard", None) and wf.start_guard not in self.guards:
             problems.append(f"trigger.start_guard: there is no guard {wf.start_guard!r} (a pack.py's GUARDS names "
                             f"it)")
@@ -339,6 +339,9 @@ class Pack:
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
                     problems.append(f"step {s.id}: there is no role {r!r} (roles: {', '.join(sorted(roles))})")
+            if s.kind == "task" and s.assign_to and (s.escalate_to or s.people_role) and not self.step_takers(s):
+                problems.append(f"step {s.id}: a task given to one person (assign_to) whose ways out list no group is that "
+                                f"person's own work: nobody takes it over, so it has no escalate_to or people_role")
             if s.skill and s.skill not in skills:
                 problems.append(f"step {s.id}: there is no skill {s.skill!r}")
             for f in s.fields:

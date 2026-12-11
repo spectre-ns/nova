@@ -3718,7 +3718,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 elif EVERYONE in groups and action in ("edit", "delete"):
                     out.append(f"Everyone may {self.ACCESS_VERBS[action]} {name} records: its {action} list names "
                                f"everyone, every person in the organization.")
-        for wid, spec in sorted((access.get("workflows") or {}).items()):
+        named = set(access.get("workflows") or {})
+        for wid in sorted(named | {w["workflow"].id for w in self.workflows()}):
             try:
                 wf, _ = self.workflow(wid)
             except NotFound:
@@ -3732,15 +3733,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         list that lets nobody start a workflow nothing else starts."""
         access = (getattr(getattr(self, "pack", None), "access", None) or {}).get("workflows") or {}
         spec = access.get(wf.id)
+        out = self._nobody_takes_warnings(wf)
         if spec is None:
-            return []
-        out = []
+            return out
         edges = {e["id"] for e in (wf.shape or {}).get("edges", [])}
         for edge in sorted(set(spec.get("exits") or {}) - edges):
             out.append(f"The access lists name the exit {edge} of {wf.title}, which it has no edge for.")
         manual = not (wf.event or wf.schedule or wf.for_each)
         if "start" in spec and manual and not spec.get("start"):
             out.append(f"Nobody may start {wf.title}: its start list names no group, and no event or schedule starts it.")
+        return out
+
+    def _nobody_takes_warnings(self, wf: wfmod.Workflow) -> list[str]:
+        """A person's task or decision that no group may take: none of the ways out of its state lists a group, and the Move
+        list of the record type is empty (or the workflow is about no record type). One person's own work (``assign_to``)
+        is no group's, and is not warned of. Said as a warning, not refused: the lists are the organization's, changed in
+        the web after the files are read, and a module's workflow is read before the organization lists its groups."""
+        out = []
+        for s in wf.steps:
+            if s.kind in ("task", "gate") and s.exits and not s.assign_to and not self.work_takers(s):
+                about = (f"nobody may move {schema.mid_sentence(self.record_type(wf.record).label) if self.record_type(wf.record) else wf.record} "
+                         f"records" if wf.record else "the workflow is about no record type")
+                out.append(f"Nobody may take '{s.title}' in {wf.title}: none of the ways out of its state lists a group, and {about}.")
         return out
 
     def work_takers(self, step) -> list[str]:
