@@ -39,7 +39,7 @@ def test_each_left_pane_has_its_own_toggle_and_the_saved_state_is_drawn_before_f
       var boot = %s, rows = [];
       [["side"], ["nav"], []].forEach(function (hidden) {
         localStorage.clear();
-        hidden.forEach(function (c) { localStorage.setItem("nova.cols./." + c + ".hidden", "1"); });
+        ["side", "nav"].forEach(function (c) { localStorage.setItem("nova.cols./." + c + ".hidden", hidden.indexOf(c) >= 0 ? "1" : "0"); });
         document.documentElement.className = "";
         (new Function(boot))();
         var r = document.documentElement;

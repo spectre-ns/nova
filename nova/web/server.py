@@ -915,11 +915,14 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                f'stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>'
                + self._organization_menu(me, mark) +
                f'<form class="search" action="/{e(self.main["path"] if self.main else "records")}" method="get"><input name="q" type="search" '
-               f'placeholder="Search records or open a key" aria-label="Search records or open a key"></form>'
+               f'placeholder="Search records or open a key" aria-label="Search records or open a key">'
+               f'<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/>'
+               f'<path d="M16 16l4.5 4.5"/></svg></form>'
                f'<span class="spacer"></span>'
                + "".join(f'<a class="btn quick" href="/start/{e(wf.id)}" data-modal>{e(wf.title)}</a>'
                          for wf in self.quick_starts(me)[:3])
-               + '<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
+               + ('<a class="btn create" href="/start" data-modal accesskey="c" aria-keyshortcuts="Alt+C">Start work</a>'
+                  if self.has_start(req) else "")
                + self._me_menu(me) + '</header>')
         shell = "shell has-subnav" if subnav else "shell"
         grips = ('<div class="col-resizer" data-col="side" role="separator" aria-orientation="vertical" '
@@ -933,7 +936,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'aria-keyshortcuts="[">{chev}</button></div>'
                 + ('<div class="pane-tab" data-col="nav"><button type="button" class="pane-toggle" data-col="nav" '
                    'aria-label="Hide the navigator" title="Hide the navigator" aria-expanded="true" aria-controls="subnav">'
-                   f'{chev}</button></div>' if subnav else ""))
+                   f'{chev}<span class="pane-name" aria-hidden="true">Navigator</span></button></div>' if subnav else ""))
         if subnav.startswith("<nav "):   # the navigator's id, at the end of its tag: what the button controls
             subnav = subnav.replace(">", ' id="subnav">', 1)
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
@@ -944,27 +947,27 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
         admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
-        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "settings")]
+        setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
                  if owner else []) + [("/team", "Team", "who works here, their roles and sponsors", "team"),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
-                 ("/define/types", "Record types", "what the organization keeps records of", "records"),
+                 ("/define/types", "Record types", "what the organization keeps records of", "type"),
                  ("/define/structure", "Record structure", "what is part of what, and the links between records",
-                  "records"),
-                 ("/define/views", "Views", "boards and tables of records", "board"),
+                  "structure"),
+                 ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-classes", "Data classes", "the kinds of information kept apart, and who may use each",
-                  "access"),
-                 ("/settings/roles", "Roles", "what each role may read, change and do", "team"),
+                  "tag"),
+                 ("/settings/roles", "Roles", "what each role may read, change and do", "key"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
-                  "access"),
+                  "globe"),
                  *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
-                    "settings") for g in self.hub.declared_groups().values()],
-                 ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "module")]
+                    "sliders") for g in self.hub.declared_groups().values()],
+                 ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
         audit = ([("/track", "Track", "everything that happened, signed and chained", "track"),
                   ("/access", "Access report", "who may read and write what", "access"),
-                  ("/settings/analytics", "Process analytics", "where time goes in each workflow", "board")]
+                  ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
                  if owner else [])
         if me and (owner or self.hub.can(me, "reader", f"data_class:{self.hub.message_class}")):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
@@ -1288,8 +1291,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 n = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span>'
                      f'</span>') + n.replace('class="count"', 'class="count also"')
             cur = ' aria-current="page"' if on else ""
-            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur}><svg viewBox="0 0 24 24" aria-hidden="true">'
-                    f'{ICONS[icon]}</svg>{e(label)}{n}</a>')
+            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur} title="{e(label)}"><svg viewBox="0 0 24 24" '
+                    f'aria-hidden="true">{ICONS[icon]}</svg>{e(label)}{n}</a>')
 
         p = self.hub.organization
         parts = ['<aside class="side" id="side">',
@@ -1304,13 +1307,13 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         views = self._sidebar_views(me)
         if views:
             parts.append('<div class="sec">Views</div>')
-            parts += [nav(f"/views/{v.id}", v.title, "board") for v in views]
+            parts += [nav(f"/views/{v.id}", v.title, "view") for v in views]
         here = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", req["path"])  # the list a filter was saved on, and no other
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
             parts.append('<div class="sec">Saved filters</div>')
-            parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
-                      f'{ICONS["records"]}</svg>{e(k["name"])}</a>' for k in kept]
+            parts += [f'<a class="nav" href="{e(k["href"])}" title="{e(k["name"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
+                      f'{ICONS["filter"]}</svg>{e(k["name"])}</a>' for k in kept]
         legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
         notice = self._residency_notice()
         if notice:  # a whole sentence that links to where it is explained
@@ -2019,16 +2022,23 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 swf = self.hub.workflow(wid)[0]
             except (NotFound, KeyError):
                 swf = None
-        stages = [st for st in ((swf.shape or {}).get("states") or []) if st.get("work")] if swf is not None else []
+        states = ((swf.shape or {}).get("states") or []) if swf is not None else []
+        stages = [st for st in states if st.get("work")]
         if stages:  # a workflow of states and edges: a column for each stage with work, named as the strip names it
             at_of = {}  # the stage each item is at: the one its run is at, else the one its step is in
+            known, worked = {x["id"] for x in states}, {x["id"] for x in stages}
 
             def stage_of(it):
                 if it["id"] not in at_of:
                     here = run_of(it["run_id"]).get("at")
                     step = swf.step(it["step_id"]) if it.get("step_id") else None
-                    at_of[it["id"]] = here if here in {x["id"] for x in stages} else getattr(step, "at_state", None)
+                    own = getattr(step, "at_state", None)
+                    own = own if own in known else None
+                    at_of[it["id"]] = here if here in worked else own or (here if here in known else None)
                 return at_of[it["id"]]
+            # an item at a state with no work of its own (a run waiting there) has that state's column, not the first
+            held = {stage_of(i) for i in items if i["status"] != "done"}
+            stages = [st for st in states if st.get("work") or st["id"] in held]
             cols = [(f"stage-{st['id']}", st.get("label") or st["id"], "") for st in stages] + \
                    [("done", "Done recently", "done")]
 
@@ -2208,9 +2218,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         rows = []
         viewer = Viewer(self.hub, req["me"])
         # where each run's record is, as its page and the strip say it (``Hub.stage_of``): the one reading
-        held = {r["record"]: self.hub.records.read(*r["record"].split("/", 1))
-                for r in runs if r.get("record") and "/" in str(r["record"])}
-        stage = self.hub.stage_of(req["me"], [x for x in held.values() if x])
+        held = self.hub.records.read_many([r["record"] for r in runs if r.get("record") and "/" in str(r["record"])])
+        stage = self.hub.stage_of(req["me"], list(held.values()))
         for r in runs:
             wf = viewer.workflow_of_run(r["id"])
             shown = viewer.run_steps(wf, r) if wf else {}
@@ -2233,39 +2242,63 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         opts = "".join(f'<option value="{e(k)}"{" selected" if k == wid else ""}>{e(w.title)}</option>' for k, w in wfs.items())
         sopts = "".join(f'<option value="{v}"{" selected" if v == status else ""}>{t}</option>'
                         for v, t in (("running", "In progress"), ("completed", "Done"), ("cancelled", "Cancelled"), ("any", "Any status")))
-        filt = (f'<form class="filters" method="get"><input name="q" value="{e(text)}" placeholder="Search work" '
-                f'style="width:auto;margin:0;flex:1;min-width:180px"><select name="workflow" style="width:auto;margin:0">'
-                f'<option value="">Every workflow</option>{opts}</select><select name="status" style="width:auto;margin:0">'
+        filt = (f'<form class="filters" method="get" role="search" aria-label="Filter the work">'
+                f'<label class="visually-hidden" for="runs-q">Search work</label>'
+                f'<input id="runs-q" name="q" value="{e(text)}" placeholder="Search work" '
+                f'style="width:auto;margin:0;flex:1;min-width:180px">'
+                f'<label class="visually-hidden" for="runs-workflow">Workflow</label>'
+                f'<select id="runs-workflow" name="workflow" style="width:auto;margin:0">'
+                f'<option value="">Every workflow</option>{opts}</select>'
+                f'<label class="visually-hidden" for="runs-status">Status</label>'
+                f'<select id="runs-status" name="status" style="width:auto;margin:0">'
                 f'{sopts}</select><button class="secondary" style="margin:0">Filter</button></form>')
         table = (f'<table class="list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
                  f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
                  '<div class="empty-state">No work matches.</div>')
         return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
-                           actions='<a class="btn" href="/start">Start work</a>')
+                           actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
-    def page_start(self, req):
-        me, hub = req["me"], self.hub
-        q = req["query"]
-        records: dict = {}  # per record type: the records this member may read, to start work about one
+    def _start_workflows(self, me) -> list:
+        """The workflows the member may start from Start: those about no record, and those that make their record from
+        what it is about (``[new_record]``: only while there is such a record the member may read). Work about a record
+        that exists (filling a document in, using a template) is started on that record's own page, where its name makes
+        sense, so it is not listed here."""
+        hub, records = self.hub, {}  # per record type: whether the member may read any record, asked once
 
-        def choices(rtype):
+        def any_of(rtype) -> bool:
             if rtype not in records:
                 rt = hub.record_type(rtype)
-                records[rtype] = (rt, hub.search_records(me, rtype, limit=1) if rt and self._may_read(me, rtype) else [])
+                records[rtype] = bool(rt and self._may_read(me, rtype) and hub.search_records(me, rtype, limit=1))
             return records[rtype]
-
-        if q.get("workflow"):  # one workflow's start form (the dialog loads it; without the script it is a page)
-            return self.page_start_one(req, q["workflow"])
-        cards = []
+        out = []
         for w in hub.workflows():
             wf = w["workflow"]
             if not hub.can(me, "starter", f"workflow:{wf.id}"):
                 continue
-            if wf.record and not any(choices(t)[1] for t in hub.engine.start_on(wf)):
+            if wf.record and (not wf.new_record or not any(any_of(t) for t in hub.engine.start_on(wf))):
                 continue
-            cards.append(f'<li><a href="/start/{e(wf.id)}" data-modal><b>{e(wf.title)}</b>'
-                         f'<span class="muted">{e(schema.clip(wf.summary, 160))}'
-                         f'</span></a></li>')
+            out.append(wf)
+        return out
+
+    def has_start(self, req) -> bool:
+        """Whether Start has anything for this member: a type they may add by hand or a workflow they may start from it.
+        The top bar shows Start only then. Worked out once for a request."""
+        me = req.get("me")
+        if me is None:
+            return False
+        if "_has_start" not in req:
+            short, rest = self._create_types(me)
+            req["_has_start"] = bool(short or rest or self._start_workflows(me))
+        return req["_has_start"]
+
+    def page_start(self, req):
+        me, hub = req["me"], self.hub
+        q = req["query"]
+        if q.get("workflow"):  # one workflow's start form (the dialog loads it; without the script it is a page)
+            return self.page_start_one(req, q["workflow"])
+        cards = [f'<li><a href="/start/{e(wf.id)}" data-modal><b>{e(wf.title)}</b>'
+                 f'<span class="muted">{e(" ".join(str(wf.summary).split()))}</span></a></li>'
+                 for wf in self._start_workflows(me)]
         create = self._create_pick(me)
         body = ("<div data-modal-body>"
                 + (f'<h2 class="pick-head">Create a record</h2><p class="muted">Choose what you are adding; its form '
@@ -2304,7 +2337,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return {f["name"]: kept[f["name"]]} if kept.get(f["name"]) else None
         fields = "".join(self._active_ref_input(me, f, about, kept.get(f["name"]))
                          if f["type"] == "reference" and f.get("active") and about else
-                         self._input(self._ref_input(f), given(f), me) if f["type"] == "reference" else
+                         self._input({**self._ref_input(f), "_source": about}, given(f), me) if f["type"] == "reference" else
                          self._field(f, [{"value": c, "label": c} for c in f["choices"]] if f.get("choices") else None,
                                      kept.get(f["name"])) for f in inputs if not f.get("hidden"))
         err = self.duplicate_notice(me, error) if isinstance(error, Duplicate) else \
@@ -2849,12 +2882,14 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                            for m in sorted(n["people"], key=lambda m: m["name"]))
             where = ("" if here and n["key"].startswith(f"{here}/")  # in a record it starts: which
                      else f' <span class="muted">({e(n["workflow"])})</span>')
-            barred = "".join(f'<small class="muted not-offered">Not {e(b["name"])}: {e(b["why"])}.</small>'
+            barred = "".join(f' <span class="not-offered">Not {e(b["name"])}: {e(b["why"])}.</span>'
                              for b in n.get("barred") or [])
-            out.append(f'<label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required>'
-                       f'<option value="">Choose a person…</option>{opts}</select>'
-                       f'<small>It goes to this person, not to everyone who holds the {e(self.hub.role_name(n["role"]))}.</small>'
-                       f'{barred}</label>')
+            hid = "assign-help-" + re.sub(r"[^A-Za-z0-9_-]", "-", n["key"])
+            # the notes sit under the choice and are read with it (aria-describedby); in the label they were its name
+            out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required '
+                       f'aria-describedby="{hid}"><option value="">Choose a person…</option>{opts}</select></label>'
+                       f'<small class="help" id="{hid}">It goes to this person, not to everyone who holds the '
+                       f'{e(self.hub.role_name(n["role"]))}.{barred}</small></div>')
         return "".join(out)
 
     def page_decide(self, req, iid, *, kept: dict | None = None, error=None):

@@ -753,8 +753,26 @@ A type says who may do it:
 
 `fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are role ids; at
 least one. A type under another inherits it. A type that says nothing leaves it to whoever may write both kinds. Whoever
-may, a change is refused, in words, while a workflow run is open on the record (finish or stop the work first) and
-between kinds whose lifecycles differ (the kind is not offered). Core 1.27.
+may, a change is refused, in words, while any work is under way on the record (a run that has not finished, whatever step it
+waits at: finish or stop the work first; what is under way goes with the record when it is allowed) and between kinds whose
+lifecycles differ (the kind is not offered). The rule is the hub's own, so it holds the same from the page, the API and MCP.
+The record's versions go on counting from its history (the change is the next number), and each reads as the new kind. Core 1.27.
+
+### A type only a workflow makes: `made_by`
+
+A type says which workflow makes its records, so nobody makes one bare:
+
+```json
+{
+  "made_by": { "workflow": "monthly-check", "says": "the monthly check opens each month's batch" }
+}
+```
+
+`workflow` is the workflow's id (it need not be installed when the type is read) and `says` is what a person is told. No
+page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an agent
+is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words (a
+workflow's own step makes one). A type under it does not inherit it. A check that no person could meet has the same effect
+(and needs no key), but `made_by` names the workflow and says it in words. Core 1.35.
 
 ### A type whose records may hold an agent's kept words: `keep`
 
@@ -1101,6 +1119,11 @@ SBIR roles is reached by them and a private space that lists none stays private 
   reader who may read it (the data class, their reach and its subject's directive): to anyone else it says "a record you
   may not read". A page, an API call and an MCP call are each made for the member that asked; work that no request is
   making (a notice's words, a script) is made for no one in particular, so it names only what is open to every reader.
+  What the engine makes for one member is made for them, so it names what they may read: what an agent or a person is
+  shown to do a step (`Engine.context`, the inbox, the work board), a mention's notice (for each person mentioned) and an
+  emergency-access notice (for each reviewer). Words many people read and that stay (the track's `summary` of a record
+  made, converted or retyped; a source's title in the search index) name only what is open to every reader. The title
+  index that `[[...]]` links look names up in holds the whole title, whoever saved the record: it is a key, never shown.
 - **Writing.** A person changes only a record they reach ("<Name> may not change this audit: not a member of the
   client."), adds to a scope they are in ("...may not add an audit to a client they are not a member of."), and moves a
   record to another scope only with reach to both ("...may not move this audit to another client: not a member of

@@ -215,11 +215,22 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
     the record page's own buttons make."""
     hub = pages.hub
     makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
+    locks: dict[tuple, object] = {}   # the package that locks what is below an owner, asked once for each owner and type
+
+    def lock_of(host, rec: dict):
+        """``Hub.package_lock(rec, host, itself=True)``: a record's own package state is read for it, but the package
+        it is below is found by climbing its owners, which siblings under one owner share (one climb for them all)."""
+        if host.package:
+            return hub.package_lock(rec, host, itself=True)
+        key = (hub.direct_owner(rec, host), host.id)
+        if key not in locks:
+            locks[key] = hub.package_lock(rec, host, itself=True)
+        return locks[key]
 
     def adds(node: dict) -> list[tuple[str, str]]:
         out = []
         host = hub.type_for(hub.record_type(node["rec"]["resourceType"]), node["rec"])
-        if host is not None and not pages.open_to_add(host, node["rec"]):  # a sealed or closed record takes nothing new
+        if host is not None and not pages.open_to_add(host, node["rec"], lock=lock_of(host, node["rec"])):  # a sealed or closed record takes nothing new
             return out
         for t in kinds:
             rt = hub.record_type(t)

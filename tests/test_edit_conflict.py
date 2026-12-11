@@ -68,3 +68,36 @@ def test_the_edit_page_is_titled_with_the_record_s_key_and_cancel_returns_to_whe
     code, page = call(server, "GET", f"/records/{ref}?edit=1", token(hub, "rana"))
     assert code == 200 and f"Editing {key}" in page.split("</title>", 1)[0]
     assert f'class="btn secondary" href="/records/{ref}"' in page  # opened with no other page before it: the record
+
+
+def test_a_choice_made_on_an_old_card_is_asked_again_when_the_record_was_saved_since(dms, server):
+    hub = dms
+    ref, rid, v1 = _two_people(hub)
+    assert _save(server, hub, "rana", rid, v1, title="Sharps handling")[0] == 303
+    code, _ = _save(server, hub, "dr-amara", rid, v1, title="Sharps disposal")
+    assert code == 409
+    shown = str(hub.record_version(ref))                       # the version the card was shown at
+    hub.update_record(M(hub, "rana"), ref, {"title": "Sharps handling, again"})   # saved again before the choice
+    code, page = _save(server, hub, "dr-amara", rid, shown, title="Sharps disposal", _base=v1, _pick_title="mine")
+    assert code == 409 and "saved again since you were shown the choices" in page
+    assert hub.records.read("Document", rid)["title"] == "Sharps handling, again"      # the old choice overwrote nothing
+    assert 'value="mine" required checked' not in page         # and none is ticked for them
+    now = str(hub.record_version(ref))
+    assert _save(server, hub, "dr-amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="mine")[0] == 303
+    assert hub.records.read("Document", rid)["title"] == "Sharps disposal"
+
+
+def test_cancel_goes_back_to_the_page_the_form_was_opened_from_under_a_gateway_too(dms):
+    from nova.web.server import App
+    app = App(dms, dev=True)
+    url = "/records/Document/x"
+    cancel = lambda **h: app._cancel_to({"headers": h}, url)  # noqa: E731
+    assert cancel(host="nova.test", referer="http://nova.test/records/Document") == "/records/Document"
+    assert cancel(host="127.0.0.1:8200", **{"x-forwarded-host": "apps.example.org"},
+                  referer="https://apps.example.org/records/Document?tab=work") == "/records/Document?tab=work"
+    assert cancel(host="nova.test", referer="https://elsewhere.example/records/Document") == url      # another site
+    assert cancel(host="nova.test", referer="http://nova.test/records/Document/x/edit") == url        # the form itself
+    assert app._cancel_to({"headers": {}}, url, {"_cancel": "/records/Do\r\ncument\t?x=1\n"}) == "/records/Document?x=1"
+    assert app._cancel_to({"headers": {}}, url, {"_cancel": "//elsewhere.example/x"}) == url
+    assert "\n" not in cancel(host="nova.test", referer="http://nova.test/records/Do%0d%0acument") and \
+        "\r" not in cancel(host="nova.test", referer="http://nova.test/records/Do\r\ncument")

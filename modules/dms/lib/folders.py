@@ -18,6 +18,10 @@ collides with the source's. Whoever holds the new package keeps what is made in 
 
 The words never say "copy": a document is *made from* TPL-3 revision 2.
 
+What is made is made into a package or a template, which governs what is below it (``Package.governs``) while it is
+drafting: a document of a kind that starts a workflow of its own when it is made (``workflow`` on its type) starts
+nothing here, so a copy never starts a kind's creation workflow once for each document.
+
 A retry makes nothing twice: what is already there under ``into``, made from the same source record, is found, not made
 again. (The package or template itself is found only by the run that made it: a package of the same title someone else's run
 made is refused in words, never reused.) Nothing here raises for the tree it was given: a file that is not there or cannot be read, a limit reached (500
@@ -382,6 +386,27 @@ def _taken_words(hub, rtype: str, where: str, title: str, source: str, what: str
             f"another place.") if _same_name(hub, rtype, where, title, source) else ""
 
 
+def _place_words(hub, where: str, source: str, what: str) -> str:
+    """Words when a new ``what`` may not be kept in ``where`` (a space or a folder), else ``""``: there is no such place, it is
+    ``source`` itself or inside it, or the package that holds it keeps it as it was or locked (a released template's own
+    folders), or it is sealed. What the picker leaves out, said again before anything is made, so a start is refused in its
+    dialog and never fails later."""
+    rec = hub.records.read(*where.split("/", 1)) if "/" in where else None
+    if rec is None:
+        return ""   # the action's own words say so
+    rt = hub.type_for(hub.record_type(where.split("/", 1)[0]), rec)
+    name = _name(hub, where)
+    if source and (where == source or source in hub.owner_chain(rec, rt)):
+        return f"The new {what} cannot be kept in {_name(hub, source)} itself or inside it: pick a space or a folder outside it."
+    pkg = hub.package_lock(rec, rt, itself=True)
+    if pkg is not None:
+        return f"The new {what} cannot be kept in {name}. {hub.package_lock_words(pkg)} Pick another location."
+    lc = rt.lifecycle if rt is not None else None
+    if lc and schema.sealed(rt, schema.first(rec, lc["path"])):
+        return f"The new {what} cannot be kept in {name}: it is closed. Pick another location."
+    return ""
+
+
 def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id, what: str) -> tuple[str, bool]:
     """What this run made already in ``where`` as ``title`` from ``source`` (a retry of the run finds it), else a new one:
     ``(ref, made now)``. A record of that name that another run made is refused in words, never reused."""
@@ -415,7 +440,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     hub = engine.hub
     tpl = _ref(params.get("template") or run.get("record"))
     where, title = _where(hub, params.get("where")), str(params.get("title") or "").strip()
-    keeper = _member(params.get("keeper")) or actor["id"]
+    keeper = _member(params.get("keeper")) or str(run.get("started_by") or "") or actor["id"]   # left empty: whoever started it
     if "/" not in tpl or not hub.is_a(tpl.split("/", 1)[0], "Template"):
         raise ValueError("dms.use-template: it is made from a template")
     if not title:
@@ -681,7 +706,10 @@ def start_guard_use(values, ctx, hub=None) -> list[str]:
                 out.append(why)
             where = _ref(values.get("where"))
             title = str(values.get("title") or "").strip()
-            taken = _taken_words(hub, "DocumentPackage", where, title, ref, "package") if where and title else ""
+            place = _place_words(hub, where, ref, "package") if where else ""
+            if place:
+                out.append(place)
+            taken = _taken_words(hub, "DocumentPackage", where, title, ref, "package") if where and title and not place else ""
             if taken:
                 out.append(taken)
     return out
@@ -694,12 +722,18 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
         out.append("Give the new template a title.")
     where = _ref(values.get("where"))
     folder = str((ctx.get("run") or {}).get("record") or "")
+    place = ""
     if hub is not None and where and folder:
         rec = hub.records.read(*where.split("/", 1)) if "/" in where else None
         if rec is not None and (where == folder or folder in hub.owner_chain(rec)):
-            out.append("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
+            place = "The template cannot be kept in the folder it is made from: pick a space or a folder outside it."
+        else:
+            place = _place_words(hub, where, folder, "template")
+        if place:
+            out.append(place)
     title = str(values.get("title") or "").strip()
-    taken = _taken_words(hub, "Template", where, title, folder, "template") if hub is not None and where and folder and title else ""
+    taken = _taken_words(hub, "Template", where, title, folder, "template") if hub is not None and where and folder and title \
+        and not place else ""
     if taken:
         out.append(taken)
     return out

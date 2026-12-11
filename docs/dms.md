@@ -22,17 +22,31 @@ folders. Moving a document or a folder is a write like any other, on the track. 
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
 
 A **document number** is unique among all controlled documents, of any kind (`"unique": [["number"]]` on `Document`): a second
-FRM-002 is refused, and the refusal names the document that has it (its number and title). Documents already sharing a number
-before this was said are not stopped from being edited otherwise.
+FRM-002 is refused, and the refusal names the document that holds it and its status ("FRM-002 is held by 'Pump manual', which is
+withdrawn"). A number is held until its document is discarded: a discarded draft was never released, so its number is free to use
+again, but a released number is never reused, as in document control, so a superseded or withdrawn document keeps it. Documents
+already sharing a number before this was said are not stopped from being edited otherwise.
 
 A kind of document (a type that extends `Document`) is a document throughout: it shows its document number in lists, a draft that
 was never released is discarded by its own kind's history, and a folder, a template or a document made from one is made as that
-kind (a folder as its own kind of document folder). A folder, a space, a template or a package page has a **Holds** list of the
+kind (a folder as its own kind of document folder). A document made again from a template (or into a template from a folder) is held by the package or template it is made into, so it starts no workflow of its kind's own, once for each copy. A folder, a space, a template or a package page has a **Holds** list of the
 folders and documents directly in it, beside the tree.
 
+**Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31): a space, or a
+folder shown by its path (*Quality manual › PRC-1 Procedures*). The form asks it once; the record's `parent` follows it, as the
+owner always did. It offers only places the record may go: not a space or a folder of another space (a record already made moves
+within the space it is kept in), not the record itself or a folder inside it, and not a folder a package locks or keeps as it was
+(a released template's own folders). Use this template and Make a template from this folder ask the same Location, and their
+start checks it before anything is made: a locked or kept-as-it-was place, or the source itself or inside it, is refused in the
+start dialog, in words, and no run is started (so no failed run is left on the template).
+
+A folder's, a space's, a template's and a package's page has a **Holds** list (folders and documents directly in it), beside the
+tree, and the tree's "+" offers the types that may be kept there and that a person may make by hand: a type a workflow makes
+(`made_by`, core 1.35: the SBIR batch and proposal in the OpenTeams overlay) is never offered by Start or a "+".
+
 What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
-kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of released template TPL-1. Revise TPL-1 to
-change it.* (`Hub.package_lock`, `package_lock_words`).
+kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
+TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
 ## Its content is an office file
 
@@ -61,6 +75,10 @@ keeping it, a decline of the proposal, is not signed).
   whoever it is with (`reassign_by`).
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
+  While a released document is revised everyone who only reads it sees the revision in force: its page and file, its status in
+  lists, tables, trees, the status filter and boards, and in the office suite (the draft's file does not open for them).
+  The draft is beside it; whoever writes it, or holds work on it (the approver at its review), is shown there what it changes,
+  each field as it was and as it is now.
 - superseded: no longer in force; nothing walks it. Its page says "Superseded on <date> by <key> <title>" (linked; *Superseded
   on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
   cleared, and what it holds is marked OBSOLETE (`obsolete`, contract 1.32): a PDF download is stamped on every page (a PDF of more than

@@ -86,9 +86,10 @@ A workflow may also only act (a sweep that must never move its record): its ``[s
 (``[[start.do]]``) and no ``to``, and it has no states and no edges. Its automations run as any edge's; nothing moves
 the record, and the run ends once they are done.
 
-``[start] open = "<automation>"`` names one of its automations that makes a record (``record.create``): a person who
-starts the workflow by hand is taken to that record's page, once it is made and when they may read it, instead of
-back to the record the work is about (work planned from a page opens what it made).
+``[start] open = "<automation>"`` names one of its automations that makes a record (``record.create``, or a module's
+action that answers the ``reference`` it made): a person who starts the workflow by hand is taken to that record's
+page, once it is made and when they may read it, instead of back to the record the work is about (work planned from a
+page opens what it made; Use this template opens its new package).
 """
 
 from __future__ import annotations
@@ -399,10 +400,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     entry = {"id": START, "label": str(start.get("label") or "Filed"), "from": None, "to": start.get("to"),
              "when": None, "help": "", "do": _automations(start, "start", problems)}
     if "open" in start:  # the record a person who started it by hand is taken to: one its automations make
-        if not any(isinstance(d, dict) and d.get("id") == start["open"] and d.get("action") == "record.create"
-                   for d in entry["do"]):
-            problems.append("start: open names one of its automations that makes a record ([[start.do]] with "
-                            "action = \"record.create\"), e.g. open = \"make\"")
+        if not any(isinstance(d, dict) and d.get("id") == start["open"] and d.get("action") for d in entry["do"]):
+            problems.append("start: open names one of its automations that makes a record (a start automation with "
+                            "an action, as record.create, whose answer names the record it made), e.g. open = \"make\"")
         else:
             entry["open"] = start["open"]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}

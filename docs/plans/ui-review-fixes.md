@@ -740,8 +740,8 @@ The lead keeps this table: one row per item, filled in as each one is merged.
 | 5.3 | not started | | |
 | 5.4 | not started | | |
 | 5.5 | not started | | |
-| 5.6 | not started | | |
-| 5.7 | not started | | |
+| 5.6 | done | place-start | one Location (a space or a folder by its path) that leaves out places the record may not go; Use this template and Make a template from this folder refuse a locked place in their dialog; a retried step that works clears Stuck (tested) |
+| 5.7 | done | place-start | `made_by` (core 1.35): the SBIR batch and proposal are made only by their workflow; Start lists only workflows about no record or that make one, whole descriptions, and is hidden when empty; a folder's "+" follows `made_by` |
 | 5.8 | not started | | |
 | 6.1 | not started | | |
 | 6.2 | not started | | |

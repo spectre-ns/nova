@@ -59,6 +59,17 @@ UNHANDLED_SOURCE = wfmod.acts_only_source(
     "An event arrived and no workflow listening for it started. The track has what it carried.",
     "look", "Look at the event")
 
+def _as_reader(fn):
+    """The engine's work for one member (what they are shown, what they answer): the titles it names of records are
+    theirs to be told (``Hub.reading_as``), also when no web request is making it (an agent in this process, a
+    guard). Inside a request for them it changes nothing."""
+    @functools.wraps(fn)
+    def read_as_member(self, member=None, *args, **kw):
+        with self.hub.reading_as(member):
+            return fn(self, member, *args, **kw)
+    return read_as_member
+
+
 def _new_id(prefix: str) -> str:
     return f"{prefix}-{secrets.token_hex(4)}"
 
@@ -368,7 +379,8 @@ def act_notice_send(engine, run, step, params, actor):
     """notice.send: a notice on the board of the members or the role it names, at once, from the workflow and not from a
     person (it hangs on the run, so the inbox shows the workflow it came from). ``to`` is ``member:<id>``, ``role:<id>``, a
     member's id, or a list of those; a role's notice goes to each person on duty holding it, each by name (one acknowledging
-    does not clear it for the others), and to the organization's escalation role when nobody on duty holds it. ``text`` is
+    does not clear it for the others), and to the organization's escalation role (else the policy owners) when nobody on duty
+    who can see the run's record holds it. ``text`` is
     the notice's title (``priority``: ``urgent`` or ``normal``). ``link`` (a record reference) is what the notice opens;
     ``about`` (a record reference) closes it once that record is done. An agent reads no board and is left out. The output
     says, in words, whom it told."""
@@ -384,14 +396,21 @@ def act_notice_send(engine, run, step, params, actor):
         raise ValueError("there is no one to tell")
     prio = "urgent" if params.get("priority") == "urgent" else "normal"
     link, about = str(params.get("link") or ""), str(params.get("about") or "")
+    record = run.get("record")
+
+    def reaches(m) -> bool:  # the inbox hides a notice about a record out of someone's reach: tell only who will see it
+        return engine.may_be_given(m, record)
     told: dict[str, str] = {}  # member id -> name, once each
     waiting: list[str] = []
+    unreached = False
     for to in wanted:
         if to.startswith("role:"):
             people = hub.active_holders(to[5:], persons_only=True)
-            for m in people:
+            seen = [m for m in people if reaches(m)]
+            unreached = unreached or len(seen) < len(people)
+            for m in seen:
                 told.setdefault(m["id"], m["name"])
-            if not people:  # nobody on duty holds it: the organization's escalation role, as for any late work
+            if not seen:  # nobody on duty who can see it holds it: the organization's escalation role, as for any late work
                 waiting.append(to[5:])
             continue
         mid = to.removeprefix("member:")
@@ -399,18 +418,34 @@ def act_notice_send(engine, run, step, params, actor):
         if m is None:
             raise ValueError(f"there is no one called {mid} to tell")
         if m["status"] == "active" and m["kind"] == "person":
-            told.setdefault(mid, m["name"])
+            if reaches(hub.member(mid)):
+                told.setdefault(mid, m["name"])
+            else:
+                unreached = True
     ids = []
     for mid in told:
         iid = engine._notice(run, step, text, assignee=mid, priority=prio, about=about or None)
         if link:
             hub.db.items.set(iid, {"output": {"summary": text, "visit": link, **({"about": about} if about else {})}})
         ids.append(iid)
-    for rid in waiting:
-        ids += engine.alert(run, step, text, role=rid, priority=prio, about=about or None)
+    escalated: dict[str, str] = {}
+    if waiting or (unreached and not told):
+        # the next in line who can see the record: the escalation role's holders, else each policy owner, by name;
+        # with no one at all, the notice waits on the escalation role (``Engine.alert``)
+        esc = hub.organization.get("escalation_role")
+        holders = hub.active_holders(esc, persons_only=True) if esc else []
+        next_up = [m for m in holders if reaches(m)] or [
+            m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m) and reaches(m)]
+        for m in next_up:
+            if m["id"] not in told and m["id"] not in escalated:
+                escalated[m["id"]] = m["name"]
+                ids.append(engine._notice(run, step, text, assignee=m["id"], priority=prio, about=about or None))
+        if not next_up:
+            ids += engine.alert(run, step, text, role=esc, priority=prio, about=about or None)
     return {"told": list(told.values()), "notices": ids,
             "summary": (f"Told {', '.join(told.values())}" if told else
-                        "Nobody on duty holds the role: the next in line was told" if waiting else "Nobody on duty to tell")}
+                        "Nobody on duty who can see the record holds the role: the next in line was told"
+                        if waiting or unreached else "Nobody on duty to tell")}
 
 
 def act_record_child(engine, run, step, params, actor):
@@ -4198,6 +4233,7 @@ class Engine:
     def _holders(self, role: str) -> list[str]:
         return [s.split(":", 1)[1] for (_, _, s) in self.hub.authz.read(obj=f"role:{role}", relation="assignee")]
 
+    @_as_reader
     def inbox(self, member: dict, *, include_ineligible: bool = False) -> list[dict]:
         """Open items this member may take or is working on (and, optionally, role items it may not take, with why).
         Work is listed to a member only in a role they hold or in their own hands (``holder``): someone else's work in
@@ -4236,6 +4272,7 @@ class Engine:
                 out.append(item)
         return out
 
+    @_as_reader
     def queue(self, member: dict | None = None) -> list[dict]:
         """Every open item, for the organization board (run titles name the record only for a member who may read it; work
         about a record out of the member's reach is left out)."""
@@ -4906,6 +4943,7 @@ class Engine:
                         "labels": {**(own.get("labels") or {}), **(f.get("labels") or {})}})
         return out
 
+    @_as_reader
     def context(self, member: dict, item_id: str) -> dict:
         """What the member sees to do this item: the step, its instructions, the data it reads (only what the
         member's data classes allow), and the shape of the answer."""
@@ -4936,6 +4974,7 @@ class Engine:
                          f"at the {hub.subject_word()}'s request")
         return item, run, wf, step
 
+    @_as_reader
     def _step_view(self, member: dict, item: dict, run: dict, wf, step) -> dict:
         """What ``member`` is shown of ``item``'s step (``context`` after its checks of who may open it): the data the
         step reads, its fields and their schema. Nothing here asks whether the member may take the work, so the
@@ -5191,6 +5230,7 @@ class Engine:
             return self.hub.member(who)
         return None
 
+    @_as_reader
     def sources(self, member: dict, item_id: str, name: str, args) -> dict:
         """One call of a step's two sources tools (``sources_search``, ``sources_read``) by the agent holding the item:
         ``{"body", "error"}`` (``refused`` and ``spent`` as :meth:`internet` says them). The step must name sources; what is
@@ -5399,6 +5439,7 @@ class Engine:
             rt = self.hub.record_type(run["record"].split("/", 1)[0])
             raise Invalid(f"this step needs the {schema.mid_sentence(rt.label) if rt else 'record'} to have: {'; '.join(missing)}", missing)
 
+    @_as_reader
     def complete(self, member: dict, item_id: str, output: dict, *, assign: dict | None = None,
                  assign_required: bool = False) -> dict:
         """Finish a task with its fields. ``assign``: who does each piece of work it sets going (``check_picks``).
@@ -5567,6 +5608,7 @@ class Engine:
             raise Invalid("what you were shown has changed since you opened it; read it again before you decide")
         return now
 
+    @_as_reader
     def decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
                assign: dict | None = None, assign_required: bool = False) -> dict:
         """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. A decision
@@ -5783,7 +5825,8 @@ class Engine:
             rtype, rid = row["ref"].split("/", 1)
             rec = hub.records.read(rtype, rid)
             if rec and hub.may_read(person, rtype) and not hub.kept_from(person, row["ref"]):
-                title = hub.short_title(rec)
+                with hub.reading_as(person):  # its title names what they may read of other records, and no more
+                    title = hub.short_title(rec)
         except Exception:  # noqa: BLE001 - what cannot be read is not shown
             title = None
         where = f" on \u201c{title}\u201d" if title else ""

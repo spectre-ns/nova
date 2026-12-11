@@ -21,6 +21,7 @@
     "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
     "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",
     "show: the document's body, number, revision, training and review fields do nothing here: a batch's words are its Word file",
+    "made_by: only its workflow makes one (openteams-sbir-monthly): Start and a folder's + never offer it, so it is never made bare, skipping the workflow and its template",
     "layout: a record, as any controlled document's: the Word file, and the topics workbook under it, are shown and edited in the office editor while the batch is a draft, and read only once it is released"
   ],
   "id": "SbirBatch",
@@ -31,6 +32,10 @@
   "plural": "SBIR batches",
   "order": 50,
   "layout": "record",
+  "made_by": {
+    "workflow": "openteams-sbir-monthly",
+    "says": "the workflow Check for new topics opens each month's batch"
+  },
   "title": "{title}",
   "workflow": {
     "id": "openteams-sbir-batch",

@@ -3,7 +3,8 @@
     "Started by hand on a released template (its page offers it to a document author): it makes a document package in the place",
     "chosen, with the template's folders and documents as the last released revision had them, each a new draft, held by the person",
     "picked. Nothing is changed in the template. A template that has no released revision is refused in words (the start guard).",
-    "The files made from a .dotx or .xltx are marked to fill (to_fill): a Word one is filled in place by Fill in its fields (dms-document-fill) on its page, or by dms.fill-document from any workflow's edge; an Excel one is not filled yet."
+    "The files made from a .dotx or .xltx are marked to fill (to_fill): a Word one is filled in place by Fill in its fields (dms-document-fill) on its page, or by dms.fill-document from any workflow's edge; an Excel one is not filled yet.",
+    "open: the person who started it lands on the new package, not back on the template. Its form is short: the Location (the one thing asked), the package's name (the template's own, to change) and, if not the starter, who holds it."
   ],
   "id": "dms-use-template",
   "title": "Use this template",
@@ -26,7 +27,7 @@
   "input": [
     {
       "name": "where",
-      "label": "Where to keep the new package",
+      "label": "Location",
       "type": "reference",
       "target": ["DocumentSpace", "DocumentFolder"],
       "of_record": false,
@@ -38,18 +39,20 @@
       "label": "Name of the new package",
       "type": "string",
       "required": true,
-      "help": "the package is made with this name"
+      "default": "{{record.title}}",
+      "help": "the package is made with this name; the template's own name is filled in to change"
     },
     {
       "name": "keeper",
       "label": "Who holds it",
       "type": "member",
-      "required": true,
+      "required": false,
       "roles": ["document-author"],
-      "help": "whoever prepares the package and keeps what is made in it"
+      "help": "whoever prepares the package and keeps what is made in it; left empty, you do"
     }
   ],
   "start": {
+    "open": "make",
     "label": "Template chosen",
     "do": [
       {

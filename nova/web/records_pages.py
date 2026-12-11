@@ -102,6 +102,7 @@ def multipart(req) -> dict:
 
 
 PICK = 300  # options a picker lists; past this it is a search box
+_ASK = object()  # an argument not given: asked of the hub
 REQ = '<span class="req" aria-hidden="true"> *</span>'  # a required field's marker (the control says required)
 REQ_NOTE = f'<p class="muted req-note">{REQ.replace(" *", "*")} required</p>'
 _IDS = itertools.count(1)  # control ids: unique on a page, and against a page a dialog opens over
@@ -539,7 +540,8 @@ class RecordPages:
         key = self.hub.key_shown(rec, seen=seen)
         return f'<span class="key">{e(key)}</span> ' if key and not text.startswith(key) else ""
 
-    def record_link(self, ref: str) -> str:
+    def record_link(self, ref: str, read=None) -> str:
+        """``read``: how the record is read (``ref`` -> the record), for a page that names many and reads each once."""
         t, _, rid = ref.partition("/")
         if t in self.hub.member_types():
             return self.who(rid) if self.hub.db.members.exists({"_id": rid}) else e(ref)
@@ -549,7 +551,7 @@ class RecordPages:
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
         if rt and me is not None and self.reach_of(me).keeps_from(ref):  # out of their reach: no title, no link
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
-        rec = self.hub.records.read(t, rid) if self.hub.record_type(t) else None
+        rec = (read(ref) if read else self.hub.records.read(t, rid)) if self.hub.record_type(t) else None
         if rec:  # named by its title; the field's label says what it is
             name = self.hub.short_title(rec)
             return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
@@ -1164,7 +1166,10 @@ class RecordPages:
         own. Records that still share a name are told apart. A new record that is owned and sits in a tree (its owner
         is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain; one
         already made, where it is kept and its place in the tree, only the root it is kept under (its space) and what
-        is inside that (``_home_root``). Either way each is named by its path (``_path_label``)."""
+        is inside that (``_home_root``). Either way each is named by its path (``_path_label``). A field that names a
+        place (a space or a folder, ``_is_place_field``) offers only the places the record may go (``_place_options``)."""
+        if self._is_place_field(f):
+            return self._place_options(me, f, refs, rec)
         options, many = [], False
         within = self._within_owner(f, rec)  # the owner a new record's parent must be in, or None
         home = None if within else self._home_root(f, rec)  # the root a record already made stays under, or None
@@ -1222,6 +1227,68 @@ class RecordPages:
             names[lbl] = names.get(lbl, 0) + 1
         # records that still share a name are told apart by the end of their address
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
+
+    def _is_place_field(self, f: dict) -> bool:
+        """Whether a reference field names a place: only spaces and folders (a document control space, a folder, a
+        template or a package, which are kinds of folder), one value."""
+        if f.get("list") or f["path"].endswith(".*"):
+            return False
+        kinds = self.hub.concrete(f["target"]) if "*" not in f["target"] else []
+        spaces = set(self.hub.space_types())
+        return bool(kinds) and all(t in spaces or (self.hub.record_type(t) is not None and self.hub.record_type(t).is_a("Folder"))
+                                   for t in kinds)
+
+    def place_problem(self, ref: str, source: str | None = None, rec: dict | None = None) -> str:
+        """Why a record may not be put in the place ``ref`` (a space or a folder), in words, or "": it is the record
+        itself or inside it, or what holds it is locked or kept as it was by a package (a released template's own
+        folders, a package in review), or sealed or closed. What ``_place_options`` leaves out."""
+        hub = self.hub
+        rec = rec or (hub.records.read(*ref.split("/", 1)) if "/" in ref else None)
+        rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), rec) if rec else None
+        if rec is None or rt is None:
+            return "there is no such place"
+        name = hub.short_title(rec)
+        if source and (ref == source or source in hub.owner_chain(rec, rt)):
+            return f"{name} is the record itself, or inside it"
+        if not self.open_to_add(rt, rec):
+            pkg = hub.package_lock(rec, rt, itself=True)
+            return hub.package_lock_words(pkg) if pkg is not None else f"{name} takes nothing new: it is closed"
+        return ""
+
+    def _place_options(self, me, f: dict, refs: list[str], rec: dict | None) -> tuple[list[tuple[str, str]], bool]:
+        """The places a record may go (a Location, or a start form's place): every space and folder the member may read,
+        each named by its path (``_path_label``), in path order, except those the record may not go into
+        (``place_problem``: the record itself and what is inside it, a folder a package locks or keeps as it was, a
+        closed one). The place the record is in now is always one. A record already made stays in the space it is kept
+        in; a new one that has its owner (a "+" on a folder) goes only in it or inside it. ``f["_source"]``: the record
+        a start form's work is about, for a form that is not the record's own (Use this template)."""
+        hub = self.hub
+        rt = hub.record_type((rec or {}).get("resourceType") or "")
+        own = rt is not None and self._folder_tree(rt) and f["path"] in (rt.owner["path"], rt.parent)
+        source = f.get("_source") or (f"{rt.id}/{rec['id']}" if rt is not None and rec and rec.get("id") else None)
+        top = None
+        if own and rec:
+            top = (hub.owner_chain(rec, rt) or [None])[-1] if rec.get("id") else hub.direct_owner(rec, rt)
+        found: list[tuple[str, dict]] = []
+        for t in hub.concrete(f["target"]):
+            if not hub.record_type(t) or not self._may_read(me, t):
+                continue
+            for r in hub.records.search(t, limit=None, **hub._reach_arg(me, [t])):
+                ref = f"{t}/{r['id']}"
+                if top and ref != top and top not in hub.owner_chain(r):
+                    continue
+                if ref not in refs and self.place_problem(ref, source, r):
+                    continue
+                found.append((ref, r))
+        options = sorted(((ref, self._path_label(r)) for ref, r in found), key=lambda o: o[1].casefold())
+        have = {v for v, _ in options}
+        for ref in refs:   # what it points at now is always one, even where it could not be put again
+            if ref not in have and "/" in ref and (r := hub.records.read(*ref.split("/", 1))) is not None:
+                options.insert(0, (ref, self._path_label(r) if self._may_read(me, ref.split("/", 1)[0]) else ref))
+        names: dict[str, int] = {}
+        for _, lbl in options:
+            names[lbl] = names.get(lbl, 0) + 1
+        return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options][:PICK], False
 
     def _within_owner(self, f: dict, rec: dict | None) -> str | None:
         """For the parent field of a type that is owned and in a tree, on a form for a record not made yet that has its
@@ -1500,18 +1567,27 @@ class RecordPages:
                 if tabs is not None else None
             rt = _Without(rt, skip)
         if tabs is not None:
-            out = self._tabbed(tabs, lambda f: self._input(f, rec, me), f"{op}-{rt.id.lower()}")
+            out = self._tabbed(tabs, lambda f: self._form_input(rt, f, rec, me), f"{op}-{rt.id.lower()}")
             if op == "edit":  # the whole values (as JSON) stay in reach below the screen, as without one
-                adv = "".join(self._input(f, rec, me) for f in self._advanced_off_screen(rt, op))
+                adv = "".join(self._form_input(rt, f, rec, me) for f in self._advanced_off_screen(rt, op))
                 if adv:
                     out += f'<details class="advanced"><summary>All values, as JSON</summary>{adv}</details>'
             return out
-        plain = "".join(self._input(f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
-        adv = "".join(self._input(f, rec, me) for f in self._editable(rt) if f.get("advanced"))
+        plain = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
+        adv = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if f.get("advanced"))
         if adv:
             plain += (f'<details class="advanced"><summary>All values, as JSON</summary><p class="muted">Only for what '
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')
         return plain
+
+    def _form_input(self, rt, f, rec, me) -> str:
+        """``_input`` for a field of the form of the type ``rt``. In a tree of folders that is one with its owners
+        (``_folder_tree``) a record's place is one choice, its Location (the owner field: a space, or a folder in it);
+        the parent field says the same thing again and is not asked, the record's owner and parent following each other
+        (``Hub.owner_follows_parent``)."""
+        if rt.parent and f["path"] == rt.parent and self._folder_tree(rt):
+            return ""
+        return self._input(f, rec, me)
 
     @staticmethod
     def _as_json(f, val) -> bool:
@@ -1980,12 +2056,12 @@ class RecordPages:
             raise Rendered(422, self.page_saved_filters(req, error=str(exc))) from None
         return self.page_saved_filters(req, done="Renamed." if verb == "rename" else "Deleted.")
 
-    def _seen(self, me, ref: str) -> dict | None:
+    def _seen(self, me, ref: str, read=None) -> dict | None:
         """The record ``ref`` as the member may see it (redacted), or None: there is none, or it is out of their
         reach under scopes (a page that names a record it reads says nothing of one that is)."""
         if me is not None and self.reach_of(me).keeps_from(ref):
             return None
-        rec = self.hub.redact(me, self.hub.records.read(*ref.split("/", 1)))
+        rec = self.hub.redact(me, read(ref) if read else self.hub.records.read(*ref.split("/", 1)))
         return rec if rec and self.hub.reachable([rec]) else None
 
     def _linked_records(self, me, rtype, rt, ref) -> list[dict]:
@@ -2207,20 +2283,28 @@ class RecordPages:
         return self.layout(req, f"Add {a_an(self._lower(rt.label))}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, "Add")])
 
-    def _create_pick(self, me) -> str:
-        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
+    def _create_types(self, me) -> tuple[list[str], list[tuple[str, object]]]:
+        """What the member may add by hand from Start: the organization's shortcuts first (type ids), then every other
+        type (id, type) in the organization's order. Not a type only a workflow makes (``made_by``), a part, a
+        subject, an abstract type or a member type: ``Hub.may_create``."""
         hub = self.hub
         short = self.shortcuts(me)
         rest = [(t, rt) for t, rt in sorted(hub.record_types().items(), key=lambda kv: (kv[1].order, kv[0]))
                 if t not in short and t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t)
                 and not rt.part_of and self._may_create(me, t)]
+        read = {t: hub.record_type(t) for t in short}  # each read once
+        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
+        return short, rest
+
+    def _create_pick(self, me) -> str:
+        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
+        hub = self.hub
+        short, rest = self._create_types(me)
 
         def li(t, rt):
             return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>'
                     f'<span class="muted">{e(rt.summary)}</span></a></li>')
-        read = {t: hub.record_type(t) for t in short}  # each read once
-        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
-        return ((f'<ul class="pick">{"".join(li(t, read[t]) for t in short)}</ul>' if short else "")
+        return ((f'<ul class="pick">{"".join(li(t, hub.record_type(t)) for t in short)}</ul>' if short else "")
                 + (f'<details{" open" if not short else ""}><summary>Everything else</summary><ul class="pick">'
                    f'{"".join(li(t, rt) for t, rt in rest)}</ul></details>' if rest else ""))
 
@@ -2292,6 +2376,10 @@ class RecordPages:
         same = lambda a, b: a == b or (empty(a) and empty(b))
         skip = ("resourceType", "id", "meta")
         out, theirs, conflicts = {}, [], []
+        # a choice is of the card the person was shown: if the record was saved again since, what they chose may not be
+        # what they would choose now, so the choices are not honoured and the card is shown again
+        picked = any(form.get(f"_pick_{k}") in ("theirs", "mine") for k in changes)
+        shown = str(form.get("_version") or "") == now
         for k, v in changes.items():
             theirs_moved = not same(before.get(k), old.get(k))
             mine_moved = not same(v, old.get(k))
@@ -2299,9 +2387,9 @@ class RecordPages:
                 out[k] = v
             elif not mine_moved:
                 theirs.append(k)
-            elif form.get(f"_pick_{k}") == "theirs":
+            elif shown and form.get(f"_pick_{k}") == "theirs":
                 theirs.append(k)
-            elif form.get(f"_pick_{k}") == "mine":
+            elif shown and form.get(f"_pick_{k}") == "mine":
                 out[k] = v
             else:
                 conflicts.append(k)
@@ -2313,8 +2401,10 @@ class RecordPages:
         label = lambda k: next((x["label"] for x in rt.fields if x["path"].split(".")[0] == k), k)
         said = (f"{who} changed {', '.join(label(k).lower() for k in conflicts)} while you were editing it. "
                 f"Choose, for each, whose to keep, then save." if conflicts else "")
+        if conflicts and picked and not shown:
+            said += " It was saved again since you were shown the choices, so they are asked again."
         return out, {"conflicts": conflicts, "theirs": theirs, "who": who, "at": last.get("at"), "said": said,
-                     "now": now}
+                     "now": now, "stale": picked and not shown}
 
     def _conflict_html(self, rt, rec: dict, shown: dict, kept: dict) -> str:
         """The edit form's card for a record changed by someone else meanwhile: each field both changed, their value
@@ -2344,17 +2434,26 @@ class RecordPages:
                 f'<p>{who} saved a change{" on " + when if when else ""} while you were editing. Choose which to keep '
                 f'for each field below; what you changed that they did not is kept as well.</p>{rows}</section>')
 
+    @staticmethod
+    def _plain_path(v) -> str:
+        """A path or address with its control characters taken out (a line break, a tab: what a header or a link must
+        never carry), as a person's Cancel goes back to it."""
+        return re.sub(r"[\x00-\x1f\x7f]", "", v) if isinstance(v, str) else ""
+
     def _cancel_to(self, req, url: str, kept: dict | None = None) -> str:
         """Where Cancel returns to: the page the person opened the form from, on this site only; else the record."""
         from . import prefix as prefixmod
-        got = (kept or {}).get("_cancel") or ""
+        got = self._plain_path((kept or {}).get("_cancel") or "")
         if not got:
             headers = req.get("headers") or {}
             ref = urllib.parse.urlsplit(headers.get("referer", ""))
-            same = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https")
-                                                           and ref.netloc == headers.get("host", ""))
-            if same and ref.path.startswith("/"):
-                got = prefixmod.take_off(ref.path, prefixmod.taken(headers)) + (f"?{ref.query}" if ref.query else "")
+            # this site by the Host the request came to, or by the host the gateway forwarded it for (under Tapas)
+            hosts = {str(headers.get(h, "")).split(",")[0].strip().lower() for h in ("host", "x-forwarded-host")} - {""}
+            same = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https") and ref.netloc.lower() in hosts)
+            path = self._plain_path(ref.path)
+            if same and path.startswith("/"):
+                got = prefixmod.take_off(path, prefixmod.taken(headers)) + (
+                    f"?{self._plain_path(ref.query)}" if ref.query else "")
         if (not got.startswith("/") or got.startswith("//") or "\\" in got or "edit=1" in got
                 or got.split("?")[0].endswith("/edit")):
             return url
@@ -3053,13 +3152,45 @@ class RecordPages:
         word, number = self.hub.version_words(me, ref)
         return f"{word.capitalize()} {number} ({rt.state_label(st).lower()}, not in force)"
 
-    def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool) -> str:
+    def _holds_work_on(self, me, ref: str) -> bool:
+        """Whether the member has work to do on the record now: an open step is theirs (named or claimed by them, or one
+        they may take), so they are shown what a draft changes as those who write it are."""
+        hub = self.hub
+        for run, _wf in self.own_runs(me, ref):
+            item = hub.db.items.get(run["item"]) if run.get("item") else None
+            if item and item.get("status") in ("open", "claimed", "held") \
+                    and (me["id"] in (item.get("assignee"), item.get("claimed_by")) or hub.engine.eligibility(me, item)[0]):
+                return True
+        return False
+
+    def _draft_changes(self, rt, rec: dict, used: dict, unseen) -> str:
+        """The fields the draft changes from the revision in force, as table rows: the old value, then the new."""
+        lc, rows = rt.lifecycle, ""
+        for f in rt.fields:
+            if (f["name"] in ("change_summary", "returned_because", "keeper") or f in unseen or f["type"] == "attachment"
+                    or f.get("show", True) is False or f.get("by") == "workflow" or f["path"] == lc["path"]):
+                continue
+            had, has = self._has_value(f, used), self._has_value(f, rec)
+            was = schema.get(used, schema.locate(used, f["path"], f.get("with")))
+            now = schema.get(rec, schema.locate(rec, f["path"], f.get("with")))
+            if (not had and not has) or was == now:
+                continue
+            old = self._value_html(f, used) if had else '<span class="muted">nothing</span>'
+            new = self._value_html(f, rec) if has else '<span class="muted">nothing</span>'
+            rows += (f'<tr class="draft-change"><th>{e(f["label"])}</th><td><span class="muted">Was</span> {old}'
+                     f'<br><span class="muted">Now</span> {new}</td></tr>')
+        return rows
+
+    def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool,
+                      used: dict | None = None, changes: bool = False) -> str:
         """The revision being written, beside the one in force (a released document's draft): what is changing and who
         keeps it, and its own file for the people who write it: they work on that file. A reader is given the file of the
-        revision in force above (``Hub.read_file``)."""
+        revision in force above (``Hub.read_file``). ``changes`` (they write it, or have work on it, as the approver
+        at its review has): the fields the draft changes from ``used`` (the revision in force), old value then new."""
         hub, lc = self.hub, rt.lifecycle
         rows = "".join(self._kv_row(f, rec) for f in rt.fields if f["name"] in ("change_summary", "returned_because", "keeper")
                        and f not in unseen and self._has_value(f, rec))
+        rows += self._draft_changes(rt, rec, used, unseen) if changes and used else ""
         note = ("" if writes else f'<p class="muted">Until it is {e(lc["in_use"])}, everyone works from the '
                                   f'{e(lc["in_use"])} revision above.</p>')
         file = self.files_html(me, rt, rec, ref, unseen) if writes else ""
@@ -3187,12 +3318,12 @@ class RecordPages:
                  and f not in unseen]
         empty: list = []  # read, a field with nothing in it is not a row: they are named once, below
 
-        def same_place(f):  # the owner's row, when the parent's row beside it names that very record: said once
-            pf = rt.parent and rt.field(rt.parent)
-            if not (pf and rt.owner and rt.owner["path"] == f["path"] and pf is not f):
+        def same_place(f):  # the parent's row, when the owner's row beside it names that very record: said once, as Location
+            of = rt.owner and rt.field(rt.owner["field"])
+            if not (of and rt.parent == f["path"] and of is not f):
                 return False
             held = lambda g: next((schema.ref_of(v) for v in schema.get(face, g["path"]) if schema.ref_of(v)), None)
-            return held(f) is not None and held(f) == held(pf)
+            return held(f) is not None and held(f) == held(of)
 
         def row(f):
             if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
@@ -3245,7 +3376,7 @@ class RecordPages:
         typed = (kept or {}).get("_typed") if editing else None  # a refused edit: what was typed, not what is saved
         shown = typed or rec
         refused = (f'<div class="flash error" role="alert">{self.refusal_html(error, doing="save")}</div>'
-                   if editing and error else "")
+                   if error and (editing or tab == "links") else "")  # a refused edit, or a refused unlink
         is_page = rt.layout == "page"
         edit_btn = (self.follow_button(me, ref) + f'<a class="btn secondary" href="{url}/export" data-modal>Export</a>'
                     if not editing else "") + (
@@ -3420,7 +3551,8 @@ class RecordPages:
         content.append(graphs)
         content.append(self.files_html(me, rt, face, ref, unseen))
         if used and not editing:  # the revision being written, beside the one in force
-            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write))
+            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, may_write, used["data"],
+                                              may_write or self._holds_work_on(me, ref)))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
@@ -3485,7 +3617,7 @@ class RecordPages:
             head_ = bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
         else:
             head_ = strip + reasons + loose + "".join(notes)
-        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
+        body = refused + head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions="" if is_page else edit_btn, status=status)
 
@@ -3609,13 +3741,14 @@ class RecordPages:
         f = rt.field(rt.parent) if rt is not None and rt.parent else None
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
-    def open_to_add(self, rt, rec: dict) -> bool:
+    def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
         """Whether a record takes new work under it or in it: not a sealed one (final, or closing a period), nor one its
-        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this."""
+        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this.
+        ``lock``: what ``Hub.package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
         lc = rt.lifecycle
         if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
             return False
-        if self.hub.package_lock(rec, rt, itself=True) is not None:   # a package holding what is below it, or what it holds
+        if (self.hub.package_lock(rec, rt, itself=True) if lock is _ASK else lock) is not None:   # a package holding what is below it, or what it holds
             return False
         return not rt.doc.get("adds_when") or schema.expr.holds(
             rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
@@ -3810,20 +3943,20 @@ class RecordPages:
                         + "</div>")
         return f'<section class="hand-links" id="links"><h2>Links</h2>{"".join(rows)}</section>'
 
-    def _link_state(self, me, ref: str) -> str:
+    def _link_state(self, me, ref: str, read=None) -> str:
         """The state the record a link points at is in, as a lozenge ("" for one with no lifecycle or out of reach)."""
         t, _, rid = ref.partition("/")
         rt = self.hub.record_type(t)
         if not rt or not rt.lifecycle or not self._may_read(me, t):
             return ""
-        rec = self._seen(me, ref)
+        rec = self._seen(me, ref, read)
         return self._state_loz(schema.first(rec, rt.lifecycle["path"]), rt) if rec else ""
 
-    def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "") -> str:
+    def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "", read=None) -> str:
         """Unlink, asking first (``data-confirm``): the link of ``rel`` from ``frm`` to ``to``, posted to the page
-        ``action`` of either record (``back``: where to come back to)."""
+        ``action`` of either record (``back``: where to come back to; ``read``: as ``record_link``)."""
         def name(ref):
-            rec = self._seen(me, ref)
+            rec = self._seen(me, ref, read)
             return self.hub.short_title(rec) if rec else (self._lower(self.hub.record_type(ref.split("/", 1)[0]).label)
                                                           if self.hub.record_type(ref.split("/", 1)[0]) else ref)
         return (f'<form method="post" action="{e(action)}" class="inline">'
@@ -3860,7 +3993,10 @@ class RecordPages:
                 if q:
                     recs = [r for r in recs if fold(q) in fold(hub.labelled(r))]
             else:
-                recs = hub.records.search(t, limit=PICK, text=q or None, **hub._reach_arg(me, [t]))
+                refused = list(x.get("refuse_states") or []) if ort.lifecycle else []
+                gone = {"$not": [{"$in": [f"$data.{ort.lifecycle['path']}", refused]}]} if refused else None
+                recs = hub.records.search(t, limit=PICK, text=q or None, match=gone,  # refused states left out in the query
+                                          **hub._reach_arg(me, [t]))
             for r in recs:
                 key = f"{t}/{r['id']}"
                 st = schema.first(r, ort.lifecycle["path"]) if ort.lifecycle else None
@@ -3920,8 +4056,12 @@ class RecordPages:
         try:
             (self.hub.link if verb == "link" else self.hub.unlink)(me, ref, rel, to)
         except (Denied, Invalid) as exc:
-            if verb == "unlink":
-                raise
+            if verb == "unlink":  # said on the page the person is on (the other end of the link, if they came from it)
+                back = self.safe_back(f.get("_back")) or ""
+                on = to if back.split("#")[0] == self.record_href(to) else ref
+                t, _, i = on.partition("/")
+                raise Rendered(403 if isinstance(exc, Denied) else 422,
+                               self.page_record({**req, "query": {"tab": "links"}}, t, i, error=exc)) from None
             raise Rendered(403 if isinstance(exc, Denied) else 422,
                            self.page_link({**req, "query": {}}, rtype, rid, kept=f, error=exc)) from None
         back = self.safe_back(f.get("_back"))
@@ -3944,6 +4084,12 @@ class RecordPages:
         incoming = self.hub.linked(me, ref)
         if incoming:
             here = f"{self.record_href(ref)}#links"
+            held: dict = {}
+
+            def read(r):  # each record is read once for the panel, however many times a row names it
+                if r not in held:
+                    held[r] = self.hub.records.read(*r.split("/", 1))
+                return held[r]
             rows = []
             for x in incoming:
                 src = x["ref"]
@@ -3951,10 +4097,11 @@ class RecordPages:
                 link = (srt.link(x["rel"]) if srt else None) or {}
                 words = (link.get("back") or self.human(x["rel"])).lower()  # the link's words for this side
                 unlink = ""
-                if x.get("hand") and srt and self._may_write(me, srt.id):
+                # offered only where the hub would do it: not on a source that is locked or final
+                if x.get("hand") and srt and self.hub.may_unlink(me, src, read(src)):
                     unlink = self._unlink_form(me, self.record_href(src) + "/unlink",
-                                               x["rel"], src, ref, link.get("label") or words, back=here)
-                rows.append(f"<li>{self.record_link(src)} {self._link_state(me, src)} "
+                                               x["rel"], src, ref, link.get("label") or words, back=here, read=read)
+                rows.append(f"<li>{self.record_link(src, read)} {self._link_state(me, src, read)} "
                             f"<span class='muted'>{e(words)}</span>{unlink}</li>")
             out.append("<h2>Records that point here</h2><ul class='plain'>" + "".join(rows) + "</ul>")
         return "".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"
@@ -4093,7 +4240,8 @@ class RecordPages:
                         typed[k] = before[k]
                 kept = {"_typed": typed, "_base": base, "_cancel": f.get("_cancel"), **{
                     k: found[k] for k in ("conflicts", "who", "at") if found.get(k)}}
-                kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", []) if f.get(f"_pick_{k}")}
+                kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", [])
+                                 if f.get(f"_pick_{k}") and not found.get("stale")}
                 page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept, error=exc)
                 raise Rendered(409 if found.get("conflicts") else 422, page) from None
             raise self._redirect(f"/records/{rtype}/{rid}")
@@ -4462,8 +4610,9 @@ class RecordPages:
         """One of a tree row's columns: a state as its lozenge, anything else in words."""
         rt = self.hub.record_type(r.get("resourceType") or "") or self.hub.record_type(w["type"] or "")
         lc = getattr(rt, "lifecycle", None) if w["source"] == "records" else None
-        if lc and c["path"] in (lc["path"], lc.get("field")):
-            return self._state_loz(schema.first(r, lc["path"]), rt)
+        if lc and c["path"] in (lc["path"], lc.get("field")):  # a record being revised: the state in use, as its page says
+            held = (w.get("in_force") or {}).get(f"{r.get('resourceType') or w['type']}/{r.get('id')}")
+            return self._state_loz(held or schema.first(r, lc["path"]), rt)
         x = w["value"](r, c["path"])
         return keep_dates(self._cell_words(x)) if x not in (None, "") else ""
 

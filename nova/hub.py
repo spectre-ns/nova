@@ -917,8 +917,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **body})
             pin = {**({"workflow": follows} if follows else {}),
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {})}  # the mark stays
+            # a record that carries its history is made at the number after the last it carried, so its version and the
+            # history rows count the same (an edit started from a version looks that version up in the history)
+            start = 1
+            if carry and not into:
+                start = 1 + (self.db.record_versions.max("version", {"type": old_type, "id": rid}) or 0)
             rec = self.records.update(rtype, new_id, body, **pin) if into else \
-                self.records.create(rtype, body, key=kept, **pin)
+                self.records.create(rtype, body, key=kept, version=start, **pin)
             if carry and not into:
                 self._carry_versions(ref, new_ref)  # first: the version written next goes on from them
             self._write_version(rt, rec, actor, None)
@@ -953,8 +958,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.repoint_work({ref: new_ref})
             keys = {"key": (rec.get("meta") or {}).get("key"), "from_key": key if key != kept else None}
             self.track.append(actor, "record.converted", new_ref,
-                              data={"from": ref, "subject": self.subject_of(rec), "summary": self.title(rec),
+                              data={"from": ref, "subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                     **{k: v for k, v in keys.items() if v}, **(track_extra or {})})
+            if (track_extra or {}).get("kind_change"):
+                self._forget_kind_changes()  # the track names where this record came from now
         return rec
 
     def _carry_versions(self, ref: str, new_ref: str) -> None:
@@ -963,7 +970,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         new_type = new_ref.split("/", 1)[0]
         for v in self.db.record_versions.find({"type": old_type, "id": rid}, sort=[("version", ASC)]):
             self.db.record_versions.delete({"_id": v["_id"]})
-            self.db.record_versions.insert({**v, "_id": f"{new_ref}@{v['version']}", "type": new_type})
+            data = v.get("data")
+            if isinstance(data, dict) and data.get("resourceType"):  # a version reads as the kind the record is now
+                data = {**data, "resourceType": new_type}
+            self.db.record_versions.insert({**v, "_id": f"{new_ref}@{v['version']}", "type": new_type, "data": data})
 
     def _repoint_hand_links(self, ref: str, new_ref: str) -> None:
         """The links people made by hand, to the record and from it, are the new ref's: they are in ``links`` alone, not
@@ -1012,7 +1022,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def kinds_for_change(self, member: dict, ref: str) -> list[dict]:
         """The kinds a person or agent may change the record to: the other concrete types of its family (not abstract,
         not made only by a workflow, ones the member may write), each with ``needs``, the required fields it adds
-        that the record has no value for, and ``drops``, the record's fields it has no place for."""
+        that the record has no value for, and ``drops``, the record's fields it has no place for. Who may change the kind
+        is ``change_kind``'s to say (``change_kind_by``), whichever way it is asked: this only lists."""
         rtype, rid = ref.split("/", 1)
         before = self.records.read(rtype, rid)
         old = self.record_type_for_reading(rtype)
@@ -1053,7 +1064,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     schema.mid_sentence(self.role(r)["name"] if self._role_known(r) else r) + " role" for r in by["roles"]]
                 return Denied(f"{member.get('name') or member['id']} may not change the kind of this "
                               f"{schema.mid_sentence(rt.label)}: only the {' or the '.join(who)} may")
-        run = self.db.runs.find_one({"record": ref, "status": "running"}, fields=["title"])
+        run = self.db.runs.find_one({"record": ref, "status": self.OPEN_RUN}, fields=["title"])
         if run:
             what = str(run.get("title") or "").split(": ", 1)[0]
             return Invalid(f"{schema.a_an(schema.mid_sentence(rt.label)).capitalize()} with work still under way"
@@ -1112,9 +1123,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "kind_change": True, **({"dropped": dropped} if dropped else {}),
                 **({"comment": comment} if comment else {})})
 
-    REPOINT = (("runs", {"status": "running"}),
-               ("items", {"status": {"$in": ["open", "claimed", "held"]}}),
-               ("outbox", {"status": {"$in": ["queued", "sending"]}}))
+    # work still under way, whatever stage it is at: a run that has not finished (completed or cancelled), an item that
+    # is open, claimed, held or waiting, a message not delivered yet (queued, sending or failed, for a retry)
+    OPEN_RUN = {"$nin": ["completed", "cancelled"]}
+    REPOINT = (("runs", {"status": OPEN_RUN}),
+               ("items", {"status": {"$in": ["open", "claimed", "held", "waiting"]}}),
+               ("outbox", {"status": {"$in": ["queued", "sending", "failed"]}}))
 
     def repoint_work(self, refs: dict[str, str]) -> int:
         """Work still under way that names a record by a ref in ``refs`` (a run's record and context, an item's
@@ -3386,6 +3400,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         already names whom it is about ("Referral 2026 · Ellen MacLeod") is not followed by their name again. Any
         other run is named for its workflow and whom it is about: "Privacy request: Ellen MacLeod". ``reach``: the
         member's Reach already built, for a list of many runs."""
+        with self.reading_as(member):  # the titles in it are theirs to be told, not whoever the thread was last working for
+            return self._run_title(member, run, reach)
+
+    def _run_title(self, member: dict | None, run: dict, reach=None) -> str:
         base = str(run.get("title") or "").split(": ", 1)[0]
         own, subj = run.get("record") or "", run.get("subject") or ""
         if member and self.pack and "/" in own and "/" in subj and own != subj:
@@ -5837,24 +5855,58 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The last version row of a record being revised that was in its lifecycle's ``in_use`` state and says
         something other than the record does (``in_use_version``'s rule, read straight from the store): what everyone
         who reads rather than writes it is shown while it is revised. None when it is not being revised."""
-        lc = rt.lifecycle if rt else None
-        if not lc or not lc.get("in_use") or schema.first(rec, lc["path"]) not in lc.get("revising", []):
-            return None
-        row = self.db.record_versions.find_one({"type": rec.get("resourceType") or rt.id, "id": rec["id"],
-                                                f"data.{lc['path']}": lc["in_use"]}, sort=[("version", DESC)])
-        if not row:
-            return None
-        said = self._said_fn(rt)
-        return None if said(row["data"]) == said(rec) else row
+        return self.in_force_rows([rec if rec.get("resourceType") else {**rec, "resourceType": rt.id}]).get(
+            f"{rec.get('resourceType') or rt.id}/{rec['id']}")
+
+    def in_force_rows(self, rows: list[dict]) -> dict[str, dict]:
+        """``{Type/id: the version row in force}`` for each of these records that is being revised while a version of
+        it is in use, found with one query for each type (a board or list of many records asks once, not once for each
+        record): the rule of ``_in_force_row``."""
+        by_type: dict[str, list[dict]] = {}
+        types: dict[str, schema.RecordType] = {}
+        for rec in rows:
+            rt = self.record_type(rec.get("resourceType") or "")
+            lc = rt.lifecycle if rt else None
+            if lc and lc.get("in_use") and schema.first(rec, lc["path"]) in lc.get("revising", []):
+                by_type.setdefault(rt.id, []).append(rec)
+                types[rt.id] = rt
+        out: dict[str, dict] = {}
+        for tid, recs in by_type.items():
+            rt, lc = types[tid], types[tid].lifecycle
+            latest: dict[str, dict] = {}
+            for i in range(0, len(recs), 500):
+                for v in self.db.record_versions.find(
+                        {"type": tid, "id": {"$in": [r["id"] for r in recs[i:i + 500]]}, f"data.{lc['path']}": lc["in_use"]},
+                        sort=[("version", DESC)]):
+                    latest.setdefault(v["id"], v)  # the newest first
+            said = self._said_fn(rt)
+            for rec in recs:
+                row = latest.get(rec["id"])
+                if row and said(row["data"]) != said(rec):
+                    out[f"{tid}/{rec['id']}"] = row
+        return out
 
     def in_force_states(self, rows: list[dict]) -> dict[str, str]:
         """``{Type/id: the in_use state}`` for each of these records that is being revised while a version of it is in
         use (a released document with a draft revision): views count it where it is in use, as its page says it is."""
+        return {ref: self.record_type(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in self.in_force_rows(rows)}
+
+    def in_force_refs(self, rtype: str, limit: int = 2000) -> dict[str, str]:
+        """``{Type/id: the in_use state}`` for every record of the type (and its kinds) that is being revised while a
+        version of it is in use: what a list's status filter reads in place of the draft's state. Nothing for a type
+        with no ``in_use`` state, or when more records than ``limit`` are being revised (the filter then reads the
+        stored state)."""
         out: dict[str, str] = {}
-        for rec in rows:
-            rt = self.record_type(rec.get("resourceType") or "")
-            if rt and rt.lifecycle and rt.lifecycle.get("in_use") and self._in_force_row(rt, rec):
-                out[f"{rec['resourceType']}/{rec['id']}"] = rt.lifecycle["in_use"]
+        for tid in self.family(rtype):
+            rt = self.record_type(tid)
+            lc = rt.lifecycle if rt else None
+            if not lc or not lc.get("in_use") or not lc.get("revising"):
+                continue
+            rows = self.db.records.find({"type": tid, f"data.{lc['path']}": {"$in": list(lc["revising"])}}, limit=limit + 1,
+                                        fields=["data"])
+            if len(rows) > limit:
+                continue
+            out.update(self.in_force_states([r["data"] for r in rows]))
         return out
 
     def only_in_force_files(self, member: dict, rtype: str, rid: str) -> str | None:
@@ -5922,12 +5974,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if to == ref:
                     raise Invalid("a record is not linked to itself")
                 self._link_target_problem(rt, rec, x, trt, target, to)
-            st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
-            if schema.sealed(rt, st):
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is final: nothing links "
-                              f"or unlinks it")
-            if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
-                raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not linked or unlinked")
+            self._link_frozen(rt, rec, member, run_id)
             key = f"{ref}|{rel}|{to}"
             there = self.db.links.find_one({"_id": key})
             if make:
@@ -5946,6 +5993,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.track.append(member, action, to, cause=first, run_id=run_id,
                               data={"rel": rel, "from": ref, "back": x.get("back") or x["label"]})
         return {"ref": ref, "rel": rel, "to": to, "changed": True}
+
+    def _link_frozen(self, rt, rec: dict, member: dict, run_id: str | None) -> None:
+        """A record that is sealed (final) or locked is not linked or unlinked (a workflow's own run may, while locked).
+        Raises ``Invalid`` in words."""
+        st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+        if schema.sealed(rt, st):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is final: nothing links "
+                          f"or unlinks it")
+        if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not linked or unlinked")
+
+    def may_unlink(self, member: dict, ref: str, rec: dict | None = None) -> bool:
+        """Whether an unlink from the record ``ref`` would be allowed now, for a page that offers it only then: the
+        member may write the type and the record is neither final nor locked (``_hand_link`` refuses the rest in words).
+        ``rec``: the record as it is stored, when the caller has read it."""
+        rtype, _, rid = ref.partition("/")
+        rt = self.record_type(rtype)
+        if rt is None or not self.may_write(member, rtype):
+            return False
+        rec = rec or self.records.read(rtype, rid)
+        if not rec:
+            return False
+        try:
+            self._link_frozen(rt, rec, member, None)
+        except Invalid:
+            return False
+        return True
 
     def _link_target_problem(self, rt, rec: dict, x: dict, trt, target: dict, to: str) -> None:
         """A hand link may refuse a record in some states (``refuse_states``) and, when it says ``same_owner``, one
@@ -6047,7 +6121,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             ref = f"{rt.id}/{r['id']}"
             if ref == skip:
                 continue
-            self.db.titles.replace({"_id": ref, "type": rt.id, "key": fold(self.title(r)).strip()})
+            self.db.titles.replace({"_id": ref, "type": rt.id, "key": fold(self.title_to_match(r)).strip()})
             for key in {fold(t).strip() for t in self.mention_targets(rt, r)
                         if not t.startswith("work:") and not schema.REF_TEXT.fullmatch(t)} - {""}:
                 self.db.mention_names.replace({"_id": f"{ref}|{key}", "from_ref": ref, "type": rt.id, "key": key})
@@ -6823,7 +6897,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     problems.append(f"{labels}: {shown} is already taken")  # what it is taken by, they may not see
                     continue
                 named = self.title(other) or ref
-                problems.append(f"{labels}: another {kind} already has {shown} ({named})")
+                ort = self.record_type(other.get("resourceType") or "")
+                lc = (ort.lifecycle if ort is not None else None) or {}
+                st = schema.first(other, lc["path"]) if lc else None
+                if st is not None and ort is not None:  # a holder with a status is named with it, so "withdrawn" says why the number stays taken
+                    problems.append(f"{labels}: {shown} is held by '{named}', which is {ort.state_label(st).lower()}")
+                else:
+                    problems.append(f"{labels}: another {kind} already has {shown} ({named})")
         if problems:
             raise Invalid(f"the {schema.mid_sentence(rt.label)} is not unique", problems)
 
@@ -6915,7 +6995,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The record that already has ``rec``'s values of the unique key ``key`` (field names: one of
         ``rt.unique``), compared as :meth:`_check_unique` compares them, among the records of the type that names the
         key and every type under it. None: there is none, or a field of the key is empty in ``rec``. ``rec`` itself
-        (its id) is never its own match. An import finds the record a row is for by it (``importer``)."""
+        (its id) is never its own match, and neither is a record in a ``gone`` state of its lifecycle (put aside, never in
+        use: a discarded draft's value is free again; a record that was in use and is now superseded or withdrawn keeps
+        its value). An import finds the record a row is for by it (``importer``)."""
         fs = [rt.field(n) for n in key]
         values = [schema.first(rec, f["path"]) for f in fs]
         if any(v in (None, "", [], {}) for v in values):
@@ -6926,6 +7008,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for other in self.records.search(self.family(self._unique_home(rt, key)), text=text or None, limit=None):
             if other.get("id") != rec.get("id") and [_unique_value(schema.first(other, f["path"]), f)
                                                      for f in fs] == mine:
+                ort = self.record_type(other.get("resourceType") or "")
+                lc = (ort.lifecycle if ort is not None else None) or {}
+                if lc.get("gone") and schema.first(other, lc["path"]) in lc["gone"]:
+                    continue  # put aside (a discarded draft, never in use): its value is free again
                 return other
         return None
 
@@ -7488,7 +7574,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .records import fold
         ref = f"{rt.id}/{rec['id']}"
         kin = self._titled_family(rt, skip=ref)
-        key = fold(self.title(rec)).strip()
+        key = fold(self.title_to_match(rec)).strip()
         row = self.db.titles.get(ref)
         before = row["key"] if row else None
         if before == key:
@@ -7533,6 +7619,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``origin`` (``{step, edge}``) says which step, on which edge, made it. ``imported`` (``{import, row}``): an
         import made it, from that row of its file (``importer``); its event says so."""
         rt = self._creatable(rtype)
+        if rt.made_by and not run_id and member.get("kind") != "automation":  # only its workflow makes one
+            one = schema.a_an(schema.mid_sentence(rt.label))
+            raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")
         if member.get("kind") != "automation":
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
         data = schema.exact(rt, dict(data))  # its decimals exact, at their places
@@ -7592,7 +7681,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
             self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None)
             ev = self.track.append(member, "record.created", f"{rtype}/{rec['id']}", cause=cause, run_id=run_id,
-                                   data={"subject": self.subject_of(rec), "summary": self.title(rec),
+                                   data={"subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                          **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {}),
                                          **({"import": imported} if imported else {})})
             if clashes:
@@ -8819,12 +8908,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return pkg if pkg is not None and pkg.hold in ("locked", "frozen") else None
 
     def package_lock_words(self, pkg) -> str:
-        """The one banner of a record a package locks: ``Locked: part of released template TPL-1. Revise TPL-1 to change
-        it.`` (what changes the package, by the move a person makes: the same words as a record's own lock)."""
+        """The one banner of a record a package locks: ``Locked: part of the template TPL-1, which is released. Revise
+        TPL-1 to change it.`` (what changes the package, by the move a person makes: the same words as a record's own lock)."""
         name, state = self._package_name(pkg), pkg.rt.state_label(pkg.state).lower()
         ways = schema.reopened_by(pkg.rt, pkg.state)
         how = f"{' or '.join(ways['hand'])} {name} to change it." if ways["hand"] else schema.reopened_words(pkg.rt, pkg.state)
-        return f"Locked: part of {state} {schema.mid_sentence(pkg.rt.label)} {name}. {how}"
+        return f"Locked: part of the {schema.mid_sentence(pkg.rt.label)} {name}, which is {state}. {how}"
 
     def package_words(self, member: dict, ref: str, rec: dict, rt) -> str | None:
         """What a record's page says of its package, in words: a record a package governs: where the package is and who
@@ -9678,6 +9767,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._link_problems(wf) if p not in problems]
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
+        problems += [p for p in self._notice_problems(wf) if p not in problems]
         problems += [p for p in self._source_problems(wf) if p not in problems]
         # an agent that reads outside words writes a draft, and the workflow leads it to a person first
         problems += [p for p in web_access.problems_in(self, wf, self.web_roles()) if p not in problems]
@@ -9721,6 +9811,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 elif spec.get("in_use") and not (getattr(rt, "lifecycle", None) or {}).get("in_use"):
                     problems.append(f"step {s.id}: sources: {srcs.source_id(spec)} asks for the records in force, and "
                                     f"{rt.label} has no lifecycle state that is its in_use state")
+        return problems
+
+    def _notice_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A ``notice.send`` says whom it tells and in what words, checked where the workflow is written and not when the
+        step runs: ``to`` names someone (each one written out is a role of this organization, as ``role:<id>``, or a
+        member, by id or as ``member:<id>``; a ``{{placeholder}}`` is read when it runs), and ``text`` is not empty."""
+        problems = []
+        for s in [*wf.steps, *wf.on_cancel]:
+            if s.action != "notice.send":
+                continue
+            where = f"step {s.id}: notice.send"
+            params = s.params or {}
+            wanted = params.get("to")
+            wanted = list(wanted) if isinstance(wanted, (list, tuple)) else [wanted]
+            wanted = [str(w).strip() for w in wanted if w is not None and str(w).strip()]
+            if not wanted:
+                problems.append(f"{where}: to says who is told: a member, role:<role> or a list of those")
+            for to in wanted:
+                if "{{" in to:
+                    continue
+                if to.startswith("role:"):
+                    if not self.db.roles.get(to[5:]):
+                        problems.append(f"{where}: to names {to!r}, and this organization has no such role")
+                elif not self.db.members.find_one({"_id": to.removeprefix("member:")}, fields=["id"]):
+                    problems.append(f"{where}: to names {to!r}, and this organization has no such member "
+                                    f"(write a member's id, member:<id> or role:<role>)")
+            if not str(params.get("text") or "").strip():
+                problems.append(f"{where}: text is the notice's words, and it has none")
         return problems
 
     def _linked_each_problems(self, wf: wfmod.Workflow) -> list[str]:
