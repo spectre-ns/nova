@@ -19,7 +19,8 @@ read of an old ref, and a second rename of the same type, find their way."""
 from __future__ import annotations
 
 import re
-import time
+import threading
+from contextlib import contextmanager
 
 from . import schema
 from .store import utcnow
@@ -85,25 +86,49 @@ class RetypeMixin:
                     frontier.append(old)
         return names
 
-    KIND_CHANGES_FOR = 30.0  # seconds a read of the kind changes is kept (another process may have made one)
+    def _kind_scope(self):
+        """This thread's memo of the kind changes: ``[depth, the map or None]``."""
+        local = self.__dict__.get("_kind_local")
+        if local is None:
+            local = self.__dict__.setdefault("_kind_local", threading.local())
+        if not hasattr(local, "scope"):
+            local.scope = [0, None]
+        return local.scope
+
+    @contextmanager
+    def kind_changes_kept(self):
+        """One look at the track's kind changes for everything asked inside (a request, a batch of records): ``refs_of``
+        is asked for each record a page lists, and one query serves them all. Nothing is kept past it, nor between
+        threads, so a kind changed by another process is seen by the next request."""
+        scope = self._kind_scope()
+        scope[0] += 1
+        try:
+            yield
+        finally:
+            scope[0] -= 1
+            if scope[0] == 0:
+                scope[1] = None
 
     def _kind_changes(self) -> dict[str, list[str]]:
         """``{the ref a record has now: the refs it came from}``, one for each kind change on the track
-        (``Hub.change_kind``), read once and kept for a few seconds, and forgotten when this process changes a kind:
-        ``refs_of`` is asked for every record a page lists."""
-        got = self.__dict__.get("_kind_change_map")
-        if got is None or got[0] < time.monotonic():
-            seen: dict[str, list[str]] = {}
-            for ev in self.db.events.find({"action": "record.converted", "data.kind_change": True},
-                                          fields=["subject", "data.from"]):
-                old = (ev.get("data") or {}).get("from")
-                if old and old not in seen.setdefault(ev["subject"], []):
-                    seen[ev["subject"]].append(old)
-            got = self.__dict__["_kind_change_map"] = (time.monotonic() + self.KIND_CHANGES_FOR, seen)
-        return got[1]
+        (``Hub.change_kind``). Read from the track each time it is asked, except inside ``kind_changes_kept`` (one
+        request, or one batch of records), where it is read once."""
+        scope = self._kind_scope()
+        if scope[0] and scope[1] is not None:
+            return scope[1]
+        seen: dict[str, list[str]] = {}
+        for ev in self.db.events.find({"action": "record.converted", "data.kind_change": True},
+                                      fields=["subject", "data.from"]):
+            old = (ev.get("data") or {}).get("from")
+            if old and old not in seen.setdefault(ev["subject"], []):
+                seen[ev["subject"]].append(old)
+        if scope[0]:
+            scope[1] = seen
+        return seen
 
     def _forget_kind_changes(self) -> None:
-        self.__dict__.pop("_kind_change_map", None)
+        """Called once a kind change is committed: what a memo of this thread read before it is read again."""
+        self._kind_scope()[1] = None
 
     def _first_named(self, v):
         """A record's contents, or what a signature covers, with each renamed type read by the id it had first: a

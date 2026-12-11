@@ -10,7 +10,9 @@ Collabora calls these (``/wopi/files/<file_id>``, every call with ``?access_toke
 
 **Identity.** ``file_id`` is opaque: an HMAC of the record, its attachment field and the blob first opened. Everyone
 who opens that attachment while a session on it is open joins the same ``file_id``, so Collabora puts them in one
-editing session. The **access token** is short-lived (10 hours; a page load issues a new one), an HMAC with the hub's
+editing session. A record being revised is the exception: someone who has no part in the draft (``Hub.sees_draft``) is
+given the released file in a session of its own (the id says ``@in_force``), read only, and never the author's, which
+may hold the same blob; their open does not touch the author's session. The **access token** is short-lived (10 hours; a page load issues a new one), an HMAC with the hub's
 secret over the member, the ``file_id``, whether it may write and the hub's origin, and is checked on every call. The
 member must still be active and still pass the hub's read (and write) checks: a kill switch or a role taken away
 stops the next call.
@@ -85,8 +87,11 @@ class Wopi:
         return self.hub.db[DRAFTS]
 
     # ------------------------------------------------------------------------------------------ ids and tokens
-    def file_id(self, ref: str, field: str, blob: str) -> str:
-        return hmac.new(self.key, f"file|{ref}|{field}|{blob}".encode(), hashlib.sha256).hexdigest()[:40]
+    def file_id(self, ref: str, field: str, blob: str, *, in_force: bool = False) -> str:
+        """``in_force``: the id of the released file's own, read-only session, while the record is revised (its draft may
+        hold the same blob, and a session of the draft is never a reader's)."""
+        return hmac.new(self.key, f"file|{ref}|{field}{'@in_force' if in_force else ''}|{blob}".encode(),
+                        hashlib.sha256).hexdigest()[:40]
 
     def issue(self, member: dict, file_id: str, *, write: bool, origin: str, ttl: int = TOKEN_TTL) -> tuple[str, int]:
         """An access token and its ``access_token_ttl``: its expiry, in milliseconds since the epoch."""
@@ -180,13 +185,24 @@ class Wopi:
         a = mine or self.in_force_attachment(member, ref, field, blob)
         if not a:
             raise NotFound("the record does not hold that file now (it may have been saved again): reload the record")
-        sess = self.db.find_one({"ref": ref, "field": field, "base": blob})
-        if sess:
-            return sess
-        fid = self.file_id(ref, field, blob)  # a session on this blob that moved on, and is back: it starts again
+        reading = self.only_in_force(member, ref)
+        # a reader of a record being revised has a session of the released file of their own, read only: the draft may
+        # hold that very blob, and a session the author has open (its edits, its lock, who joined) is not theirs, nor
+        # is it theirs to replace
+        fid = self.file_id(ref, field, blob, in_force=reading)
+        if reading:
+            sess = self.db.get(fid)
+            if sess and sess.get("in_force") and sess.get("base") == blob:
+                return sess
+        else:
+            sess = self.db.find_one({"ref": ref, "field": field, "base": blob, "in_force": {"$ne": True}})
+            if sess:
+                return sess
+            fid = self.file_id(ref, field, blob)  # a session on this blob that moved on, and is back: it starts again
         sess = {"_id": fid, "ref": ref, "field": field, "origin": blob, "base": blob, "working": None,
                 "name": a.get("name") or f"{blob[:12]}", "contentType": a.get("contentType") or "",
-                "modified": _iso(_now()), "editors": [], "lock": None, "updated_at": _iso(_now())}
+                "modified": _iso(_now()), "editors": [], "lock": None, "updated_at": _iso(_now()),
+                **({"in_force": True} if reading else {})}
         self.db.replace(sess)
         return sess
 
@@ -198,7 +214,8 @@ class Wopi:
         if self.attachment(rec, field, blob) is not None:
             return None
         ref = f"{rec['resourceType']}/{rec['id']}"
-        for sess in sorted(self.db.find({"ref": ref, "field": field, "$or": [{"was": blob}, {"origin": blob}]}),
+        for sess in sorted(self.db.find({"ref": ref, "field": field, "in_force": {"$ne": True},
+                                         "$or": [{"was": blob}, {"origin": blob}]}),
                            key=lambda x: str(x.get("updated_at") or ""), reverse=True):
             now = sess.get("base")
             if now and now != blob and self.attachment(rec, field, now) is not None:
@@ -268,7 +285,7 @@ class Wopi:
         """Before a record moves: each working copy an editor saved for it and nobody has made a version becomes one, as
         the last person who edited it. A copy that cannot be committed stops the move, in words: the move would lock
         the record on text the editor already holds."""
-        for sess in self.db.find({"ref": ref, "working": {"$ne": None}}):
+        for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "in_force": {"$ne": True}}):  # the author's own
             if sess["working"] == sess["base"]:
                 continue
             try:
@@ -295,7 +312,8 @@ class Wopi:
         """Working copies of this record left idle (Collabora went away without its exit save) become versions,
         saved as the last person who edited them."""
         cutoff = _iso(_now() - timedelta(seconds=IDLE_COMMIT))
-        for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "updated_at": {"$lt": cutoff}}):
+        for sess in self.db.find({"ref": ref, "working": {"$ne": None}, "in_force": {"$ne": True},
+                                 "updated_at": {"$lt": cutoff}}):
             lock = sess.get("lock")
             if lock and lock.get("exp", "") > _iso(_now()):
                 continue  # still open in Collabora
@@ -361,7 +379,7 @@ class Wopi:
         self.refuse_draft(member, sess)
         blob = self.current_blob(sess)
         meta = self.hub.db.file_meta(blob) or {}
-        write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"])
+        write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"]) and not sess.get("in_force")
         rtype, rid = sess["ref"].split("/", 1)
         first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
         self.hub.note_view(member, sess["ref"], how="office")
@@ -406,7 +424,7 @@ class Wopi:
         if held and headers.get("x-wopi-lock", "") != held:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(member, sess["ref"])
-        if not claims.get("w") or not self.may_edit(member, rec, sess["field"]):
+        if not claims.get("w") or sess.get("in_force") or not self.may_edit(member, rec, sess["field"]):
             if self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) and not self.edit_by_refusal(member, rec) \
                     and len(body) <= self.hub.MAX_FILE:
                 try:  # the record locked while they were typing: the text they sent is kept, and the track says so

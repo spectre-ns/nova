@@ -313,9 +313,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
         """A request, answered. In Tapas mode (``NOVA_AUTH=tapas``) an HTML page goes out with the app's prefix on its
         addresses and with the page script (``prefix.py``)."""
-        if not tapas.enabled():
-            return self.respond(method, raw_path, headers, body)
-        return prefixmod.on_the_way_out(prefixmod.taken(headers), *self.respond(method, raw_path, headers, body))
+        with self.hub.kind_changes_kept():  # one look at the track's kind changes for the whole request, never kept past it
+            if not tapas.enabled():
+                return self.respond(method, raw_path, headers, body)
+            return prefixmod.on_the_way_out(prefixmod.taken(headers), *self.respond(method, raw_path, headers, body))
 
     def respond(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
         url = urllib.parse.urlsplit(raw_path)
@@ -959,9 +960,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                    f'{chev}<span class="pane-name" aria-hidden="true">Navigator</span></button></div>' if subnav else ""))
         if subnav.startswith("<nav "):   # the navigator's id, at the end of its tag: what the button controls
             subnav = subnav.replace(">", ' id="subnav">', 1)
+        legal = self._legal_html()   # the sidebar's, again at the page's foot: shown when the sidebar is a rail or hidden
+        foot = f'<p class="legal main-legal">{legal}</p>' if legal else ""
         boot = "<script>" + COLS_BOOT.replace("@HASNAV@", "true" if subnav else "false") + "</script>"
         return (f'{head}{top}{boot}<div class="{shell}">{side}{subnav}{grips}{tabs}'
-                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}</main></div></body></html>')
+                f'<main id="main" tabindex="-1"{" class=bleed" if bleed else ""}>{page}{foot}</main></div></body></html>')
 
     def _settings(self, me) -> list[tuple[str, list[tuple[str, str, str, str]]]]:
         """The organization's settings, grouped: how it works (set up) and what it did (audit), each link with an icon. The
@@ -1293,6 +1296,16 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                                               or any(self.hub.is_a(s, t) for s in shown)) for t in types)
         return [v for v in views if not covered(v)]
 
+    def _legal_html(self) -> str:
+        """The law line and the data-residency notice the sidebar and (in its rail) the page's foot carry, as HTML."""
+        p = self.hub.organization
+        legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
+        notice = self._residency_notice()
+        if notice:  # a whole sentence that links to where it is explained
+            legal = f'{e(legal)}. ' if legal else ""   # two sentences: the line, then the notice
+            return f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
+        return e(legal)
+
     def _sidebar(self, req, me) -> str:
         path = self._nav_path(req, me)
         inbox = self.hub.engine.inbox(me) if me else []
@@ -1304,6 +1317,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hits = [h for h in hrefs if path == h or (h != "/" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None  # only the closest link is lit: a shortcut, not All records too
 
+        def mono(icon, label):  # the rail's mark for a link whose icon another link shares (settled below)
+            return f"\x00{icon}\x00{e(label)}\x00"
+
         def nav(h, label, icon, count=None, red=0):
             on = h == best
             n = f'<span class="count">{count}</span>' if count else ""
@@ -1311,10 +1327,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 n = (f'<span class="count urgent" title="{red} urgent">{red}<span class="vh"> urgent</span>'
                      f'</span>') + n.replace('class="count"', 'class="count also"')
             cur = ' aria-current="page"' if on else ""
-            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur} title="{e(label)}"><svg viewBox="0 0 24 24" '
-                    f'aria-hidden="true">{ICONS[icon]}</svg>{e(label)}{n}</a>')
+            return (f'<a class="nav{" on" if on else ""}" href="{h}"{cur}><svg viewBox="0 0 24 24" '
+                    f'aria-hidden="true">{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>{mono(icon, label)}{n}</a>')
 
-        p = self.hub.organization
         parts = ['<aside class="side" id="side">',
                  '<nav aria-label="Main">', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
                  '<div class="sec">Organization</div>',
@@ -1332,18 +1347,42 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
             parts.append('<div class="sec">Saved filters</div>')
-            parts += [f'<a class="nav" href="{e(k["href"])}" title="{e(k["name"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
-                      f'{ICONS["filter"]}</svg>{e(k["name"])}</a>' for k in kept]
-        legal = " · ".join(x for x in (p.get("privacy_law"), self._residency_line(p)) if x)
-        notice = self._residency_notice()
-        if notice:  # a whole sentence that links to where it is explained
-            legal = f'{e(legal)}. ' if legal else ""   # two sentences: the line, then the notice
-            legal = f'{legal}{e(notice)} <a href="/settings">See Settings.</a>'
-        else:
-            legal = e(legal)
+            parts += [f'<a class="nav" href="{e(k["href"])}"><svg viewBox="0 0 24 24" aria-hidden="true">'
+                      f'{ICONS["filter"]}</svg><span class="nav-t">{e(k["name"])}</span>{mono("filter", k["name"])}</a>' for k in kept]
+        legal = self._legal_html()
         parts += ['</nav>',  # set up and audit live in the organization menu, top left (and /settings)
                   f'<p class="legal">{legal}</p></aside>' if legal else '</aside>']
-        return "".join(parts)
+        return self._monograms("".join(parts))
+
+    @staticmethod
+    def _monograms(markup: str) -> str:
+        """In the rail a link is its icon alone, and links that share an icon (the record types, the views, the saved
+        filters) would be identical squares: each of those gets a short monogram of its label, one or two letters,
+        different within its icon. A link whose icon is its own gets none."""
+        marks = re.findall(r"\x00([\w-]+)\x00(.*?)\x00", markup)
+        by: dict[str, list[str]] = {}
+        for icon, label in marks:
+            by.setdefault(icon, []).append(label)
+        chosen: dict[tuple[str, str], str] = {}
+        for icon, labels in by.items():
+            if len(labels) < 2:
+                continue
+            words = [re.findall(r"[A-Za-z0-9]+", html.unescape(l)) or ["?"] for l in labels]
+            tries = (lambda w: w[0][0], lambda w: (w[0][0] + w[1][0]) if len(w) > 1 else w[0][:2], lambda w: w[0][:2], lambda w: w[0][0] + w[0][-1],
+                     lambda w: w[0][:3])
+            taken: set[str] = set()
+            for label, w in zip(labels, words):
+                if (icon, label) in chosen:
+                    continue
+                for f in tries:
+                    m = f(w).upper()
+                    if m not in taken:
+                        break
+                taken.add(m)
+                chosen[(icon, label)] = m
+        return re.sub(r"\x00([\w-]+)\x00(.*?)\x00",
+                      lambda m: f'<span class="mono" aria-hidden="true">{e(chosen[(m.group(1), m.group(2))])}</span>'
+                      if (m.group(1), m.group(2)) in chosen else "", markup)
 
     def _off_premises(self) -> dict[str, list[str]]:
         """Who works on organization data off the premises, and for which agents, by what the organization has listed (its
@@ -2376,11 +2415,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
                            actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
-    def _start_workflows(self, me) -> list:
+    def _start_workflows(self, me, *, first: bool = False) -> list:
         """The workflows the member may start from Start: those about no record, and those that make their record from
         what it is about (``[new_record]``: only while there is such a record the member may read). Work about a record
         that exists (filling a document in, using a template) is started on that record's own page, where its name makes
-        sense, so it is not listed here."""
+        sense, so it is not listed here. ``first``: stop at the first (for whether there is any)."""
         hub, records = self.hub, {}  # per record type: whether the member may read any record, asked once
 
         def any_of(rtype) -> bool:
@@ -2391,22 +2430,25 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         out = []
         for w in hub.workflows():
             wf = w["workflow"]
+            if wf.record and not wf.new_record:  # about a record that is there: started on its page
+                continue
             if not hub.can(me, "starter", f"workflow:{wf.id}"):
                 continue
-            if wf.record and (not wf.new_record or not any(any_of(t) for t in hub.engine.start_on(wf))):
+            if wf.record and not any(any_of(t) for t in hub.engine.start_on(wf)):
                 continue
             out.append(wf)
+            if first:
+                break
         return out
 
     def has_start(self, req) -> bool:
-        """Whether Start has anything for this member: a type they may add by hand or a workflow they may start from it.
-        The top bar shows Start only then. Worked out once for a request."""
+        """Whether Start has anything for this member: a type they may add by hand or a workflow they may start from it. The
+        top bar shows Start only then. It stops at the first it finds, and is worked out once for a request."""
         me = req.get("me")
         if me is None:
             return False
         if "_has_start" not in req:
-            short, rest = self._create_types(me)
-            req["_has_start"] = bool(short or rest or self._start_workflows(me))
+            req["_has_start"] = self._can_create_any(me) or bool(self._start_workflows(me, first=True))
         return req["_has_start"]
 
     def page_start(self, req):
@@ -2996,11 +3038,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         each, chosen here and required, from those the work would let take it after ``me`` ends ``step``. A role's
         group is who may be chosen, not who it goes to."""
         return self._assign_selects(self.hub.engine.assignments_needed(run, step, outcome, me), kept,
-                                    here=run["workflow_id"])
+                                    here=run["workflow_id"], uid=f'{run["id"]}-{step.id}-{outcome}')
 
-    def _assign_selects(self, needed: list[dict], kept: dict, *, here: str = "") -> str:
+    def _assign_selects(self, needed: list[dict], kept: dict, *, here: str = "", uid: str = "") -> str:
         """A required choice of one person for each piece of work in ``needed`` (``Engine.assignable``): only those
-        it would let take it; whoever holds its role and is kept off it is named under the choice, with why."""
+        it would let take it; whoever holds its role and is kept off it is named under the choice, with why. ``uid``
+        names the dialog (its run or record and move), so two dialogs on a page never share a note's id."""
         out = []
         for n in needed:
             name = f"assign:{n['key']}"
@@ -3011,7 +3054,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                      else f' <span class="muted">({e(n["workflow"])})</span>')
             barred = "".join(f' <span class="not-offered">Not {e(b["name"])}: {e(b["why"])}.</span>'
                              for b in n.get("barred") or [])
-            hid = "assign-help-" + re.sub(r"[^A-Za-z0-9_-]", "-", n["key"])
+            hid = "assign-help-" + re.sub(r"[^A-Za-z0-9_-]", "-", f'{uid}-{n["key"]}' if uid else n["key"])
             # the notes sit under the choice and are read with it (aria-describedby); in the label they were its name
             out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required '
                        f'aria-describedby="{hid}"><option value="">Choose a person…</option>{opts}</select></label>'

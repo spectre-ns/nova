@@ -100,3 +100,77 @@ def test_start_is_hidden_when_there_is_nothing_to_start(firm, web):
     assert 'href="/start"' not in page
     code, page = call(web, "GET", "/start", token(firm, "jacob"))      # reached by its address it says so
     assert code == 200 and "There is nothing you may create or start" in page
+
+
+NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+
+
+def _proposal_in(firm, folder_ref, batch):
+    """An SBIR proposal as the organization's own automation makes one (outside any run), kept in a folder."""
+    return firm.create_record(NOVA, "SbirProposal", {"title": "Sensor topic", "topic_number": "DEMO-1", "batch": {"reference": batch},
+                                                     "parent": {"reference": folder_ref},
+                                                     "owned_by": {"reference": folder_ref}, "keeper": "ethan"},
+                              start_workflow=False)
+
+
+def test_only_a_run_of_its_own_workflow_makes_a_record_that_names_one(firm):
+    from conftest import snapshot_hub  # noqa: F401
+    priya = firm.member("priya")
+    space = firm.records.search("DocumentSpace", limit=None)[0]
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Proposals", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    ref = opened(firm)                                                   # the monthly run made the batch
+    other = next(r for r in firm.engine.runs(record=ref, limit=50) if r["workflow_id"] == "openteams-sbir-batch")
+    fref = f"DocumentFolder/{folder['id']}"
+    data = {"title": "Sensor topic", "topic_number": "DEMO-1", "batch": {"reference": ref}, "parent": {"reference": fref}, "owned_by": {"reference": fref}, "keeper": "ethan"}
+    firm.create_record(NOVA, "SbirProposal", data, run_id=other["id"], start_workflow=False)          # its workflow's own run: fine
+    monthly = next(r for r in firm.engine.runs(limit=50) if r["workflow_id"] == "openteams-sbir-monthly")
+    with pytest.raises(Denied):                                          # a run of any other workflow is not
+        firm.create_record(NOVA, "SbirProposal", data, run_id=monthly["id"], start_workflow=False)
+    with pytest.raises(Denied):
+        firm.create_record(NOVA, "SbirBatch", {"title": "Another", "period": "2027-01", "owned_by": {"reference": fref}}, run_id=other["id"])
+
+
+def test_a_template_made_from_a_folder_holding_a_proposal_holds_a_plain_document_and_starts_no_proposal_workflow(firm):
+    priya = firm.member("priya")
+    space = firm.records.search("DocumentSpace", limit=None)[0]
+    sref = f"DocumentSpace/{space['id']}"
+    month = firm.create_record(priya, "DocumentFolder", {"title": "December 2026", "owned_by": {"reference": sref}})
+    mref = f"DocumentFolder/{month['id']}"
+    prop = _proposal_in(firm, mref, opened(firm))
+    pref = f"SbirProposal/{prop['id']}"
+    before = firm.db.runs.count({"workflow_id": "openteams-sbir-proposal"}) if hasattr(firm.db.runs, "count") else \
+        len(list(firm.db.runs.find({"workflow_id": "openteams-sbir-proposal"})))
+    run = firm.engine.start(priya, "dms-folder-to-template", record=mref, inputs={"where": sref, "title": "December as a template"})
+    assert firm.engine.run(run["id"])["status"] == "completed"
+    tpl = next(t for t in firm.records.search("Template", limit=None) if t["title"] == "December as a template")
+    made = [firm.records.read(*r.split("/", 1)) for r in firm.owned_below(f"Template/{tpl['id']}")]
+    assert made and all(r["resourceType"] == "Document" for r in made)
+    assert len(firm.records.search("SbirProposal", limit=None)) == 1 and firm.records.read("SbirProposal", prop["id"])
+    after = firm.db.runs.count({"workflow_id": "openteams-sbir-proposal"}) if hasattr(firm.db.runs, "count") else \
+        len(list(firm.db.runs.find({"workflow_id": "openteams-sbir-proposal"})))
+    assert after == before and pref
+
+
+def test_a_current_place_outside_a_members_reach_is_not_named(firm):
+    priya, jacob = firm.member("priya"), firm.member("jacob")
+    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR documents")   # the private one
+    secret = firm.create_record(priya, "DocumentFolder", {"title": "Hidden month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    sref = f"DocumentFolder/{secret['id']}"
+    app = App(firm, dev=False)
+    f = {"path": "where", "name": "where", "type": "reference", "target": ["DocumentSpace", "DocumentFolder"], "label": "Location"}
+    options, many = app._place_options(jacob, f, [sref], None)
+    assert dict(options)[sref] == sref and not many                         # the address as it was, no title or path
+    assert "Hidden month" not in str(options) and "SBIR documents" not in str(options)
+    idx = firm.places(jacob).load(["DocumentSpace", "DocumentFolder"])
+    assert not idx.reaches(sref) and "SBIR documents" not in idx.label(sref).replace("…", "")
+
+
+def test_whether_start_has_anything_stops_at_the_first_and_is_worked_once_for_a_request(firm, monkeypatch):
+    app = App(firm, dev=False)
+    calls = []
+    real = app._may_create
+    monkeypatch.setattr(app, "_may_create", lambda me, t: calls.append(t) or real(me, t))
+    req = {"me": firm.member("priya")}
+    assert app.has_start(req) is True and len(calls) <= 3
+    seen = len(calls)
+    assert app.has_start(req) is True and len(calls) == seen              # asked once for the request

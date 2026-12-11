@@ -148,6 +148,12 @@ class OwnersMixin:
                 out.append(cand)
         return out
 
+    def places(self, me: dict | None = None):
+        """An index of the places a record may be kept in (``nova/places.py``): read once, asked for paths, packages and why a
+        place refuses a record. ``me``: the member whose reach the paths and the offer follow; None: everything."""
+        from .places import Places
+        return Places(self, me)
+
     def owned_below(self, ref: str) -> list[str]:
         """Every record under ``ref``, its own records and theirs, to the bottom, nearest first."""
         seen: set[str] = {ref}

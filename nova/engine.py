@@ -5489,7 +5489,7 @@ class Engine:
         f = rt.field(name) if rt else None
         if not f or f["type"] != "attachment" or hub.class_or_none(rtype) not in visibility.step_classes_own(step):
             return None
-        rec = hub.redact(member, hub.records.read(*ref.split("/", 1)) or {})
+        rec = hub.face_of(member, hub.records.read(*ref.split("/", 1)) or {})  # a revision in force for one with no part in the draft
         att = schema.first(rec, f["path"])
         got = hub.db.get_file(att["blob"]) if isinstance(att, dict) and att.get("blob") else None
         if not got:

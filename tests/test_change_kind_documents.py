@@ -185,13 +185,28 @@ def test_a_kind_change_looks_up_the_track_once_for_every_record_asked_about_not_
     firm._forget_kind_changes()
     refs = [_document(firm, title=f"Policy number {n}") for n in range(5)]
     asked.clear()
-    assert [firm.refs_of(r) for r in refs] == [[r] for r in refs]                # none was ever changed: nothing found
-    assert asked.count("events") <= 1                                            # one look, not one for each record
-    asked.clear()
-    assert all(firm.refs_of(r) == [r] for r in refs) and asked.count("events") == 0   # and none the next time
+    with firm.kind_changes_kept():                                               # one request, or one batch of records
+        assert [firm.refs_of(r) for r in refs] == [[r] for r in refs]            # none was ever changed: nothing found
+        assert asked.count("events") <= 1                                        # one look, not one for each record
+        asked.clear()
+        assert all(firm.refs_of(r) == [r] for r in refs) and asked.count("events") == 0   # and none the next time in it
     monkeypatch.setattr(store.Collection, "find", real)
     old, new = _changed(firm, keeper="priya")
     assert firm.refs_of(new) == [new, old]                                       # a change is seen at once
+
+
+def test_a_kind_change_another_process_made_is_seen_at_once_and_a_request_s_memo_is_never_kept_past_it(firm):
+    ref = _document(firm)
+    assert firm.refs_of(ref) == [ref]
+    with firm.kind_changes_kept():
+        assert firm.refs_of(ref) == [ref]
+        # another process (a second hub on this database) changes a kind: its event is on the track, this hub never heard
+        firm.db.events.insert({"_id": "kind-change-elsewhere", "seq": 10 ** 9, "action": "record.converted", "subject": ref,
+                               "data": {"kind_change": True, "from": "Policy/" + ref.split("/")[1]}})
+        assert firm.refs_of(ref) == [ref]                                         # the request in progress keeps its one look
+    assert firm.refs_of(ref) == [ref, "Policy/" + ref.split("/")[1]]              # the next ask, outside it, sees the change
+    with firm.kind_changes_kept():
+        assert firm.refs_of(ref)[1] == "Policy/" + ref.split("/")[1]              # and so does the next request
 
 
 def test_work_that_is_not_finished_in_any_stage_keeps_the_kind_and_goes_with_the_record(firm):
