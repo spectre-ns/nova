@@ -3,6 +3,7 @@ back its title, summary and trigger and never its steps, a file from another too
 hostile XML is refused, and an import only ever becomes a proposal."""
 
 import dataclasses
+import functools
 import glob
 import json
 import xml.etree.ElementTree as ET
@@ -10,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M
+from conftest import M, workshop_overlay
 from nova import bpmn, cli, remarks
+from nova import pack as packmod
 from nova import workflows as wfmod
 from nova.hub import Denied, Invalid
 from nova.web.records_pages import Download
@@ -43,8 +45,21 @@ def test_every_shipped_workflow_round_trips(path):
     assert remarks.loads(out.source) == remarks.loads(src)  # nothing lost, not even a default left out (a remark is no data)
 
 
+@functools.cache
+def _workshop():
+    return packmod.load(workshop_overlay(), run_code=False)
+
+
+def in_the_workshop(name: str) -> wfmod.Workflow:
+    """A workflow of the test workshop, its steps given the groups the workshop's access lists say take them."""
+    wf = wfmod.parse((ROOT / "tests/packs/workshop/workflows" / f"{name}.json").read_text())
+    for st in wf.steps:
+        st._resolve = _workshop().step_takers
+    return wf
+
+
 def test_the_export_maps_each_kind_of_step():
-    wf = wfmod.parse((ROOT / "tests/packs/workshop/workflows/workshop-parts-reorder.json").read_text())
+    wf = in_the_workshop("workshop-parts-reorder")
     root = ET.fromstring(bpmn.export_bpmn(wf))
     proc = root.find(B + "process")
     assert proc.find(f"{B}userTask[@id='decide']") is not None          # a decision
@@ -54,8 +69,7 @@ def test_the_export_maps_each_kind_of_step():
     assert proc.find(f"{B}inclusiveGateway[@id='Gateway_split_decide']") is None
     # a branch that tests more than the decision's outcome (here, that a slot was given) may hold beside another, so that
     # split is inclusive (every branch whose condition holds is taken)
-    other = ET.fromstring(bpmn.export_bpmn((ROOT / "tests/packs/workshop/workflows/workshop-appointment-request.json")
-                                           .read_text())).find(B + "process")
+    other = ET.fromstring(bpmn.export_bpmn(in_the_workshop("workshop-appointment-request"))).find(B + "process")
     assert other.find(f"{B}inclusiveGateway[@id='Gateway_split_triage']") is not None
     assert other.find(f"{B}exclusiveGateway[@id='Gateway_split_triage']") is None
     cond = [f.find(B + "conditionExpression").text for f in proc.iter(B + "sequenceFlow")
@@ -78,9 +92,6 @@ WAIT_EACH = """id = "release"
 title = "Release"
 record = "PartsOrder"
 
-[trigger]
-starters = ["workshop-technician"]
-
 [start]
 to = "actions"
 
@@ -90,7 +101,6 @@ id = "actions"
 id = "documents-approved"
 title = "Wait until every linked document is released"
 kind = "wait"
-role = "workshop-technician"
 for_each = "{{record.documents}}"
 until = "each_record.status == 'released' or each_record.status == 'superseded'"
 
@@ -119,9 +129,6 @@ title = "Reorder"
 summary = "A reorder is prepared, then a technician decides on it."
 record = "PartsOrder"
 
-[trigger]
-starters = ["workshop-technician"]
-
 [start]
 to = "requested"
 
@@ -130,7 +137,6 @@ id = "requested"
 [[state.work]]
 id = "prepare"
 title = "Prepare the reorder"
-role = "workshop-service-assistant"
 due = "1d"
 skill = "workshop-reorder-prep"
 
@@ -140,7 +146,6 @@ id = "deciding"
 id = "decide"
 title = "Decide on the reorder"
 kind = "gate"
-role = "workshop-technician"
 signer = "person"
 meaning = "I authorize this reorder"
 
@@ -222,8 +227,19 @@ id = "noted"
 WRITTEN = ("start", "state", "edge")  # where a workflow's states and edges are written
 
 
+# Who takes each step is the groups that take the exits out of its state, said by the organization's access lists; a
+# workflow read alone has no organization, so the lanes of the diagram are given here, as those lists would give them.
+TAKES = {"prepare": ["workshop-service-assistant"], "decide": ["workshop-technician"]}
+
+
+def taken(wf: wfmod.Workflow, takes=TAKES) -> wfmod.Workflow:
+    for st in wf.steps:
+        st._resolve = lambda s, t=takes: list(t.get(s.id, []))
+    return wf
+
+
 def _exported(src) -> tuple[ET.Element, ET.Element]:
-    root = ET.fromstring(bpmn.export_bpmn(src))
+    root = ET.fromstring(bpmn.export_bpmn(taken(wfmod.parse(src))))
     return root, root.find(B + "process")
 
 
@@ -252,7 +268,7 @@ def test_a_diagram_changed_in_another_tool_brings_back_its_title_summary_and_tri
     doc = remarks.loads(out.source)
     assert out.problems == []
     assert doc["title"] == "Reorder of a parts order" and doc["summary"] == "A technician decides on each reorder."
-    assert doc["trigger"] == {"starters": ["workshop-technician"], "schedule": "daily 07:00", "event": "reorder.requested"}
+    assert doc["trigger"] == {"schedule": "daily 07:00", "event": "reorder.requested"}
     assert {k: doc[k] for k in WRITTEN} == {k: was[k] for k in WRITTEN}
 
     root, proc = _exported(SWEEP)   # a schedule changed in the tool, then one a workflow cannot keep, then none
@@ -288,7 +304,7 @@ def test_a_diagram_never_brings_back_its_steps():
     out = bpmn.import_bpmn(ET.tostring(root))
     assert not any(said in p for p in out.problems)
     assert remarks.loads(out.source) == was
-    step = wfmod.parse(out.source).step("prepare")
+    step = taken(wfmod.parse(out.source)).step("prepare")
     assert (step.title, step.role, step.due) == ("Prepare the reorder", "workshop-service-assistant", "1d")
     assert wfmod.parse(out.source).step("tell-declined").when == "decide.outcome == 'decline'"
 
