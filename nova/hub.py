@@ -7603,6 +7603,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for key in sorted({fold(t).strip() for t in self.mention_targets(rt, rec)
                                if not t.startswith("work:") and not schema.REF_TEXT.fullmatch(t)} - {""})])
 
+    def _check_kept_in_space(self, rt, before: dict, after: dict) -> None:
+        """A record in a tree of folders stays in the space it is kept in: changing where it is kept (its Location, by a page, the
+        API or a tool) to a place of another space is refused, in words. A private space's record is never put where another
+        space's readers read it. A workflow's own step (a run) may move one across spaces."""
+        from .places import is_folder_tree
+        if not is_folder_tree(self, rt):
+            return
+        why = self.places().kept_in_words(rt, before, after)
+        if why:
+            raise Invalid(why)
+
+    def _made_by_its_workflow(self, member: dict, rt, run_id: str | None) -> bool:
+        """Whether a record of a type that names its ``made_by`` workflow may be made now: by a step of a run of that
+        workflow, not of any other (a template's copy, a ``record.create`` of another workflow), or by the organization's
+        own automation outside any run (an import, a demo)."""
+        if run_id:
+            row = self.db.runs.get(run_id)
+            return bool(row) and row.get("workflow_id") == rt.made_by["workflow"]
+        return member.get("kind") == "automation"
+
     def create_record(self, member: dict, rtype: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, overbook: str | None = None, start_workflow: bool = True,
                       inputs: dict | None = None, origin: dict | None = None, imported: dict | None = None,
@@ -7620,7 +7640,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``origin`` (``{step, edge}``) says which step, on which edge, made it. ``imported`` (``{import, row}``): an
         import made it, from that row of its file (``importer``); its event says so."""
         rt = self._creatable(rtype)
-        if rt.made_by and not run_id and member.get("kind") != "automation":  # only its workflow makes one
+        if rt.made_by and not self._made_by_its_workflow(member, rt, run_id):  # only its workflow makes one
             one = schema.a_an(schema.mid_sentence(rt.label))
             raise Denied(f"{one[0].upper()}{one[1:]} is made by a workflow, not by hand: {rt.made_by['says']}")
         if member.get("kind") != "automation":
@@ -7948,6 +7968,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             after = schema.exact(rt, after)
             after = schema.with_references_held(rt, after)
             after = {k: v for k, v in self.owner_follows_parent(rt, before, after).items() if v is not None}
+            if not self._by_workflow(member, run_id) and rt.owner and \
+                    schema.first(before, rt.owner["path"]) != schema.first(after, rt.owner["path"]):
+                self._check_kept_in_space(rt, before, after)   # a person or an agent moves it within its space only
             after = self._fill_from_files(rt, before, after, words)
             self._check_number_kept(rt, before, after)
             self._check_stamps_kept(rt, before, after)

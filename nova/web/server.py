@@ -2258,11 +2258,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
                            actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
-    def _start_workflows(self, me) -> list:
+    def _start_workflows(self, me, *, first: bool = False) -> list:
         """The workflows the member may start from Start: those about no record, and those that make their record from
         what it is about (``[new_record]``: only while there is such a record the member may read). Work about a record
         that exists (filling a document in, using a template) is started on that record's own page, where its name makes
-        sense, so it is not listed here."""
+        sense, so it is not listed here. ``first``: stop at the first (for whether there is any)."""
         hub, records = self.hub, {}  # per record type: whether the member may read any record, asked once
 
         def any_of(rtype) -> bool:
@@ -2273,22 +2273,25 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         out = []
         for w in hub.workflows():
             wf = w["workflow"]
+            if wf.record and not wf.new_record:  # about a record that is there: started on its page
+                continue
             if not hub.can(me, "starter", f"workflow:{wf.id}"):
                 continue
-            if wf.record and (not wf.new_record or not any(any_of(t) for t in hub.engine.start_on(wf))):
+            if wf.record and not any(any_of(t) for t in hub.engine.start_on(wf)):
                 continue
             out.append(wf)
+            if first:
+                break
         return out
 
     def has_start(self, req) -> bool:
-        """Whether Start has anything for this member: a type they may add by hand or a workflow they may start from it.
-        The top bar shows Start only then. Worked out once for a request."""
+        """Whether Start has anything for this member: a type they may add by hand or a workflow they may start from it. The
+        top bar shows Start only then. It stops at the first it finds, and is worked out once for a request."""
         me = req.get("me")
         if me is None:
             return False
         if "_has_start" not in req:
-            short, rest = self._create_types(me)
-            req["_has_start"] = bool(short or rest or self._start_workflows(me))
+            req["_has_start"] = self._can_create_any(me) or bool(self._start_workflows(me, first=True))
         return req["_has_start"]
 
     def page_start(self, req):

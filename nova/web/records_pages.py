@@ -1131,6 +1131,8 @@ class RecordPages:
                                                f"those suggested" if not hits else
                                                f"{len(hits)} records are called {typed!r}: type its key, or pick it "
                                                f"from those suggested"))
+        if " › " in typed and self._is_place_field(f) and (placed := self._place_by_path(f, typed)):
+            return placed   # a place typed by its path
         hits = []
         if " · " in typed:  # picked from the suggestions: the id after the dot decides
             rid = typed.rsplit(" · ", 1)[1].strip()
@@ -1238,57 +1240,60 @@ class RecordPages:
         return bool(kinds) and all(t in spaces or (self.hub.record_type(t) is not None and self.hub.record_type(t).is_a("Folder"))
                                    for t in kinds)
 
-    def place_problem(self, ref: str, source: str | None = None, rec: dict | None = None) -> str:
-        """Why a record may not be put in the place ``ref`` (a space or a folder), in words, or "": it is the record
-        itself or inside it, or what holds it is locked or kept as it was by a package (a released template's own
-        folders, a package in review), or sealed or closed. What ``_place_options`` leaves out."""
-        hub = self.hub
-        rec = rec or (hub.records.read(*ref.split("/", 1)) if "/" in ref else None)
-        rt = hub.type_for(hub.record_type(ref.split("/", 1)[0]), rec) if rec else None
-        if rec is None or rt is None:
-            return "there is no such place"
-        name = hub.short_title(rec)
-        if source and (ref == source or source in hub.owner_chain(rec, rt)):
-            return f"{name} is the record itself, or inside it"
-        if not self.open_to_add(rt, rec):
-            pkg = hub.package_lock(rec, rt, itself=True)
-            return hub.package_lock_words(pkg) if pkg is not None else f"{name} takes nothing new: it is closed"
-        return ""
-
     def _place_options(self, me, f: dict, refs: list[str], rec: dict | None) -> tuple[list[tuple[str, str]], bool]:
         """The places a record may go (a Location, or a start form's place): every space and folder the member may read,
-        each named by its path (``_path_label``), in path order, except those the record may not go into
-        (``place_problem``: the record itself and what is inside it, a folder a package locks or keeps as it was, a
-        closed one). The place the record is in now is always one. A record already made stays in the space it is kept
-        in; a new one that has its owner (a "+" on a folder) goes only in it or inside it. ``f["_source"]``: the record
-        a start form's work is about, for a form that is not the record's own (Use this template)."""
+        each named by its path, in path order, except those the record may not go into (``Places.problem``, the one question
+        the start guards and the server ask too: the record itself and what is inside it, a folder a package locks or keeps
+        as it was, a closed one, a package inside a package). The place the record is in now is always one. A record already
+        made stays in the space it is kept in; a new one that has its owner (a "+" on a folder) goes only in it or inside
+        it. ``f["_source"]``: the record a start form's work is about; ``f["makes"]``: the type it keeps there. Past
+        ``PICK`` places the list is the first of them and the rest are found by typing their path. Read once: the places are
+        indexed, and paths, owners and locks follow from memory."""
+        from nova.places import is_folder_tree
         hub = self.hub
         rt = hub.record_type((rec or {}).get("resourceType") or "")
-        own = rt is not None and self._folder_tree(rt) and f["path"] in (rt.owner["path"], rt.parent)
-        source = f.get("_source") or (f"{rt.id}/{rec['id']}" if rt is not None and rec and rec.get("id") else None)
+        making = rt or hub.record_type(f.get("makes") or "")
+        own = rt is not None and is_folder_tree(hub, rt) and f["path"] in (rt.owner["path"], rt.parent)
+        mine = rec if rec and rec.get("id") and rt is not None else None
         top = None
         if own and rec:
             top = (hub.owner_chain(rec, rt) or [None])[-1] if rec.get("id") else hub.direct_owner(rec, rt)
-        found: list[tuple[str, dict]] = []
-        for t in hub.concrete(f["target"]):
-            if not hub.record_type(t) or not self._may_read(me, t):
+        kinds = [t for t in hub.concrete(f["target"]) if hub.record_type(t) and self._may_read(me, t)]
+        idx = hub.places(me).load(kinds)
+        found = []
+        for ref in idx.recs:
+            if ref.split("/", 1)[0] not in kinds or not idx.reaches(ref):
                 continue
-            for r in hub.records.search(t, limit=None, **hub._reach_arg(me, [t])):
-                ref = f"{t}/{r['id']}"
-                if top and ref != top and top not in hub.owner_chain(r):
-                    continue
-                if ref not in refs and self.place_problem(ref, source, r):
-                    continue
-                found.append((ref, r))
-        options = sorted(((ref, self._path_label(r)) for ref, r in found), key=lambda o: o[1].casefold())
+            if top and ref != top and top not in idx.chain(ref):
+                continue
+            if ref not in refs and idx.problem(making, ref, source=f.get("_source") or None, rec=mine):
+                continue
+            found.append(ref)
+        options = sorted(((ref, idx.label(ref)) for ref in found), key=lambda o: o[1].casefold())
+        many = len(options) > PICK
         have = {v for v, _ in options}
+        options = options[:PICK]
         for ref in refs:   # what it points at now is always one, even where it could not be put again
-            if ref not in have and "/" in ref and (r := hub.records.read(*ref.split("/", 1))) is not None:
-                options.insert(0, (ref, self._path_label(r) if self._may_read(me, ref.split("/", 1)[0]) else ref))
+            if ref not in have and "/" in ref and idx.get(ref) is not None:
+                options.insert(0, (ref, idx.label(ref) if idx.reaches(ref) else ref))
         names: dict[str, int] = {}
         for _, lbl in options:
             names[lbl] = names.get(lbl, 0) + 1
-        return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options][:PICK], False
+        return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
+
+    def _place_by_path(self, f: dict, typed: str) -> str | None:
+        """A place found by its path as the picker names it (Space › Folder › KEY Title), typed in the search box past the
+        list's end; its address, or None when none or several are so called."""
+        me = getattr(getattr(self, "_local", None), "me", None)
+        if me is None:
+            return None
+        text = re.sub(r" · [0-9a-f]{6}$", "", typed).strip().casefold()
+        idx = self.hub.places(me).load([t for t in self.hub.concrete(f["target"]) if self.hub.record_type(t)])
+        hits = [r for r in idx.recs if r.split("/", 1)[0] in self.hub.concrete(f["target"]) and idx.reaches(r)
+                and idx.label(r).casefold() == text]
+        if len(hits) > 1:
+            hits = [r for r in hits if typed.endswith(r.split("/", 1)[1][-6:])] or hits
+        return hits[0] if len(hits) == 1 else None
 
     def _within_owner(self, f: dict, rec: dict | None) -> str | None:
         """For the parent field of a type that is owned and in a tree, on a form for a record not made yet that has its
@@ -1301,14 +1306,11 @@ class RecordPages:
         return self.hub.direct_owner(rec, rt)
 
     def _folder_tree(self, rt) -> bool:
-        """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its
-        parent field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
+        """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its parent
+        field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
         document's "In folder" and "Kept in"). A record whose owner and whose parent are two different things is not in one."""
-        if rt is None or not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"]:
-            return False
-        kinds = self.hub.concrete((rt.field(rt.parent) or {}).get("target") or [])
-        return bool(kinds) and all((k := self.hub.record_type(t)) is not None and k.is_a("Folder") for t in kinds) \
-            and bool(set(kinds) & set(self.hub.concrete(rt.owner["target"])))
+        from nova.places import is_folder_tree
+        return is_folder_tree(self.hub, rt)
 
     def _home_root(self, f: dict, rec: dict | None) -> str | None:
         """For the fields that place a record already made in a tree of folders (``_folder_tree``: its owner and its
@@ -1587,6 +1589,8 @@ class RecordPages:
         (``Hub.owner_follows_parent``)."""
         if rt.parent and f["path"] == rt.parent and self._folder_tree(rt):
             return ""
+        if rt.owner and f["path"] == rt.owner["path"] and self._folder_tree(rt) and not (rec or {}).get("resourceType"):
+            f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for
         return self._input(f, rec, me)
 
     @staticmethod
@@ -2295,6 +2299,16 @@ class RecordPages:
         read = {t: hub.record_type(t) for t in short}  # each read once
         short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
         return short, rest
+
+    def _can_create_any(self, me) -> bool:
+        """Whether there is any type the member may add by hand from Start (``_create_types``), stopping at the first."""
+        hub = self.hub
+        for t in self.shortcuts(me):
+            rt = hub.record_type(t)
+            if rt is not None and not rt.part_of and self._may_create(me, t):
+                return True
+        return any(t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t) and not rt.part_of
+                   and self._may_create(me, t) for t, rt in hub.record_types().items())
 
     def _create_pick(self, me) -> str:
         """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
