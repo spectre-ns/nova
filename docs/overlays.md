@@ -923,7 +923,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 - **Its lifecycle's moves may be narrowed.** A kind whose records never make one of the parent's moves says so in a
   `lifecycle` of only `transition` (and `abandoned`): each row names a parent's move by its label and drops it
   (`{"label": "Revise", "drop": true}`), leaves it to the workflow (`"by": "workflow"`) or makes it from fewer states
-  (`"from"`). Its pages, boards and the strip then never offer or name it. A label names every move of the parent's called so (one the parent makes from different states in different ways is written once for each): drop and by apply to all of them, from keeps only those it is a subset of. A state only its workflow leaves once
+  (`"from"`). Its pages, boards and the strip then never offer or name it. A label names every move of the parent's called so (one the parent makes from different states in different ways is written once for each): drop and by apply to all of them; from may name states the halves are made from between them (each half keeps the states of the row it is made from, and a half made from none of them is dropped). A move's own label is its name; a move without one is named by its state's words only when no move is labelled so, and then a from that leaves one such move out leaves it as it was. A state only its workflow leaves once
   its moves by hand are dropped says where cancelled work leaves it (`"abandoned": {"draft": "draft"}`). The states,
   locks and words stay the parent's. A row may also hold back a move the kind's own workflow makes, one the parent
   has no move of (core 1.25): `"by": "workflow"`, in the words of the workflow's edge, with `from`, `to` (the parent's states) and
