@@ -161,12 +161,12 @@ def test_a_kind_of_record_with_no_set_signatures_is_signed_with_a_meaning_of_one
     _tickets(hub)
     made = hub.create_record(M(hub, "amara"), "Ticket", {"title": "Sign me"})
     page = call(server, "GET", f"/records/Ticket/{made['id']}?tab=signatures", token(hub, "amara"))[1]
-    assert "No one has signed this record." in page
-    assert "This kind of record has no set signatures." in page
+    assert "No one has signed this record yet." in page
+    assert "This type of record has no set signatures." in page
     assert '<label>What your signature means *<input name="meaning" required value=""></label>' in page
     # as an agent reads it: only people sign
     agent = call(server, "GET", f"/records/Ticket/{made['id']}?tab=signatures", token(hub, "scribe-agent"))[1]
-    assert "Only people sign records." in agent and "This kind of record has no set signatures." not in agent
+    assert "Only people sign records." in agent and "This type of record has no set signatures." not in agent
 
 
 def test_a_record_with_open_work_warns_that_a_signature_does_not_complete_it(hub, server):
@@ -682,9 +682,10 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_way
     ref = f"Req/{hub.create_record(amara, 'Req', {'title': 'A new lathe'})['id']}"
     hub.move_record(amara, ref, "review")
     page = html.unescape(call(server, "GET", f"/records/{ref}", token(hub, "amara"))[1])
-    nxt = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]  # the strip's Next
-    assert nxt.count(">Approved</span>") == 1 and nxt.count(">Rejected</span>") == 1
-    assert "/decide?outcome=" in page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # the decision, in the strip
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    stages = strip.split('<ol class="wfs">', 1)[1].split("</ol>", 1)[0]  # the strip's stages
+    assert stages.count(">Approved</span>") == 1 and stages.count(">Rejected</span>") == 1
+    assert "/decide?outcome=" in strip  # the decision, in the strip
     assert "<h2>Decide</h2>" not in page
 
 
