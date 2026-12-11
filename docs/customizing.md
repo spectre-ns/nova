@@ -53,8 +53,13 @@ restart. What still needs a file, or the command line, is listed after the table
 
 Access classes, roles, the law, the overlay's own settings, listed models and internet addresses are **proposed by one policy
 owner and approved, signed, by another**, as a record type is: the page says in words what approving does, and a second
-policy owner approves it there or in Your work. A role or access class a pack or module brought changes only when that is
-upgraded; the pages show them, and the ones made here can be changed. A role marked **people only** (in a pack's role, or on
+policy owner approves it there or in Your work. A role or access class a module brought changes only when the module is
+upgraded. One the organization's overlay brought can be changed here too: the approved change is the organization's own version
+(the page says "changed here from the organization's overlay"), and a later upgrade of the overlay never overwrites it. If that
+upgrade says something different of the same role or class, the overlay's new text is proposed beside the organization's, and a
+policy owner other than the one who upgraded approves or declines it; one nobody changed here takes the new text at once. The
+Settings overview ends with an "About this organization" card: the base, each module and the overlay with their versions. They
+change when upgraded, not on a page. A role marked **people only** (in a pack's role, or on
 the page) is refused to an agent or a service, and an agent that held it before loses it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
 

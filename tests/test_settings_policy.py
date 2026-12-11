@@ -50,9 +50,8 @@ def test_a_data_class_made_under_settings_is_proposed_by_one_policy_owner_and_ap
     assert signed["data"]["asked_by"] == "una" and signed["actor"] == "finn"
     # the one a type's form lists is the one the hub reads: the new class is in it
     assert "harbour-permits" in {d["id"] for d in hub.data_classes()}
-    # what the pack brought is not changed here
-    with pytest.raises(Invalid, match="comes with"):
-        hub.propose_data_class(una, "berths", "Berths and moorings")
+    # what the overlay brought is changed by proposal too (tests/test_pack_policy_edits.py)
+    assert hub.propose_data_class(una, "berths", "Berths and moorings")["status"] == "proposed"
 
 
 # ------------------------------------------------------------------------------------------ roles
@@ -79,8 +78,7 @@ def test_a_role_made_under_settings_carries_its_grants_once_approved(yard):  # n
     assert hub.can(bo, "reader", "data_class:permits") and not hub.can(bo, "writer", "data_class:permits")
     assert hub.role_grants("permit-clerk") == {"read": ["permits"], "write": [], "policy_owner": False,
                                                "member_admin": False, "break_glass": False}  # berths taken back
-    with pytest.raises(Invalid, match="comes with"):
-        hub.propose_role(una, "shipwright", "Shipwright", read=["berths"])  # a pack's role is changed by an upgrade
+    assert hub.propose_role(una, "shipwright", "Shipwright", read=["berths"])["status"] == "proposed"  # the overlay's role too
 
 
 def test_a_role_marked_people_only_is_enforced(yard):  # noqa: F811

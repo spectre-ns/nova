@@ -996,6 +996,9 @@ def cmd_pack_upgrade(args):
     for d in out.get("proposed", []):
         print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it; "
               f"if the organization had changed it, compare before approving)")
+    for label in out.get("policy_proposed", []):
+        print(f"  proposed: {label}: the organization changed it here, so the overlay's new text waits for a policy owner "
+              f"other than you to approve or decline it")
     for label in out.get("retired", []):
         print(f"  retired: {label} (the organization leaves it out)")
     for r in out.get("in_flight", []):

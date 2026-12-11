@@ -7,8 +7,11 @@ changes access or sends data anywhere at once. A proposal is one document of ``p
 ``key``, ``payload``); a newer proposal for the same thing replaces one still waiting, and approving it checks it against
 what is in force then. What an approval puts in force is kept where the rest of the organization keeps it: roles and data
 classes in their own collections (marked ``made_by``), settings in ``organization_local`` (on top of the overlay's own),
-listed models in ``hosted_listings``, addresses in ``internet_local``. Nothing here changes what a pack or module brought:
-those change by a reviewed upgrade of it.
+listed models in ``hosted_listings``, addresses in ``internet_local``. A role or data class a module brought changes by a
+reviewed upgrade of it. One the organization's own pack brought (the overlay's, or the base's) may be changed here too: the
+approved change is the organization's version of it (``changed_by``, and ``pack_text``: what the pack said when it was
+changed), and a later pack upgrade that changes the same role or class does not overwrite it but proposes the pack's new text
+against the organization's, for a policy owner to approve or decline (``Hub._pack_policy_upgrade``).
 
 Mixed into Hub."""
 from __future__ import annotations
@@ -26,6 +29,8 @@ KINDS = {"data_class": "access class", "role": "role", "setting": "setting", "ho
          "internet": "internet address"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 MAX_WORDS = 300
+ROLE_KEYS = ("name", "description", "people_only", "read", "write", "policy_owner", "member_admin", "break_glass")
+FLAGS = ("policy_owner", "member_admin", "break_glass")
 
 
 def _slug(text: str) -> str:
@@ -34,6 +39,12 @@ def _slug(text: str) -> str:
 
 def _same(a, b) -> bool:
     return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _changeable(row: dict | None) -> bool:
+    """A role or data class is changed under Settings when it was made there, or the organization's own pack brought it (a
+    module's changes only by an upgrade of the module)."""
+    return bool(row) and bool(row.get("made_by") or not row.get("module"))
 
 
 class PolicyMixin:
@@ -140,6 +151,7 @@ class PolicyMixin:
             if row["author"] != actor["id"] and not self.is_policy_owner(actor):
                 raise Denied("only its author or a policy owner may withdraw a proposed change")
             self.db.policy_changes.set(row["_id"], {"status": "withdrawn"})
+            self._kept_pack_text(row)
             self._settle_approval(f"policy:{kind}:{key}")
             self.track.append(actor, "policy.withdrawn", f"policy:{kind}:{key}",
                               data={"kind": kind, "key": key, "version": row["version"], "reason": str(reason or "")[:300]})
@@ -148,6 +160,8 @@ class PolicyMixin:
     def policy_words(self, row: dict) -> dict:
         """``{"title", "lines"}``: what approving the change does, in plain words, for the page and the notice."""
         kind, key, p = row["kind"], row["key"], row["payload"]
+        if p.get("from_pack") and kind in ("role", "data_class"):
+            return self._pack_words(kind, key, p)
         if kind == "data_class":
             new = self.db.data_classes.get(key) is None
             lines = [f"Name: {p['name']}"] + ([f"What it holds: {p['description']}"] if p.get("description") else [])
@@ -197,6 +211,35 @@ class PolicyMixin:
             [f"Agents with internet access may no longer read: {', '.join(drop)}"] if drop else [])
         return {"title": "Change the addresses agents may read", "lines": lines}
 
+    def _pack_words(self, kind: str, key: str, p: dict) -> dict:
+        """What approving the pack's new text of a role or access class does: each thing that differs, the organization's
+        version first and the pack's after it."""
+        have = (self.db.roles if kind == "role" else self.db.data_classes).get(key) or {}
+        here = self._role_payload(have) if kind == "role" and have else {"name": have.get("name", ""),
+                                                                           "description": have.get("description") or ""}
+        what = "role" if kind == "role" else "access class"
+        lines = []
+
+        def classes(ids):
+            return ", ".join(self._class_label(c) for c in ids) or "nothing"
+        for k, label in (("name", "Name"), ("description", "What it is for" if kind == "role" else "What it holds"),
+                         ("read", "Reads"), ("write", "Reads and changes"), ("people_only", "Who may hold it"),
+                         ("policy_owner", "Approves changes to how the organization works"),
+                         ("member_admin", "Manages members"), ("break_glass", "May open what a subject's restriction withholds")):
+            if k not in p or _same(here.get(k), p[k]):
+                continue
+            a, b = here.get(k), p[k]
+            if k in ("read", "write"):
+                a, b = classes(a or []), classes(b or [])
+            elif k == "people_only":
+                a, b = ("only people" if a else "people, agents and services"), ("only people" if b else "people, agents and services")
+            elif isinstance(b, bool):
+                a, b = ("yes" if a else "no"), ("yes" if b else "no")
+            lines.append(f"{label}: here, {a or 'nothing'}; the overlay's new text, {b or 'nothing'}")
+        lines.append(f"Approving puts the overlay's text in force in place of what was changed here. Declining keeps "
+                     f"what was changed here.")
+        return {"title": f"The overlay has a new text for the {what} {p['name']}", "lines": lines}
+
     @staticmethod
     def _setting_text(v) -> str:
         if isinstance(v, bool):
@@ -213,10 +256,101 @@ class PolicyMixin:
         row = self.db.members.get(mid)
         return (row or {}).get("name") or mid
 
+    # ------------------------------------------------------------------ the organization's version of what its pack brought
+    @staticmethod
+    def _pack_role_text(pack, rid: str) -> dict | None:
+        """What the organization's own pack (not a module) says of a role, as ``propose_role`` takes it: its words and its
+        grants. None when the pack has no such role."""
+        r = next((x for x in (getattr(pack, "roles", None) or []) if x["id"] == rid), None)
+        if r is None:
+            return None
+        g = (getattr(pack, "grants", None) or {}).get(rid) or {}
+        write = sorted(dict.fromkeys(g.get("write", [])))
+        flags = {k: bool(g.get(k)) for k in FLAGS}
+        return {"name": r["name"], "description": " ".join(str(r.get("description") or "").split()),
+                "people_only": bool(r.get("people_only")) or any(flags.values()),
+                "read": sorted(c for c in dict.fromkeys(g.get("read", [])) if c not in write), "write": write, **flags}
+
+    @staticmethod
+    def _pack_class_text(pack, did: str) -> dict | None:
+        d = next((x for x in (getattr(pack, "data_classes", None) or []) if x["id"] == did), None)
+        if d is None:
+            return None
+        return {"name": d.get("name", did), "description": " ".join(str(d.get("description") or "").split())}
+
+    @staticmethod
+    def _changed_marks(row: dict, have: dict, pack_text: dict | None, mine: dict) -> dict:
+        """What an approved change leaves on the row of a role or data class its pack brought: who changed it, and what the
+        pack said then (kept from the first change, so a later upgrade is compared with what the organization started from).
+        Taking the pack's own text (an upgrade's proposal) or putting it back as the pack has it ends the difference. A
+        role or class made under Settings carries no mark."""
+        if have.get("made_by"):
+            return {}
+        if row["payload"].get("from_pack") or (pack_text is not None and mine == pack_text):
+            return {"changed_by": None, "pack_text": None}
+        return {"changed_by": row["author"], "pack_text": have.get("pack_text") or pack_text}
+
+    def changed_here(self, kind: str, rid: str) -> dict | None:
+        """The row of a role (``kind`` ``"role"``) or data class that the organization changed from what its pack brought, or
+        None: the page says so, and an upgrade of the pack does not overwrite it."""
+        row = (self.db.roles if kind == "role" else self.db.data_classes).get(rid)
+        return row if row and row.get("changed_by") else None
+
+    def _pack_policy_upgrade(self, actor: dict, p, root: int) -> list[str]:
+        """What an upgrade of the organization's pack ``p`` does to the words of its roles and data classes. One the
+        organization did not change here takes the pack's new words. One it did change is left as the organization's:
+        where the pack's text moved on from what it said when the organization changed it, the pack's new text is proposed
+        against the organization's (a policy owner other than the one upgrading approves or declines it). Returns the
+        proposals, as ``role <id>`` or ``access class <id>``."""
+        proposed = []
+        for kind, table, items in (("role", self.db.roles, p.roles), ("data_class", self.db.data_classes, p.data_classes)):
+            for item in items:
+                rid = item["id"]
+                row = table.get(rid)
+                if not row or row.get("made_by") or row.get("module"):
+                    continue
+                new = self._pack_role_text(p, rid) if kind == "role" else self._pack_class_text(p, rid)
+                if not row.get("changed_by"):
+                    words = {k: new[k] for k in ("name", "description") if row.get(k) != new[k]}
+                    if words:
+                        table.set(rid, words)
+                        self.track.append(actor, "role.words_set" if kind == "role" else "data_class.words_set",
+                                          f"{kind}:{rid}", cause=root,
+                                          data={"words": words, "was": {k: row.get(k) for k in words}})
+                    continue
+                if _same(row.get("pack_text"), new):
+                    continue  # the pack did not move on from what the organization changed
+                here = self._role_payload(row) if kind == "role" else {"name": row["name"],
+                                                                        "description": row.get("description") or ""}
+                if _same(here, new):
+                    table.set(rid, {"changed_by": None, "pack_text": None})  # the pack came to say what the organization says
+                    continue
+                label = "role" if kind == "role" else "access class"
+                self._policy_propose(actor, kind, rid, {**new, "from_pack": True},
+                                     f"The overlay {p.version} says this {label} differently from what was changed here",
+                                     f"The overlay has a new text for the {label} {new['name']}",
+                                     f"{actor.get('name') or actor['id']} put the overlay into force. Compare its text with what "
+                                     f"was changed here, then approve or decline it, on Settings under "
+                                     f"{'Roles' if kind == 'role' else 'Access classes'}.",
+                                     "/settings/roles" if kind == "role" else "/settings/data-classes")
+                proposed.append(f"{label} {rid}")
+        return proposed
+
+    def _kept_pack_text(self, row: dict) -> None:
+        """A proposal of the pack's new text was declined or withdrawn: the organization keeps its version, and the pack's text
+        it was compared with is what the next upgrade is compared against."""
+        p = row["payload"]
+        if not p.get("from_pack"):
+            return
+        table = self.db.roles if row["kind"] == "role" else self.db.data_classes
+        if table.get(row["key"]):
+            table.set(row["key"], {"pack_text": {k: v for k, v in p.items() if k != "from_pack"}})
+            self._defs_reset()
+
     # ------------------------------------------------------------------ data classes
     def propose_data_class(self, actor: dict, did: str, name: str, description: str = "", note: str = "") -> dict:
-        """Propose a new data class, or a new name or description for one made under Settings. A pack's or a module's
-        changes by an upgrade of it."""
+        """Propose a new data class, or a new name or description for one made under Settings or one the organization's own
+        pack brought. A module's changes by an upgrade of it."""
         from .hub import Invalid
         name = " ".join(str(name or "").split())
         description = " ".join(str(description or "").split())[:MAX_WORDS]
@@ -230,7 +364,7 @@ class PolicyMixin:
                               "(2 to 40 characters)")
             if did in {d["id"] for d in self.pack.all_data_classes()}:
                 raise Invalid(f"there is an access class {did} already")
-        elif not row.get("made_by"):
+        elif not _changeable(row):
             raise Invalid(f"{row['name']} comes with {self._owner_words(row)}: it changes only when that is upgraded")
         elif row["name"] == name and (row.get("description") or "") == description:
             raise Invalid("that is the access class as it is: there is nothing to propose")
@@ -249,10 +383,12 @@ class PolicyMixin:
                 raise Invalid(f"there is an access class {did} now: propose this again")
             self.db.data_classes.insert({"_id": did, "id": did, "name": p["name"], "description": p["description"],
                                          "module": "", "made_by": row["author"]})
-        elif have.get("made_by"):
-            self.db.data_classes.set(did, {"name": p["name"], "description": p["description"]})
+        elif _changeable(have):
+            self.db.data_classes.set(did, {"name": p["name"], "description": p["description"],
+                                           **self._changed_marks(row, have, self._pack_class_text(self.pack, did),
+                                                                 {"name": p["name"], "description": p["description"]})})
         else:
-            raise Invalid(f"{have['name']} is not one made under Settings")
+            raise Invalid(f"{have['name']} comes with {self._owner_words(have)}")
 
     def _owner_words(self, row: dict) -> str:
         return f"the {row['module']} module" if row.get("module") else "the organization's overlay"
@@ -261,8 +397,9 @@ class PolicyMixin:
     def propose_role(self, actor: dict, rid: str, name: str, description: str = "", *, people_only: bool = False,
                      read=(), write=(), policy_owner: bool = False, member_admin: bool = False,
                      break_glass: bool = False, note: str = "") -> dict:
-        """Propose a new role with what it reads and writes, or new words and grants for one made under Settings. A role
-        that approves changes, manages members or opens withheld files is for people only. Another policy owner approves."""
+        """Propose a new role with what it reads and writes, or new words and grants for one made under Settings or one the
+        organization's own pack brought. A role that approves changes, manages members or opens withheld files is for people
+        only. Another policy owner approves."""
         from .hub import Invalid
         name = " ".join(str(name or "").split())
         description = " ".join(str(description or "").split())[:MAX_WORDS]
@@ -276,7 +413,7 @@ class PolicyMixin:
                               "(2 to 40 characters)")
             if rid in self.pack.role_ids():
                 raise Invalid(f"there is a role {rid} already")
-        elif not have.get("made_by"):
+        elif not _changeable(have):
             raise Invalid(f"{have['name']} comes with {self._owner_words(have)}: it changes only when that is upgraded")
         classes = self.data_class_ids()
         read, write = sorted(dict.fromkeys(read)), sorted(dict.fromkeys(write))
@@ -317,8 +454,8 @@ class PolicyMixin:
         if have is None:
             if rid in self.pack.role_ids():
                 raise Invalid(f"there is a role {rid} now: propose this again")
-        elif not have.get("made_by"):
-            raise Invalid(f"{have['name']} is not one made under Settings")
+        elif not _changeable(have):
+            raise Invalid(f"{have['name']} comes with {self._owner_words(have)}")
         classes = self.data_class_ids()
         missing = [c for c in (*p["read"], *p["write"]) if c not in classes]
         if missing:
@@ -328,8 +465,9 @@ class PolicyMixin:
             self.db.roles.insert({"_id": rid, "id": rid, "name": p["name"], "description": p["description"], "module": "",
                                   "people_only": 1 if p["people_only"] else 0, "made_by": row["author"]})
         else:
-            self.db.roles.set(rid, {"name": p["name"], "description": p["description"],
-                                    "people_only": 1 if p["people_only"] else 0})
+            words = {"name": p["name"], "description": p["description"], "people_only": 1 if p["people_only"] else 0}
+            mine = {k: p[k] for k in ROLE_KEYS}
+            self.db.roles.set(rid, {**words, **self._changed_marks(row, have, self._pack_role_text(self.pack, rid), mine)})
         grants = {"read": p["read"], "write": p["write"], **{k: p[k] for k in ("policy_owner", "member_admin", "break_glass")}}
         want = {tuple(t) for t in self._grant_tuples(types.SimpleNamespace(grants={rid: grants}))}
         held = {tuple(t) for t in self.authz.read(subject=f"role:{rid}#assignee")

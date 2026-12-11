@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 
 from ..hub import Invalid, NotFound
+from ..policy import _changeable
 
 e = html.escape
 
@@ -91,6 +92,8 @@ class PolicyPages:
     def _made_under_label(self, row: dict) -> str:
         if row.get("made_by"):
             return f"made under Settings, proposed by {self.member_name(row['made_by'])}"
+        if row.get("changed_by"):
+            return f"changed here from the organization's overlay, proposed by {self.member_name(row['changed_by'])}"
         return f"from the {row['module']} module" if row.get("module") else "from the organization's overlay"
 
     def _readers_of(self, cid: str) -> tuple[list[str], list[str]]:
@@ -115,7 +118,7 @@ class PolicyPages:
             who = "; ".join(x for x in (f"read by {', '.join(read)}" if read else "",
                                         f"read and changed by {', '.join(write)}" if write else "") if x) or "nobody yet"
             edit = ""
-            if self._owner(me) and row.get("made_by"):
+            if self._owner(me) and _changeable(row):
                 edit = (f'<details><summary>Change it</summary><form method="post" action="/settings/data-classes" class="stack">'
                         f'<input type="hidden" name="id" value="{e(d["id"])}">'
                         f'<label>Name<input name="name" value="{e(row["name"])}" required maxlength="80"></label>'
@@ -212,13 +215,13 @@ class PolicyPages:
             grants = hub.role_grants(r["id"])
             holders = [h for h in r.get("holders", []) if h["status"] == "active"]
             edit = ""
-            if self._owner(me) and row.get("made_by"):
+            if self._owner(me) and _changeable(row):
                 edit = f'<details><summary>Change it</summary>{self._role_form(row, grants)}</details>'
             pend = hub.policy_pending("role", r["id"])
             out.append(f'<tr><th scope="row">{e(row["name"])}</th><td>{e(row.get("description") or "")}</td>'
                        f'<td>{e(self._grant_words(grants))}</td>'
                        f'<td>{"People only" if row.get("people_only") else "People, agents and services"}</td>'
-                       f'<td>{len(holders)}</td><td>{e(self._made_under_label(row) if row.get("made_by") else "")}'
+                       f'<td>{len(holders)}</td><td>{e(self._made_under_label(row) if row.get("made_by") or row.get("changed_by") else "")}'
                        f'{"<span class=lozenge>a change is waiting</span>" if pend else ""}{edit}</td></tr>')
         new = ""
         if self._owner(me):

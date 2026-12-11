@@ -607,14 +607,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
-        new_grants = {tuple(t) for t in self._grant_tuples(p)}
+        # a role the organization changed here keeps its grants: what the pack says of it now is proposed, not put in force
+        mine = {f"role:{r['id']}#assignee" for r in self.db.roles.find({"changed_by": {"$ne": None}}, fields=["id"])}
+        new_grants = {tuple(t) for t in self._grant_tuples(p) if t[2] not in mine}
         # what access the organization's roles hold now, not what a pack object in memory (or on disk) says they should:
         # a grant the reviewed pack no longer gives is taken away whatever put it there. A role the pack grants to is
         # one of them too, whoever defines it: a root over a module gives (and later drops) grants on its module's roles
         roles = {f"role:{r}#assignee" for r in [EVERYONE, *(x["id"] for x in p.roles), *p.grants,
                                                  *(x["id"] for x in (self.pack.roles if self.pack else [])),
                                                  *(self.pack.grants if self.pack else [])]}
-        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and (
+        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and t[2] not in mine and (
             (t[0].startswith("data_class:") and t[1] in ("reader", "writer")) or
             (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass")))}
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
@@ -698,6 +700,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     self.db.roles.set(rid, dict(words))
                     self.track.append(actor, "role.words_set", f"role:{rid}", cause=root,
                                       data={"words": dict(words), "was": {k: row.get(k) for k in words}})
+            asked = self._pack_policy_upgrade(actor, p, root)  # the pack's own roles and access classes: words, or a proposal
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
             added_defs, proposed, remarked = [], [], []
@@ -727,7 +730,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
         return {"pack": p.id, "version": p.version, "restart": True, "added": added_defs, "proposed": proposed,
-                "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
+                "policy_proposed": asked, "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
                     r for r in retired if r["runs"] or r["records"]],
                 "unread": web_access.unread_list(self.pack),
                 **reach}
@@ -3488,7 +3491,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for r in roles:
             row = self.db.roles.get(r["id"])
             want = 1 if r.get("people_only") else 0
-            if not row or row.get("made_by") or (row.get("people_only") or 0) == want:
+            if not row or row.get("made_by") or row.get("changed_by") or (row.get("people_only") or 0) == want:
                 continue
             self.db.roles.set(r["id"], {"people_only": want})
             self.track.append(actor, "role.people_only_set", f"role:{r['id']}", data={"people_only": bool(want)})
