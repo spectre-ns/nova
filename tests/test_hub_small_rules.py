@@ -175,8 +175,8 @@ def test_a_type_keyed_from_a_record_has_no_code_for_a_record_that_names_none(hub
     assert hub.scope_code(work, {"title": "x"}) is None and hub._type_key("Engagement", {"title": "x"}) is None
 
 
-VISIT_T = """id = "Visit"
-label = "Visit"
+SITE_CALL_T = """id = "SiteCall"
+label = "Site call"
 data_class = "workshop-visits"
 owner = "Client"
 key = { from = "owner" }
@@ -191,12 +191,12 @@ def test_a_type_keyed_from_its_owner_has_no_code_for_a_record_whose_owner_chain_
     """``scope_code`` for a type keyed from its owner: the code of the nearest owner up the chain that has one, and None
     for a record with no owner, or one that names an owner that is not there (no code to start its key with)."""
     _in_force(hub, CLIENT_T)
-    visit = _in_force(hub, VISIT_T)
+    call = _in_force(hub, SITE_CALL_T)
     client = hub.create_record(M(hub, "amara"), "Client", {"name": "Quay", "code": "QUAY"})
     owned = {"title": "x", "owned_by": {"reference": f"Client/{client['id']}"}}
-    assert hub.scope_code(visit, owned) == "QUAY"  # the owner's code, so the None below is the missing owner
-    assert hub.scope_code(visit, {"title": "x"}) is None
-    assert hub.scope_code(visit, {"title": "x", "owned_by": {"reference": "Client/none-such"}}) is None
+    assert hub.scope_code(call, owned) == "QUAY"  # the owner's code, so the None below is the missing owner
+    assert hub.scope_code(call, {"title": "x"}) is None
+    assert hub.scope_code(call, {"title": "x", "owned_by": {"reference": "Client/none-such"}}) is None
 
 
 # ------------------------------------------------------------------------------------------------ who is told
