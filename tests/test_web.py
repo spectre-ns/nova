@@ -2784,10 +2784,11 @@ def test_the_board_links_only_items_the_member_may_open(hub, server):
         tok = token(hub, who)
         before = hub.db.events.count({"action": "access.denied", "actor": who})
         page = call(server, "GET", "/board", tok)[1]
-        ids = set(re.findall(r'href="/items/(item-[\w-]+)"', page))
-        assert ids or "you may not open" in page, who
-        for iid in ids:
-            assert call(server, "GET", f"/items/{iid}", tok)[0] == 200, (who, iid)
+        # a card opens the work on its record's Work tab (``?tab=work#work-<item>``), or, with no record, its own page
+        paths = set(re.findall(r'href="(/items/item-[\w-]+)"', page)) | set(re.findall(r'href="([^"#]*\?tab=work)#work-item-[\w-]+"', page))
+        assert paths or "you may not open" in page, who
+        for path in paths:
+            assert call(server, "GET", path, tok)[0] == 200, (who, path)
         assert hub.db.events.count({"action": "access.denied", "actor": who}) == before, who
     run = run_of(hub, "clinic-lab-result-review")
     hidden = [i for i in hub.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"}})
@@ -3095,7 +3096,7 @@ def test_your_work_s_work_column_names_the_step_to_do_not_the_workflow(hub, serv
     wf_title = hub.workflow("clinic-appointment-request")[0].title
     page = call(server, "GET", "/", token(hub, "jo"))[1]
     ready = page.split("<h2>Ready for you", 1)[1].split("<h2>", 1)[0]
-    row = ready.split(f'<a href="/items/{iid}">', 1)[1].split("</tr>", 1)[0]
+    row = ready.split(f'#work-{iid}">', 1)[1].split("</tr>", 1)[0]  # the work opens on its record's Work tab
     work = row.split("</a>", 1)[0]
     about = html.unescape(row.split("</td><td>", 1)[1].split("</td>", 1)[0])
     assert work == "Propose a slot" and wf_title not in work
@@ -3148,7 +3149,7 @@ def test_urgent_work_comes_first_one_row_per_record_with_a_counter(hub, server):
     band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
     assert page.index('class="urgent-band"') < page.index("In progress with you")
     assert band.count('class="u-row"') == 1 and f"Escalated {told}×" in band
-    assert "Potassium" in band and "Overdue" in band and f'href="/items/{call_}' in band
+    assert "Potassium" in band and "Overdue" in band and f'#work-{call_}' in band
     assert "Waiting for</span> Nurse" in band  # handed back: nobody holds it now
     notices = page.split("<h2>Notices", 1)[1]
     assert not any(n["id"] in notices for n in mine)  # counted on the row, not listed again

@@ -95,7 +95,8 @@ def test_a_part_lives_under_whichever_subject_owns_it(yard):  # noqa: F811
     page = body.decode()
     assert code == 200 and "Rudder bearing worn" in page and "Marguerite" in page       # under its vessel's banner
     code, headers, _ = app.handle("GET", f"/items/{ids['items'][0]}", {"cookie": "nova_as=bo"}, b"")
-    assert code == 303 and headers["Location"] == app.record_href(job) + "#work"
+    run_item = hub.engine.run(hub.engine.item(ids["items"][0])["run_id"])["item"]
+    assert code == 303 and headers["Location"] == app.record_href(job) + f"?tab=work#work-{run_item}"
     assert hub.subject_word(f"Vessel/{ids['Vessel']}") == "vessel"
     assert hub.subject_word() == "berth holder" and hub.subject_of(hub.records.read("Survey", ids["Survey"])) == \
         f"Vessel/{ids['Vessel']}"

@@ -1,11 +1,12 @@
 """Following a record: a person is told when someone else moves, comments on or changes a record they follow.
 
-A person follows a record by asking (the Follow button on its page), by commenting on it, or because a field of it names
+A person follows a record by asking (the Follow button on its page), by commenting on it, by being given work on it by name
+(``assigned``: ``Engine.told_of_work``; not when they had unfollowed it), or because a field of it names
 them and its type says that field's people follow (``followers = ["owner", "reviewer"]``, see ``nova/schema.py``). They
 stop with Unfollow, which also stops a type's ``followers`` naming them. Only people follow: an agent is given work, never
 a record to keep an eye on. What they chose is kept in ``follows`` (``nova/db.py``), one row each for ``how``: ``asked``,
-``commented`` (the follow came with a comment; a person's own choice, once made, is never undone by commenting again) or
-``off``.
+``commented`` (the follow came with a comment; a person's own choice, once made, is never undone by commenting again),
+``assigned`` or ``off``.
 
 A move, a comment, a reply or a change by someone else tells each follower once. The notice is the one the inbox already
 has (a notice on a run of its own, the built-in ``follow-notice`` workflow, as a mention is): one open notice for each

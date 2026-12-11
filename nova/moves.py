@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 
 from . import expr, schema, visibility
+from . import fields as fieldmod
+from .journey import _Journey
 from .store import ASC, DESC
 
 
@@ -265,16 +267,38 @@ class MovesMixin:
 
     def move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                     comment: str | None = None, expected_version: str | None = None, assign: dict | None = None,
-                    assign_required: bool = False) -> dict:
+                    assign_required: bool = False, answer: dict | None = None) -> dict:
         """``assign``: who does each piece of people's work the move sets going (``move_assignments``); with
-        ``assign_required`` (a page's move) every one must be chosen. Then ``_move_record``."""
+        ``assign_required`` (a page's move) every one must be chosen. ``answer``: for a move that does the open step,
+        what the person wrote for that step's own fields (``move_answers``), so one submit answers the task and moves
+        the record. Then ``_move_record``."""
         picks = {}
         if assign is not None or assign_required:
             picks = self.engine.pick_problems(self.move_assignments(ref, to, actor, values), assign,
                                               required=assign_required)
-        with self.engine.holding(picks):
+        with self.engine.holding(picks), self.engine.answering(answer):
             return self._move_record(actor, ref, to, values, signature, comment=comment,
                                      expected_version=expected_version)
+
+    def move_answers(self, actor: dict, ref: str, to: str, opened=None) -> list[dict]:
+        """The fields of the open step that a move to ``to`` does (``step_makes_move``), which the move itself does
+        not ask: the task's own answer, asked in the move's dialog beside the picks for the next work, so the person
+        answers and moves with one submit. Each is the field as the step's form shows it (``Engine.fields_for``),
+        less ``outcome`` and what the move already asks. Empty when the move does no step or the step has no more."""
+        rtype, _, rid = ref.partition("/")
+        rt = self._type(rtype)
+        raw = self.records.read(rtype, rid)
+        if not rt.lifecycle or not raw:
+            return []
+        rt = self.type_for(rt, raw)
+        opened = self.open_step(rt, ref) if opened is None else opened
+        if not opened or not self.step_makes_move(opened[2], to):
+            return []
+        run, _, step, item = opened
+        t = rt.transition(schema.first(raw, rt.lifecycle["path"]), to)
+        asked = set((t or {}).get("asks") or [])
+        return [f for f in self.engine.fields_for(step, run) if f["name"] != "outcome" and f["name"] not in asked
+                and fieldmod.asked(f, "")]
 
     def _move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                      comment: str | None = None, expected_version: str | None = None) -> dict:
@@ -346,7 +370,7 @@ class MovesMixin:
             return False
         run, wf, step, item = opened
         names = {f["name"] for f in self.engine.fields_for(step, run)}
-        answer = {}
+        answer = {k: v for k, v in self.engine._answer.items() if k in names}  # what the dialog asked for the step
         for n in t["asks"]:
             f = rt.field(n)
             if n in names and f:
@@ -394,6 +418,8 @@ class MovesMixin:
                                  "required": f.get("required") is True or n in t["requires"]})
             may.append({**entry, "asks": asks, "requires": [rt.field(n)["label"] for n in t["requires"]],
                         "assign": self.move_assignments(ref, t["to"], actor),
+                        "answers": (self.move_answers(actor, ref, t["to"], opened)
+                                    if opened and self.step_makes_move(opened[2], t["to"]) else []),
                         "sign": t.get("sign"), "comment": t.get("comment", False), "forward": t["to"] == forward,
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
@@ -707,7 +733,8 @@ class MovesMixin:
         if not runs:
             return []
         acts = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
-                "step.skipped", "step.waiting", "step.failed", "item.completed", "gate.decided", "action.ran"]
+                "step.skipped", "step.waiting", "step.failed", "item.completed", "gate.decided", "action.ran",
+                "item.claimed", "item.released", "item.escalated", "item.taken_over", "item.passed_on", "item.overdue"]
         out = []
         for e in self.db.events.find({"run_id": {"$in": list(runs)}, "action": {"$in": acts}}, sort=[("seq", ASC)]):
             run = runs[e["run_id"]]
@@ -742,6 +769,23 @@ class MovesMixin:
                 continue
             name = f"'{step.title}'"
             data = e.get("data") or {}
+            handover = _Journey.handover_of(e)
+            if handover:  # who has the work: taken, given back, given to someone, passed up, switched off, late
+                actor, then = who(e["actor"]), who(data.get("to")) if data.get("to") else "the queue"
+                text = {"claimed": f"{name} taken by {actor}", "released": f"{name} given back by {actor}",
+                        "passed": f"{name} passed up to people",
+                        "reassigned": f"{name} given to {then} by {actor}",
+                        "switched-off": f"{name} went to {then} when {who(data.get('from')) if data.get('from') else 'its holder'} "
+                                        f"was switched off",
+                        "passed-on": f"{name} passed on to {then}", "late": f"{name} missed its deadline"}[handover]
+                note = data.get("note")
+                if isinstance(note, str) and note and handover in ("released", "reassigned", "passed", "switched-off"):
+                    text += f": {note}"
+                out.append((e["seq"], {"at": e["at"], "who": "" if handover in ("late", "switched-off") else actor,
+                                       "text": text}))
+                continue
+            if act.startswith("item.") and act != "item.completed":
+                continue  # (taking it by finishing it is not told: the answer says it)
             if act == "step.activated":
                 text = f"{name} started" + (f", for the {self.role_name(step.role)}" if step.role else "")
                 actor = ""

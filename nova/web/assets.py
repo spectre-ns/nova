@@ -6986,6 +6986,32 @@ document.addEventListener("change", (ev) => {
 """
 JS = JS + FILE_LIMIT_JS
 
+# every link to work lands on its record's Work tab at ``#work-<item>``: that row opens, and is scrolled to
+WORK_JS = """
+(function () {
+  function open() {
+    const m = /^#(work-[\\w-]+)$/.exec(location.hash || "");
+    const row = m && document.getElementById(m[1]);
+    if (!row || row.tagName !== "DETAILS") return;
+    row.open = true;
+    row.scrollIntoView({block: "start"});
+  }
+  window.addEventListener("hashchange", open);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", open); else open();
+})();
+"""
+JS = JS + WORK_JS
+
+WORK_CSS = """
+.work-rows{display:flex;flex-direction:column;gap:8px}
+.work-row{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:8px 16px}
+.work-row:target{border-color:var(--selected-fg)}
+.work-row>summary{cursor:pointer}
+.work-body{margin-top:8px}
+.work-body p{margin:4px 0}
+"""
+CSS = CSS + WORK_CSS
+
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
 from .prefix import JS_SHIM  # noqa: E402
 JS = JS_SHIM + JS

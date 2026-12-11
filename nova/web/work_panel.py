@@ -479,9 +479,9 @@ class WorkPanel:
             kids = list((self.hub.db.items.get(run["item"]) or {}).get("children") or [])
             left = self.hub.db.items.count({"_id": {"$in": kids}, "status": {"$in": ["open", "claimed", "held"]}}) \
                 if kids else 0
-            key = (f' <a class="key" href="/items/{e(run["item"])}">{e(self._key(run["item"]))}</a>'
+            key = (f' <a class="key" href="{e(self.item_href(run["item"], run))}">{e(self._key(run["item"]))}</a>'
                    + (f' <span class="muted">{left} of {len(kids)} parts open</span>' if left else ""))
-        act = "".join(f'<a class="btn primary wp-mine" href="/items/{e(item["id"])}">Your turn: {e(s.title)}</a>'
+        act = "".join(f'<a class="btn primary wp-mine" href="{e(self.item_href(item, run))}">Your turn: {e(s.title)}</a>'
                       for s, item in mine)
         state = self._record_state(me, run, rt, ref)
         return (f'<article class="wcard">'
