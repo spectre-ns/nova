@@ -261,6 +261,15 @@ For checks a schema cannot express, a module's `pack.py` (or an overlay's script
 returns the problems with an answer, whoever gave it. A guard can, for example, refuse an invoice whose amount does
 not match the price list.
 
+### Deleting a comment
+
+The person who wrote a comment, or a reply, deletes it from the record's page (Delete, with a confirmation). It then shows to
+no one, but the record keeps what was written, marked deleted with who and when, and `comment.deleted` is on the track. A
+thread whose first comment was deleted while replies remain says "This comment was deleted" in its place; with nothing left
+to read, the thread is gone. Nobody deletes someone else's comment, an agent's, or a note a workflow wrote for a person's move
+(a send-back or decline note is part of the record of that decision). A notice already sent for an `@` in a deleted comment
+stays; an agent later given where it was mentioned is told the comment was deleted, not what it said.
+
 ### Mentioning an agent
 
 Write `@` and an agent's name in a comment on any record, or in a page's text, and the agent answers in that thread

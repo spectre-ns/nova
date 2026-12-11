@@ -1210,6 +1210,10 @@ adds one, so several cycles leave their notes in order:
 It is a comment as a person types one (`Live.comment`): the same checks, `comment.added` on the track, and @names in it are
 told. It never changes the record's fields (a move's `writes` do not count it).
 
+A note written this way is marked as the workflow's (`run`), as part of the record of the decision, so nobody deletes it; a
+person's own comment is deleted only by the person who wrote it (the text stays in the database, marked deleted, and
+`comment.deleted` is on the track).
+
 #### record.advance: finishing another record's own work
 
 A record's status belongs to its own workflow: no other workflow may `record.update` it. `record.advance` is how one workflow

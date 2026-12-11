@@ -131,7 +131,7 @@ SHAPES = {
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file quote around at item run answered answered_at declined declined_at"),
+    "mentions": ("id", "id ref who member kind by anchor field file quote around at item run answered answered_at declined declined_at source deleted"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row
@@ -143,7 +143,7 @@ SHAPES = {
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
     "live_ended": ("the session's", "reason at text seq"),
     "live_comments": ("id", "id ref field file quote before after body by agent at mentions replies resolved "
-                                "resolved_at resolved_by kept outside seq"),
+                                "resolved_at resolved_by kept outside seq run deleted deleted_by deleted_at"),
     # Nova's own chat with an agent was removed (Tapas is the chat); what it kept stays here untouched, shown by nothing,
     # and copied by ``nova backup``: a conversation was its person's
     "chats": ("id", "id person agent title at updated_at busy n resources thinking thinking_level archived context"),

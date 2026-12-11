@@ -553,12 +553,12 @@ class Live:
 
     # ------------------------------------------------------------------ comments
     def comments(self, member: dict, ref: str) -> list[dict]:
-        """The record's threads, oldest first. A thread stored before a comment was always on the record may carry the
+        """The record's threads, oldest first, as a person reads them: what was deleted is left out (:meth:`shown`). A thread stored before a comment was always on the record may carry the
         ``file`` it was about (never written now): it is a comment on the record that says which file it was about."""
         rtype = ref.split("/", 1)[0]
         self.hub.require(member, "reader", f"data_class:{self.hub.class_of(rtype)}", f"read {self.hub.records_words(rtype)}")
         self._reached(member, ref, "read its comments")
-        cs = self.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])
+        cs = [t for t in map(self.shown, self.db.live_comments.find({"ref": ref}, sort=[("at", 1), ("seq", 1)])) if t]
         if cs and self._framed(member, ref):  # the words a comment quotes are the page's: an agent is given them framed
             rec = self._record(ref)
             cs = [{**c, "quote": keep.framed_words(member, rec, c["quote"])} if c.get("quote") and not c.get("file")
@@ -570,12 +570,27 @@ class Live:
         from .mentions import mentions_of
         return mentions_of(self.hub)
 
+    DELETED_WORDS = "This comment was deleted"
+
+    @classmethod
+    def shown(cls, c: dict) -> dict | None:
+        """A thread as anyone reads it: a deleted reply is left out, and a deleted first comment is a thread that says it
+        was deleted (``deleted``, its words gone) while replies remain; with nothing left to read, no thread (None).
+        What was deleted stays in the database, marked, and never leaves it through here."""
+        replies = [r for r in c.get("replies") or [] if not r.get("deleted")]
+        if c.get("deleted"):
+            if not replies:
+                return None
+            return {**c, "body": "", "replies": replies, "mentions": [], "outside": False, "kept": False}
+        return {**c, "replies": replies} if len(replies) != len(c.get("replies") or []) else c
+
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "") -> dict:
+                field: str = "", run: str = "") -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
         again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
-        read as a comment on the record that names the file)."""
+        read as a comment on the record that names the file). ``run``: the workflow run that writes it for a person's
+        move (a send-back or decline note): it is marked, as part of the record of that decision, and not deleted."""
         rtype, rid = ref.split("/", 1)
         self.hub.require(member, "reader", f"data_class:{self.hub.class_of(rtype)}", f"read {self.hub.records_words(rtype)}")
         self._record(ref)
@@ -594,13 +609,13 @@ class Live:
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
                "mentions": [m["id"] for m in who],
-               **({"outside": True} if self.hub.is_web_agent(member) else {})}
+               **({"outside": True} if self.hub.is_web_agent(member) else {}), **({"run": run} if run else {})}
         with self.db:
             seq = self.hub.track.append(member, "comment.added", ref, data={
                 "comment": cid, "on": "text" if quote else "page"})
             doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
             self.db.live_comments.insert(doc)
-            self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq)
+            self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid)
             self.hub.following.commented(member, ref, cause=seq)
         return doc
 
@@ -634,7 +649,7 @@ class Live:
                                       data={"comment": cid, "reply": r["id"], "field": suggestion["field"],
                                             **({"file": suggestion["file"]} if suggestion.get("file") else {})})
             self.mentions.mention(member, ref, body, anchor=cid, quote=c.get("quote") or "", field=c.get("field") or "",
-                                  file=c.get("file") or "", cause=seq)
+                                  file=c.get("file") or "", cause=seq, source=r["id"])
             self.mentions.answered(member, ref, cid, cause=seq)
             self.hub.following.commented(member, ref, cause=seq)
         return self.db.live_comments.get(cid)
@@ -726,9 +741,39 @@ class Live:
         self.hub.require(member, "reader", f"data_class:{self.hub.class_of(rtype)}", f"read {self.hub.records_words(rtype)}")
         self.hub.require_reach(member, ref)
         c = self.db.live_comments.get(cid)
-        if not c or c["ref"] != ref:
+        if not c or c["ref"] != ref or not self.shown(c):  # one with nothing left to read is gone
             raise NotFound("there is no such comment")
         return c
+
+    def delete(self, member: dict, ref: str, cid: str, rid: str = "") -> None:
+        """Delete a comment (or, with ``rid``, a reply in its thread): it no longer shows to anyone, and what was written
+        stays in the database, marked with who deleted it and when (``comment.deleted`` on the track). Only the person who
+        wrote it deletes it. Not an agent's, by anyone (its words are the record of its work), and not a note a workflow
+        wrote for a person's move (a send-back or a decline is part of the record of that decision). A notice already
+        sent for an ``@`` in it stays: deleting does not unsay it, but an agent later given where it was mentioned is told
+        the comment was deleted, not what it said."""
+        c = self._comment(member, ref, cid)
+        x = next((r for r in c["replies"] if r["id"] == rid), None) if rid else c
+        if x is None or x.get("deleted"):
+            raise NotFound("there is no such comment")
+        if x.get("agent") or (self.hub.db.members.get(x["by"]) or {}).get("kind") == "agent" or member.get("kind") == "agent":
+            raise Denied("an agent's comment is part of the record of its work, so it is not deleted")
+        if x["by"] != member["id"]:
+            raise Denied("only the person who wrote a comment may delete it")
+        if not rid and c.get("run"):
+            raise Denied("a note written with a move (a send-back or a decline) is part of the record of that decision, "
+                         "so it is not deleted")
+        if x.get("suggestion"):
+            raise Denied("a suggested change is part of the record of the page, so it is not deleted")
+        gone = {"deleted": True, "deleted_by": member["id"], "deleted_at": utcnow()}
+        with self.db:
+            if rid:
+                self.db.live_comments.update({"_id": cid, "replies.id": rid},
+                                             {"$set": {f"replies.$.{k}": v for k, v in gone.items()}})
+            else:
+                self.db.live_comments.set(cid, gone)
+            self.hub.track.append(member, "comment.deleted", ref, data={"comment": cid, **({"reply": rid} if rid else {})})
+            self.mentions.deleted(ref, cid, rid or cid, by=x["by"])
 
     @staticmethod
     def anchored(c: dict, plain: str) -> bool:
