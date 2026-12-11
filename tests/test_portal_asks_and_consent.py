@@ -281,7 +281,9 @@ def test_an_email_refused_when_queued_takes_the_record_where_on_fail_says_and_it
     rt = school.record_type("LessonRequest")
     for who in (gus, school.member("ruth")):  # Not sent: no Stuck banner, no "Try it again", even for a policy owner
         head, body = app.record_work({"me": who}, no, rt, school.records.read(*no.split("/", 1)), "not-sent", "/x")
-        assert "Not sent" in head and "Stuck" not in body and "Try it again" not in body
+        assert "Stuck" not in body and "Try it again" not in body
+        page = str(app.page_record({"me": who, "query": {}, "path": "/records/" + no, "headers": {}}, "LessonRequest", no.split("/", 1)[1]))
+        assert "Not sent" in page and "Stuck" not in page and "Try it again" not in page   # the status is in the strip, not beside the title
     block = app._activity_html(gus, no, "/x")
     assert "Email the reply" in block and "did not go through" in block and "does not permit commercial" in block
     school.engine.complete(gus, item, {"how": "Called them back."})
@@ -395,19 +397,26 @@ def test_a_date_in_a_view_is_never_broken_across_lines(school):
 # ------------------------------------------------------------------------------------ where the data stays
 def test_the_hub_says_where_its_data_stays_or_who_works_on_it():
     """Beside the hub (the sidebar's legal line, from the pack's [[models.hosted]]): with no model off the premises,
-    its data stays where the organization says; an organization whose agents run on a hosted model says by whom its
-    values are worked on."""
+    its data stays where the organization says; an organization whose agents run on a hosted model says the data is
+    kept there (the line makes no claim of an organization that names no place), and its own sentence names who gets
+    some of it."""
     from types import SimpleNamespace
     from nova.pack import load
     from nova.web.server import App
-    for path, says, not_said in ((PACK, "data stays in Canada", "worked on by"),
-                                 (str(ROOT / "overlays" / "openteams"), "some values are worked on by", "data stays in")):
-        pack = load(path)
+
+    def app_of(pack):
         app = App.__new__(App)  # the line is the policy's, which the hub (the one place that knows the pack's list and
         # what a second policy owner approved) hands over: the stub's is the pack's alone, and the line does not guess
         app.hub = SimpleNamespace(pack=pack, hosted_policy=lambda: list((pack.models or {}).get("hosted") or []))
-        line = app._residency_line(pack.organization)
-        assert says in line and not_said not in line, (path, line)
+        return app
+    pack = load(PACK)
+    app = app_of(pack)
+    assert app._residency_line(pack.organization) == "data stays in Canada" and app._residency_notice() == ""
+    pack = load(str(ROOT / "overlays" / "openteams"))
+    app = app_of(pack)
+    assert app._residency_line(pack.organization) == ""   # it names no place, so it claims none
+    assert app._residency_line({"data_residency": "Canada"}) == "data is kept in Canada"   # a hosted model is listed
+    assert app._residency_notice().startswith("Some data goes to Anthropic")
 
 
 def test_a_condition_moves_a_date_by_days_weeks_months_or_years():

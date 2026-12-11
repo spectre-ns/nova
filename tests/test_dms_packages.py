@@ -184,7 +184,9 @@ def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_
     assert h.package_words(sam, p["two"], read(h, p["two"]), rt) == \
         f"Part of {key}, withdrawn. Kept as it was when {key} was withdrawn: nothing in it changes"
     code, page = call(server, "GET", f"/records/{p['two']}", tok)
-    assert code == 200 and "/start/dms-document-fill?" not in page and "nothing in it changes" in page
+    # one banner, in the words of the package's own lock (what the page offers, it would refuse): where it is and why
+    assert code == 200 and "/start/dms-document-fill?" not in page
+    assert f"Locked: part of the document package {key}, which is withdrawn. It is kept as it is." in page
 
 
 def test_dms_withdraw_package_closes_a_package_in_review_and_its_approval_and_leaves_a_released_one_as_it_is(dms):
