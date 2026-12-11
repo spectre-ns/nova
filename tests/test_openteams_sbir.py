@@ -2966,7 +2966,7 @@ def test_the_lead_s_step_says_in_a_line_where_the_draft_is_and_shows_none_of_its
     box = re.search(r"<b>What this step reads</b>.*?</details>", page, re.S).group(0)
     assert "The draft application is in this proposal&#x27;s Word document" in box and "Technical objectives" not in box
     sealed = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]          # the batch, accepted: closed and final
-    assert "Released</b>" in sealed and "under this one" not in sealed and "child-add" not in sealed
+    assert "released</b>" in sealed and "under this one" not in sealed and "child-add" not in sealed
 
 
 # ------------------------------------------------------------------------------------------ where a proposal is, as it is told

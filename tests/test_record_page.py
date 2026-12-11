@@ -685,7 +685,7 @@ def test_a_final_record_offers_reverse_it_and_the_form_holds_a_copy(hub, server)
     ref = _posted(hub, M(hub, "amara"), memo="Consulting fees")
     amara = token(hub, "amara")
     page = call(server, "GET", f"/records/{ref}", amara)[1]
-    assert "is <b>Posted</b> is final: nothing changes it." in page
+    assert "is <b>posted</b> is final: nothing changes it." in page
     link = f'/records/Posting/new?reversal_of={urllib.parse.quote(ref, safe="")}'
     assert html.escape(link) in page
     form = call(server, "GET", link, amara)[1]
