@@ -888,7 +888,7 @@ def test_a_work_list_names_the_work_and_the_record_it_is_on(company_web):
     hub, web = company_web
     page = html.unescape(call(web, "GET", "/views/qms-audits", token(hub, "omar"))[1])
     table = page.split("Audit work open", 1)[1].split("</table>", 1)[0]
-    assert "<th scope='col'>Work</th><th scope='col'>Record</th><th scope='col'>Held by</th>" in table
+    assert "<th scope='col'>Work</th><th scope='col'>Record</th><th scope='col'>Assignee</th>" in table
     work = [hub.engine.item(r["id"]) for r in hub.db.items.find({"status": {"$in": ["open", "claimed"]},
                                                                   "kind": {"$ne": "notice"}}, fields=["id"])]
     work = [it for it in work if hub.engine.run(it["run_id"])["workflow_id"] == "qms-audit"]

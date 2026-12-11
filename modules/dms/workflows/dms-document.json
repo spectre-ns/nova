@@ -10,11 +10,11 @@
   "id": "dms-document",
   "title": "Control a document",
   "summary": [
-    "One revision of a controlled document, from draft to in force: its keeper writes it and sends it for review,",
+    "One revision of a controlled document, from draft to in force: its owner writes it and sends it for review,",
     "a document controller who did not write it approves it (and signs) or returns it with the reason, and it is released and in force",
     "until it is revised again or superseded. Superseding it is a document controller's signed decision. The",
-    "document's status is where this work is: draft, review, released, superseded (and, while a retirement is proposed,",
-    "retiring)."
+    "document's status is where this work is: draft, review, released, superseded (and, while superseding it is proposed,",
+    "proposed for withdrawal)."
   ],
   "record": "Document",
   "start": {
@@ -36,7 +36,7 @@
       },
       {
         "id": "from-retiring",
-        "title": "Walk it from proposed for retirement",
+        "title": "Walk it from proposed for withdrawal",
         "when": "record.status == 'retiring'",
         "to": "retiring"
       }
@@ -136,7 +136,7 @@
     },
     {
       "id": "retiring",
-      "label": "Proposed for retirement",
+      "label": "Proposed for withdrawal",
       "tone": "attention",
       "work": [
         {

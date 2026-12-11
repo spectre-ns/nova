@@ -25,8 +25,8 @@ Two things hold at every level:
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
-- **The rules are not configurable.** Every agent has a sponsor, agents never sign, high-risk agent work is held for
-  its sponsor, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
+- **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
+  its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
 
 ## 1. Change a running organization in the browser
@@ -37,7 +37,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Page | Path | What you change there |
 |---|---|---|
 | Organization | `/settings/organization` | the organization's name, contact details and time zone. It also shows the overlay it runs and why each module is here: the overlay requires it, or another module needs it |
-| Team | `/team` | people, agents and services: their roles, sponsors, and an agent's model, skills and risk limit |
+| Team | `/team` | people, agents and services: their roles, owners, and an agent's model, skills and risk limit |
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
 | Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings |
@@ -250,14 +250,14 @@ place to customize:
 | Setting | Where | What it decides |
 |---|---|---|
 | **Roles** | the Team page, or `members` in the overlay | which work it is offered, and through the roles' grants, which data classes it reads and writes |
-| **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs. The agent page, the workflow editor and a step's details list every skill the organization runs now (a module's, or one made in the browser, at its active version) and every approved prompt block, by title. Saving the profile keeps what its form did not list. An agent never proposes a change to a skill or prompt block on its own profile: a person does, and a second policy owner approves it (the second owner is one who could not have written it: not the sponsor of whoever proposed it, nor anyone who issued them a credential, a passphrase or an unused setup code, nor anyone who wrote a waiting change it was built on) |
+| **Skills** | its profile | which tasks it knows how to do; a task names the skill it needs. The agent page, the workflow editor and a step's details list every skill the organization runs now (a module's, or one made in the browser, at its active version) and every approved prompt block, by title. Saving the profile keeps what its form did not list. An agent never proposes a change to a skill or prompt block on its own profile: a person does, and a second policy owner approves it (the second owner is one who could not have written it: not the owner of whoever proposed it, nor anyone who issued them a credential, a passphrase or an unused setup code, nor anyone who wrote a waiting change it was built on) |
 | **Risk limit** (`max_risk`) | its profile | the riskiest step it may take: `low`, `medium` or `high` |
 | **Model** | its profile | what answers: `ollama/<model>` (a new agent is given `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`), `litellm/<model>`, `anthropic/<model>`, or `standin` for the fixed answers a module or overlay ships |
 | **Thinking** (`thinking`) | its profile | how hard its model thinks on every step it works (`low`, `medium`, `high` or `max`; left out, the model's own default). Claude is sent it as its effort (`max` is Claude's own top level, core contract 1.13); Ollama thinks at medium, high and max and not at low; a model behind LiteLLM is sent none |
 | **Settle** (`"settle": true`) | its profile | a profile key whose reading of a research list (a markdown task list: `- [ ] question`, `- [x]` settled, `- [-]` not settled) is in `nova/settle.py`; nothing applies it now that Nova's own chat is gone. It gives the agent no tool and no write. Turning it on is a change a second policy owner approves (core contract 1.13) |
 | **Sponsor** | the Team page | the person accountable for it, who issues its tokens and can switch it off |
 
-Add an agent and give it a profile. In the browser, **Team → Add people** takes the kind **Agent**, a name, a sponsor
+Add an agent and give it a profile. In the browser, **Team → Add people** takes the kind **Agent**, a name, an owner
 (someone other than whoever adds it) and its roles; the agent's page then has **What it may do**, where the model, the
 highest risk, the thinking level and the skills are proposed as a profile a second policy owner approves. On the command
 line:
@@ -286,7 +286,7 @@ a provider) is offered only where the overlay lists it: Nova does not know those
 
 Nova holds you to these while you do it:
 
-- The sponsor is someone other than whoever adds the agent, and must themselves reach whatever the agent's roles
+- The owner is someone other than whoever adds the agent, and must themselves reach whatever the agent's roles
   reach.
 - A role that reads or writes restricted data waits for a second policy owner (`nova member approve-roles`).
 - Taking a role, a skill or risk away applies at once.
@@ -1133,13 +1133,51 @@ is said on the home page, and on the record pages of its kinds.
 An overlay names the modules it runs the same way, in `requires` (`"requires": ["dms", "qms", "inventory>=7"]`): they are
 installed with it, each after the ones it requires, and none of them is removed while the organization runs.
 
+## The words people read
+
+One idea has one name, on every page, dialog and refusal, and in these docs. Only the words people read follow it: ids, keys,
+URLs, JSON definition keys, Python names and stored values do not change (a document's `keeper` field and its `retiring` status
+keep those names; people read "Owner" and "Proposed for withdrawal"). When you write a label, a title, a summary or a refusal for
+a module or an overlay, use the word in the middle column.
+
+| Idea | Say | Not |
+|---|---|---|
+| Anything kept | record | item, page |
+| Sort of record | type | kind, data class |
+| Controlled file | document | |
+| Where it lives | location (a space, then folders) | kept in, in folder, owned by, parent |
+| Reusable set of folders | template | package |
+| What a template makes | package | |
+| Lifecycle value | status: Draft, In review, Released, Proposed for withdrawal, Withdrawn, Superseded, Discarded | retiring, retirement, frozen |
+| Where the workflow is | stage | state, step, stop |
+| One pass of a workflow | workflow | run, work |
+| A person's or agent's piece | task | item, step |
+| Changing stage | move (the button is a verb) | transition |
+| Answers for the record | owner (a policy owner is a different role: the one who approves changes to the rules) | owner, lead, responsible member, who holds it, sponsor |
+| Does a task | assignee | held by |
+| Controlled issue | revision | version |
+| Took effect | released on | effective from, in use from |
+| Read-only because of a template | locked | frozen |
+| An agent | "<role> agent" ("Waiting for the SBIR analyst agent") | the bare role |
+| What an agent hands back | draft (Keep it, Ask for another draft, Drop it) | |
+
+Two more rules sit beside it. A record shows one number for its issue: "Revision 2" where its type numbers revisions, "Version 4"
+only where it does not, never both. And a condition or a signature is said in words ("when the document is in review", "A document
+controller signs “I approve this document” while it is in review"); a condition's text as written is behind "For builders" on a
+workflow's page, for a policy owner.
+
+`tests/test_glossary_words.py` draws the main pages of the test-only boatyard and of the OpenTeams demo and fails if one says a word in
+the "Not" column that cannot mean anything else (it lists the words it leaves out, and why). What it leaves to review: *state*, *step*,
+*stop*, *run*, *work*, *kind*, *page*, *item* and *version*, which are also ordinary words, the *version* of a workflow or a type, and
+*data class*, which has no replacement.
+
 ## A checklist for a new organization
 
 1. Run a demo (`nova init --overlay harbourview --demo`, or `tidewater`, `openteams`) and find the example closest to your work.
 2. Write an overlay on the base organization with your name, time zone, people and the modules you require.
 3. Design the data classes, then give each role the narrowest grants that work.
 4. Change the workflows in the browser until they match how you work. Set `risk` and `signer` on each step.
-5. Add agents one at a time: a sponsor, a role, a skill and a low risk limit. Try each one's work with the
+5. Add agents one at a time: an owner, a role, a skill and a low risk limit. Try each one's work with the
    `standin` model and the stand-in answers first.
 6. Let it answer with a model (a new agent's default is a local one through Ollama) once its work reads right with
    stand-ins.

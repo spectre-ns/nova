@@ -1600,7 +1600,7 @@ def test_a_subject_type_with_kinds_asks_which_to_register_and_opens_each_at_the_
                    'label = "Farm"\n')
     jo = token(hub, "jo")
     page = call(server, "GET", "/patients", jo)[1]
-    assert "Which kind of patient?" in page and "/patients?kind=Resident#register" in page
+    assert "Which type of patient?" in page and "/patients?kind=Resident#register" in page
     assert "<th>Type</th>" in page
     page = call(server, "GET", "/patients?kind=Resident", jo)[1]
     assert '<input type="hidden" name="_kind" value="Resident">' in page and 'name="farm"' in page
@@ -2831,7 +2831,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
         sp = M(hub, agent["sponsor"])
         page = html.unescape(app.page_member({"me": admin, "query": {}, "path": f"/team/{agent['id']}"}, agent["id"]))
         if hub.beyond_roles(sp) and "/roles" in page:
-            assert f"which {sp['name']} does not" in page and "its sponsor does not reach this" in page
+            assert f"which {sp['name']} does not" in page and "its owner does not reach this" in page
 
 
 def test_a_closed_scope_s_override_role_waits_unless_the_giver_reaches_the_whole_scope(hub, monkeypatch):
@@ -3068,9 +3068,9 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]  # (its record's page: the work is done there)
-    assert "Waiting for</span> Scheduler" in page and ">Assignee<" not in page
+    assert "Waiting for</span> Scheduler" in page and ">Held by<" not in page
     own = App(hub, dev=False).page_item({"me": M(hub, "jo"), "query": {}, "path": f"/items/{iid}"}, iid)
-    assert "Held by" in own and "Waiting for</span> Scheduler" in own and ">Assignee<" not in own
+    assert "Assignee" in own and "Waiting for</span> Scheduler" in own and "Held by" not in own
     hub.engine.claim(M(hub, "jo"), iid)
     for path in (f"/items/{iid}", "/board", "/"):
         page = call(server, "GET", path, token(hub, "jo"))[1]
@@ -3079,7 +3079,7 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
     app = App(hub, dev=True)
     words = app.holder_refusal(M(hub, "noor"), {**item, "status": "open", "claimed_by": None, "assignee": "jo"},
                                "it is assigned to someone else")
-    assert words == "it is assigned to someone else: it is held by Jo Tremblay (given to them, not yet taken)"
+    assert words == "it is assigned to someone else: its assignee is Jo Tremblay (given to them, not yet taken)"
     # a refusal from the engine that already names the holder is left as it is
     status, page = call(server, "POST", f"/items/{iid}/claim", token(hub, "scheduling-agent"))
     assert status in (403, 409, 422) and "Jo Tremblay" in page

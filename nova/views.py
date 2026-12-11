@@ -288,7 +288,7 @@ KINDS = {
     "links": {"label": "Links", "about": "Places to go: other views, lists, pages", "sources": (),
               "options": ["links"], "size": [4, 3]},
 }
-SOURCE_LABELS = {"records": "Records", "items": "Work items", "runs": "Workflow runs", "signatures": "Sign-offs"}
+SOURCE_LABELS = {"records": "Records", "items": "Tasks", "runs": "Workflows", "signatures": "Sign-offs"}
 # What a filter over work items or runs may look at (records: the fields of their type).
 ROW_FIELDS = {
     "items": [{"name": "title", "path": "title", "label": "Title", "type": "string"},
@@ -300,7 +300,7 @@ ROW_FIELDS = {
               {"name": "priority", "path": "priority", "label": "Priority", "type": "string"},
               {"name": "claimed_by", "path": "claimed_by", "label": "Claimed by", "type": "string"},
               # who holds it: who took it, else whom it was given to (shown by name; with neither, its role)
-              {"name": "held_by", "path": "held_by", "label": "Held by", "type": "string"},
+              {"name": "held_by", "path": "held_by", "label": "Assignee", "type": "string"},
               {"name": "run_title", "path": "run_title", "label": "About", "type": "string"},
               # the record the work walks (Type/id; shown by its key and title: JOB-4 Fix the autoclave)
               {"name": "record", "path": "record", "label": "Record", "type": "reference"},
@@ -327,7 +327,7 @@ ROW_FIELDS = {
 # What a table, list or board of work shows when it names no columns: what the work is (the step it is at), the
 # record it is on (its key and title) and who holds it; never the workflow's name alone, which every row shares.
 ITEM_COLUMNS = [{"label": "Work", "path": "work"}, {"label": "Record", "path": "record"},
-                {"label": "Held by", "path": "held_by"}]
+                {"label": "Assignee", "path": "held_by"}]
 
 
 def shown_columns(w: dict) -> list[dict]:

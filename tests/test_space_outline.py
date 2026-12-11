@@ -225,7 +225,7 @@ def test_a_count_says_what_it_counts_keeping_acronyms_and_counts_each_tree_once(
     below = outline._kinds_below(nodes)
     q = next(n for n in nodes if n["ref"] == ref_of(space))
     assert below[ref_of(space)] == {"DocumentFolder": 2, "Document": 2} and below[ref_of(nested)] == {"Document": 1}
-    assert outline._counted_noun(hub, q, below) == "4 items"
+    assert outline._counted_noun(hub, q, below) == "4 records"
     n_nested = next(k for p in q["kids"] for k in p["kids"])
     assert outline._counted_noun(hub, n_nested, below) == "1 controlled document"
     # a label that is an acronym is kept as written, not lower-cased

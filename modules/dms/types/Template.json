@@ -66,7 +66,7 @@
     },
     {
       "name": "keeper",
-      "label": "Keeper",
+      "label": "Owner",
       "type": "member",
       "help": "who writes its revisions and holds it while it is drafted: each revision is their work"
     },
@@ -93,7 +93,7 @@
     {
       "remark": "by: the day its release put this revision in force (dms-template's publish): never typed",
       "name": "effective",
-      "label": "In use from",
+      "label": "Released on",
       "type": "date",
       "by": "workflow"
     },

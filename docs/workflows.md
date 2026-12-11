@@ -355,7 +355,7 @@ that does not is refused when such an organization is read.
 ### Reading a workflow's page
 
 A workflow's page draws its states and edges as a graph, and the graph opens its details (the same graph is drawn under
-each proposed version, so an approver reads what an automation does before signing). Select a state, a way out (an
+each proposed version, so an approver reads what an automation does before signing). Select a stage, a way out (an
 edge's name), an automation box or where a record enters (**Enters**), by a click, a tap, or the keyboard (Tab to it,
 then Enter or Space). Its details open in the page's right-hand column on a wide window and under the graph on a
 narrow one; the graph stays in view with the selection marked. Escape or **Close** puts them away and gives focus back
@@ -767,7 +767,7 @@ not do here" (a document never released has no "Propose superseding it"; it is d
 ### The record page: one header, a content area, tabs
 
 Every kind of record has the same page: a header of the key and title with one row of actions, one primary move at most
-(Edit, or the strip's move when there is one) with the rest in the "…" menu (Follow, Export, Change kind); then the
+(Edit, or the strip's move when there is one) with the rest in the "…" menu (Follow, Export, Change type); then the
 strip; then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
 space, folder, template or package); then the open work; then the tabs (Details as one table, Signatures, Linked, History,
 Work, each with its count) and the comments, as wide as the tabs. An office file on a draft its reader may edit is framed
@@ -818,7 +818,7 @@ Urgent row, "in the work" beside a signature) opens its record's page on the **W
 (`<record>?tab=work#work-<the work's item>`). `/items/<id>` of open work on a record redirects there, and
 `/runs/<id>` of work on a record redirects there too. They keep a page only for work about no record (and for a notice,
 an approval, work that is over, or work the member may not open): laid out in one column like a record's page, its
-details under it. **Home** (Your work) lists the records the person leads (the type's keeper) or follows, those they
+details under it. **Home** (Your work) lists the records the person leads (the type's owner) or follows, those they
 opened lately, and, for a new organization (one person, no records, no work), a "Get set up" card.
 
 ### Moving the record on its page

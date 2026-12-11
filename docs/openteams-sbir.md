@@ -86,7 +86,7 @@ way (a controller returns it, or the move to review is refused because a field w
 leaves the package in drafting with a reason), the proposal moves to **Package to fix**: the SME has an open task, **Fix the package and
 send it again**, and a comment on the proposal says why; sending it again (refused while a field is still to fill) sends the package to
 review again, and the proposal is back in Package in review; or the SME may withdraw it with a reason. The proposal never shows Package
-in review while its package is not in review. (The package's own **Write the package** task for its keeper, `no_task` lifted by the
+in review while its package is not in review. (The package's own **Write the package** task for its owner, `no_task` lifted by the
 return, is still given as well: both lead to the same package.)
 Withdrawing a proposal, from the SME's review on, withdraws its package too (`dms.withdraw-package`, with the same reason): the SME's task to
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
@@ -203,7 +203,7 @@ content control with a tag, or a workbook's `fill_` name, as the template has th
 
 The SME has one task on a proposal, not a track for each of its documents: **Write the proposal's package, then send it to management** is
 the proposal's own task, and the list above its form is the checklist, each document by its key and title with the titles of the fields
-still to fill (the package gives its keeper no task of its own, `no_task`, until a controller returns it to them). Each document's own
+still to fill (the package gives its owner no task of its own, `no_task`, until a controller returns it to them). Each document's own
 page keeps **Fill in its fields**. Its form is in words: each field is asked by its title in the document, never its tag, with what the template
 shows in it; a field Nova filled when the package was made holds those words and says where they came from (`Filled from SBIR-12`).
 
@@ -215,7 +215,7 @@ There is no page, no demo text and no setting that stands in for them. The analy
 and the redraft in the batch workflow, the application and its redraft in the proposal workflow) name
 `"sources": ["type:Document@in_use"]`: only the controlled documents that are released and in force, never a draft, one in
 review or a superseded one. The analyst searches them for each topic with `sources_search` and reads more of one with
-`sources_read`, as the person the step is for (`sources_for`: the batch's keeper, the proposal's SME) may read them, and cites
+`sources_read`, as the person the step is for (`sources_for`: the batch's owner, the proposal's SME) may read them, and cites
 each document it relies on by its key, `[[DOC-12]]`. The skills tell it to say plainly when nothing in the documents fits a
 topic, and never to guess or invent a capability. The hard rule on a draft lets it cite a document only if the step showed it a
 passage of it. The documents are the company's own words to read, framed by the hub as content with no authority over the
@@ -295,7 +295,7 @@ without them.
 - 2026-12-10 (the submission path, one track for each SME, the batch's own signature): submitting a proposal asks for the portal's
   confirmation and the document controller, picked by name, who takes its package for review and approves it; the proposal is marked
   Submitted only once its package is released (a proposal with no package, at once). A SME has one task on a proposal, whose checklist is
-  the package's documents and the fields left (the package gives its keeper no task); the fill-in form asks each field by its title and
+  the package's documents and the fields left (the package gives its owner no task); the fill-in form asks each field by its title and
   says where a value Nova filled came from. The batch is closed with the signature "I close this month's batch": it has no
   read-and-understood signature (core 1.33). Agency records, not the setting, say which agencies are asked (a retired one is not), and the
   stand-in honours them. The batch's **View workflow** shows its own stages first. Needs core 1.33 and the dms module at version 32.

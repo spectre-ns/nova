@@ -458,6 +458,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             entry["open"] = start["open"]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
+
+    def state_said(sid: str) -> str:   # a problem names its state by its title ("Review"), by its id only when it has none
+        return f"state {names[sid]}" if names.get(sid) and names[sid] != sid else f"state {sid}"
     # where a walk of the graph begins: the entry's state and the states its automations divert to; a start that
     # only runs automations leads where its first real edge starts
     seeds = [entry["to"], *[a.get(k) for a in entry["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]
@@ -470,35 +473,35 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for s in raw_states:
         sid = str(s.get("id", ""))
         if set(s) - {"id", "label", "tone", "work", "help"}:
-            problems.append(f"state {sid}: a state takes id, label, tone, help and work (what is done there)")
+            problems.append(f"{state_said(sid)}: a state takes id, label, tone, help and work (what is done there)")
         ws = s.get("work") or []
         ws = [ws] if isinstance(ws, dict) else ws
         if not isinstance(ws, list) or not all(isinstance(w, dict) for w in ws):
-            problems.append(f"state {sid}: work is what someone does while the record is here ([[state.work]])")
+            problems.append(f"{state_said(sid)}: work is what someone does while the record is here ([[state.work]])")
             ws = []
         outs = out_of.get(sid, [])
         if ws and not outs:
-            problems.append(f"state {sid}: work is done here, but no edge leads out of it")
+            problems.append(f"{state_said(sid)}: work is done here, but no edge leads out of it")
         if outs and not ws:
-            problems.append(f"state {sid}: edges lead out of it, but no one works it: give it work, or move the "
+            problems.append(f"{state_said(sid)}: edges lead out of it, but no one works it: give it work, or move the "
                             f"record on with an automation's diversion instead")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
         automated = bool(ws) and kinds <= {"automation", "wait"}
         if kinds & {"automation", "wait"} and not automated:
-            problems.append(f"state {sid}: a state is worked by people or automated, not both: give the automation "
+            problems.append(f"{state_said(sid)}: a state is worked by people or automated, not both: give the automation "
                             f"a state of its own, or put it on an edge")
         if automated and len(outs) > 1:
             for e in outs[:-1]:
                 if not e["when"]:
-                    problems.append(f"state {sid}: it is automated, so the record leaves by the first edge whose "
+                    problems.append(f"{state_said(sid)}: it is automated, so the record leaves by the first edge whose "
                                     f"when holds: give edge {e['id']} its when (only the last edge may go without)")
         # a state's only task is its edge's move; where there is more work (side by side, or once per person
         # beside another task) the edge's own move step waits for all of it, and no one task moves the record
         alone = len(ws) == 1
         for w in ws:
             w = dict(w)
-            where = f"state {sid}: work {w.get('id', '?')}"
+            where = f"{state_said(sid)}: work {w.get('title') or w.get('id', '?')}"
             if w.get("kind", "task") not in ("task", "gate", "automation", "wait"):
                 problems.append(f"{where}: the work on a state is a person's task, a signed decision, an "
                                 f"automation or a wait (kind = \"task\", \"gate\", \"automation\" or \"wait\")")
@@ -562,7 +565,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"edge {e['id']}: do is a list of automations ([[edge.do]])")
                 continue
             a = dict(a)
-            where = f"edge {e['id']}: automation {a.get('id', j + 1)}"
+            said = e["label"] if e["label"] != e["id"].replace("-", " ").capitalize() else e["id"]   # by its title when it has one
+            where = f"edge {said}: automation {a.get('title') or a.get('id', j + 1)}"
             if a.get("kind", "automation") != "automation":
                 problems.append(f"{where}: an edge carries automations; a person's work goes on a state")
             _plain_id(where, a.get("id"), problems)
@@ -631,7 +635,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         for w in works.get(sid, []):
             w["after"] = list(lands.get(sid, []))
             if not w["after"]:
-                problems.append(f"state {sid}: no edge leads into it, so its work is never done: add an edge whose "
+                problems.append(f"{state_said(sid)}: no edge leads into it, so its work is never done: add an edge whose "
                                 f"to is {sid!r}, or make it the start's to")
             work_steps.append(w)
     shape = {"start": entry, "states": shape_states, "edges": edges}

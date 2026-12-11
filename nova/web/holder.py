@@ -39,6 +39,20 @@ class HolderWords:
         except Exception:  # noqa: BLE001 - a role since removed
             return role
 
+    def _agent_of_role(self, role: str | None) -> str:
+        """"the SBIR analyst agent" when only agents hold the role (so the work waits for an agent, not for a person), else "":
+        what a wait for the role reads as."""
+        if not role:
+            return ""
+        try:
+            holders = self.hub.role(role).get("holders") or []
+        except Exception:  # noqa: BLE001 - a role since removed
+            return ""
+        if not holders or any((m or {}).get("kind") != "agent" for m in holders):
+            return ""
+        name = self._holder_role(role)
+        return f"the {name}" if name.lower().endswith("agent") else f"the {name} agent"
+
     def holder_text(self, item: dict) -> str:
         """Plain words: "Noor Haddad", "Noor Haddad (given to them)", "anyone in Nurse", or "nobody yet"."""
         h = holder(item)
@@ -46,7 +60,7 @@ class HolderWords:
             name = self.member_name(h["member"]) or h["member"]
             return name + (" (given to them, not yet taken)" if h["how"] == "given" else "")
         if h["role"]:
-            return f"anyone in {self._holder_role(h['role'])}"
+            return self._agent_of_role(h["role"]) or f"anyone in {self._holder_role(h['role'])}"
         return "nobody yet"
 
     def holder_html(self, item: dict, *, avatar: bool = True) -> str:
@@ -57,7 +71,7 @@ class HolderWords:
                    "done": ' <span class="muted">finished it</span>'}.get(h["how"], "")
             return (self.who(h["member"]) if avatar else e(self.member_name(h["member"]) or h["member"])) + how
         if h["role"]:
-            return f'<span class="muted">Waiting for</span> {e(self._holder_role(h["role"]))}'
+            return f'<span class="muted">Waiting for</span> {e(self._agent_of_role(h["role"]) or self._holder_role(h["role"]))}'
         return '<span class="muted">Nobody yet</span>'
 
     def holder_refusal(self, me: dict, item: dict, why: str) -> str:
@@ -67,7 +81,7 @@ class HolderWords:
         if h["member"] and h["member"] != me.get("id") and h["how"] != "done":
             name = self.member_name(h["member"]) or h["member"]
             if name not in why:
-                why = f"{why.rstrip('.')}: it is held by {name}" + (" (given to them, not yet taken)"
+                why = f"{why.rstrip('.')}: its assignee is {name}" + (" (given to them, not yet taken)"
                                                                      if h["how"] == "given" else "")
         return why
 
@@ -76,5 +90,5 @@ class HolderWords:
         h = holder(item)
         if h["member"]:
             return self._av(h["member"])
-        words = f"Waiting for {self._holder_role(h['role'])}" if h["role"] else "Nobody has taken this yet"
+        words = f"Waiting for {self._agent_of_role(h['role']) or self._holder_role(h['role'])}" if h["role"] else "Nobody has taken this yet"
         return f'<span class="av empty" role="img" title="{e(words)}" aria-label="{e(words)}">?</span>'

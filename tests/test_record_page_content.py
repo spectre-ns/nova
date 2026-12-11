@@ -49,7 +49,7 @@ def test_a_space_a_folder_a_template_and_a_package_each_list_what_they_hold_in_a
                           ("sam", t["template"], "Cover letter"), ("sam", ref(pkg), inside["title"])):
         content = _content(_page(server, h, who_, r))
         table = content.split("<section class='children contents'", 1)[1].split("</section>", 1)[0]
-        assert "<table>" in table and held in table and "<th scope='col'>Kind</th>" in table, r
+        assert "<table>" in table and held in table and "<th scope='col'>Type</th>" in table, r
         assert table.count(held) >= 1 and "Contents <span class='count'>" in table
 
 

@@ -4,9 +4,9 @@ Controlled documents (policies, procedures, forms) that are reviewed, released a
 
 ## A document is a page
 
-`Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper`, so it sits in the one page
+`Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
-is `DOC`, its data class `documents`. The keeper is the person who writes its revisions (before module version 11 this
+is `DOC`, its data class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
 was the document's own `owner` field; the module's upgrade carries each document across).
 
 ## Where documents are kept: document spaces and folders (version 13)
@@ -80,10 +80,10 @@ States: **draft**, **review**, **released**, **superseded**, and **retiring** (a
 document or a draft, decided by a document controller: superseding it is signed; kept, it goes back where it was, and
 keeping it, a decline of the proposal, is not signed).
 
-- draft: the keeper writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
-  Only its keeper, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.32); anyone else is
-  refused in words and can comment instead. The keeper starts as whoever makes the document (the form's default), so its
-  author can discard a draft never released, or is told why not. **Revise** is the keeper's or a document controller's, and
+- draft: the owner writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
+  Only its owner, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.32); anyone else is
+  refused in words and can comment instead. The owner starts as whoever makes the document (the form's default), so its
+  author can discard a draft never released, or is told why not. **Revise** is the owner's or a document controller's, and
   asks *What changes, and why* (`revision_reason`, kept on the revision and shown to its reviewer); a revision a periodic
   review asks for says so itself. **Send for review** asks *What changed since the last revision*, starting from that reason.
   In the office suite a draft opens to edit only for those people; everyone else is given the read-only view (the page says they
@@ -92,9 +92,9 @@ keeping it, a decline of the proposal, is not signed).
   Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
   (`office.save_refused`) so it can be found.
 - review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
-  because*). Not the keeper, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
+  because*). Not the owner, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
   return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
-  who returned it and why. The keeper gets a notice with the reason. The same holds for returning a package or a template,
+  who returned it and why. The owner gets a notice with the reason. The same holds for returning a package or a template,
   and for asking for a revision at a periodic review. An approval is given to someone else only by a document controller or
   whoever it is with (`reassign_by`).
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
@@ -107,10 +107,10 @@ keeping it, a decline of the proposal, is not signed).
   on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
   cleared, and what it holds is marked OBSOLETE (`obsolete`, contract 1.32): a PDF download is stamped on every page (a PDF of more than
   2000 pages is not stamped, only named), any other download has OBSOLETE in its name, and the Collabora view, print and export of
-  a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its keeper, get a notice (the action `dms.notify`).
+  a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its owner, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
-  put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
+  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
   link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
@@ -119,7 +119,7 @@ keeping it, a decline of the proposal, is not signed).
   core's lifecycle key `gone` (contract 1.22).
 
 `dms-periodic-review` is a separate workflow started by the clock: a released document past its *Review by* date goes to
-its keeper to confirm it is still right, or to ask for a revision, which `dms-document` opens.
+its owner to confirm it is still right, or to ask for a revision, which `dms-document` opens.
 
 An organization that does not run some of this leaves it out in its overlay (`leave_out`, `docs/overlays.md`): the training
 workflows (`dms-training`, `dms-training-ask`, `dms-training-due`, `dms-read-signed`, with the `TrainingRecord` type and the
@@ -170,7 +170,7 @@ written; Nova converts it once, which adds them, and fills it again.
 ## Fill in a draft's own fields (version 20)
 
 A document made from a Word template (by **Use this template**, or `dms.make-package` from a workflow) is a draft that keeps
-the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`). Its keeper, or anyone who may write
+the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`). Its owner, or anyone who may write
 documents, starts **Fill in its fields** (`dms-document-fill`) on its page; the button is offered only while the document is a
 draft with that mark. Nothing is made if the document is not a draft, is a template, has no `.docx` file, or Collabora is not
 set up: the start is refused in a sentence.
@@ -199,7 +199,7 @@ approval lists the documents in it still to fill, by key and title (the gate's `
 When the work a package was made for is withdrawn, the edge that withdraws it calls `dms.withdraw-package` with `package`
 (`{{record.<field>}}`, the field naming the package) and `reason` (written on the package as **Withdrawn because**). A package
 still drafting or in review is withdrawn by the calling run: any other workflow's work open on a document in it (a fill-in)
-is stopped first, and the package's own run stops with the move, so its keeper's task and its approval are closed and nobody
+is stopped first, and the package's own run stops with the move, so its owner's task and its approval are closed and nobody
 is left with work on it. A package already approved, released or withdrawn is left as it is, and the action's summary says
 so in the history of the work that called it. No package, or a move that is refused, is said in words too, and never fails
 the calling workflow. The approval of a package lets a package in review be withdrawn (its `moves`), as its lifecycle says.
@@ -237,7 +237,7 @@ by its key and title and each field by its title and how it is unfilled ("DOC-12
 {REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
 checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
 of the warning of version 22), and deciding **Approve** is refused at the call, so no signature is recorded, no step fails and
-the approval stays open; **Return to the keeper** still goes. (A package reaches review unfilled only if the option was set
+the approval stays open; **Return to the owner** still goes. (A package reaches review unfilled only if the option was set
 after it was sent.) The release is checked too. A package without the option keeps the warning of version 22 and is never
 stopped by it.
 

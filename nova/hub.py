@@ -9444,10 +9444,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         before T-4 was linked and Amount changed"). A signature covers its version and what its own
         work did after it (a decision carried out, an approved record published); the rest changed after it, a
         workflow's notes on the record (``note = true``) aside."""
+        word, num = self.version_words(member, ref, sig.get("version") or None) if sig.get("version") else ("version", "")
         if sig.get("current"):
-            return "This version"
+            return f"This {word}"   # "revision" where the type numbers its revisions: one number, as the page says it
         ver = sig.get("version")
-        said = f"Signed version {ver}" if ver else "Signed an earlier version"
+        said = f"Signed {word} {num}" if ver else "Signed an earlier version"
         rtype, rid = ref.split("/", 1)
         rt = self.record_type(rtype)
         below = self._manifest_words(ref, sig["manifest"], sig.get("run")) \

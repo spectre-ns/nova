@@ -35,9 +35,9 @@
     },
     {
       "name": "keeper",
-      "label": "Keeper",
+      "label": "Owner",
       "type": "member",
-      "help": "who looks after it"
+      "help": "who answers for it"
     }
   ]
 }
