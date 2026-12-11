@@ -203,12 +203,13 @@ def application_draft(values, ctx, hub) -> list[str]:
 # ----------------------------------------------------------------------------------------- a person's decision
 def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
-    is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in its topics workbook
-    (``scripts/sbir_assign.py``: at least one, each to an active person who holds the SME role)."""
+    is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in the Assignee drop-downs of its Word
+    document: the very rules the accept edge's ``dms.read-table-choices`` applies (its params, in the workflow), said before the
+    lead's decision is taken."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
     if hub is None or DECISIONS.get(step) != outcome:
         return []
-    _, batch = _record(hub, ctx, "SbirBatch")
+    ref, batch = _record(hub, ctx, "SbirBatch")
     if batch is None:
         return []
     if outcome == "loaded":
@@ -217,7 +218,14 @@ def decision(values, ctx, hub) -> list[str]:
         except ValueError as exc:
             return [str(exc)]
         return []
-    return _lb().assign.problems(hub, batch)[1]   # accept: a topic assigned in the topics workbook, each to a subject-matter expert
+    wf, _ = hub.workflow("openteams-sbir-batch")
+    read = next((s for s in wf.steps if s.action == "dms.read-table-choices"), None)
+    if read is None:
+        return []
+    wt = next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_tables
+    spec, _ = wt.table_of(hub, batch, read.params.get("field"))
+    data = wt.current_file(hub, ref, batch, read.params.get("file") or "file")
+    return [r for r in (wt.check_choices(hub, batch, data, spec, read.params)[2],) if r]
 
 
 def guard_review(values, ctx, hub=None):

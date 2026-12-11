@@ -6,9 +6,9 @@
     "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
     "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that says",
     "who drafted it (an agent's is marked as not checked by a person); the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
-    "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee of each topic to pursue, in",
-    "the topics workbook (the batch's Excel file, under its Word document), and accepts the batch, which makes a proposal for each",
-    "assigned topic and writes its key in the workbook; or rejects the whole batch. Every way the",
+    "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee drop-down of each topic to pursue, in",
+    "the table of topics in the batch's Word document, and accepts the batch, which makes a proposal for each",
+    "assigned topic and writes its key in the table; or rejects the whole batch. Every way the",
     "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
     "new topics, and puts the month's summary into its Word document, right after the note. The batch is",
     "a controlled document: it is a draft while the analyst and the lead work and released when it closes, and where the work is now is the",
@@ -97,7 +97,7 @@
               "label": "Review",
               "type": "text",
               "required": true,
-              "help": "the review in plain markdown: a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
+              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
             },
             {
               "name": "assessments",
@@ -116,8 +116,8 @@
           "instructions": [
             "Measure each topic against what the company's own controlled documents say it has done (its capability statements, past",
             "performance, past proposals): search them for each topic, cite each document you rely on, and say plainly when they hold",
-            "nothing that fits. Then say which topics are worth a proposal. You only draft: your review goes into the batch's Word",
-            "document as you wrote it, and the lead reads it there and keeps it, asks for another, or drops it."
+            "nothing that fits. Then say which topics are worth a proposal. Your review goes into the batch's Word document as you wrote",
+            "it, under a note that says who drafted it, and the lead reads it there and keeps it, asks for another, or drops it."
           ]
         }
       ]
@@ -141,7 +141,7 @@
           "escalate_to": "sbir-manager",
           "instructions": [
             "Read the review in the batch's Word document. The note at its top says who drafted it: a review the analyst agent wrote,",
-            "after reading the agencies' words, has not been checked by a person. You may correct it there before you decide. Keep it (the topics workbook then shows the analyst's fit and",
+            "after reading the agencies' words, has not been checked by a person. You may correct it there before you decide. Keep it (the table of topics in the document then shows the analyst's fit and",
             "recommendation for each topic, and you assign the topics next), or ask for another draft (once) and say what to change,",
             "or drop it to go on with the topics alone."
           ],
@@ -195,7 +195,7 @@
               "label": "Review",
               "type": "text",
               "required": true,
-              "help": "the review in plain markdown: a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
+              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
             },
             {
               "name": "assessments",
@@ -253,7 +253,7 @@
       "work": [
         {
           "id": "assign",
-          "title": "Assign the topics in the topics workbook, then accept the batch",
+          "title": "Assign the topics in the batch's Word document, then accept the batch",
           "kind": "gate",
           "role": "sbir-lead",
           "assign_to": "{{record.keeper}}",
@@ -261,9 +261,9 @@
           "due": "7d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "Open the topics workbook (the Excel file under the batch's Word document) and pick a person (an SME) from the list in",
-            "Assignee for each topic worth a proposal. Then accept the batch: each assigned topic becomes a proposal of its own, with",
-            "that person as its SME, its key written in the workbook's Proposal column, and the analyst drafts its application. Or",
+            "Open the batch's Word document and, in its table of topics, pick a person (an SME) from the list in the Assignee drop-down",
+            "of each topic worth a proposal. Then accept the batch: each assigned topic becomes a proposal of its own, with that person as",
+            "its SME, its key written in the table's Proposal column, and the analyst drafts its application. Or",
             "reject the whole batch, and say why in your comment. Either way your decision signs that you close this month's batch."
           ],
           "signer": "person",
@@ -420,6 +420,77 @@
             "person": "{{look.by_name}}",
             "outside": "{{review.outside}}"
           }
+        },
+        {
+          "id": "file-table",
+          "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
+          "action": "dms.write-table",
+          "after": [
+            "file"
+          ],
+          "params": {
+            "field": "topics",
+            "place": "topics",
+            "heading": "Topics",
+            "key": "topic_number",
+            "key_extra": "solicitation_number",
+            "size": 8,
+            "columns": [
+              {
+                "label": "Topic",
+                "field": "topic_number",
+                "link": "link",
+                "weight": 10
+              },
+              {
+                "label": "Title",
+                "field": "title",
+                "weight": 22
+              },
+              {
+                "label": "Agency",
+                "field": "agency",
+                "weight": 10
+              },
+              {
+                "label": "Program",
+                "field": "program",
+                "weight": 7
+              },
+              {
+                "label": "Closes",
+                "field": "close_date",
+                "weight": 9
+              },
+              {
+                "label": "Fit",
+                "field": "fit",
+                "weight": 7
+              },
+              {
+                "label": "Recommended",
+                "field": "pursue",
+                "weight": 10
+              },
+              {
+                "label": "Reason",
+                "field": "reason",
+                "weight": 24
+              },
+              {
+                "label": "Assignee",
+                "field": "assignee",
+                "role": "sbir-sme",
+                "none": "Not assigned",
+                "weight": 13
+              },
+              {
+                "label": "Proposal",
+                "field": "proposal",
+                "weight": 9
+              }
+            ]
+          }
         }
       ]
     },
@@ -442,6 +513,77 @@
           "params": {
             "blank": true,
             "person": "{{look.by_name}}"
+          }
+        },
+        {
+          "id": "topics-table",
+          "title": "Write the month's topics as a table in the batch's Word document",
+          "action": "dms.write-table",
+          "after": [
+            "table"
+          ],
+          "params": {
+            "field": "topics",
+            "place": "topics",
+            "heading": "Topics",
+            "key": "topic_number",
+            "key_extra": "solicitation_number",
+            "size": 8,
+            "columns": [
+              {
+                "label": "Topic",
+                "field": "topic_number",
+                "link": "link",
+                "weight": 10
+              },
+              {
+                "label": "Title",
+                "field": "title",
+                "weight": 22
+              },
+              {
+                "label": "Agency",
+                "field": "agency",
+                "weight": 10
+              },
+              {
+                "label": "Program",
+                "field": "program",
+                "weight": 7
+              },
+              {
+                "label": "Closes",
+                "field": "close_date",
+                "weight": 9
+              },
+              {
+                "label": "Fit",
+                "field": "fit",
+                "weight": 7
+              },
+              {
+                "label": "Recommended",
+                "field": "pursue",
+                "weight": 10
+              },
+              {
+                "label": "Reason",
+                "field": "reason",
+                "weight": 24
+              },
+              {
+                "label": "Assignee",
+                "field": "assignee",
+                "role": "sbir-sme",
+                "none": "Not assigned",
+                "weight": 13
+              },
+              {
+                "label": "Proposal",
+                "field": "proposal",
+                "weight": 9
+              }
+            ]
           }
         }
       ]
@@ -489,6 +631,77 @@
             "person": "{{look-again.by_name}}",
             "outside": "{{redo.outside}}"
           }
+        },
+        {
+          "id": "file-again-table",
+          "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
+          "action": "dms.write-table",
+          "after": [
+            "file-again"
+          ],
+          "params": {
+            "field": "topics",
+            "place": "topics",
+            "heading": "Topics",
+            "key": "topic_number",
+            "key_extra": "solicitation_number",
+            "size": 8,
+            "columns": [
+              {
+                "label": "Topic",
+                "field": "topic_number",
+                "link": "link",
+                "weight": 10
+              },
+              {
+                "label": "Title",
+                "field": "title",
+                "weight": 22
+              },
+              {
+                "label": "Agency",
+                "field": "agency",
+                "weight": 10
+              },
+              {
+                "label": "Program",
+                "field": "program",
+                "weight": 7
+              },
+              {
+                "label": "Closes",
+                "field": "close_date",
+                "weight": 9
+              },
+              {
+                "label": "Fit",
+                "field": "fit",
+                "weight": 7
+              },
+              {
+                "label": "Recommended",
+                "field": "pursue",
+                "weight": 10
+              },
+              {
+                "label": "Reason",
+                "field": "reason",
+                "weight": 24
+              },
+              {
+                "label": "Assignee",
+                "field": "assignee",
+                "role": "sbir-sme",
+                "none": "Not assigned",
+                "weight": 13
+              },
+              {
+                "label": "Proposal",
+                "field": "proposal",
+                "weight": 9
+              }
+            ]
+          }
         }
       ]
     },
@@ -506,6 +719,77 @@
             "blank": true,
             "person": "{{look-again.by_name}}"
           }
+        },
+        {
+          "id": "topics-again-table",
+          "title": "Write the month's topics as a table in the batch's Word document",
+          "action": "dms.write-table",
+          "after": [
+            "table-again"
+          ],
+          "params": {
+            "field": "topics",
+            "place": "topics",
+            "heading": "Topics",
+            "key": "topic_number",
+            "key_extra": "solicitation_number",
+            "size": 8,
+            "columns": [
+              {
+                "label": "Topic",
+                "field": "topic_number",
+                "link": "link",
+                "weight": 10
+              },
+              {
+                "label": "Title",
+                "field": "title",
+                "weight": 22
+              },
+              {
+                "label": "Agency",
+                "field": "agency",
+                "weight": 10
+              },
+              {
+                "label": "Program",
+                "field": "program",
+                "weight": 7
+              },
+              {
+                "label": "Closes",
+                "field": "close_date",
+                "weight": 9
+              },
+              {
+                "label": "Fit",
+                "field": "fit",
+                "weight": 7
+              },
+              {
+                "label": "Recommended",
+                "field": "pursue",
+                "weight": 10
+              },
+              {
+                "label": "Reason",
+                "field": "reason",
+                "weight": 24
+              },
+              {
+                "label": "Assignee",
+                "field": "assignee",
+                "role": "sbir-sme",
+                "none": "Not assigned",
+                "weight": 13
+              },
+              {
+                "label": "Proposal",
+                "field": "proposal",
+                "weight": 9
+              }
+            ]
+          }
         }
       ]
     },
@@ -516,10 +800,52 @@
       "to": "released",
       "do": [
         {
+          "id": "read-choices",
+          "title": "Read who each topic is assigned to from the table in the batch's Word document",
+          "action": "dms.read-table-choices",
+          "on_fail": "under-review",
+          "params": {
+            "field": "topics",
+            "column": "assignee",
+            "role": "sbir-sme",
+            "key": "topic_number",
+            "key_extra": "solicitation_number",
+            "title": "title",
+            "refusal": "Not accepted, the batch is still open.",
+            "none": "No topic is assigned yet. In the table of topics in the batch's Word document, choose a person in Assignee for each topic to pursue, then accept the batch (or reject the whole batch).",
+            "missing": "This batch's Word document has no table of topics to choose in (it was made before the table was put there), so the batch cannot be accepted. Reject the whole batch."
+          }
+        },
+        {
           "id": "make",
-          "title": "Make a proposal for each topic assigned in the topics workbook, each with a copy of the released submission template's documents, given to its assignee",
+          "title": "Make a proposal for each topic assigned in the table of the batch's Word document, each with a copy of the released submission template's documents, given to its assignee",
           "action": "openteams.sbir-accept-batch",
+          "after": ["read-choices"],
           "on_fail": "under-review"
+        },
+        {
+          "id": "keys-table",
+          "title": "Write each proposal's key into the table",
+          "action": "dms.write-table",
+          "after": [
+            "make"
+          ],
+          "params": {
+            "field": "topics",
+            "place": "topics",
+            "heading": "Topics",
+            "key": "topic_number",
+            "key_extra": "solicitation_number",
+            "size": 8,
+            "columns": [
+              {
+                "label": "Proposal",
+                "field": "proposal",
+                "weight": 9
+              }
+            ],
+            "make": false
+          }
         },
         {
           "id": "made-said",
@@ -529,7 +855,7 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Proposals made for the topics assigned in the topics workbook.",
+              "outcome": "Proposals made for the topics assigned in the table of the batch's Word document.",
               "effective": "{{run.today}}"
             }
           }
@@ -538,7 +864,7 @@
           "id": "accept-summary",
           "title": "Put the month's summary into the batch's Word document: what the analyst recommended, what the lead kept, and who was given which topic",
           "action": "openteams.sbir-write-summary",
-          "after": ["make"],
+          "after": ["keys-table"],
           "params": {
             "how": "accepted",
             "by": "{{assign.by_name}}"
