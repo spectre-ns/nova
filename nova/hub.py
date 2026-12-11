@@ -331,7 +331,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.restrictions = Restrictions(self)  # a subject's limits on who sees what of their file
         self._subjects()
         if self.pack and pack is None:
-            self._search_ready(self.db.records.distinct("type"))  # a type's classes may have changed while it was down
+            try:
+                self._search_ready(self.db.records.distinct("type"))  # a type's classes may have changed while it was down
+            except Invalid:
+                pass  # a type that is not as it was approved (an unsealed chain) is not read: nothing is served from it
             self._keys_ready()
             try:
                 self._scopes_ready()
@@ -355,7 +358,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.roles_clean_failed",
                                   f"organization:{(self.pack.organization or {}).get('id', self.pack.id)}",
                                   data={"error": str(exc)[:500]})
-        if self.pack and pack is None and self._pack_in_force() is not None and not self.db.in_transaction():
+        if self.pack and pack is None and self._pack_in_force() is not None and not self.db.in_transaction() \
+                and not self.pack_problem:
             try:  # one record for each group: made when the hub opens, for an organization that had none
                 self.keep_groups()
             except Exception as exc:  # noqa: BLE001 - the hub still opens; the next start tries again

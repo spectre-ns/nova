@@ -511,7 +511,8 @@ def table(hub) -> dict:
     organization, the workflows they start and their fields hidden: one row for each member, in plain data."""
     from nova import visibility
     out = {}
-    types = sorted(t for t in hub.record_types() if hub.record_type(t) is not None)
+    from nova.groups import GROUP_TYPE
+    types = sorted(t for t in hub.record_types() if hub.record_type(t) is not None and t != GROUP_TYPE)   # what there was before
     flows = sorted(w["workflow"].id for w in hub.workflows())
     for m in sorted(hub.members(), key=lambda x: x["id"]):
         row = {"roles": sorted(m["roles"]), "status": m["status"], "kind": m["kind"]}
@@ -545,6 +546,11 @@ def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
             if hub.record_type(t) is not None:
                 assert hub.may_move(m, t) == hub.may_delete(m, t) == hub.may_write(m, t), (m["id"], t)
     assert len(want) >= 10 and any(r["org"] for r in want.values()) and any(r["hidden"] for r in want.values())
+    # the one type there was not before: the group records, which every active person may read and nobody writes by hand
+    for m in hub.members():
+        assert hub.may_read(m, "UserGroup") == (m["status"] == "active" and m["kind"] == "person"), m["id"]
+        assert not (hub.may_write(m, "UserGroup") or hub.may_create(m, "UserGroup") or hub.may_move(m, "UserGroup")
+                    or hub.may_delete(m, "UserGroup")), m["id"]
 
 
 # ---------------------------------------------------------------------------------------------- the schemas on disk
