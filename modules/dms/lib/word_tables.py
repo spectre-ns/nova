@@ -269,6 +269,12 @@ def read_choices(hub, rec: dict, data: bytes | None, spec: dict, params: dict) -
     if not lists:
         return rows, [missing], []
     holders = {m["id"] for m in hub.active_holders(role)} if role else None
+    role_name = role
+    if role:
+        try:
+            role_name = _one(hub.role(role).get("name")) or role
+        except Exception:  # noqa: BLE001 - a role no longer defined: its id
+            role_name = role
     members = {str(m["id"]).casefold(): m["id"] for m in hub.members()}
     problems, chosen, seen = [], [], {}
     for f in lists:
@@ -297,7 +303,7 @@ def read_choices(hub, rec: dict, data: bytes | None, spec: dict, params: dict) -
         if m is None or m.get("status") != "active" or m.get("kind") != "person":
             problems.append(f"{who} ({label} for {words}) is not an active person of the organization: choose a person who is.")
         elif holders is not None and m["id"] not in holders:
-            problems.append(f"{who} ({label} for {words}) does not hold the {role} role: choose someone who does.")
+            problems.append(f"{who} ({label} for {words}) does not hold the {role_name} role: choose someone who does.")
         else:
             rows[i][column] = m["id"]
             chosen.append(keys[i])

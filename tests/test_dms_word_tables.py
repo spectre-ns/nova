@@ -32,6 +32,7 @@ def template(with_place: bool = True) -> bytes:
 PEOPLE = {"ana": ("Ana Ito", "active", "person"), "bo": ("Bo Day", "active", "person"), "cy": ("Cy Eng", "inactive", "person"),
           "dee": ("Dee Fox", "active", "person"), "ed": ("Ed Gum", "active", "person"), "ana2": ("Ana Ito", "active", "person")}
 HOLDERS = {"maker": ["ana", "bo", "ana2"]}   # who holds the role "maker"; dee and ed hold nothing, cy is switched off
+ROLE_NAMES = {"maker": "Line maker"}   # the role's name, which a refusal says (not its id)
 
 
 class Stub:
@@ -81,6 +82,11 @@ class Stub:
 
     def active_holders(self, role, persons_only=False):
         return [m for m in map(self.member, HOLDERS.get(role, [])) if m["status"] == "active"]
+
+    def role(self, rid):
+        if rid not in ROLE_NAMES:
+            raise KeyError(rid)
+        return {"id": rid, "name": ROLE_NAMES[rid]}
 
     def key_of(self, ref):
         return "PLAN-1" if ref == "Plan/p1" else None
@@ -263,13 +269,13 @@ def test_a_choice_that_is_wrong_is_refused_in_words_naming_the_row_and_nothing_i
         return str(e.value)
     assert refused({**READ, "none": "Nobody is chosen yet.", "refusal": "Not done."}) == "Not done. Nobody is chosen yet."
     h.pick("A-2", "dee", lib)       # holds nothing
-    assert refused({**READ, "refusal": "Not done."}) == ("Not done. Dee Fox (Maker for A-2, Second) does not hold the maker role: choose "
+    assert refused({**READ, "refusal": "Not done."}) == ("Not done. Dee Fox (Maker for A-2, Second) does not hold the Line maker role: choose "
                                                           "someone who does. Correct the choices in the Word document, then try again.")
     h.pick("A-2", "cy", lib)        # switched off (a choice made while they were active)
     assert "Cy Eng (Maker for A-2, Second) is not an active person of the organization" in refused()
     h.pick("A-2", "bo", lib)
     h.pick("A-1", "ed", lib)        # held nothing too: both are named
-    assert "Ed Gum (Maker for A-1, First) does not hold the maker role" in refused()
+    assert "Ed Gum (Maker for A-1, First) does not hold the Line maker role" in refused()
     h.pick("A-1", "ana", lib)
     assert run(h, lib, "dms.read-table-choices", READ)["chosen"] == ["A-1", "A-2"]
 
