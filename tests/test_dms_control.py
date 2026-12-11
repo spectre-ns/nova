@@ -440,20 +440,20 @@ def test_an_approval_is_never_stuck_with_one_who_is_away_a_policy_owner_moves_it
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
     h.update_record(M(h, "sam"), d, {"status": "review"})
     item = approval(h, d)
-    owner = next(m for m in h.members("person") if h.is_policy_owner(m) and m["id"] != "dr-liam")
-    h.engine.claim(M(h, "dr-liam"), item["id"])   # a controller has it
+    owner = next(m for m in h.members("person") if h.is_policy_owner(m) and m["id"] != "rana")
+    h.engine.claim(M(h, "rana"), item["id"])   # a controller has it (and manages members: she changes the others' roles)
     def strip(who: str) -> None:
         m = M(h, who)
-        h.set_roles(M(h, owner["id"]), who, [r for r in m["roles"] if r != "document-controller"])
+        h.set_roles(M(h, "rana"), who, [r for r in m["roles"] if r != "document-controller"])
     strip(owner["id"])   # the policy owner is no controller
     held = h.db.items.get(item["id"])
-    others = [m["id"] for m in h.members("person") if "document-controller" in m["roles"] and m["id"] != "dr-liam"]
-    assert others   # another controller could still move it
+    others = [m["id"] for m in h.members("person") if "document-controller" in m["roles"] and m["id"] not in ("rana", owner["id"])]
+    assert others == ["dr-liam"]   # another controller could still move it
     assert not h.engine.may_reassign(M(h, owner["id"]), held)   # so the policy owner does not
     for who in others:
         strip(who)   # none left but the one who has it
     assert h.engine.may_reassign(M(h, owner["id"]), h.db.items.get(item["id"]))   # not stuck
-    h.engine.take_over(M(h, owner["id"]), item["id"], "Dr Liam is away", to="queue")
+    h.engine.take_over(M(h, owner["id"]), item["id"], "Rana is away", to="queue")
     assert h.db.items.get(item["id"])["status"] == "open"
 
 
