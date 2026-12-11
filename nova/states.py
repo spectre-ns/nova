@@ -136,6 +136,14 @@ def resting_stops(shape: dict, statuses) -> dict[str, str]:
     return out
 
 
+def end_states(shape: dict) -> list[str]:
+    """The states of a workflow that no edge leaves, in the order it lists them: where a record ends. A state with no
+    edge out is an end by itself, whether or not its record's type lists it as ``final``: no pass of the workflow
+    starts there (``Hub._pick_up``), and the workflow's check lists them."""
+    out_of = {e.get("from") for e in shape.get("edges") or []}
+    return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
+
+
 def came_along(shape: dict, stop: str) -> str | None:
     """Where every edge into ``stop`` comes from, when they all come from one state (None for a stop entered from
     several, or by the start alone): where a run at it came from, when it did not keep that itself (``run.came``)."""

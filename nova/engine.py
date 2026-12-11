@@ -1400,7 +1400,8 @@ class Engine:
     def _re_enter(self, run: dict, cause) -> None:
         """A lifecycle that loops back to one of the record's statuses (a document revised after it was approved, a
         change order sent back, a CAPA found not effective) is walked one pass per run, so such a run never loops: a
-        run that ends with its record moved since it started and back where its type's workflow starts hands the
+        run that ends with its record moved since it started and back where its type's workflow starts (or in a state
+        with work of its own, never in an end: ``_walked_again``) hands the
         record on to a new run of it, of the version in force now, which walks the next pass. A loop back to a stop
         inside a status (a send-back to a review the record's status has no value for) is no such end: the run goes
         round itself (``_go_round``), and its own move starts nothing new. A run that never moved its record ends for good,
@@ -1426,31 +1427,47 @@ class Engine:
             hub.track.append(self.automation_actor(run), "trigger.failed", ref, run_id=run["id"], cause=cause,
                              data={"workflow": run["workflow_id"], "error": f"walking the next pass: {exc}"})
 
-    def _pass_enters_at(self, run: dict, rt, rec: dict) -> str | None:
-        """The state the next pass takes its record up in, when that is not where the workflow starts: a record sent
-        back to one of its statuses in the middle of the lifecycle (an automation's ``on_fail`` naming the state it
-        was moving from, so the person who decided is asked again) is walked on from that state with its work, not
-        sent back to the start edge's state. Only after an ``on_fail`` (a loop the workflow's own start edge sends on
-        is walked from that edge as ever); one to a stop inside a status goes round in its own run (``_go_round``).
-        None for a record back at the start, or in a state with no work of its own."""
-        if not any((st or {}).get("failed_over") for st in (run.get("steps") or {}).values()):
-            return None
-        wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
+    def takes_up_in(self, wf, rt) -> tuple[set[str], set[str]] | None:
+        """The states of ``rt`` that a run of ``wf`` takes a record up in, as ``(starts, work)``: the ones its start edge
+        leads to (the state it goes to, and the status that stop is inside, when the record's status field has no value
+        for it), and the ones with work of their own in the workflow. A record anywhere else is one the workflow does not
+        walk: a state it ends in, or one it never mentions. None for a workflow not written as states, or a type with no
+        state field: it has no such states to ask."""
+        from .states import status_inside
         shape = wf.shape or {}
         if not rt.lifecycle or not shape.get("states"):
             return None
-        state = schema.first(rec, rt.lifecycle["path"])
-        if not state or state == (shape.get("start") or {}).get("to"):
+        start = (shape.get("start") or {}).get("to")
+        starts = {x for x in (start, status_inside(shape, start, rt.states(), rt.lifecycle.get("initial")) if start else None)
+                  if x}
+        return starts, {s.at_state for s in wf.steps if s.at_state}
+
+    def _pass_enters_at(self, run: dict, rt, rec: dict) -> str | None:
+        """The state the next pass takes its record up in, when that is not where the workflow starts: a record sent
+        back to one of its states with work of its own (a request returned to its manager's review, a document sent
+        back to review after it was released, an automation's ``on_fail`` naming the state it was moving from) is walked
+        on from that state with its work, so the person picked for it holds it, not sent back to the start edge's
+        state. The pass that ends where the workflow starts is walked from its start edge as ever. None for a record
+        back at the start, or in a state with no work of its own."""
+        wf, _ = self.hub.workflow(run["workflow_id"])  # the version the new run is of: the one in force
+        takes = self.takes_up_in(wf, rt)
+        if takes is None:
             return None
-        return state if any(s.at_state == state for s in wf.steps) else None
+        state = schema.first(rec, rt.lifecycle["path"])
+        return state if state and state not in takes[0] and state in takes[1] else None
 
     def _walked_again(self, run: dict, rt, rec: dict) -> bool:
         """Whether the record a run of its type's own workflow ended on is walked on by another run of it
-        (``_re_enter``): it moved during the run and is back where its workflow starts."""
+        (``_re_enter``): it moved during the run and is back in a state the workflow takes it up in (``takes_up_in``:
+        where its start edge leads, or a state with work of its own). A record the run ended in a state with no work
+        (an end its type does not list as final) is where it stays."""
         hub = self.hub
         wid = run["workflow_id"]
         rt = hub.type_for(rt, rec)  # the workflow the record follows now
         if schema.starts_workflow(rt, rec) != wid or hub.record_workflow(rt) != wid:
+            return False
+        takes = self.takes_up_in(hub.workflow(wid)[0], rt)
+        if takes is not None and schema.first(rec, rt.lifecycle["path"]) not in takes[0] | takes[1]:
             return False
         return bool(hub.db.events.find_one({"action": "record.transitioned", "subject": run.get("record"),
                                             "seq": {"$gt": run.get("root_event") or 0}}, fields=["seq"]))
