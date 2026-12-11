@@ -18,7 +18,7 @@ import re
 from . import expr, schema, visibility
 from . import fields as fieldmod
 from .journey import _Journey
-from .store import ASC, DESC
+from .store import ASC, DESC, RUNS_NEWEST
 
 
 class MovesMixin:
@@ -469,7 +469,7 @@ class MovesMixin:
         flows: dict = {}  # each workflow version, read once
         out: dict[str, dict] = {}
         told: set[str] = set()  # each record by its newest work of its own workflows (cancelled work: nothing)
-        for run in self.db.runs.find({"record": {"$in": list(refs)}}, sort=[("created_at", -1)]):
+        for run in self.db.runs.find({"record": {"$in": list(refs)}}, sort=RUNS_NEWEST):
             ref = run.get("record")
             if ref not in refs or ref in told or (not reach.sees_all and reach.keeps_from(ref)):
                 continue

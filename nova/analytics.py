@@ -20,6 +20,8 @@ import math
 import statistics
 from datetime import datetime, timedelta, timezone
 
+from .store import RUNS_NEWEST
+
 PERIODS = (7, 30, 90)
 DEFAULT_DAYS = 30
 MAX_RUNS = 20000   # runs looked at in one report (newest first)
@@ -123,7 +125,7 @@ def report(hub, member, *, days: int = DEFAULT_DAYS, now: datetime | None = None
     now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
     since = now - timedelta(days=days)
     db = hub.db
-    runs = db.runs.find({"created_at": {"$gte": _stamp(since)}, "version": {"$ne": 0}}, sort=[("created_at", -1)],
+    runs = db.runs.find({"created_at": {"$gte": _stamp(since)}, "version": {"$ne": 0}}, sort=RUNS_NEWEST,
                         limit=max_runs + 1,
                         fields=["workflow_id", "version", "status", "resting", "created_at", "updated_at", "deadline_at",
                                 "deadline_missed_at"])

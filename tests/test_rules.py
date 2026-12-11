@@ -10,12 +10,12 @@ from bson import json_util
 
 import defs
 
-from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, a_document_space, remove_module
+from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, snapshot_onto, visit_run, a_document_space, remove_module
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
-from nova import decimals, models, remarks, visibility
+from nova import clock, decimals, models, remarks, visibility
 from nova.models import ModelError, ModelGateway, default_model
 from nova import web_access
 # fixtures of the behaviour tests that the rules below stand on (none of these files imports this one at its top)
@@ -1308,13 +1308,29 @@ def test_a_signature_can_be_limited_to_a_role_and_a_state(docs):
         hub.sign_record(M(hub, "liam"), _doc(hub), meaning)
 
 
+def test_runs_made_in_the_same_second_come_back_newest_first_every_time(docs, monkeypatch):
+    """``created_at`` is whole seconds, so the runs one move starts tie on it; their number says which came first.
+    Undo: take ``("n", -1)`` out of ``RUNS_NEWEST`` (nova/store.py) and ties fall to the random run ids."""
+    from datetime import datetime, timezone
+    from nova.engine import home_run
+    hub = docs
+    ref = f"Document/{make_doc(hub, M(hub, 'rana'), {'title': 'Tied', 'body': 'Same second.'})['id']}"
+    monkeypatch.setattr(clock, "instant", lambda: datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc))
+    made = [home_run(hub, "follow-notice", title=f"Notice {k}", started_by="hub", cause=None, record=ref)
+            for k in range(8)]
+    seen = hub.engine.runs(record=ref)
+    assert len({r["created_at"] for r in seen if r["id"] in made}) == 1  # they do tie
+    assert [r["id"] for r in seen if r["id"] in made] == made[::-1]
+    assert [r["id"] for r in hub.engine.runs(record=ref)] == [r["id"] for r in seen]  # and the same again
+
+
 def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_makes(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
-    i = item_for(hub, hub.engine.runs(record=ref)[0], "approve")
+    i = item_for(hub, run_on(hub, ref, "dms-document"), "approve")
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "approve")
     assert hub.records.read("Document", d["id"])["status"] == "released"
@@ -1328,7 +1344,7 @@ def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(docs):
     d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
-    hub.engine.cancel(rana, hub.engine.runs(record=ref)[0]["id"], "wrong draft")
+    hub.engine.cancel(rana, run_on(hub, ref, "dms-document")["id"], "wrong draft")
     assert hub.records.read("Document", d["id"])["status"] == "draft"  # abandoned = { review = draft }
     hub.update_record(rana, ref, {"body": "Use the yellow bin."})  # editable again
 
@@ -1897,7 +1913,7 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana),
                                   "keeper": "liam"})  # the keeper is no approver, so Amara (its keeper) hands it on
     hub.update_record(rana, dref, {"status": "review"})
-    review = hub.engine.runs(record=dref)[0]
+    review = run_on(hub, dref, "dms-document")
     i = item_for(hub, review, "approve")
     ctx = json.dumps(hub.engine.context(amara, i))
     assert "within one hour" in ctx  # what is signed is shown

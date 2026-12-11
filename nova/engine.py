@@ -42,7 +42,7 @@ from .visibility import kept_by_reach
 from . import workflows as wfmod
 from .states import ARRIVE, FAILED
 from .db import utcnow
-from .store import DuplicateKey
+from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
 from .fields import FieldError, coerce, from_run, json_schema
 from .pack import taken
@@ -949,7 +949,7 @@ def _item_doc(hub, **fields) -> dict:
 
 def _run_doc(**fields) -> dict:
     """A new run with every field it has: what is not given takes its default."""
-    doc = {"id": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
+    doc = {"id": None, "n": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
            "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "came": None, "laps": None,
            "deadline_at": None, "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
@@ -966,7 +966,7 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
     (version 0), ended as it is made, its steps passed over. Returns its id."""
     wf, _ = hub.workflow(wid, 0)
     run_id = _new_id("run")
-    hub.db.runs.insert(_run_doc(id=run_id, workflow_id=wid, version=0, title=title, record=record,
+    hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=0, title=title, record=record,
                                 status="completed", ctx=ctx or {}, steps={s.id: {"state": "skipped"} for s in wf.steps},
                                 started_by=started_by, root_event=cause))
     return run_id
@@ -1049,7 +1049,7 @@ class Engine:
             flt["record"] = record
         if status:
             flt["status"] = status
-        order = [("created_at", -1)]
+        order = RUNS_NEWEST
         if mentions:  # about it, or carrying it anywhere in its data: a run keeps the records it carries in ``refs``
             flt["refs"] = mentions
         reach = self.hub.reach(member) if member is not None else None
@@ -1275,7 +1275,8 @@ class Engine:
                 lc = lc_type.lifecycle if lc_type else None
                 ctx["run"]["start_state"] = schema.first(hub.records.read(*record.split("/", 1)), lc["path"]) \
                     if lc else None
-            hub.db.runs.insert(_run_doc(id=run_id, workflow_id=wid, version=row["version"], title=title,
+            hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=row["version"],
+                                        title=title,
                                         record=record, subject=subject, ctx=ctx, started_by=actor["id"],
                                         steps={s.id: {"state": "pending"} for s in wf.steps}))
             seq = hub.track.append(actor, "run.started", record or "", run_id=run_id, cause=cause,
@@ -3536,7 +3537,7 @@ class Engine:
         for name in getattr(wf, "one_open_same", None) or []:
             v = values.get(name[6:])
             flt[f"ctx.input.{name[6:]}"] = v.get("reference") if isinstance(v, dict) and "reference" in v else v
-        for row in self.hub.db.runs.find(flt, sort="created_at"):
+        for row in self.hub.db.runs.find(flt, sort=RUNS_OLDEST):
             ref = row.get("record") or ""
             if wf.one_open_while and ref != value and "/" in ref:
                 # only while its record is still where the condition says (a request not yet booked)

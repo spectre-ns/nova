@@ -700,6 +700,14 @@ def run_of(hub, workflow_id):
     return runs[0]
 
 
+def run_on(hub, ref, workflow_id):
+    """The newest run of ``workflow_id`` about the record ``ref``: a move can start several runs on one record (a review
+    and the notice to its followers), so the run wanted is picked by its workflow, not by its place in the list."""
+    runs = [r for r in hub.engine.runs(record=ref) if r["workflow_id"] == workflow_id]
+    assert runs, f"no {workflow_id} run on {ref}"
+    return runs[0]
+
+
 def visit_run(hub):
     """The demo's documented visit (Priya's): the appointment run whose visit has ended and is being written up."""
     runs = [r for r in hub.engine.runs(limit=1000) if r["workflow_id"] == "workshop-appointment-request"

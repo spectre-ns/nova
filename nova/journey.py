@@ -164,7 +164,7 @@ class _Journey:
         hub, ref = self.hub, self.ref
         self.changes = hub._record_changes(self.viewer, self.rt, ref)
         self.runs, self.laps = [], {}  # each time round a run went, its own run here (``laps_of``)
-        for r in sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r["id"])):
+        for r in sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r.get("n") or 0, r["id"])):
             laps, kept = laps_of(r), r.get("laps") or []
             for lap in laps:
                 last = lap is laps[-1]

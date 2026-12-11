@@ -35,7 +35,7 @@ from . import overlay_scripts
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer
 from .db import Database, open_database, utcnow
-from .store import ASC, DESC
+from .store import ASC, DESC, RUNS_NEWEST
 from .catalog import CatalogMixin, lifecycle_fit
 from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
@@ -7550,7 +7550,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
-        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
+        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id"])
         self.engine.start(starter, owner, record=ref, cause=cause, via_automation=True, on_create=True,
                           previous=last["id"] if last else None)
@@ -7601,7 +7601,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if schema.starts_again(rt, before, rec) != owner or self._governed(rt, rec) \
                 or self.db.runs.find_one({"workflow_id": owner, "record": ref, "status": "running"}, fields=["id"]):
             return False
-        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
+        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id"])
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
@@ -7625,7 +7625,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         owner = rt.workflow["id"]
         if schema.starts_workflow(rt, rec) != owner or self._governed(rt, rec):
             return False
-        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
+        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id", "status", "version"])
         wf, row = self.workflow(owner)
         if last and (last["status"] == "running" or last["version"] >= row["version"]):
@@ -9174,7 +9174,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         wf = self._active_workflow(wid)
         if wf is None or state not in {st["id"] for st in (wf.shape or {}).get("states", [])}:
             return
-        last = self.db.runs.find_one({"workflow_id": wid, "record": ref}, sort=[("created_at", DESC)], fields=["id"])
+        last = self.db.runs.find_one({"workflow_id": wid, "record": ref}, sort=RUNS_NEWEST, fields=["id"])
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
         try:

@@ -81,6 +81,12 @@ def utcnow() -> str:
     return clock.instant().replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+# Runs, newest or oldest first. ``created_at`` is whole seconds, and the runs one move starts (a review and the notice
+# to a record's followers) share a second, so ``n``, the run's number in the order it was made, breaks the tie.
+RUNS_NEWEST = [("created_at", -1), ("n", -1)]
+RUNS_OLDEST = [("created_at", 1), ("n", 1)]
+
+
 def _sort(sort) -> list[tuple[str, int]]:
     if not sort:
         return []
