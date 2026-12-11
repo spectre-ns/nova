@@ -9,9 +9,19 @@ import shutil
 import defs
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc, remove_module
+from conftest import M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
+
+
+def make_doc(hub, actor, data):
+    """A controlled document with its file (a document is its file: none is sent for review without one)."""
+    from nova import office_write
+    if not data.get("file"):
+        title = data.get("title") or "Document"
+        data = {**data, "file": hub.add_file(actor, "Document", office_write.docx(title, [("h1", title), ("p", data.get("body") or title)]),
+                                             f"{title}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
+    return _make_doc(hub, actor, data)
 
 
 def install(hub, name, by="rana"):
@@ -206,21 +216,33 @@ def test_a_document_in_force_is_proposed_obsolete_with_its_reason_and_nothing_el
     assert rec["body"] == "Use the yellow bin."
 
 
+def _in_force(hub, doc, by="rana", controller="amara"):
+    """The document sent for review by its author and approved by a controller: in force."""
+    ref = f"Document/{doc['id']}"
+    hub.update_record(M(hub, by), ref, {"status": "review"})
+    i = item_for(hub, open_run(hub, "dms-document", ref), "approve")
+    hub.engine.claim(M(hub, controller), i)
+    hub.engine.decide(M(hub, controller), i, "approve")
+    assert hub.records.read("Document", doc["id"])["status"] == "released"
+    return ref
+
+
 def test_making_a_document_obsolete_is_a_controllers_signed_decision_with_a_reason(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Old form"})
     ref = f"Document/{d['id']}"
-    run = open_run(hub, "dms-document", ref)
     with pytest.raises((Denied, Invalid)):  # nobody makes it obsolete by hand: no move from draft goes there
         hub.update_record(rana, ref, {"status": "superseded"})
+    with pytest.raises(Invalid, match="never released"):  # a draft that was never released is discarded, not withdrawn
+        hub.update_record(rana, ref, {"status": "retiring", "obsolete_reason": "Replaced by the online form"})
+    _in_force(hub, d)
+    run = open_run(hub, "dms-document", ref)
     with pytest.raises(Invalid):  # proposing it needs a reason
         hub.update_record(rana, ref, {"status": "retiring"})
     hub.update_record(rana, ref, {"status": "retiring", "obsolete_reason": "Replaced by the online form"})
-    assert step_state(hub, run, "revise") == "skipped"  # the revision it was writing is withdrawn
-    assert hub.engine.run(run["id"])["status"] == "completed"  # that pass ends; the next one decides it
-    nxt = open_run(hub, "dms-document", ref)
-    assert nxt["ctx"]["run"]["previous"] == run["id"]
+    nxt = open_run(hub, "dms-document", ref)  # the run of the revision in force goes on to the decision
+    assert nxt["id"] == run["id"]
     g = item_for(hub, nxt, "retire")
     assert hub.engine.item(g)["role"] == "document-controller"
     hub.engine.claim(amara, g)
@@ -230,12 +252,12 @@ def test_making_a_document_obsolete_is_a_controllers_signed_decision_with_a_reas
     assert not runs(hub, "dms-document", ref, "running")
     # kept: it goes back to where it was
     d2 = make_doc(hub, rana, {"title": "Still used"})
-    ref2 = f"Document/{d2['id']}"
+    ref2 = _in_force(hub, d2)
     hub.update_record(rana, ref2, {"status": "retiring", "obsolete_reason": "Maybe old"})
     g = item_for(hub, open_run(hub, "dms-document", ref2), "retire")
     hub.engine.claim(amara, g)
     hub.engine.decide(amara, g, "keep", "Still used at reception")
-    assert hub.records.read("Document", d2["id"])["status"] == "draft"
+    assert hub.records.read("Document", d2["id"])["status"] == "released"
 
 
 def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the_one_before_ended(docs, server):
@@ -251,7 +273,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     sign = page.split('id="work"')[1]
     assert "What changed since the version in use" in sign and "Use a bin." in sign  # against the approved one
     run_page = page  # the run's page is the record's
-    status = run_page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]  # under its status, in words
+    status = run_page.split('class="rec-status"', 1)[1].split('id="work"', 1)[0]  # the status and the workflow strip above the work, in words
     assert "Control a document, 3rd time" in status and "the time before ended at" in status
     assert "pass 3" not in status
     hist = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "rana"))[1]
@@ -515,7 +537,7 @@ def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revisi
     page = call(server, "GET", f"/records/{ref}", token(hub, "rana"))[1]  # its owner reviews it on its page
     assert 'id="work"' in page and "Still right" in page
     assert "Review asked for" not in page  # the review's own note is not on the page,
-    assert "What changed since" not in page and "Unchanged since" not in page  # nor a change: it is the one in use
+    assert "<summary><b>What changed since" not in page and "Unchanged since" not in page  # nor a change box: it is the one in use (the field's own label is the page's)
     _board(hub, review, "review", rana, "confirm")
     assert hub.engine.run(review["id"])["status"] == "completed"
     assert hub.records.read("Document", d["id"])["status"] == "released"

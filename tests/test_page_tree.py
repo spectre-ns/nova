@@ -145,7 +145,7 @@ def test_a_reader_who_lacks_a_kind_s_class_sees_that_kind_nowhere(pages):
     notice_key = h.key_of(ids["home"])
     assert h.find_key(portal, notice_key) is None and h.find_key(h.member("bo"), notice_key)["ref"] == ids["home"]
     # what links to a page is listed on it only if they may read the page that links: the notice names the schedule
-    assert {"rel": "mentions", "ref": ids["rules"]} in h.linked(h.member("bo"), ids["sched"])
+    assert {"rel": "mentions", "ref": ids["rules"], "hand": False} in h.linked(h.member("bo"), ids["sched"])
     assert ids["rules"] not in [x["ref"] for x in h.linked(portal, ids["sched"])]
 
 

@@ -49,8 +49,15 @@ def test_the_export_maps_each_kind_of_step():
     proc = root.find(B + "process")
     assert proc.find(f"{B}userTask[@id='decide']") is not None          # a decision
     assert proc.find(f"{B}serviceTask[@id='details']") is not None      # an automation
-    # two steps follow the same outcome, so the split is inclusive (every step whose condition holds runs)
-    assert proc.find(f"{B}inclusiveGateway[@id='Gateway_split_decide']") is not None
+    # each outcome of the decision leads one way, so the split is exclusive (exactly one outcome is taken)
+    assert proc.find(f"{B}exclusiveGateway[@id='Gateway_split_decide']") is not None
+    assert proc.find(f"{B}inclusiveGateway[@id='Gateway_split_decide']") is None
+    # a branch that tests more than the decision's outcome (here, that a slot was given) may hold beside another, so that
+    # split is inclusive (every branch whose condition holds is taken)
+    other = ET.fromstring(bpmn.export_bpmn((ROOT / "tests/packs/workshop/workflows/workshop-appointment-request.json")
+                                           .read_text())).find(B + "process")
+    assert other.find(f"{B}inclusiveGateway[@id='Gateway_split_triage']") is not None
+    assert other.find(f"{B}exclusiveGateway[@id='Gateway_split_triage']") is None
     cond = [f.find(B + "conditionExpression").text for f in proc.iter(B + "sequenceFlow")
             if f.get("targetRef") == "reorder--to"]  # the reorder edge's move, which the lookup follows
     assert cond == ["decide.outcome == 'reorder'"]

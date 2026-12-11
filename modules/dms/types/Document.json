@@ -30,7 +30,9 @@
   "flag": "status",
   "version": "revision",
   "order": 10,
-  "unique": [["number"]],
+  "unique": [
+    ["number"]
+  ],
   "pattern_field": "template",
   "workflow": {
     "id": "dms-document",
@@ -107,8 +109,30 @@
       "name": "file",
       "type": "attachment",
       "office": true,
-      "accept": ["docx", "doc", "dotx", "xlsx", "xls", "xltx", "pptx", "ppt", "potx", "odt", "ods", "odp", "ott", "ots",
-                 "otp", "pdf", "rtf", "txt", "csv", "png", "jpg", "jpeg"],
+      "accept": [
+        "docx",
+        "doc",
+        "dotx",
+        "xlsx",
+        "xls",
+        "xltx",
+        "pptx",
+        "ppt",
+        "potx",
+        "odt",
+        "ods",
+        "odp",
+        "ott",
+        "ots",
+        "otp",
+        "pdf",
+        "rtf",
+        "txt",
+        "csv",
+        "png",
+        "jpg",
+        "jpeg"
+      ],
       "help": [
         "the document itself: a Word file (.docx) or an OpenDocument file (.odt, .ods, .odp) is edited together in the",
         "browser while it is a draft; a PDF is kept as filed. It takes Word, Excel, PowerPoint, OpenDocument, PDF, text and",
