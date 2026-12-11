@@ -274,3 +274,58 @@ def test_an_agent_s_page_tells_each_action_in_words_with_no_json(firm):  # noqa:
     app = App(firm, dev=True)
     _said, raw = said_on(app, "sophie", "/team/sbir-analyst")   # a member's actions list only for them and those who administer members or policy: the managing director
     assert "Recent actions" in raw and "<pre>" not in raw and "<summary class=\"meta\">Details</summary>" not in raw
+
+
+def _actions_of_ethan(firm, batch, data):
+    """The Recent actions of Ethan's page as sophie (the managing director) reads them, after an event of his with ``data`` that
+    answers an earlier one of his: (the table's html, the earlier event's number)."""
+    from nova.web.server import App
+    ethan = firm.member("ethan")
+    first = firm.track.append(ethan, "record.updated", batch, data={})
+    firm.track.append(ethan, "agent.sources", batch, cause=first, data=data)
+    code, _h, body = App(firm, dev=True).handle("GET", "/team/ethan", {"cookie": "nova_as=sophie"}, b"")
+    page = body.decode()
+    assert code == 200 and "<h2>Recent actions</h2>" in page
+    return page.split("<h2>Recent actions</h2>", 1)[1], first
+
+
+def test_an_agent_s_searched_documents_are_each_a_record_by_its_title_and_the_part_not_a_key_with_its_id_stripped(firm):  # noqa: F811
+    batch = proposed(firm)
+    title = firm.title(firm.records.read(*batch.split("/", 1)))
+    table, _first = _actions_of_ethan(firm, batch, {"tool": "sources_search", "query": "x",
+                                                    "passages": [f"{batch}#file:0123456789abcdef", f"{batch}#topics"]})
+    line = re.search(r"<li><span class=\"muted\">Passages:</span>(.*?)</li>", table, re.S).group(1)
+    assert f'<a href="/records/{batch}">{html.escape(title)}</a>' in line      # the record, linked by its title
+    assert "(a file)" in line or ".xlsx" in line or ".docx" in line            # and which part of it
+    assert "#" not in line and "SbirBatch/" not in line.replace(f"/records/{batch}", "")   # never "SbirBatch/#file:"
+
+
+def test_an_agent_s_output_on_its_page_is_said_without_markdown_marks(firm):  # noqa: F811
+    batch = proposed(firm)
+    table, _first = _actions_of_ethan(firm, batch, {"tool": "sources_search",
+                                                    "output": {"body": "## Technical objectives\n- first **bold** point\n- second"}})
+    line = re.search(r"<li><span class=\"muted\">Output:</span>(.*?)</li>", table, re.S).group(1)
+    assert "Technical objectives" in line and "first bold point" in line
+    assert "##" not in line and "**" not in line and "\n" not in line and "- first" not in line
+
+
+def test_the_because_column_says_what_the_event_answered_in_words_and_links_it(firm):  # noqa: F811
+    batch = proposed(firm)
+    table, first = _actions_of_ethan(firm, batch, {"tool": "sources_search", "query": "x"})
+    cell = re.search(r'<td class="muted"><a href="/track/%d">(.*?)</td>' % first, table, re.S)
+    assert cell and cell.group(1).startswith("Record updated</a>"), table
+    assert f'<td class="muted">#{first}</td>' not in table                       # not the bare number
+    assert f'/records/{batch}' in cell.group(1)                                  # and what it was about, linked
+
+
+def test_a_proposal_names_its_batch_in_its_header_and_not_again_under_linked_here(firm):  # noqa: F811
+    from nova.web.server import App
+    batch = proposed(firm)
+    prop = firm.records.search("SbirProposal", limit=1)[0]
+    app = App(firm, dev=True)
+    url = f"/records/SbirProposal/{prop['id']}"
+    _said, page = said_on(app, "ethan", url)
+    assert f'<span class="rs-item rs-back">' in page and f'href="/records/{batch}"' in page   # the header names it
+    assert 'id="link-SbirBatch"' not in page and f"/records/SbirBatch?linked=" not in page
+    _said, linked = said_on(app, "ethan", url + "?tab=links")
+    assert f'href="/records/{batch}"' in linked.split('id="tab-links"', 1)[1]        # the Linked tab still lists it

@@ -22,6 +22,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+from .. import markup
 from .. import remarks
 from . import coolpass
 from .. import blocks as blockmod
@@ -3344,6 +3345,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         def say(k, v, depth=0) -> str:
             if v is None or v == "" or v == [] or v == {}:
                 return ""
+            if k == "passages" and isinstance(v, list):  # the documents an agent searched: each by its record's title
+                return ", ".join(x for x in (self._passage_words(me, d) for d in v[:6] if isinstance(d, str)) if x)
             if isinstance(v, bool):
                 return "Yes" if v else "No"
             if isinstance(v, (int, float)):
@@ -3394,7 +3397,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return ref
                 if self.ID_RE.fullmatch(v):
                     return ""  # an internal id says nothing to a reader
-                plain = " ".join(self.ID_RE.sub("", v).split())
+                plain = " ".join(self.ID_RE.sub("", markup.plain(v, 10 ** 5) if self.MARKED_RE.search(v) else v).split())
                 if plain != v and plain.lower() in ("", "run", "item", "event"):
                     return ""
                 return e(plain if len(plain) <= 160 else plain[:160] + "…")
@@ -3445,6 +3448,44 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return memo[key]
 
     SLUG_RE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
+    # words that carry formatting marks (a heading, a list, bold, code, a link, more than one line): said without them
+    MARKED_RE = re.compile(r"\n|^\s*(?:#{1,6}|[-*+>]|\d+\.)\s|\*\*|`|\]\(", re.M)
+
+    def _passage_words(self, me: dict, doc: str) -> str:
+        """A document an agent searched (``Type/id#field`` or ``Type/id#file:<sha>``): its record, linked by its title,
+        and which part of it (its file by name, or the field by its label); never the key as written."""
+        ref, _, part = doc.partition("#")
+        link = self._ref_html(me, ref)
+        if not link:
+            return ""
+        rtype = ref.split("/", 1)[0]
+        seen = self._may_read(me, rtype) and not self.reach_of(me).keeps_from(ref)
+        if part.startswith("file:"):
+            row = self.hub.db.source_docs.get(doc) if seen else None
+            what = (row or {}).get("name") or "a file"
+        else:
+            rt = self.hub.record_type(rtype)
+            f = next((x for x in rt.fields if x["name"] == part), None) if rt is not None and seen else None
+            what = (f or {}).get("label") or (self.human(part) if seen and part else "")
+        return f'{link} <span class="muted">({e(what)})</span>' if what else link
+
+    def _cause_words(self, me: dict, seq, memo: dict) -> str:
+        """The event something answered, in words: what happened and what it was about (a step, a work item, a record),
+        the what linked to that event. Nothing of an event this member may not see."""
+        if not seq:
+            return ""
+        key = ("cause", seq)
+        if key not in memo:
+            row = self.hub.track.get(seq)
+            seen = Viewer(self.hub, me).events([row]) if row else []
+            if not seen:
+                memo[key] = '<span class="muted">something you may not see</span>' if row else ""
+            else:
+                cev = seen[0]
+                on = self._event_on(me, cev["subject"], self._event_workflow(cev, me, memo))
+                memo[key] = (f'<a href="/track/{cev["seq"]}">{e(self._action_name(cev["action"]))}</a>'
+                             + (f' · {on}' if on else ""))
+        return memo[key]
     # an internal id, with the short kind it may start with (a conversation's ch-…, its message's cm-…): all of it
     ID_RE = re.compile(r"\b(?:(?:run|item|ev|evt|out|tok|cred)[-_][A-Za-z0-9]{6,}|(?:[a-z]{1,4}[-_])?[0-9a-f]{10,})\b")
 
@@ -5063,7 +5104,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td class="muted">{self._at(ev["at"])}</td><td>{who[ev["actor"]]}</td>'
                         f'<td>{e(self._action_name(ev["action"]))}{signed}</td>'
                         f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo))}</td>'
-                        f'<td class="muted">{"#" + str(ev["cause"]) if ev["cause"] else ""}</td>'
+                        f'<td class="muted">{self._cause_words(me, ev["cause"], memo)}</td>'
                         f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
                 + "".join(rows) + "</table>")

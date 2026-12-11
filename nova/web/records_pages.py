@@ -2821,11 +2821,16 @@ class RecordPages:
         groups: dict[str, dict] = {}
         tree = hub.tree_types(rtype)  # the types of its tree: their parent links are its tree's, shown above and below
         tree_rel = lambda r: r.field(r.parent)["rel"] or r.parent
+        # the records the page's header names (a link that reads back, ``record_work``'s "Batch BATCH-1"): said there once
+        orig = hub.record_type(rtype)
+        named = {to for f in (orig.references if orig and owned else []) if f.get("back")
+                 for to in [schema.ref_of(schema.first(owned, f["path"]))]
+                 if to and "/" in to and to != ref and self._may_read(me, to.split("/")[0]) and self._seen(me, to)}
         for x in hub.linked(me, ref):
             t, _, rid = x["ref"].partition("/")
             rt = hub.record_type(t)
-            if x["ref"] == ref:
-                continue  # a record is never offered as a link to itself
+            if x["ref"] == ref or x["ref"] in named:
+                continue  # a record is never offered as a link to itself; nor again what the header names
             if (not rt or (rt.part_of and x["rel"] == (rt.field(rt.part_of["field"]) or {}).get("rel"))
                     or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
