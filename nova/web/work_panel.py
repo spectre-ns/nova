@@ -272,7 +272,9 @@ class WorkPanel:
                 name = self.hub.role(item["role"]).get("name") or item["role"]
             except Exception:  # noqa: BLE001 - a role since removed
                 name = item["role"]
-            return f'<span class="muted">waiting for someone in</span> {e(name)}'
+            agent = self._agent_of_role(item["role"])
+            return (f'<span class="muted">waiting for</span> {e(agent)}' if agent else
+                    f'<span class="muted">waiting for someone in</span> {e(name)}')
         return '<span class="muted">unassigned</span>'
 
     def _role_name(self, role: str | None) -> str:
@@ -523,7 +525,7 @@ class WorkPanel:
             # this record moves by: its stages come first, open; the document lifecycle is behind them, folded
             own = any(x.get("id") not in rt.lifecycle["states"] for x in (wf.shape.get("states") or []))
             outline = (f'<details class="lc-moves"{" open" if own else ""}><summary>Its workflow, stage by stage</summary>'
-                       f'{self._states_view(wf, marks)}</details>')
+                       f'{self._states_view(wf, marks, me)}</details>')
         life = f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}'
         if own:
             life = f'<details class="lc-moves"><summary>Its status, as a document</summary>{life}</details>'

@@ -105,7 +105,7 @@ def _kinds_below(nodes: list[dict], out: dict[str, dict[str, int]] | None = None
 
 
 def _counted_noun(hub, node: dict, below: dict[str, dict[str, int]]) -> str:
-    """What a node's count counts, in words: "3 documents" where everything below is of one kind, else "3 items".
+    """What a node's count counts, in words: "3 documents" where everything below is of one kind, else "3 records".
     ``below``: ``_kinds_below`` of the tree. Acronyms keep their capitals ("3 SBIR proposals")."""
     kinds = below.get(node["ref"], {})
     n = node["n"]
@@ -115,7 +115,7 @@ def _counted_noun(hub, node: dict, below: dict[str, dict[str, int]]) -> str:
             word = (rt.label if n == 1 else (rt.plural or rt.label)) or ""
             if word:
                 return f"{n} {schema.mid_sentence(word)}"
-    return f"{n} {'item' if n == 1 else 'items'}"
+    return f"{n} {'record' if n == 1 else 'records'}"
 
 
 class Tree:

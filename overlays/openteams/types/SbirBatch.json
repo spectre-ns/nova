@@ -101,7 +101,7 @@
     },
     {
       "name": "keeper",
-      "label": "Lead",
+      "label": "Owner",
       "roles": ["sbir-lead"],
       "help": "who keeps the review and assigns the topics (in the topics workbook): taken from the organization's settings when the batch is made"
     },

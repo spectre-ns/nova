@@ -1,5 +1,5 @@
 {
-  "version": "6",
+  "version": "7",
   "base": "base",
   "requires": ["dms>=44"],
   "leave_out": {
@@ -74,7 +74,7 @@
       "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics) stays as this overlay writes it.",
       "fields": [
         {"name": "name", "label": "What the organization calls this work", "kind": "text", "help": "It begins each batch's title, as in SBIR topics: December 2026."},
-        {"name": "lead", "label": "Default lead", "kind": "person", "help": "Leads each month's review. They hold the SBIR lead role."},
+        {"name": "lead", "label": "Default owner", "kind": "person", "help": "Owns each month's batch and leads its review. They hold the SBIR lead role."},
         {"name": "space", "label": "Document space", "kind": "text", "help": "The private space each month's batch and its proposals' packages are kept in. It is made when it is not there."},
         {"name": "topics_folder", "label": "Name of the Topics folder", "kind": "text", "help": "Holds the month's batch. Topics when left empty."},
         {"name": "proposals_folder", "label": "Name of the Proposals folder", "kind": "text", "help": "Holds the proposals picked from the batch. Proposals when left empty."},
