@@ -6,7 +6,7 @@
     ``files:Type/id``    the files a record holds, and not its fields
     ``tree:Type/id``     the record and every record under it (a folder and its tree)
     ``type:Type``        every record of a type, but not a pattern: one its type marks as only a pattern to make others from
-                         (``pattern_field``, a template) or one a pattern package holds (``package.pattern``, its skeletons);
+                         (``pattern_field``, a blank form) or one a pattern package holds (``package.pattern``, its skeletons);
                          a source that names such a record (``record:``, ``tree:``) still reads it
 
 Any of them may end ``@in_use`` (``type:Document@in_use``, or ``"in_use": true`` in the dict form): only the records that
@@ -280,7 +280,7 @@ def _children(hub, ref: str) -> list[str]:
 
 
 def _marked_pattern(hub, rec: dict) -> bool:
-    """Whether the record is ticked as a pattern by its type's ``pattern_field`` (a template): a form, not knowledge."""
+    """Whether the record is ticked as a pattern by its type's ``pattern_field`` (a blank form): a form, not knowledge."""
     rt = hub.record_type(rec.get("resourceType") or "")
     path = getattr(rt, "pattern_field", None)
     return bool(path and schema.first(rec, path))

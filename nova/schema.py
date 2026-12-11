@@ -145,7 +145,7 @@ answer that becomes a record, an engine calling the API.
                                   # only that workflow makes a record of it: no page offers New for it (Start, a
                                   #   folder's "+", a list's Create), its create form says who makes one, and a person
                                   #   or an agent outside a run makes none (``Hub.create_record``). Not inherited
-    pattern_field = "template"    # a yes/no field: a record of it with the box ticked is only a pattern to make others from,
+    pattern_field = "blank"       # a yes/no field: a record of it with the box ticked is only a pattern to make others from,
                                   #   so a step's broad source (``type:Type``) leaves it out (``record:`` and ``tree:`` still
                                   #   read it); a type under it keeps the rule (core 1.37)
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
@@ -2900,7 +2900,7 @@ def _check_made_by(rt: RecordType, raw) -> list[str]:
 
 def _check_pattern_field(rt: RecordType, raw) -> list[str]:
     """``pattern_field = "<field>"``: the yes/no field that marks a record of the type as only a pattern to make others
-    from (a form kept filled-in, a template): a broad source of a step (``type:Type``) leaves such a record out, while a
+    from (a blank form kept to copy): a broad source of a step (``type:Type``) leaves such a record out, while a
     source that names it still reads it. Sets ``rt.pattern_field`` (the field's path)."""
     f, why = _one_field(rt, raw, "a yes/no field of one value", ("boolean",), "pattern_field")
     if why:
