@@ -124,7 +124,9 @@ def test_an_agent_never_approves_a_controlled_document(notes):
     rana = M(hub, "rana")
     hub.authz.write([("role:document-controller", "assignee", member_ref(AGENT))])  # even holding the role
     assert "document-controller" in M(hub, AGENT)["roles"]
-    d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-090", "keeper": "rana"})
+    from dmstree import office, MIME
+    word = hub.add_file(rana, "Document", office("docx"), "Sharps.docx", MIME["docx"])   # a document is its file: no review of an empty page
+    d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-090", "keeper": "rana", "file": word})
     hub.update_record(rana, f"Document/{d['id']}", {"status": "review"})
     run = next(r for r in hub.engine.runs(status="running") if r["workflow_id"] == "dms-document"
                and r["record"] == f"Document/{d['id']}")
