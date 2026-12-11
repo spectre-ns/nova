@@ -595,7 +595,7 @@ def test_only_its_workflow_moves_the_visit_and_a_person_only_through_a_move_it_w
     hub.update_record(amara, ref, {"status": "in-progress"})
     hub.engine.complete(amara, item_for(hub, run, "end"), {"transcript": TRANSCRIPT, "visit_type": "minor",
                                                            "minutes": 10})
-    with pytest.raises(Invalid, match="does not move from 'drafting'"):  # the visit has ended: being documented
+    with pytest.raises(Invalid, match="does not move from note being drafted"):  # the visit has ended: being documented
         hub.update_record(amara, ref, {"status": "onleave"})
     # the page offers no move its workflow is not waiting for
     from nova.web.server import App
@@ -606,7 +606,7 @@ def test_only_its_workflow_moves_the_visit_and_a_person_only_through_a_move_it_w
     # nor does another workflow's run, whoever runs it
     other = hub.engine.start(M(hub, "jo"), "workshop-appointment-request", record=_pat(hub, "MacLeod"),
                              inputs={"reason": "another thing"})
-    with pytest.raises(Invalid, match="does not move from 'drafting'"):
+    with pytest.raises(Invalid, match="does not move from note being drafted"):
         hub.update_record(amara, ref, {"status": "onleave"}, run_id=other["id"])
     assert _status(hub, ref) == "drafting"
 

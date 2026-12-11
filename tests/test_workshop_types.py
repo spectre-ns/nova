@@ -170,7 +170,7 @@ def test_a_reference_inside_a_list_is_a_picker(workshop, rtype, name):
 def test_a_person_starts_a_record_where_its_lifecycle_starts(workshop):
     hub, base, customer, visit = workshop
     from nova.hub import Invalid
-    with pytest.raises(Invalid, match="starts as 'received'"):
+    with pytest.raises(Invalid, match="starts as in review, not closed"):
         hub.create_record(hub.member("amara"), "Reading",
                           {"status": "final", "review": "closed", "subject": {"reference": customer},
                            "code": {"text": "Humidity"}})
@@ -198,10 +198,10 @@ def test_no_one_finishes_a_visit_in_progress_by_hand(workshop):
         hub.update_record(noor, ref, {"status": st})
     # finished is only where signing the note leads: from in progress (or stepped out) it is no move at all
     for who in ("noor", "amara"):
-        with pytest.raises(Invalid, match="does not move from 'in-progress' to 'finished'"):
+        with pytest.raises(Invalid, match="does not move from in progress to completed"):
             hub.update_record(hub.member(who), ref, {"status": "finished"})
     hub.update_record(noor, ref, {"status": "onleave"})
-    with pytest.raises(Invalid, match="does not move from 'onleave' to 'finished'"):
+    with pytest.raises(Invalid, match="does not move from customer stepped out to completed"):
         hub.update_record(noor, ref, {"status": "finished"})
     assert hub.records.read("Visit", visit["id"])["status"] == "onleave"
 

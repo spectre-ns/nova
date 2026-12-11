@@ -1112,7 +1112,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if old.lifecycle:
                 st = schema.first(before, old.lifecycle["path"])
                 if st in old.lifecycle.get("locked", []):
-                    raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} that is {st} is not edited, and "
+                    raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} that is {old.state_label(st).lower()} is not edited, and "
                                   f"keeps its kind")
             top = new.top_keys()
             dropped = {k: v for k, v in before.items() if k not in top and k not in ("id", "meta", "resourceType")}
@@ -7863,9 +7863,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 # module's demo) may write one in any of its states
                 t = rt.transition(None, st)
                 if t is None:
-                    raise Invalid(f"a new {schema.mid_sentence(rt.label)} starts as {lc['initial']!r}, not {st!r}")
+                    raise Invalid(f"a new {schema.mid_sentence(rt.label)} starts as {rt.state_label(lc['initial']).lower()}, "
+                                  f"not {rt.state_label(st).lower()}")
                 if t["by"] == "workflow" and not self._by_workflow(member, run_id):
-                    raise Denied(f"only a workflow makes {schema.a_an(schema.mid_sentence(rt.label))} {st!r}")
+                    raise Denied(f"only a workflow makes {schema.a_an(schema.mid_sentence(rt.label))} "
+                                 f"{rt.state_label(st).lower()}")
         self._check_number_kept(rt, None, data)
         if member.get("kind") != "automation":  # an import brings a record in as it was; nobody else stamps one
             self._check_stamps_kept(rt, {}, data)
@@ -8248,9 +8250,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     t = rt.transition(old, new)
                     # a workflow's entry (where a run starting on the record again puts it) is no move of a person's
                     if t is None or t.get("entry") and not self._by_workflow(member, run_id) and _signature is None:
-                        raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} does not move from {old!r} to {new!r}")
+                        raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} does not move from "
+                                      f"{rt.state_label(old).lower()} to {rt.state_label(new).lower()}")
                     if t["by"] == "workflow" and not self._by_workflow(member, run_id) and _signature is None:
-                        raise Denied(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to {new!r}")
+                        raise Denied(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to "
+                                     f"{rt.state_label(new).lower()}")
                     why = self.state_move_refusal(rt, ref, t, after, run_id) if _signature is None else None
                     if why is None and member.get("kind") != "automation" and not getattr(self, "_upgrading", False) \
                             and run_id is None:  # a workflow's own move and Nova's are not limited to some people
@@ -9022,7 +9026,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @staticmethod
     def _not_edited_words(rt, st: str) -> str:
         """``A document that is released is not edited.`` and what reopens it (``rt``: the type the record follows)."""
-        return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {st} is not edited. {schema.reopened_words(rt, st)}"
+        return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not edited. {schema.reopened_words(rt, st)}"
 
     def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None) -> str | None:
         """Why an edit to ``rec`` (a change to its words, not a move) would be refused now for a lock, in words, or None.
@@ -9347,7 +9351,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 st = schema.first(rec, rt.lifecycle["path"])
                 if st not in kind["states"]:
                     raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is signed {meaning!r} only while it is "
-                                  f"{' or '.join(kind['states'])} (it is {st!r})")
+                                  f"{' or '.join(rt.state_label(x).lower() for x in kind['states'])} "
+                                  f"(it is {rt.state_label(st).lower()})")
             why = self.not_by_refusal(kind.get("not_by"), member, ref, self.records.read(rtype, rid))
             if why:
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}", "why": why})

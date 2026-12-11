@@ -743,3 +743,49 @@ def test_a_revision_a_periodic_review_asks_for_after_an_earlier_revise_goes_to_t
     h.engine.decide(M(h, "sam"), i, "revise", "Again")
     assert read(h, d)["status"] == "draft" and not read(h, d).get("revised_by")   # nobody by hand opened this one
     assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"
+
+
+# ------------------------------------------------------------------------------------------------ refusals in plain words (walk 3)
+def test_a_refusal_names_the_state_by_its_label_never_by_its_id(dms):
+    """Walk 3 S1: ``a document that is review is not edited`` said the stored id. Every refusal that puts a state into words
+    says its label, as the page does. Undo: put ``st`` back in ``Hub._not_edited_words`` (or ``old.state_label(st)`` in the
+    kind-change refusal, ``rt.state_label(...)`` in the move refusals of ``update_record``)."""
+    h = dms
+    sp = space(h, "Policies")
+    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    rt = h.record_type("Document")
+    assert rt.state_label("review") == "In review"   # the id and its label differ: the refusal must use the label
+    with pytest.raises(Invalid) as edit:
+        h.update_record(M(h, "sam"), d, {"title": "Too late"})
+    assert "that is in review is not edited." in str(edit.value)
+    assert "that is review" not in str(edit.value)
+    assert "that is in review is not edited." in h.edit_lock_refusal(M(h, "sam"), rt, read(h, d))
+    with pytest.raises(Invalid) as moved:   # a move the type does not have, by an edit
+        h.update_record(M(h, "sam"), d, {"status": "discarded"})
+    assert "'review'" not in str(moved.value) and "'discarded'" not in str(moved.value)
+    assert "in review" in str(moved.value) or "is not edited" in str(moved.value)
+
+
+def test_a_move_refused_for_its_check_reads_without_a_chain_of_colons(dms):
+    """Walk 3: Send for review on a document with no file read ``Send for review: to move a document to in review: it has no
+    file yet: write or attach ...``. The list of what may not be done, the dialog and the strip already name the move, so
+    they say only what does not hold, in one sentence or two; a write that is refused says what it was doing, once.
+    Undo: give move_options (or edge_move_refusals) ``bare=False`` again, or put the colon back in the check's message."""
+    h = dms
+    sp = space(h, "Policies")
+    bare = ref(doc(h, "sam", "Rota", sp))
+    sam = M(h, "sam")
+    rt = h.record_type("Document")
+    why = next(o["why"] for o in h.move_options(sam, rt, bare, read(h, bare)) if o["t"]["to"] == "review")
+    assert why == "it has no file yet. Write or attach the document's file before sending it for review"
+    assert why.count(":") == 0 and not why.startswith("to move")
+    page = page_of(h, "sam", bare)
+    # the strip says it once, and the list of what may not be done says it with the move named once too
+    assert re.search(r"Send for review: it has no file yet\. Write or attach the document(&#x27;|&#39;|')s file before sending "
+                     r"it for review\.", page)
+    assert "to move a controlled document" not in page and "to move a document" not in page
+    with pytest.raises(Invalid) as no:   # a write that is refused says what it was doing, once: one colon
+        h.update_record(sam, bare, {"status": "review"})
+    assert str(no.value) == ("to move a controlled document to in review: it has no file yet. Write or attach the document's file "
+                             "before sending it for review")

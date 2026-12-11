@@ -235,3 +235,13 @@ def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_f
     assert "Fields still to fill" in page and "Client (still shows the template" in page
     code, page = call(server, "GET", f"/records/{none}", tok)
     assert code == 200 and "/start/dms-document-fill?" not in page and "Fields still to fill" not in page
+
+
+def test_the_fill_in_dialog_says_what_each_unfilled_field_is(dms):
+    """Walk 3: the Fill in its fields dialog said an empty field "still shows the template's guidance", which is not what an
+    empty field is. Its words (the workflow's summary, which the start dialog shows) name each case as it is: empty, still
+    holding the template's guidance, or marked. Undo: put the old summary back in dms-document-fill.json."""
+    summary = dms.workflow("dms-document-fill")[0].summary
+    assert "may be empty, still hold the template's guidance, or be marked " + MARK in summary
+    assert "still shows the template's guidance" not in summary
+    assert "starts this on it" in summary   # the rest of what it says is kept
