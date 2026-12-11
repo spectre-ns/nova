@@ -179,7 +179,7 @@ The checks: Nova answers on its port; a request with no viewer is a 401; MongoDB
 transaction; the anchors store answers; each secret Nova expects is set (named, never shown); the prefix (whether a request
 has come through the gateway yet, and whether its prefix matched `NOVA_PUBLIC_URL`: a difference fails); the installed
 modules match their reviewed digests; SearXNG answers JSON; when Collabora is in the pod, coolwsd answers on loopback and
-its discovery offers to view `.docx` and `.xlsx`; Anthropic's and GitHub's hosts answer a TLS handshake (no key
+its discovery offers to view `.docx` and `.xlsx`; Anthropic's host answers a TLS handshake (no key
 sent). The server tells the check its prefix and its modules on `/api/selfcheck`. That endpoint exists only in Tapas mode,
 and answers only a request from the same machine that carries this start's token: `nova serve` makes a random token at
 each start and writes it to `selfcheck.token` in the state folder (mode 0600), and the self-check, the same user in the same

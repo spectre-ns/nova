@@ -1,6 +1,6 @@
 # SBIR in the openteams overlay
 
-The openteams overlay (`overlays/openteams`) is for now document control, its SBIR work and the agencies the topics come from, and nothing else (project management, relationships and the github connector were left out of it; the tests keep the organization with them in `tests/packs/openteams-full`). It runs its SBIR work itself, on top of the document control module: it checks the US
+The openteams overlay (`overlays/openteams`) is for now document control, its SBIR work and the agencies the topics come from, and nothing else. It runs its SBIR work itself, on top of the document control module: it checks the US
 government's open SBIR and STTR solicitations once a month, has an analyst agent measure each new topic against what the
 company has already done, and walks the topics a person picks through proposal, review and submission to the agency's
 answer. It is the overlay's own: its types, workflows, skills, views, roles, data class and code are files of the overlay

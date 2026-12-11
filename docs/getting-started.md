@@ -37,7 +37,7 @@ server, set `NOVA_DATABASE` to its URI. The database is named `nova` unless the 
 ## 3. Set up the demo organization
 
 ```sh
-nova init --overlay openteams --demo   # OpenTeams, with its wiki, SBIR opportunities and open work
+nova init --overlay openteams --demo   # OpenTeams, with its SBIR opportunities and their documents
 # an overlay by example name (from overlays/) or by path; afterwards `nova overlay status`
 nova agents run --once      # the agents take what is theirs in the inbox, then stop
 nova verify                 # check the track: its hash chain, seals and signatures
@@ -96,7 +96,7 @@ Things to try:
 ## 5. Try another organization
 
 The same core runs other kinds of organization. Each is an overlay on the base organization that requires the modules it runs
-(the wiki, dms, project-management modules and so on); [Customizing Nova](customizing.md) explains the layers. Each Nova install has its own database and its own state directory, so give a
+(the dms module and so on); [Customizing Nova](customizing.md) explains the layers. Each Nova install has its own database and its own state directory, so give a
 second one both:
 
 ```sh
@@ -159,8 +159,7 @@ docker compose -f deploy/docker-compose.yml run --rm hub init --overlay openteam
 docker compose -f deploy/docker-compose.yml up hub
 ```
 
-`deploy/env.example` also names, commented, what internet access and the github connector need: `NOVA_ALLOW_INTERNET` and the
-token variables `GITHUB_READ_TOKEN`, `GITHUB_WRITE_TOKEN` and `GITHUB_REVIEW_TOKEN`. Set them for every process that ticks the
+`deploy/env.example` also names, commented, what internet access needs: `NOVA_ALLOW_INTERNET`. Set it for every process that ticks the
 clock or runs agents (`nova serve`, `nova tick` from cron, `nova agents run`), not only the web server; the compose file's
 `hub` and `agents` services both read `deploy/.env`.
 
