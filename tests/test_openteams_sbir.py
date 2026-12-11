@@ -3864,6 +3864,10 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     shown = {v.id for v in app._sidebar_views(lee)}
     for left_out in ("base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them
         assert left_out in listed and left_out not in shown and firm.view(left_out).generated
+    # someone with none of the SBIR roles is not offered the generated SBIR lists (the written views are for those roles)
+    firm._create_member(lee, {"id": "olivia2", "kind": "person", "name": "Olivia Two", "roles": ["director"]})
+    outsider = {v.title for v in app._sidebar_views(firm.member("olivia2"))}
+    assert not {"SBIR batches", "SBIR proposals"} & outsider
     tok = token(firm, "priya")
     assert call(web, "GET", "/views/base-page-tree", tok)[0] == 200
     side = call(web, "GET", "/", tok)[1]

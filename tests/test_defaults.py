@@ -184,3 +184,23 @@ def test_a_type_with_many_fields_and_no_screen_gets_one_built_from_them(yard):  
 def test_the_defaults_are_kept_while_the_types_stand(yard):  # noqa: F811
     hub, _ = yard
     assert defaults.generate(hub) is defaults.generate(hub)
+
+
+def test_a_generated_list_a_written_view_limits_to_other_roles_is_left_out_of_the_sidebar(yard):  # noqa: F811
+    """Undo: drop ``roled_away`` from ``App._sidebar_views``: mel (dock office) is shown the survey list again, which
+    the yard's own view (shipwrights only) is the organization's way of listing."""
+    hub, _ = yard
+    app = _app(hub)
+    mel, bo, una = hub.member("mel"), hub.member("bo"), hub.member("una")
+    for who in (mel, bo, una):      # no written view of Survey yet: everyone is given the generated list
+        assert "base-survey-list" in {v.id for v in app._sidebar_views(who)}
+    _own_view(hub, 'id = "yard-surveys"\ntitle = "Surveys"\nroles = ["shipwright"]\n'
+                   '[[widget]]\nkind = "count"\ntype = "Survey"\n')
+    side = lambda who: {v.id for v in app._sidebar_views(who)}  # noqa: E731
+    assert "yard-surveys" in side(bo) and "base-survey-list" not in side(bo)      # held the role: the written view covers it
+    assert "yard-surveys" not in side(mel) and "base-survey-list" not in side(mel)  # no role: the generated one is left out too
+    assert "base-survey-list" in {v.id for v in hub.views_for(mel)}                 # it is still theirs by its address
+    assert _get(app, "/views/base-survey-list")[0] == 200
+    assert "base-holder-list" not in side(mel) and "yard-board" in side(mel) | side(bo) | side(una)   # other lists as before
+    page = _get(app, "/")[1]
+    assert 'href="/views/base-survey-list"' not in page
