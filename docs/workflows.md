@@ -612,7 +612,7 @@ managers", "Ask an analyst to call the client"):
   sub-records `record.child` made, and the started record's page says "Started by “<edge label>” on <record>".
 
 What a member may not see stays out: an automation they may not see folds to "a step you may not see", work they
-may not see folds to a line with its data class and a count, and a started record of a type they may not read keeps
+may not see folds to a line with its access class and a count, and a started record of a type they may not read keeps
 its kind, state and holder but not its title or a link. An automation's own words, like what went wrong, are not
 shown for a run a directive withholds from the member. Which way a record left a state is what the work there
 decided, so who may not see that work is told where the record went (that is the record's own history) but not the
@@ -754,10 +754,12 @@ The stage the record is at is ringed with a slow pulse (still under `prefers-red
 plain and stages ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
 person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
 under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
-reads "Status · Stage" where the record is at it ("Draft · To keep or drop").
+reads "Status · Stage" where the record is at it ("Draft · Deciding on the draft").
 
 Which stages and in what order is the workflow's **main course**: from the start state, each state's first listed edge
-that has no `when` and does not go back round a loop. Write the edge a record normally takes first. A record at a stop off
+that has no `when`, does not go back round a loop and does not lead only to a side end (a state with the tone `ended`:
+Discarded). Where every such edge leads only to side ends, the first edge with a `when` that leads on to a proper end is
+taken (a package sorted into Submitted). Write the edge a record normally takes first. A record at a stop off
 that course is drawn on its shortest path from the start and then continued by the same rule. View workflow draws the same
 stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
 `check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What you may
@@ -938,6 +940,11 @@ with a button per edge (unsigned).
   risk, its skill, an active sponsor), and the agent's runner finds it in its inbox. An agent that could not, or any
   agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the role. Agents
   never sign.
+- `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to a `role` (no `assign_to`), who it goes to
+  when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
+  dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder
+  naming a member. The first that is an active person holding the role, and (in the dialog) is not barred by `not_by` or
+  scope, is used; the dialog still asks, and its pick wins. It takes the place of "whoever did it last" as the preselection.
 - `assign_to` and no `role`: the work is that one person's own (reading a document they must follow, and signing
   that they understood it). It goes to them when they are an active person. Nobody else takes it, does it or is
   given it, an agent never does, and it has no `escalate_to` or `people_role`. When there is nobody to do it (the
@@ -961,7 +968,7 @@ no internet tool, and a step that names no sources gives none.
   superseded one are not, wherever they sit in a tree; a type with no `in_use` state has none in force, and a workflow that asks
   for it is refused when loaded. A document being revised leaves the sources until its new revision is released.
 - **Whose access.** Each passage is shown only if the person the step is for may read its document now (`sources.readable`: the
-  type, reach, directives, data classes) and the agent may too. The person is `sources_for`, else the run's starter; with none,
+  type, reach, directives, access classes) and the agent may too. The person is `sources_for`, else the run's starter; with none,
   nothing is read.
 - **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
 - **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
@@ -1019,7 +1026,9 @@ says `requires_core` 1.24.
 
 A gate takes one thing besides the choice, an optional comment. `"say_why": ["decline"]` lists the choices that need
 one: deciding them without a comment is refused, in words, before anything is signed (an unsigned edge in `say_why`
-still needs its comment). `"checked": true` (on a gate that
+still needs its comment). The dialog marks that comment required and says "Required: say why"; for a comment that is
+not a reason, `"why_words": { "submitted": "give the confirmation the portal showed" }` (core 1.40) says what it is for, in the dialog
+and in the refusal. `"checked": true` (on a gate that
 names a `skill`) has the skill's guard look at the decision, as it looks at a task's answer, before it is signed; the
 answer the guard sees is `{ "outcome": ..., "comment": ... }`, and a refusal leaves the gate open and nothing signed.
 
@@ -1318,7 +1327,7 @@ In the workflow, `files` is an attachment field's value: one file or a list:
   - the connector that claimed the message, while it sends it (`GET /api/outbox/<id>/files/<blob>`);
   - a person who may deliver the message by hand, from the outbox page.
 
-  Each read is on the track (`outbox.file_read`). The files' data classes, and the address's, are added to the
+  Each read is on the track (`outbox.file_read`). The files' access classes, and the address's, are added to the
   message's. A reader of the message must read all of them.
 - **The client's directives still apply.** The message is about the record its work was about, not the outside
   party. A directive on that client's file keeps the message from whomever it keeps the file from.
@@ -1522,7 +1531,9 @@ An event workflow about a record may say `trigger.where` too: it starts only for
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
 stored: `"where": "scope.review == true"` is for the records whose scope asks for it. A start by hand the condition refuses says only that
 the workflow is not for the record as it is now, unless the trigger gives words of its own (`"trigger": { "where_says": "publish the
-page first" }`, said as a sentence, and the record's page does not offer the start either). With `"trigger": { "ends_when_not":
+page first" }`, said as a sentence, and the record's page does not offer the start either). A condition `where` cannot read (what a record's file holds) is the start guard's: with `"offer_by_guard": true` (core 1.40) the
+record's page offers the start only where the guard would let this person start it, so a button is never offered that the dialog
+would refuse. With `"trigger": { "ends_when_not":
 true }` the condition must go on holding while the run is unbegun: each time its record is saved, a run (of this workflow,
 about this record) whose record no longer meets `where` is withdrawn if nobody has begun it: no work of it was claimed,
 held, taken over, passed on, answered or decided, an agent's included (the track has no `item.claimed` still standing,
@@ -1602,8 +1613,8 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
   client's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
   gives the block that field of the record as it stands when the work is opened, as the member doing it may see it (a
-  field of a data class they may not read is empty), and it travels as data like the rest. The step's `context` must
-  hold `record:<class>` for the field's data class, so the rules about who may read it apply; a workflow that does not
+  field of an access class they may not read is empty), and it travels as data like the rest. The step's `context` must
+  hold `record:<class>` for the field's access class, so the rules about who may read it apply; a workflow that does not
   is refused, saying which.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
@@ -1634,7 +1645,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 | Entry | Gives |
 |---|---|
-| `record:<class>` | the run's record and its subject's records in that data class (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
+| `record:<class>` | the run's record and its subject's records in that access class (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
 | `input` / `input.<name>` | the run's inputs, or one of them |
 | `<work>` | earlier work's (or an automation's) whole output |
 | `<work>.<field>` | one field of it |
@@ -1703,7 +1714,7 @@ A reading model that reads no words, or does not read pictures, sends the step t
 how to read goes to the reading model only; one it does not goes to the model for pictures, as above. Setting or
 changing `reading_model` is approved by a second policy owner too.
 
-**Data classes travel with data.** A member may take work only if they may read every class it reads:
+**Access classes travel with data.** A member may take work only if they may read every class it reads:
 
 - the classes in its `record:` entries;
 - for a `<work>` entry or a `review_of`, the classes *that* work read. A draft note is private wherever it goes.
@@ -1795,7 +1806,7 @@ An agent can take work only when all of these hold:
 - the work has a skill that is in the agent's profile;
 - the work allows agents;
 - the risk is within the agent's limit;
-- the data-class rules allow it.
+- the access-class rules allow it.
 
 Those rules bound the work an agent is given. An agent does not change records outside that work: its roles' write
 grants let the workflow write what it answers, and nothing else, unless its profile has `direct_writes`, which a
@@ -1824,7 +1835,7 @@ passed up, and only while an active agent holds the step's role and could take i
 
 1. Propose a change: **Workflows → (workflow) → Edit workflow**, or `POST /api/workflows` with `{source, note}`.
    `POST /api/workflows/check` with `{source}` reports problems without proposing anything.
-   Nova checks it against the roles, skills, actions and data classes, and lists every problem.
+   Nova checks it against the roles, skills, actions and access classes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.
 3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against

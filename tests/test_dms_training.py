@@ -73,7 +73,7 @@ def _notices(hub, to, words):
 
 
 # -------------------------------------------------------------------------------------------------- asked to read it
-def test_a_revision_coming_into_force_asks_each_person_it_names_and_never_an_agent_or_a_service(dms):
+def test_a_revision_coming_into_force_asks_each_person_it_names_and_never_an_agent_or_a_service(dms, frozen_clock):
     hub = dms
     ref = _in_force(hub, "Cold chain", ["workshop-billing", "noor", "workshop-meter-interface", "intake-agent", "no-such-one"])
     got = _trainings(hub, ref)
@@ -121,7 +121,7 @@ def test_the_documents_page_says_who_was_asked_in_the_modules_words_and_links_ea
     assert said == "Asked 2 people to read it."
 
 
-def test_a_document_says_how_long_its_readers_have(dms):
+def test_a_document_says_how_long_its_readers_have(dms, frozen_clock):
     hub = dms
     ref = _in_force(hub, "Spill kit", ["noor"], training_days=7)
     assert _one(hub, ref, "noor")["due_on"] == (hub.engine.now().date() + timedelta(days=7)).isoformat()
@@ -215,7 +215,7 @@ def test_no_page_offers_new_training_record_since_document_control_makes_them(dm
 
 
 # ----------------------------------------------------------------------------------------- done by their signature
-def test_only_the_trainee_completes_their_training_and_only_by_their_own_signature(dms):
+def test_only_the_trainee_completes_their_training_and_only_by_their_own_signature(dms, frozen_clock):
     hub = dms
     ref = _in_force(hub, "Needle stick", ["workshop-billing"])
     rec = _one(hub, ref, "sam")
@@ -223,7 +223,7 @@ def test_only_the_trainee_completes_their_training_and_only_by_their_own_signatu
     item = item_for(hub, run, "read")
     with pytest.raises(Invalid, match="signed"):   # the queue does not sign for them: they sign on the record's page
         hub.engine.complete(M(hub, "sam"), item, {})
-    with pytest.raises(Denied, match="Sam Comeau holds"):   # a document controller does not sign for sam: it is his
+    with pytest.raises(Denied, match="is assigned to Sam Comeau"):   # a document controller does not sign for sam: it is his
         hub.move_record(M(hub, "rana"), rec["ref"], "completed", signature=READ)
     with pytest.raises((Denied, Invalid)):   # agents never sign
         hub.move_record(M(hub, "billing-agent"), rec["ref"], "completed", signature=READ)
@@ -370,7 +370,11 @@ def test_an_overdue_readings_notices_are_done_once_it_is_read_or_withdrawn(dms):
     # do" notice (told when the reading was given to them), all about the record, and the one that went to the step's
     # escalation role for the late reading item, about work that is no longer open
     assert len(closed) == 4 and len({e["subject"] for e in closed}) == 4
-    assert sorted(e["data"]["why"] for e in closed) == sorted(
+    # the "is yours to do" notice goes when the reading is done (the work it gave is no longer theirs) or when the record is read,
+    # whichever comes first
+    whys = ["the training record it is about is read and understood" if "no longer theirs" in e["data"]["why"] else e["data"]["why"]
+            for e in closed]
+    assert sorted(whys) == sorted(
         ["the training record it is about is read and understood"] * 3 + ["the work it was about is no longer open"])
     still = [r for r in hub.db.items.find({"kind": "notice", "status": "open", "escalates": {"$ne": None}})
              if r["step_id"] == "read"]

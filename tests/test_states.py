@@ -386,6 +386,24 @@ def test_a_refused_decision_names_the_move_by_its_label_not_its_edge_id(hub):
     assert hub.engine.run(run["id"])["at"] == "returned"
 
 
+def test_a_gate_says_what_the_comment_of_an_outcome_is_for_when_it_is_not_why(hub):
+    """``why_words``: the comment an outcome needs may be a receipt, not a reason; the refusal and the dialog say so."""
+    from conftest import M, item_for
+    from nova.hub import Invalid
+    doc = SAYS_WHY.replace('say_why = ["send-back"]', 'say_why = ["approve", "send-back"]\nwhy_words = { approve = "give the receipt" }')
+    p = hub.propose_workflow(M(hub, "jo"), doc.replace('id = "says-why"', 'id = "says-receipt"'), "saying what for")
+    hub.approve_workflow(M(hub, "rana"), "says-receipt", p["version"])
+    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
+    run = hub.engine.start(M(hub, "jo"), "says-receipt", record=pat)
+    iid = item_for(hub, run, "decide")
+    with pytest.raises(Invalid) as no_receipt:
+        hub.engine.decide(M(hub, "jo"), iid, "approve", " ")
+    assert str(no_receipt.value) == "Approve needs a comment: give the receipt."
+    with pytest.raises(Invalid) as no_why:   # an outcome without words of its own still says why
+        hub.engine.decide(M(hub, "jo"), iid, "send-back", "")
+    assert str(no_why.value) == "Send back to the SME needs a comment: say why."
+
+
 GOES_ROUND = '''id = "goes-round"
 title = "Goes round"
 record = "Customer"
@@ -675,3 +693,132 @@ def test_a_problem_names_its_state_and_its_work_by_title_not_by_id():
     assert any(p.startswith("state Open for review: work Decide: on_edge is the workflow's to work out") for p in said), said
     assert any(p.startswith("edge yes: automation Tell the physician: unknown key") for p in said), said
     assert not any("state open" in p or "work decide" in p or "automation tell" in p for p in said), said
+
+
+def _shape(start, states, edges):
+    """A workflow's shape as the strip reads it: ``states`` (id, tone), ``edges`` (id, from, to, whether it has a when)."""
+    return {"start": {"to": start}, "states": [{"id": i, "tone": t} for i, t in states],
+            "edges": [{"id": i, "from": f, "to": t, "do": [], **({"when": "x"} if w else {})} for i, f, t, w in edges]}
+
+
+def test_the_main_course_does_not_turn_aside_to_an_end_a_record_is_put_aside_at():
+    """A state whose ways on are all offered always, but whose first leads only to a side end (tone ended), goes on
+    by the first way that leads to a proper end, though that one has a ``when``; a state that has only side ends
+    keeps its first way, and a workflow with only side ends keeps every way (nova/states.py ``stage_path``)."""
+    from nova.states import stage_path
+    shape = _shape("received", [("received", "active"), ("sorting", "waiting"), ("repair", "attention"), ("scrapped", "ended"),
+                                ("returned", "done"), ("closed", "done")],
+                   [("sort", "received", "sorting", False), ("fix", "sorting", "repair", False), ("done", "sorting", "returned", True),
+                    ("scrap", "repair", "scrapped", False), ("scrap-it", "sorting", "scrapped", True),
+                    ("retry", "repair", "sorting", False), ("close", "returned", "closed", False)])
+    assert stage_path(shape) == ["received", "sorting", "returned", "closed"]         # not "repair", "scrapped"
+    assert stage_path(shape, "repair") == ["received", "sorting", "repair", "scrapped"]  # at repair, the only way on is where it goes
+    assert stage_path(shape, "scrapped") == ["received", "sorting", "scrapped"]
+    # the same, but no end that is not a side one: the first way on is the course, as the author wrote it
+    only = _shape("received", [("received", "active"), ("sorting", "waiting"), ("scrapped", "ended"), ("lost", "ended")],
+                  [("sort", "received", "sorting", False), ("scrap", "sorting", "scrapped", False), ("lose", "sorting", "lost", False)])
+    assert stage_path(only) == ["received", "sorting", "scrapped"]
+    # a way with no tone anywhere is as before: the first one that is always offered
+    plain = _shape("a", [("a", None), ("b", None), ("c", None)], [("ab", "a", "b", False), ("ac", "a", "c", True)])
+    assert stage_path(plain) == ["a", "b"]
+
+
+def test_the_sbir_proposal_s_strip_goes_through_submitted_to_the_agency_s_answer():
+    """The proposal's workflow strip passes Submitted (released) and ends at the agency's answer, not at Discarded
+    after Package to fix: its package's way back to the SME and its withdrawals are branches, not the course."""
+    import json
+    from pathlib import Path
+    from nova.states import compile_states, stage_path
+    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-proposal.json").read_text())
+    shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
+    course = stage_path(shape)
+    assert course == ["open", "to-keep", "sme-review", "review", "to-controller", "package-review", "package-sorting",
+                      "released", "selected"]
+    assert stage_path(shape, "package-fix")[-1] == "discarded" and "released" not in stage_path(shape, "package-fix")
+    assert stage_path(shape, "withdrawn-after")[-3:] == ["package-sorting", "released", "withdrawn-after"]
+
+
+def test_a_state_the_record_never_waits_in_is_one_whose_work_is_all_automations_and_no_person_moves_into():
+    """The strip leaves out a state that only automations work, which sends the record on at once (nova/states.py
+    ``passes_through``); not where the record starts, an end, or a state a person's own move leads into."""
+    from nova.states import passes_through
+    wf = parse('''
+[start]
+to = "first"
+[[state]]
+id = "first"
+[[state.work]]
+id = "a1"
+kind = "automation"
+action = "workshop.clock-now"
+[[state]]
+id = "wait"
+[[state.work]]
+id = "w"
+kind = "wait"
+for = "1h"
+[[state]]
+id = "sorting"
+[[state.work]]
+id = "a2"
+kind = "automation"
+action = "workshop.clock-now"
+[[state]]
+id = "ask"
+[[state.work]]
+id = "q"
+kind = "task"
+role = "workshop-technician"
+skill = "x"
+[[state]]
+id = "after"
+[[state.work]]
+id = "a3"
+kind = "automation"
+action = "workshop.clock-now"
+[[state]]
+id = "end"
+[[state]]
+id = "done"
+tone = "done"
+[[state.work]]
+id = "a4"
+kind = "automation"
+action = "workshop.clock-now"
+[[edge]]
+id = "e1"
+from = "first"
+to = "wait"
+[[edge]]
+id = "e2"
+from = "wait"
+to = "sorting"
+[[edge]]
+id = "e3"
+from = "sorting"
+to = "ask"
+[[edge]]
+id = "e4"
+from = "ask"
+to = "after"
+[[edge]]
+id = "e5"
+from = "after"
+to = "done"
+[[edge]]
+id = "e6"
+from = "done"
+to = "end"
+''')
+    assert passes_through(wf, "sorting")                         # automations only, entered by waiting: it is never held
+    assert not passes_through(wf, "first")                       # where the record starts
+    assert not passes_through(wf, "wait") and not passes_through(wf, "ask")     # a wait holds it, a person's task holds it
+    assert not passes_through(wf, "after")                       # a person's task leads into it: that move is shown beside it
+    assert not passes_through(wf, "done")                        # an end
+
+
+def test_a_type_with_no_workflow_has_no_state_it_passes_through():
+    """A record whose type moves by its own moves only (no workflow) draws every state of its lifecycle: nothing to leave out,
+    and nothing to fail on (the strip asked a workflow that is not there)."""
+    from nova.states import passes_through
+    assert passes_through(None, "draft") is False

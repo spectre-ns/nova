@@ -17,12 +17,15 @@ import json
 import re
 import threading
 import urllib.parse
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+from .. import clock
+from .. import markup
 from .. import remarks
+from .. import filetext
 from . import coolpass
 from .. import blocks as blockmod
 from .. import expr
@@ -44,7 +47,7 @@ from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import tapas
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
 from ..models import default_model
-from ..store import Transient
+from ..store import RUNS_NEWEST, Transient
 
 PROXIED_HEADER = "x-nova-proxied"  # set by the listener when the peer is this machine or a private network (a proxy)
 CLIENT_HEADER = "x-nova-client"  # the address a request came from, as the listener saw it (it overwrites any)
@@ -1020,7 +1023,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
-                 ("/settings/data-classes", "Data classes", "the kinds of information kept apart, and who may use each",
+                 ("/settings/data-classes", "Access classes", "the kinds of information kept apart, and who may use each",
                   "tag"),
                  ("/settings/roles", "Roles", "what each role may read, change and do", "key"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
@@ -1117,12 +1120,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             edit = (' <a href="/settings/organization">Change the organization\'s settings</a>'
                     if self.hub.is_policy_owner(me) else "")
             body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
-                        f'its pack.{edit}</p><table class="kv">{rows}</table></section>')
+                        f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
         return self.layout(req, "Settings", "".join(body))
 
     ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
-                       ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of every "
-                                                       "work item's key, like HFM-12; empty uses the name's initials"),
+                       ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of the "
+                                                       "key of work about no record; empty uses the name's initials"),
                        ("phone", "Phone", "tel", ""), ("email", "Email", "email", "the organization's own address"),
                        ("address", "Address", "textarea", ""), ("website", "Website", "url", "starting https://"),
                        ("timezone", "Time zone", "text", "a name like America/Halifax: when the day starts and ends"))
@@ -1206,8 +1209,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
                 + logo_card +
-                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its pack: these change '
-                f'only when a policy owner reviews a pack upgrade and another puts it into force.</p>'
+                f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
+                f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
                 + (f'<h3>Its modules, and why each is here</h3><table class="kv" id="organization-modules">{mods}</table>'
                    if mods else "") + '</section>')
@@ -1379,11 +1382,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     f'aria-hidden="true">{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>{mono(icon, label)}{n}</a>')
 
         parts = ['<aside class="side" id="side">',
-                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
-                 '<div class="sec">Organization</div>',
-                 *(nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects)]
+                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
-            parts.append(nav("/schedule", "Schedule", "calendar"))
+            org.append(nav("/schedule", "Schedule", "calendar"))
+        if org:  # a heading only when it has links under it
+            parts += ['<div class="sec">Organization</div>', *org]
         shorts = self.shortcuts(me)
         if shorts:  # the record types the pack and its modules work in most, under a heading of their own
             parts.append('<div class="sec">Records</div>')
@@ -1476,7 +1480,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         pack = self.hub.pack
         if pack is None:
             return []
-        return [("Overlay", f"{pack.name}, on the base organization, version {pack.version}")]
+        return [("Overlay", f"{pack.name} (version {pack.version})")]
 
     MODULE_REASONS = {"requires": "the {} overlay requires it", "overlay": "the {} overlay adds it",
                       "module": "{} builds on it"}
@@ -1510,7 +1514,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 ids = [a for a in kinds[files] if files or a not in kinds[True]]  # one that may read files is said once
                 if not ids:
                     continue
-                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the SBIR analyst agent"
+                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the review agent"
                 many = len(ids) > 1
                 if files:
                     what = f"record text and the documents {'they' if many else 'it'} read{'' if many else 's'}"
@@ -2121,6 +2125,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         off = {r["ref"] for r in hub.db.follows.find({"member": me["id"], "how": "off"})}
 
         def row(ref, rt, rec, how, redacted=False):  # (``rec`` is read once: it names the link too)
+            rt = hub.record_type(rec.get("resourceType") or "") or rt  # the record's own type, not the base it is found by
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
             if ref in seen:
                 return
@@ -2225,15 +2230,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         items = [i for i in eng.queue(req["me"]) if i["kind"] != "notice"]
         wid = q.get("workflow", "") if group == "step" else ""
         flt = {"run_id": {"$in": [r["_id"] for r in self.hub.db.runs.find({"workflow_id": wid}, fields=["_id"],
-                                                                           sort=[("created_at", -1)], limit=500)]}} \
+                                                                           sort=RUNS_NEWEST, limit=500)]}} \
             if wid else {}
         if wid:
             items = [i for i in items if i["run_id"] in flt["run_id"]["$in"]]
         done_rows = self.hub.db.items.find({**flt, "status": "done", "kind": {"$in": ["task", "gate"]}},
-                                           sort=[("updated_at", -1)], limit=12, fields=["id"])
+                                           sort=[("updated_at", -1), ("n", -1)], limit=12, fields=["id"])
         # a run's item between people's steps (an automation running, a wait waiting): seen, in no one's to-do
         done_rows += self.hub.db.items.find({**flt, "status": "waiting", "resting": {"$ne": True}},
-                                            sort=[("updated_at", -1)], limit=24,
+                                            sort=[("updated_at", -1), ("n", -1)], limit=24,
                                             fields=["id"])
         runs: dict = {}
 
@@ -2358,11 +2363,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                    + self._chip(q, "group", "", "None") + self._chip(q, "group", "workflow", "Workflow")
                    + self._chip(q, "group", "role", "Role") + "</div>")
         flows = [w["workflow"] for w in self.hub.workflows()]
-        if flows:  # one workflow on a column per step
+        if flows:  # one workflow on a column per stage
             opts = "".join(f'<option value="{e(w.id)}"{" selected" if w.id == wid else ""}>{e(w.title)}</option>'
                            for w in flows)
             filters += (f'<form method="get" action="/board" class="filters"><input type="hidden" name="group" '
-                        f'value="step"><label>One workflow, by step <select name="workflow">{opts}</select></label>'
+                        f'value="step"><label>One workflow, by stage <select name="workflow">{opts}</select></label>'
                         f'<button class="secondary">Show</button></form>')
         return self.layout(req, "Board", filters + self._board_legend() + "".join(out),
                            crumbs=[("/", "Organization"), ("", "Board")],
@@ -2497,9 +2502,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             # Work is done on its record's page (as in Jira): a row opens the record, not the run's steps
             href = self.run_href(r)
             rows.append(f'<tr><td><a href="{e(href)}">{e(self.hub.run_title(req["me"], r))}</a></td>'
-                        f'<td>{e(wf.title if wf else r["workflow_id"])} <span class="muted">v{r["version"]}</span></td>'
+                        f'<td>{e(wf.title if wf else r["workflow_id"])}</td>'
                         f'<td>{e(", ".join(now))}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
-                        f'<td>{self._av(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
+                        f'<td>{self.who(r["started_by"])}</td><td class="muted" style="white-space:nowrap">'
                         f'{self._at(r["updated_at"])}</td></tr>')
         opts = "".join(f'<option value="{e(k)}"{" selected" if k == wid else ""}>{e(w.title)}</option>' for k, w in wfs.items())
         sopts = "".join(f'<option value="{v}"{" selected" if v == status else ""}>{t}</option>'
@@ -3157,7 +3162,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         out = []
         for n in needed:
             name = f"assign:{n['key']}"
-            chosen = str(kept.get(name) or n.get("last") or "")  # what was typed, else whoever did it last
+            chosen = str(kept.get(name) or n.get("default") or n.get("last") or "")  # what was typed, else the step's default (default_to), else whoever did it last
             opts = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == chosen else ""}>{e(m["name"])}</option>'
                            for m in sorted(n["people"], key=lambda m: m["name"]))
             where = ("" if here and n["key"].startswith(f"{here}/")  # in a record it starts: which
@@ -3193,6 +3198,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             raise Invalid("this decision has already been made")
         label = self.outcome_word(step, outcome)
         need = ' <span class="req" aria-hidden="true">*</span>' if outcome in step.say_why else ""  # a comment this decision needs
+        required = f"Required: {e(step.why_words.get(outcome) or 'say why')}. " if need else ""
         meaning = eng.meaning_for(me, run, step, outcome)
         about = self.hub.run_title(me, run)
         follows = eng.follows_said(run, step, outcome)  # steps of the workflow they are deciding in: theirs to see
@@ -3208,7 +3214,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 + f'<form method="post" action="/items/{e(iid)}/decide" class="card stack">{hidden}'
                 f'<input type="hidden" name="outcome" value="{e(outcome)}"><input type="hidden" name="_dialog" value="1">'
                 f'{self._assign_fields(run, step, outcome, kept, me)}<label>Comment{need}<textarea name="comment" rows="3"{" required" if need else ""}>{e(str(kept.get("comment", "")))}</textarea>'
-                f'<small>{"Required: say why. " if need else ""}Kept with your decision in the record\'s history.</small></label>'
+                f'<small>{required}Kept with your decision in the record\'s history.</small></label>'
                 + (f'<p class="sign">Deciding is your electronic signature: <b>“{e(meaning)}”</b>, over exactly what '
                    f'this step shows you. If it changes before you decide, you are asked to read it again.</p>'
                    f'{self._sign_prompt(me)}<input type="hidden" name="seen" value="{e(eng.shown_digest(me, iid))}">'
@@ -3243,7 +3249,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if item.get("status") not in ("open", "claimed"):
             raise Invalid("this step has already been done")
         ctx = eng.context(me, iid)
-        prefill = dict(ctx.get("draft") or {})
+        # what an agent had when it passed this up to people comes first, to finish rather than start again; the step's
+        # own draft, then what was typed, are laid over it
+        prefill = dict((ctx.get("agent_draft") or {}).get("answer") or {})
+        prefill.update(ctx.get("draft") or {})
         prefill.update(self._form_output(kept, {f["name"] for f in ctx["fields"] if f["type"] == "list"}))
         fields = "".join(self._field(self._with_agents(eng, run, step, f), ctx["choices"].get(f["name"]),
                                      prefill.get(f["name"]))
@@ -3289,7 +3298,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                   f'<p>{e(told)}</p></div>' if told else "")
         body = (f'<div data-modal-body>{err}<p><b>{e(said)}</b></p>{passed}'
                 f'<form method="post" action="/items/{e(iid)}/ask-again" class="card stack">{hidden}'
-                f'<label>What changed, or what the agent should do differently '
+                f'<label>What changed, or what the agent should do differently <span class="req" aria-hidden="true">*</span> '
                 f'<textarea name="note" rows="4" required>{e(kept.get("note", ""))}</textarea></label>'
                 f'<p class="muted">The work goes back to the agent, which is given your words with it.</p>'
                 f'<div class="filters"><button class="primary">Ask the agent again</button>'
@@ -3315,6 +3324,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     f', not a signature</span>')
         return ""
 
+    EVENT_FILE_KIND = ("content_type", "contentType")   # an event's data names a file's kind by its MIME type
     EVENT_QUIET = {"signed", "attested", "refs", "refs_sha256", "hash", "mac", "signature", "version", "parent",
                    "blocks", "skills", "cause", "credential", "token", "jti", "token_id"}
 
@@ -3343,6 +3353,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         def say(k, v, depth=0) -> str:
             if v is None or v == "" or v == [] or v == {}:
                 return ""
+            if k == "passages" and isinstance(v, list):  # the documents an agent searched: each by its record's title
+                return ", ".join(x for x in (self._passage_words(me, d) for d in v[:6] if isinstance(d, str)) if x)
             if isinstance(v, bool):
                 return "Yes" if v else "No"
             if isinstance(v, (int, float)):
@@ -3354,10 +3366,16 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return e(rt.state_label(v))  # a state by its name: Approved, not approved
                 if k == "changed" and rt is not None:
                     return e((field_of(v) or {}).get("label") or self.human(v))
+                if k in self.EVENT_FILE_KIND and "/" in v:  # a file's kind in words, never its MIME type
+                    return e(filetext.kind_words(v, str(data.get("name") or "")))
+                if k in ("type", "resourceType") and self.hub.record_type(v) is not None:
+                    return e(self._type_label(v))  # a record type by its label, not its id
                 if k == "outcome" and step is not None:
                     return e(self.outcome_word(step, v))
                 if k == "how":
                     return self._how(v, me)
+                if k == "tool":  # an agent's call to the documents its task names, in words
+                    return {"sources_search": "searched the documents", "sources_read": "read a document"}.get(v, e(self.human(v)))
                 if f is not None and f["type"] == "choice":
                     return e(self._choice_label(f, v))
                 if k == "workflow":
@@ -3391,7 +3409,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return ref
                 if self.ID_RE.fullmatch(v):
                     return ""  # an internal id says nothing to a reader
-                plain = " ".join(self.ID_RE.sub("", v).split())
+                plain = " ".join(self.ID_RE.sub("", markup.plain(v, 10 ** 5) if self.MARKED_RE.search(v) else v).split())
                 if plain != v and plain.lower() in ("", "run", "item", "event"):
                     return ""
                 return e(plain if len(plain) <= 160 else plain[:160] + "…")
@@ -3412,7 +3430,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                lines.append(f'<li><span class="muted">{e(self.human(k))}:</span> {text}</li>')
+                name = "Kind of file" if k in self.EVENT_FILE_KIND else self.human(k)
+                lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:
             return plain
@@ -3442,6 +3461,44 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return memo[key]
 
     SLUG_RE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
+    # words that carry formatting marks (a heading, a list, bold, code, a link, more than one line): said without them
+    MARKED_RE = re.compile(r"\n|^\s*(?:#{1,6}|[-*+>]|\d+\.)\s|\*\*|`|\]\(", re.M)
+
+    def _passage_words(self, me: dict, doc: str) -> str:
+        """A document an agent searched (``Type/id#field`` or ``Type/id#file:<sha>``): its record, linked by its title,
+        and which part of it (its file by name, or the field by its label); never the key as written."""
+        ref, _, part = doc.partition("#")
+        link = self._ref_html(me, ref)
+        if not link:
+            return ""
+        rtype = ref.split("/", 1)[0]
+        seen = self._may_read(me, rtype) and not self.reach_of(me).keeps_from(ref)
+        if part.startswith("file:"):
+            row = self.hub.db.source_docs.get(doc) if seen else None
+            what = (row or {}).get("name") or "a file"
+        else:
+            rt = self.hub.record_type(rtype)
+            f = next((x for x in rt.fields if x["name"] == part), None) if rt is not None and seen else None
+            what = (f or {}).get("label") or (self.human(part) if seen and part else "")
+        return f'{link} <span class="muted">({e(what)})</span>' if what else link
+
+    def _cause_words(self, me: dict, seq, memo: dict) -> str:
+        """The event something answered, in words: what happened and what it was about (a step, a work item, a record),
+        the what linked to that event. Nothing of an event this member may not see."""
+        if not seq:
+            return ""
+        key = ("cause", seq)
+        if key not in memo:
+            row = self.hub.track.get(seq)
+            seen = Viewer(self.hub, me).events([row]) if row else []
+            if not seen:
+                memo[key] = '<span class="muted">something you may not see</span>' if row else ""
+            else:
+                cev = seen[0]
+                on = self._event_on(me, cev["subject"], self._event_workflow(cev, me, memo))
+                memo[key] = (f'<a href="/track/{cev["seq"]}">{e(self._action_name(cev["action"]))}</a>'
+                             + (f' · {on}' if on else ""))
+        return memo[key]
     # an internal id, with the short kind it may start with (a conversation's ch-…, its message's cm-…): all of it
     ID_RE = re.compile(r"\b(?:(?:run|item|ev|evt|out|tok|cred)[-_][A-Za-z0-9]{6,}|(?:[a-z]{1,4}[-_])?[0-9a-f]{10,})\b")
 
@@ -3857,7 +3914,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         main = self.main["type"] if self.main else None
         rts = [t for t in hub.record_types().values() if not t.abstract and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
-        # "about": the phrase for the About list ("an agency", "an SBIR proposal"), made here, once, so one rule gives the article
+        # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
 
     def _catalog(self, me=None) -> dict:
@@ -4018,18 +4075,19 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
-    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", slot: str = "") -> str:
+    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf") -> str:
         """The workflow drawn as the editor draws it (states, the automations on the way, the ways out), read only;
         without the script, its states as a list. Each state, way out and place a record enters opens a panel of its
-        details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). On a
-        wide window they open in the element ``slot`` names (the page's right-hand column), else under the graph.
+        details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). They
+        open under the graph: a page has no side column.
         ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
         data = remarks.loads(source)
-        boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(data),
+        boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(
+                               data, lambda c: cond_words(wf, c, self.hub.record_type).removeprefix("when ")),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
                            "details": self.flow_details(wf)},
                           default=str).replace("</", "<\\/")
-        return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"{f" data-wf-slot={chr(34)}{e(slot)}{chr(34)}" if slot else ""}><div class="wf-split">'
+        return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'
                 f'<div class="flowwrap wf-canvas"></div>'
                 f'<aside class="wf-detail" hidden role="region" aria-label="Details of the selected stage or way out">'
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
@@ -4055,7 +4113,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if wf:
             if wf.shape:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>Where it is, and how it moves on</h2>'
-                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf), slot="wf-slot")}</div>')
+                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf))}</div>')
             else:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>How it flows</h2>{self._flow(wf)}</div>')
             could = self._agent_work(wf)
@@ -4111,9 +4169,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if wf is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
                            'started. Work that began on it finishes on the version it began on.</p></div>')
-        details = ('<div class="issue-side"><aside class="details"><h3>Details</h3><dl>'
-                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + '</dl></aside><div id="wf-slot"></div></div>') if dl else "<div></div>"
-        return self.layout(req, wf.title if wf else wid, f'<div class="issue"><div>{"".join(main)}</div>{details}</div>',
+        details = ('<aside class="details below"><h3>Details</h3><dl>'
+                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
+        return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
                            crumbs=[("/workflows", "Workflows")],
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""))
@@ -4415,7 +4474,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 words = (f"<details><summary>Its words</summary>{lines_html(val['text'])}</details>"
                          if val.get("text") else "<p class='muted'>No words could be read from it: open it.</p>")
                 out.append(f"<h3>{e(label)}</h3><p><a href=\"{e(href)}\" target=\"_blank\" rel=\"noopener\">"
-                           f"{e(val.get('name') or 'the file')}</a> <span class='muted'>{e(val.get('contentType') or '')}"
+                           f"{e(val.get('name') or 'the file')}</a> <span class='muted'>{e(filetext.kind_words(val.get('contentType') or '', val.get('name') or ''))}"
                            f"</span></p>{words}")
             else:
                 out.append(f"<h3>{e(label)}</h3>" + self._values(val, me, (said or {}).get(key)))
@@ -5045,7 +5104,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         pack = self.hub.pack
         return (pack.event_label(action) if pack is not None else None) or self.human(action.replace(".", " "))
 
-    def _events(self, events, me) -> str:
+    def _events(self, events, me, raw: bool = True) -> str:
+        """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
+        folded under Details: a member's own page tells what each event did in words, never as JSON."""
         rows, who, memo = [], {}, {}
         for ev in Viewer(self.hub, me).events(events):
             if ev["actor"] not in who:  # one look-up per member on the page, not one per event
@@ -5056,8 +5117,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td class="muted">{self._at(ev["at"])}</td><td>{who[ev["actor"]]}</td>'
                         f'<td>{e(self._action_name(ev["action"]))}{signed}</td>'
                         f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo))}</td>'
-                        f'<td class="muted">{"#" + str(ev["cause"]) if ev["cause"] else ""}</td>'
-                        f'<td>{self._event_words(ev, me, memo) if data else ""}</td></tr>')
+                        f'<td class="muted">{self._cause_words(me, ev["cause"], memo)}</td>'
+                        f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
                 + "".join(rows) + "</table>")
 
@@ -5199,7 +5260,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def _fields_table(self, fields) -> str:
         if not fields:
             return "<p class='muted'>None.</p>"
-        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(f["type"])}'
+        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(schema.field_type_words(f["type"]))}'
                        f'{" (" + e(", ".join(map(str, f.get("choices") or []))) + ")" if f.get("choices") else ""}</td>'
                        f'<td>{e(str(f["default"])) if f.get("default") is not None else ""}</td>'
                        f'<td class="muted">{e(f.get("help") or "")}</td></tr>' for f in fields)
@@ -5262,9 +5323,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if blk is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This block was retired: no workflow can '
                            'use it now. Work that began with it finishes with the version it began on.</p></div>')
-        details = ('<aside class="details"><h3>Details</h3><dl>'
-                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else "<div></div>"
-        return self.layout(req, blk.title if blk else bid, f'<div class="issue"><div>{"".join(main)}</div>{details}</div>',
+        details = ('<aside class="details below"><h3>Details</h3><dl>'
+                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        return self.layout(req, blk.title if blk else bid, f'{"".join(main)}{details}',
                            crumbs=[("/blocks", "Blocks")], actions=f'<a class="btn" href="/blocks/{e(bid)}/edit">Edit block</a>')
 
     def post_block_verb(self, req, bid, ver, verb):
@@ -5535,7 +5596,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         body = (self._values(info) + own + token + "".join(actions) + off_form + sp
-                + ("<h2>Recent actions</h2>" + self._events(events, me) if may_see_actions else ""))
+                + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
         return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
                                                           if mid == me["id"] else ""))
 
@@ -5707,7 +5768,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 lines.append(f'Passphrase set {when} with a setup code issued by {self.who(row["issued_by"])}.')
             else:
                 lines.append(f"Passphrase set {when}.")
-        since = (datetime.now(timezone.utc) - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        since = (clock.real() - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         removed = [ev for ev in hub.db.events.find({"subject": member_ref(mid), "action": "member.roles_changed",
                                                     "at": {"$gte": since}}, sort=[("_id", -1)], limit=20)
                    if (ev.get("data") or {}).get("removed")]
@@ -5716,7 +5777,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                          f'{self.who(ev["actor"])}.')
         if not removed:
             lines.append("No roles taken away in the last 90 days.")
-        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        now = clock.real().replace(microsecond=0).isoformat().replace("+00:00", "Z")
         n = hub.db.sessions.count({"member": mid, "revoked": 0, "expires_at": {"$gt": now}})
         lines.append(f'{n} open session{"s" if n != 1 else ""} now.' if n else "No open sessions now.")
         return ('<div class="account-history"><p class="muted">Their account:</p><ul class="plain">'
@@ -6210,7 +6271,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         """Emergency access that nobody could review in full (``access.unreviewed``: the file's directive keeps it
         from every reviewer): who opened which file and when, and who was told without the reason. For policy
         owners, at the top of the access report, so it is read and not only written."""
-        since = (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat().replace(
+        since = (clock.real() - timedelta(days=days)).replace(microsecond=0).isoformat().replace(
             "+00:00", "Z")
         evs = self.hub.db.events.find({"action": "access.unreviewed", "at": {"$gte": since}}, sort=[("_id", -1)],
                                       limit=50)
@@ -6287,7 +6348,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def _class_in_a_sentence(self, cid: str) -> str:
         """A data class's name in the middle of a sentence: each word whose only capital is its first letter is
-        lowercased ("Project work" -> "project work"); a word with any other capital stays ("OpenTeams", "SBIR")."""
+        lowercased ("Project work" -> "project work"); a word with any other capital stays ("McKay", "RFQ")."""
         return " ".join(w.lower() if w[:1].isupper() and w[1:] == w[1:].lower() else w
                         for w in self._class_title(cid).split(" "))
 
@@ -6874,7 +6935,7 @@ def cond_words(wf, src: str | None, types=None, step=None) -> str:
     if rt is not None:
         of_type(rt, "record", "the")
         if rt.lifecycle:  # the state the record was in when the work began
-            names["run.start_state"] = "the state it began in"
+            names["run.start_state"] = "the stage it began in"
             said["run.start_state"] = (rt.field(rt.lifecycle.get("field")) or {"name": None}, rt)
         over = re.fullmatch(r"\{\{\s*record\.([\w.]+)\s*\}\}", (getattr(step, "for_each", None) or "").strip())
         over = over and over.group(1).removesuffix(".*")  # a list of references: its items' field (reports.*)

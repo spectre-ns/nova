@@ -36,8 +36,9 @@ officer); each change is a record change, versioned and on the track like any ot
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
+from . import clock
 from . import schema
 from .workflows import acts_only_source
 
@@ -53,7 +54,7 @@ _TTL = 2.0  # seconds a process keeps the restrictions it read (a change in this
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return clock.real()
 
 
 def _iso(t: datetime) -> str:
@@ -325,14 +326,14 @@ class Restrictions:
         hub = self.hub
         p = schema.project(rt, rec, hub.member_types())
         out = []
-        for what, known, word in (("classes", hub.data_class_ids(), "data class"), ("types", hub.type_ids(), "record type"),
+        for what, known, word in (("classes", hub.data_class_ids(), "access class"), ("types", hub.type_ids(), "record type"),
                                   ("roles", hub.role_ids(), "role")):
             bad = [x for x in p.get(what) or [] if x not in known]
             if bad:
                 out.append(f"{rt.label}: {', '.join(map(repr, bad))} {'is' if len(bad) == 1 else 'are'} not {schema.a_an(word)} "
                            f"of this organization (its {word}s: {', '.join(sorted(known))})")
         if p.get("active") is not False and not (p.get("classes") or p.get("types") or p.get("records")):
-            out.append(f"{rt.label}: say what it withholds (data classes, record types or records)")
+            out.append(f"{rt.label}: say what it withholds (access classes, record types or records)")
         subject = p.get("subject")
         for r in p.get("records") or []:
             got = hub.records.read(*r.split("/", 1)) if "/" in r else None

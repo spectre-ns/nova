@@ -25,9 +25,9 @@ def font_file(path: str) -> bytes | None:
         return None
 
 
-# The look is the Nebari design system of OpenTeams (https://github.com/nebari-dev/nebari-design) in OpenTeams' own
-# colours. The accent is OpenTeams' blue (#4d75fe, the focus ring) stepped on Nebari's lightness ramp (buttons and links
-# a step deeper, #375bfa, so white text on them reads); OpenTeams' amber (#faa944) marks warnings. From Nebari: the teal
+# The look is the Nebari design system (https://github.com/nebari-dev/nebari-design) in its own colours. The accent is
+# the blue #4d75fe (the focus ring) stepped on Nebari's lightness ramp (buttons and links a step deeper, #375bfa, so white
+# text on them reads); the amber #faa944 marks warnings. From Nebari: the teal
 # accent, zinc surfaces and neutral, green, yellow and red ramps (hex values of its globals.css), its light and dark
 # semantic roles (canvas, header, card, muted; primary, ring), its 0.625rem radius (--radius and its two smaller steps),
 # and its fonts, Geist and IBM Plex Mono. Token names are Nova's own.
@@ -545,8 +545,18 @@ section.hand-links h3{display:flex;gap:12px;align-items:center;flex-wrap:wrap;ma
 section.hand-links li{display:flex;gap:8px;align-items:center}section.hand-links form.inline{margin:0;display:inline}
 table.kv th{width:1%;white-space:nowrap;padding:4px 12px 4px 0;border:0;vertical-align:top;font-size:14px;line-height:20px;
 font-weight:400;color:var(--subtlest)}
-table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500}
+table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500;overflow-wrap:anywhere;min-width:0}
 table.kv tr:hover>td{background:transparent}
+/* on a narrow screen a label is a line of its own over its value (a long label no longer takes the width the value needs, and a
+   value breaks between words, only a string with none breaks inside it) */
+@media (max-width:640px){
+  table.kv,table.kv>tbody,table.kv>tbody>tr,table.kv>tbody>tr>th,table.kv>tbody>tr>td{display:block;width:auto;min-width:0;max-width:100%}
+  table.kv:has(tr.kv-wide){width:auto}
+  table.kv>tbody>tr{padding:0 0 8px}
+  table.kv>tbody>tr>th{white-space:normal;padding:4px 0 0}
+  table.kv>tbody>tr>td{padding:0;overflow-wrap:break-word}
+  table.kv>tbody>tr.kv-wide>td{padding:0 0 4px}
+}
 /* a table field in the details: its label, then its rows across the whole column (the box adds no width to the cell, so a
    wide table scrolls inside its box and never pushes the side panel); short columns stay as narrow as their words */
 table.kv:has(tr.kv-wide){width:100%}
@@ -674,7 +684,8 @@ fieldset.tabpanel:target>legend{color:var(--selected-fg)}
 form.tabbed fieldset.tabpanel{border-top:0;margin-top:0;padding-top:0}
 form.tabbed fieldset.tabpanel>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 form.tabbed nav.form-tabs a[aria-selected=true]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}
-.tab-next{margin-top:12px}
+.tab-next{margin-top:12px}.filters .tab-next{margin-top:0}
+.tree-pick-folded{display:none}html.nav-hidden .tree-pick{display:none}html.nav-hidden .tree-pick-folded{display:block}
 table.kv th.group{padding-top:16px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 fieldset.choices legend{padding:0;margin:0 0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}
 fieldset.choices label{display:flex;align-items:center;margin:4px 0;font-weight:400;font-size:14px;line-height:20px;color:var(--fg)}
@@ -851,6 +862,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .issue-side .status,.issue-side .side-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .details{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px;position:sticky;top:72px}
 .issue-side .details{position:static}
+.details.below{position:static;margin-top:24px}
 .details dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px 8px;margin:12px 0}
 .details dt{color:var(--subtle);font-weight:600}.details dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .details h3{margin:12px 0 0;color:var(--fg)}
@@ -879,13 +891,12 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wp-inline section{display:contents}.wp-inline section>h2{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0}
 .wp-below{margin-top:24px}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
-.wf-canvas{padding:8px;min-height:160px}.wf-canvas svg{margin:0}
+.wf-canvas{padding:8px;min-height:160px}
+.wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */.wf-canvas svg{margin:0}
 /* a workflow's page: the graph read only, and the details of what is selected beside it (under it on a narrow page) */
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
 .wf-detail{scroll-margin-top:64px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px 12px;min-width:0;overflow-wrap:anywhere}
-.issue-side.wf-has-panel>.details{display:none}
-.issue-side.wf-has-panel .wf-detail{max-height:calc(100vh - 88px);overflow:auto}
 .wf-detail-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .wf-detail-head h3{margin:12px 0 4px;font-size:16px;line-height:20px}.wf-detail-head h3:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .wf-detail-head button{flex:none}
@@ -2216,14 +2227,12 @@ function editor(root, boot) {
     sel = obj ? { type, obj, owner } : null; redraw(); renderPanel();
   }
   // ---- read only: what a click on a state, a way out or an automation says (boot.details, built by the hub from the
-  // compiled workflow: nova/web/flow_details.py). The panel sits beside the graph (under it on a narrow page), never
+  // compiled workflow: nova/web/flow_details.py). The panel sits under the graph (a page has no side column), never
   // over it; the one selected is drawn marked; Escape or Close puts it away and gives focus back to what was selected.
   const det = boot.details || null;
   let viaKey = false;  // the last activation came from the keyboard: focus goes to the panel
   const detail = ro ? root.querySelector(".wf-detail") : null, split = ro ? root.querySelector(".wf-split") : null;
   const sayEl = ro ? root.querySelector("[data-wf-say]") : null;
-  const slotEl = ro && root.dataset.wfSlot ? document.getElementById(root.dataset.wfSlot) : null;
-  const wide = window.matchMedia ? window.matchMedia("(min-width: 1000px)") : { matches: false };
   const keyOf = (type, obj, owner) => type === "state" ? "state:" + obj.id : type === "edge" ? "edge:" + obj.id
     : type === "start" ? "start" : "do:" + (owner === wf.start ? "start" : owner.id) + ":" + obj.id;
   const panelOf = (type, obj, owner) => !det ? null : type === "state" ? det.states[obj.id] : type === "edge" ? det.edges[obj.id]
@@ -2242,21 +2251,19 @@ function editor(root, boot) {
     const d = sel && panelOf(sel.type, sel.obj, sel.owner);
     if (!d) { closeView(false); return; }
     renderDetail(d);
-    const home = slotEl && wide.matches ? slotEl : split;  // the page's right-hand column on a wide window, else under the graph
-    if (detail.parentNode !== home) home.append(detail);
+    if (detail.parentNode !== split) split.append(detail);  // under the graph: a page has no side column
     detail.hidden = false;
-    if (slotEl) slotEl.parentElement.classList.toggle("wf-has-panel", home === slotEl);
     const head = detail.querySelector("h3");
-    if (sayEl) sayEl.textContent = "Details of " + d.title + " are open beside the graph.";
+    if (sayEl) sayEl.textContent = "Details of " + d.title + " are open under the graph.";
     if (keyboard) head.focus(); else focusKey(sel.key);
     const mark = sel.anchor && detail.querySelector(`[data-anchor="${CSS.escape(sel.anchor)}"]`);
     if (mark) { mark.classList.add("hl"); mark.scrollIntoView({ block: "nearest" }); }
-    else if (home === split) detail.scrollIntoView({ block: "start" });  // under the graph: its top (and its Close) in view
+    else detail.scrollIntoView({ block: "start" });  // its top (and its Close) in view
   }
   function closeView(refocus) {
     const key = sel && sel.key;
     sel = null;
-    if (detail) { detail.hidden = true; detail.textContent = ""; if (slotEl) slotEl.parentElement.classList.remove("wf-has-panel"); }
+    if (detail) { detail.hidden = true; detail.textContent = ""; }
     if (sayEl) sayEl.textContent = "Details closed.";
     redraw();
     if (refocus && key) focusKey(key);
@@ -2284,7 +2291,7 @@ function editor(root, boot) {
         el("h4", {}, sec.h), el("ul", {}, sec.items.map(item)))));
     detail.setAttribute("aria-labelledby", detail.querySelector("h3").id);
   }
-  // Escape, from the graph or the details (which may sit in the page's right-hand column, outside the graph's own box)
+  // Escape, from the graph or the details (which sit under the graph, outside its own box)
   if (ro) document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || !sel || ev.defaultPrevented) return;
     if (root.contains(ev.target) || detail.contains(ev.target) || ev.target === document.body) { ev.preventDefault(); closeView(true); }
@@ -2303,7 +2310,11 @@ function editor(root, boot) {
     if (!who) return wrapText(stepTitle(w), room, W_FONT, 2).map((t) => ({ t }));
     return [{ t: fit(stepTitle(w), room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
   }
-  const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action || "automation";
+  const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
+    "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
+    "notice.send": "Tells people", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
+  const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
+  const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
   const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22, S_FONT, 2);
   function nodes() {
     const ns = new Map(), add = (n) => (ns.set(n.id, n), n);
@@ -2647,7 +2658,31 @@ function editor(root, boot) {
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
   }
-  if (ro) { redraw(); return; }
+  // the box scrolls (it is no taller or wider than the window lets it be): when the diagram opens, what it draws in the box's first screen
+  // is in view, not the empty margin the canvas is wider than it (the ways back are drawn in lanes far down the page): centred when that
+  // is narrower than the box and from its left edge when it is not; a stage the drawing marks as the current one (aria-current) is
+  // kept in view too
+  function showDrawing() {
+    const svg = canvas.querySelector("svg.wf-graph");
+    if (!svg || !canvas.clientWidth) return;
+    const box = canvas.getBoundingClientRect();
+    let lo = Infinity, hi = -Infinity;
+    svg.querySelectorAll("path,rect,text,circle").forEach((e) => {
+      const r = e.getBoundingClientRect();
+      if (!r.width || r.bottom < box.top || r.top > box.bottom || e.classList.contains("hit")) return;
+      lo = Math.min(lo, r.left); hi = Math.max(hi, r.right);
+    });
+    if (lo === Infinity) return;
+    canvas.scrollLeft = Math.max(0, hi - lo < canvas.clientWidth ? canvas.scrollLeft + (lo + hi) / 2 - box.left - canvas.clientWidth / 2
+      : canvas.scrollLeft + lo - box.left - 8);
+    const now = canvas.querySelector("[aria-current]");
+    if (now) {
+      const r = now.getBoundingClientRect();
+      canvas.scrollLeft += r.left + r.width / 2 - box.left - canvas.clientWidth / 2;
+      canvas.scrollTop += r.top + r.height / 2 - box.top - canvas.clientHeight / 2;
+    }
+  }
+  if (ro) { redraw(); showDrawing(); return; }
   function changed(rebuild) {
     dirty = true;
     redraw();
@@ -3061,7 +3096,7 @@ function editor(root, boot) {
       const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
         ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        checks("Context", s, "context", ctxOpts, { help: "data classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
+        checks("Context", s, "context", ctxOpts, { help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
         csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
           set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
           { placeholder: "e.g. edit.reference_codes" })));
@@ -3203,6 +3238,7 @@ function formTabs(root) {
     form?.classList.add("tabbed");
     // the form's own button shows once its last part has been seen (Next leads there); a refused form shows it at once
     const submit = form ? [...form.querySelectorAll("button")].find((b) => b.type === "submit" && !b.closest("fieldset.tabpanel")) : null;
+    const bar = submit && submit.parentElement !== form ? submit.parentElement : null, nexts = [];
     const refused = !!(form && (form.parentElement || form).querySelector("[role=alert]"));
     const seen = new Set();
     function pick(i, focus) {
@@ -3213,6 +3249,7 @@ function formTabs(root) {
         a.tabIndex = on ? 0 : -1;
         panels[j].hidden = !on;
       });
+      nexts.forEach((b, j) => { b.hidden = j !== i; });
       if (submit) submit.hidden = !(refused || seen.has(links.length - 1) || seen.size === links.length);
       if (focus) links[i].focus();
     }
@@ -3231,7 +3268,8 @@ function formTabs(root) {
         next.className = "secondary tab-next";
         next.textContent = "Next: " + links[i + 1].textContent;
         next.addEventListener("click", () => { pick(i + 1); const f = panels[i + 1].querySelector("input:not([type=hidden]), select, textarea"); if (f) f.focus(); });
-        panels[i].appendChild(next);
+        if (bar) { next.hidden = true; nexts[i] = next; bar.insertBefore(next, bar.firstChild); }  // on the form's own row, with Save and Cancel
+        else panels[i].appendChild(next);
       }
     });
     nav.addEventListener("keydown", (ev) => {
@@ -3358,9 +3396,19 @@ function formModal() {
     if (dlg) { dlg.close(); dlg.remove(); dlg = null; } dirty = false; base = null; back = "";
     if (stayed) { stayed = false; location.reload(); }
   }
+  // A dialog closed natively (Esc, the backdrop, dialog.close()) stays in `dlg` until its asynchronous "close" event.
+  // Put it away now when something needs the slot first (a link clicked in that gap), so it is never reused while
+  // closed. Returns true when it reloaded the page (a reply that stayed), which is what the late event would have done.
+  function putAwayIfClosed() {
+    if (!dlg || dlg.open) return false;
+    dlg.remove(); dlg = null; dirty = false; base = null; back = "";
+    if (stayed) { stayed = false; location.reload(); return true; }
+    return false;
+  }
   function mayLeave() { return !dirty || confirm(DISCARD); }
   function tryClose() { if (mayLeave()) close(); }
   function frame(title) {
+    putAwayIfClosed();
     if (dlg) return;
     const mine = dlg = document.createElement("dialog");
     dlg.className = "form-modal";
@@ -3369,11 +3417,10 @@ function formModal() {
     dlg.querySelector(".fm-close").addEventListener("click", tryClose);
     dlg.addEventListener("cancel", (ev) => { if (!mayLeave()) ev.preventDefault(); else dirty = false; });
     dlg.addEventListener("close", () => {  // Esc or the backdrop: a reply that stayed still reloads the page
-      // the event is asynchronous: close() has already put this dialog away, and another may be open by now (opened
-      // right after one was cancelled): it is not that one's to close
+      // the event is asynchronous: close() or putAwayIfClosed() has already put this dialog away, and another may be
+      // open by now (opened right after this one was closed): it is not that one's to close
       if (dlg !== mine) return;
-      dlg.remove(); dlg = null; dirty = false; base = null; back = "";
-      if (stayed) { stayed = false; location.reload(); }
+      putAwayIfClosed();
     });
     // the backdrop closes it only when the press began there too (not a text selection that ended outside)
     dlg.addEventListener("mousedown", (ev) => { downOnBackdrop = ev.target === dlg; });
@@ -3422,6 +3469,7 @@ function formModal() {
   let back = "";
   async function open(href, words, from) {
     if (busy) return;  // a second click while the first loads does nothing
+    if (putAwayIfClosed()) return;  // the page is reloading
     busy = true;
     if (!dlg) back = from || "";
     try {
@@ -3429,7 +3477,7 @@ function formModal() {
       const res = await fetch(href, { credentials: "same-origin", headers: { "X-Modal": "1" } });
       if (res.redirected && !res.url.includes(new URL(NovaPfx.url(href), location.href).pathname)) { NovaPfx.go(res.url); return; }
       const got = extract(await res.text());
-      if (dlg) show(got.html, got.title);
+      if (dlg && dlg.open) show(got.html, got.title);  // closed while it loaded (Esc): not shown again
     } catch (e) { NovaPfx.go(href); }
     finally { busy = false; }
   }
@@ -4021,33 +4069,81 @@ function docFocus() {
   });
 }
 
-// A move made from a record page that holds an editable office frame saves the document first: the frame is asked to save
-// (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
-// short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
-// record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+// A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
+// (Collabora's Action_Save with Notify, through the editor page inside the frame) and the move goes on only when it
+// answers that the save went through. An answer that it did not, or none within SAVE_WAIT_MS, stops the move and says so
+// in words: the text typed last is not saved yet, and the person can try again. Without this, Collabora's own exit save
+// would race the move, and a text typed last would be refused by the record the move had locked. (The server commits
+// what Collabora already put before any move, with or without this.)
+// Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
+// written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
+// first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
+const SAVES_FIRST = /[/](?:move|sign|(?:items|runs)[/][\w-]+[/](?:complete|decide|claim|release|take-over|ask-again|cancel|move-to-version-in-force)|runs[/][\w-]+[/]steps[/][\w-]+[/]retry)$/;
+const SAVE_WAIT_MS = 15000;
 function saveBeforeMove() {
   const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
-  let passing = false;
+  // the editors that have a document open (they say so): one still loading holds nothing typed, so nothing to wait for
+  const loaded = new Set();
+  window.addEventListener("message", (m) => {
+    if (m.origin === location.origin && m.source && m.data && m.data.nova === "office-loaded") loaded.add(m.source);
+  });
+  let passing = false, busy = false;
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
-    if (passing || !form.action || !/[/]move$/.test(form.action.split("?")[0])) return;
-    const open = frames();
+    if (passing || !form.action || !SAVES_FIRST.test(form.action.split("?")[0])) return;
+    const open = frames().filter((f) => f.contentWindow && loaded.has(f.contentWindow));
     if (!open.length) return;
     ev.preventDefault();
+    if (busy) return;   // a second click while the save is asked for
+    busy = true;
     const submitter = ev.submitter;
-    let done = false;
+    const waiting = new Set(open.map((f) => f.contentWindow));
+    let timer = 0;
+    // while the save is asked for: the pressed button is off and says so in words next to it; both go back at the end
+    const saying = el("span", { class: "muted", role: "status", "data-saving-first": "" }, " Saving the document first\u2026");
+    if (submitter) { submitter.disabled = true; submitter.after(saying); } else form.append(saying);
+    const end = () => {
+      busy = false; clearTimeout(timer); window.removeEventListener("message", heard); form.removeAttribute("aria-busy");
+      if (submitter) submitter.disabled = false;
+      saying.remove();
+    };
+    const stop = (why) => {
+      end();
+      form.parentNode.querySelectorAll("[data-save-first]").forEach((n) => n.remove());
+      const note = el("p", { class: "flash error", role: "alert", "data-save-first": "" },
+        "The document could not be saved yet, so nothing was sent" + (why ? " (" + why + ")" : "") +
+        ". What you typed is still in the document: wait a moment and try again.");
+      form.before(note);
+      if (note.scrollIntoView) note.scrollIntoView({ block: "nearest" });
+    };
     const go = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("message", heard);
+      end();
       passing = true;
       try { form.requestSubmit ? form.requestSubmit(submitter || undefined) : form.submit(); } finally { passing = false; }
     };
-    const heard = (m) => { if (m.origin === location.origin && m.data && m.data.nova === "saved") go(); };
+    const heard = (m) => {
+      if (m.origin !== location.origin || !m.data || !waiting.has(m.source)) return;
+      if (m.data.nova === "saved") { waiting.delete(m.source); if (!waiting.size) go(); }
+      else if (m.data.nova === "save-failed") stop(String(m.data.error || m.data.result || ""));
+    };
     window.addEventListener("message", heard);
+    form.setAttribute("aria-busy", "true");
+    timer = setTimeout(() => stop("it did not answer"), SAVE_WAIT_MS);
     open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
-    setTimeout(go, 2500);
   }, true);
+}
+
+// A form marked data-leave-guard (a record's Edit page) asks before it is left with changes not saved: the browser's own
+// question, once something in the form was typed or chosen; sending the form is not leaving it.
+function leaveGuard() {
+  document.querySelectorAll("form[data-leave-guard]").forEach((form) => {
+    let dirty = false;
+    const mark = () => { dirty = true; };
+    form.addEventListener("input", mark);
+    form.addEventListener("change", mark);
+    form.addEventListener("submit", () => { dirty = false; });
+    window.addEventListener("beforeunload", (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ""; } });
+  });
 }
 
 // The top bar's search: as words are typed, the server's own list of people, records and work (/search/suggest, a
@@ -4102,6 +4198,7 @@ document.addEventListener("DOMContentLoaded", () => {
   docFocus();
   holdOfficeScroll();
   saveBeforeMove();
+  leaveGuard();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
   kindFields(document);
@@ -6733,7 +6830,22 @@ RECPAGE_CSS = r"""
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
-@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
+@media (min-width:641px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
+/* a long strip (nine stages) is one row that scrolls sideways inside its own box, never rows of wrapped stages with a chevron
+   at a row's start and moves under the wrong stage: each stage keeps its moves in its own column, and the page script brings the
+   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. From 641 px (the breakpoint
+   at 640: a media width between two breakpoints is snapped up to the next one, so 700 would have meant 901). A shade at the edge
+   that has more behind it says that it scrolls (the shades are the box's own background: the one at an end goes when that end is
+   reached), and a stage stops at the box's start when it is scrolled to. */
+@media (min-width:641px){
+  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0;scrollbar-width:thin;
+    scroll-snap-type:x proximity;
+    background:linear-gradient(to right,var(--sunken) 30%,rgba(0,0,0,0)) left center/28px 100% no-repeat local,
+      linear-gradient(to left,var(--sunken) 30%,rgba(0,0,0,0)) right center/28px 100% no-repeat local,
+      linear-gradient(to right,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
+      linear-gradient(to left,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll}
+  .wf-strip>ol.wfs>li{flex:none;max-width:260px;scroll-snap-align:start}
+}
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
 @media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
@@ -7060,6 +7172,7 @@ html.side-icons .col-resizer[data-col=side]{display:none}
     stroke-linejoin:round;transform:rotate(-90deg)}
   html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
   .shell>.subnav{order:2}.shell>main{order:3}
+  .shell{align-content:start}  /* rows are as tall as their content: the navigator button's row is not stretched into a blank gap */
   html.nav-hidden .subnav:not(.owner-rail){display:none}
   .shell:has(.owner-rail) .pane-tab[data-col=nav]{display:none}
 }
@@ -7359,6 +7472,26 @@ WORK_JS = """
 })();
 """
 JS = JS + WORK_JS
+
+WFS_JS = """
+(function () {
+  function bring() {  // the strip scrolls sideways when its stages do not fit: the current one is brought into view
+    document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
+      var now = ol.querySelector(".wfs-now");
+      if (!now || ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
+      // the stages before it stay as far as they fit: the box starts at the first stage that still leaves the current one (with
+      // the end of its words) whole; never at a stage's middle, so no lone chevron is left at the edge
+      var at = ol.getBoundingClientRect().left, kids = [].slice.call(ol.children), end = now.getBoundingClientRect().right - at;
+      for (var i = 0; i < kids.length; i++) {
+        var left = kids[i].getBoundingClientRect().left - at;
+        if (end - left <= ol.clientWidth - 16 || kids[i] === now) { ol.scrollLeft += left; return; }
+      }
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bring); else bring();
+})();
+"""
+JS = JS + WFS_JS
 
 WORK_CSS = """
 .work-rows{display:flex;flex-direction:column;gap:8px}

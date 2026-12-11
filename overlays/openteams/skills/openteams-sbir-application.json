@@ -27,7 +27,8 @@
     "Cite each document you used by its key as the tool gave it, in double brackets, and never a document you did not find. Do not",
     "claim the company has done work, or holds a capability, that the documents do not show: when nothing in them fits, say so",
     "plainly in the capability section and under Open questions, and do not guess or fill in. Do not invent figures, names, dates or",
-    "award numbers: leave a marked blank (for example [to be confirmed]) and list it under Open questions. In gaps, say what you could",
+    "award numbers: write {REQUIRES INPUT} exactly so, where the text needs one (it is shown in red for a person to fill, and every one of",
+    "them is required), never [to be confirmed], TBD or a guess, and list each under Open questions. In gaps, say what you could",
     "not establish: a requirement the text did not make clear, a past project the documents do not describe enough, a kind of work they",
     "say nothing about, or that the tools found no documents at all.",
     "",
@@ -40,7 +41,7 @@
     "cost workbook), each by its tag and title. Every one of them is required. In fields, answer each one you can from the topic,",
     "the solicitation, the company's documents and your own draft: one line each, the tag as the list gives it, a bar, then the",
     "value (for example: topic_number | N261-001). Write a date as 2027-01-15 and a number as digits only. Leave out a field you",
-    "cannot answer from what you were shown: never guess, and never write a placeholder such as [to be confirmed]. Each field you",
+    "cannot answer from what you were shown: never guess, and never write a placeholder such as [to be confirmed] or TBD. Each field you",
     "leave out is marked {REQUIRES INPUT} in red for a person to write, which is what should happen when you do not know.",
     ""
   ],

@@ -22,7 +22,7 @@ from .db import utcnow
 from .store import ASC, DESC
 
 ID = re.compile(r"[a-z][a-z0-9-]{1,39}")
-KINDS = {"data_class": "data class", "role": "role", "setting": "setting", "hosted": "model off the premises",
+KINDS = {"data_class": "access class", "role": "role", "setting": "setting", "hosted": "model off the premises",
          "internet": "internet address"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 MAX_WORDS = 300
@@ -151,7 +151,7 @@ class PolicyMixin:
             lines = [f"Name: {p['name']}"] + ([f"What it holds: {p['description']}"] if p.get("description") else [])
             if new:
                 lines.append("Nobody can read or write it until a role is given access to it.")
-            return {"title": (f"A new data class, {p['name']}" if new else f"Change the data class {p['name']}"), "lines": lines}
+            return {"title": (f"A new access class, {p['name']}" if new else f"Change the access class {p['name']}"), "lines": lines}
         if kind == "role":
             new = self.db.roles.get(key) is None
             lines = [f"Name: {p['name']}"] + ([f"What it is for: {p['description']}"] if p.get("description") else [])
@@ -220,21 +220,21 @@ class PolicyMixin:
         description = " ".join(str(description or "").split())[:MAX_WORDS]
         did = (str(did or "").strip() or _slug(name))
         if not name or len(name) > 80:
-            raise Invalid("a data class needs a name of at most 80 characters")
+            raise Invalid("an access class needs a name of at most 80 characters")
         row = self.db.data_classes.get(did)
         if row is None:
             if not ID.fullmatch(did):
-                raise Invalid("the data class's id is lower-case letters, digits and dashes, starting with a letter "
+                raise Invalid("the access class's id is lower-case letters, digits and dashes, starting with a letter "
                               "(2 to 40 characters)")
             if did in {d["id"] for d in self.pack.all_data_classes()}:
-                raise Invalid(f"there is a data class {did} already")
+                raise Invalid(f"there is an access class {did} already")
         elif not row.get("made_by"):
             raise Invalid(f"{row['name']} comes with {self._owner_words(row)}: it changes only when that is upgraded")
         elif row["name"] == name and (row.get("description") or "") == description:
-            raise Invalid("that is the data class as it is: there is nothing to propose")
+            raise Invalid("that is the access class as it is: there is nothing to propose")
         payload = {"name": name, "description": description}
         row = self._policy_propose(actor, "data_class", did, payload, note, f"A data class waits for your approval: {name}",
-                                   f"{actor.get('name') or actor['id']} proposed a data class, {name}. A second policy "
+                                   f"{actor.get('name') or actor['id']} proposed an access class, {name}. A second policy "
                                    f"owner approves it, on Settings under Data classes.", "/settings/data-classes")
         return row
 
@@ -244,7 +244,7 @@ class PolicyMixin:
         have = self.db.data_classes.get(did)
         if have is None:
             if did in {d["id"] for d in self.pack.all_data_classes()}:
-                raise Invalid(f"there is a data class {did} now: propose this again")
+                raise Invalid(f"there is an access class {did} now: propose this again")
             self.db.data_classes.insert({"_id": did, "id": did, "name": p["name"], "description": p["description"],
                                          "module": "", "made_by": row["author"]})
         elif have.get("made_by"):
@@ -280,7 +280,7 @@ class PolicyMixin:
         read, write = sorted(dict.fromkeys(read)), sorted(dict.fromkeys(write))
         bad = [c for c in (*read, *write) if c not in classes]
         if bad:
-            raise Invalid(f"there is no data class {', '.join(bad)}")
+            raise Invalid(f"there is no access class {', '.join(bad)}")
         read = [c for c in read if c not in write]  # to change is to read as well
         flags = {"policy_owner": bool(policy_owner), "member_admin": bool(member_admin), "break_glass": bool(break_glass)}
         people_only = bool(people_only) or any(flags.values())
@@ -320,7 +320,7 @@ class PolicyMixin:
         classes = self.data_class_ids()
         missing = [c for c in (*p["read"], *p["write"]) if c not in classes]
         if missing:
-            raise Invalid(f"there is no data class {', '.join(missing)} now: propose this again")
+            raise Invalid(f"there is no access class {', '.join(missing)} now: propose this again")
         owners = self.policy_owner_count()
         if have is None:
             self.db.roles.insert({"_id": rid, "id": rid, "name": p["name"], "description": p["description"], "module": "",

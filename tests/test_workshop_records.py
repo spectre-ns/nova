@@ -5,6 +5,7 @@ workshop organization's: a reorder request, a reading, a customer's question, a 
 privacy directive."""
 import pytest
 
+from nova import clock
 from nova.hub import Denied, Invalid
 from tests.conftest import M, item_for, quiet, run_all_local, run_of
 from tests.workshop_shapes import LAB, _pat  # noqa: F401  (also imported from here by other files, until they move)
@@ -419,11 +420,11 @@ def test_a_late_critical_review_reaches_the_medical_director_by_name_and_a_chase
     (who is one of those technicians), and since that tells no one outside the technicians, the workshop manager
     hears too. With the workshop manager away it still reaches the director: never nobody. Told again, each person
     keeps one notice row, which counts the repeats."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub), inputs={**LAB, "value": "118"})
     iid = item_for(hub, run, "review-critical")
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    now = datetime.now(timezone.utc) + timedelta(minutes=1)
+    now = clock.real() + timedelta(minutes=1)
     assert iid in hub.engine.tick(now)["overdue"]
 
     def notes():
@@ -443,7 +444,6 @@ def test_a_late_critical_review_reaches_the_medical_director_by_name_and_a_chase
 def test_a_technician_takes_over_a_late_critical_call_from_its_notice(hub):
     """A critical potassium: the technician asks for the customer to be called, the assistant gives the call back, and it
     goes overdue. The technician's notice offers Take it over first (Acknowledge second), and it hands them the call."""
-    from datetime import datetime, timezone
 
     from nova.web.server import App, Redirect
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub),
@@ -457,7 +457,7 @@ def test_a_technician_takes_over_a_late_critical_call_from_its_notice(hub):
     hub.engine.claim(M(hub, "noor"), call)
     hub.engine.release(M(hub, "noor"), call, "Going on break; please take this one")
     hub.db.items.set(call, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     liam = M(hub, "liam")
     note = next(n for n in hub.db.items.find({"kind": "notice", "escalates": call})
                 if hub.engine.eligibility(liam, hub.engine.item(n["_id"]))[0])

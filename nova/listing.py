@@ -33,11 +33,11 @@ type whose pages they are on, and their page (``/me/filters``) keeps them all.
 from __future__ import annotations
 
 import urllib.parse
-import uuid
 from dataclasses import dataclass, field as dfield
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from . import ids as newid
 from . import schema, visibility
 from . import views_query as vq
 
@@ -539,7 +539,7 @@ def save(hub, actor: dict, name: str, rtype: str, query: dict) -> dict:
     lst = parse(hub, actor, rt, {k: v for k, v in query.items() if is_filter_key(k)}, strict=True)
     if not lst.active:
         raise Invalid("There is nothing to save: filter or sort the list first.")
-    row = {"id": "flt-" + uuid.uuid4().hex[:8], "name": name, "type": rt.id, "query": encode(lst.query())}
+    row = {"id": newid.new("flt-"), "name": name, "type": rt.id, "query": encode(lst.query())}
     _write(hub, actor, rows + [row], "member.filter_saved", row)
     return row
 

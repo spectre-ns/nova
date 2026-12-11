@@ -428,7 +428,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     via = w.get("via")
     if via is not None and (not isinstance(via, str) or not via.strip()):
         problems.append(f"{where}: via is the name of the field of the records that points at the record the view is "
-                        f"of (via = \"client\")")
+                        f"of (\"via\": \"client\")")
         via = None
     elif via is not None and src != "records":
         problems.append(f"{where}: via is for a widget of records: it lists the records whose field points at the "
@@ -516,7 +516,7 @@ def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list
     done), as written; ``catalog.check_view`` resolves the types and fields."""
     add = w.get("add")
     if add is not None and (not isinstance(add, str) or not add):
-        problems.append(f"{where}: add is the record type it offers to add (add = \"Task\")")
+        problems.append(f"{where}: add is the record type it offers to add (\"add\": \"Task\")")
         add = None
     elif add is not None and not via:
         problems.append(f"{where}: add is for a widget of records with via: the new record's via field names the "
@@ -536,8 +536,8 @@ def _add_empty_progress(w: dict, kind: str, src, via, where: str, problems: list
     elif raw is not None:
         say = f"{where}: progress"
         if not isinstance(raw, dict):
-            problems.append(f"{say} is a table: type, via, done and where (progress = {{ type = \"Task\", via = "
-                            f"\"project\", done = \"record.status == 'done'\" }})")
+            problems.append(f"{say} is an object: type, via, done and where (\"progress\": {{ \"type\": \"Task\", \"via\": "
+                            f"\"project\", \"done\": \"record.status == 'done'\" }})")
         else:
             for k in raw:
                 if k not in ("type", "via", "done", "where"):
@@ -602,7 +602,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     type with no workflow gives every state of its lifecycle. ``scope``: the record the cards are of, when it is the
     one whose choice names their workflow (``workflow.from``): a board of it with no card yet has the states of the
     workflow its cards will follow, not the type's default. ``outcomes``: a board's columns, where each end of those
-    workflows that is no status, which a record rests at in one (``states.resting_stops``: Selected for award, in
+    workflows that is no status, which a record rests at in one (``states.resting_stops``: Accepted, in
     Released), comes after the status it rests in, so a card is where its page says it is (``board_key``). The one
     place that says it."""
     order = rt.states()
@@ -648,8 +648,8 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
 
 def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None):
     """What puts a record on a board of its type's states in its column: its state, or, when its own work is at a stop
-    that is no state (Collecting topics, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
-    Selected for award, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
+    that is no state (Collecting items, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
+    Accepted, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
     def plain(r):
         return str(_value(r, w["group_by"]) or "none")
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
@@ -778,7 +778,7 @@ def _order_problems(w: dict, kind: str, src, where: str, problems: list[str]) ->
             problems.append(f"{where}: sections has no key {extra[0]!r} (it has field and where)")
         if sections_where is not None and (not isinstance(sections_where, str) or not sections_where.strip()):
             problems.append(f"{where}: sections: where is a condition on the record a section is, e.g. "
-                            f"where = \"record.owner == of\"")
+                            f"\"where\": \"record.owner == of\"")
             sections_where = None
         elif sections_where is not None:
             try:
@@ -944,7 +944,7 @@ def parse(source: str, catalog=None) -> View:
         problems.append("widget: a view needs at least one widget")
     of, period, lead = doc.get("of"), doc.get("period", False), doc.get("lead", False)
     if of is not None and (not isinstance(of, str) or not of):
-        problems.append('of: the record type the view is of, as text (of = "Binder"): it opens on one of them')
+        problems.append('of: the record type the view is of, as text ("of": "Binder"): it opens on one of them')
         of = None
     if not isinstance(period, bool):
         problems.append("period: true or false: whether the view asks for a period (from, through)")
@@ -953,7 +953,7 @@ def parse(source: str, catalog=None) -> View:
         problems.append("lead: true or false: whether the record's page opens on this view")
         lead = False
     elif lead and not doc.get("of"):
-        problems.append("lead: a view that leads is of one record (of = \"<type>\"): it is the first tab of that "
+        problems.append("lead: a view that leads is of one record (\"of\": \"<type>\"): it is the first tab of that "
                         "record's page")
         lead = False
     if of and doc.get("nav") is True:
@@ -962,7 +962,7 @@ def parse(source: str, catalog=None) -> View:
     default_for = doc.get("default_for", [])
     default_for = [default_for] if isinstance(default_for, str) else default_for
     if not isinstance(default_for, list) or not all(isinstance(t, str) and t for t in default_for):
-        problems.append('default_for: the record type this view is the default view of (default_for = "Binder"), or a list')
+        problems.append('default_for: the record type this view is the default view of ("default_for": "Binder"), or a list')
         default_for = []
     v = View(id=vid, title=str(doc.get("title", "")), summary=str(doc.get("summary", "")).strip(),
              nav=bool(doc.get("nav", not of)), roles=list(doc.get("roles", []) or []), widgets=widgets, source=source,
@@ -1007,7 +1007,7 @@ def _scope_problems(widgets: list[dict], of: str | None, period: bool) -> list[s
                        f"of = the type)")
         if any(p.split(".")[0] == "period" for p in sec) and not period:
             out.append(f"{where}: sections: where: period is the view's period, and this view has none (say "
-                       f"period = true)")
+                       f"\"period\": true)")
         roots = {p.split(".")[0] for p in read}
         if any(p.startswith("me.") for p in read):
             out.append(f"{where}: where: me is the member looking at the view, as their id (record.assignee == me): "
@@ -1361,12 +1361,18 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
     return value
 
 
-def _in_force_value(hub, value, held: dict[str, str], rtype: str):
+def _in_force_value(hub, value, held: dict[str, str], rtype: str, faces: dict | None = None, member: dict | None = None):
     """``value`` (a records widget's cell) reading the state a record is in force in (``Hub.in_force_states``: ``held``,
-    by ref) wherever its status is asked for, and as it stands for every other field."""
+    by ref) wherever its status is asked for, and as it stands for every other field. ``faces`` (a board's cards,
+    ``Hub.in_force_rows``): a card in the column of the revision in force reads that revision's values (its number, its
+    title), as the member may read them, not the draft's beside it."""
     def in_force(row: dict, path: str):
-        st = held.get(f"{row.get('resourceType') or rtype}/{row.get('id')}")
+        ref = f"{row.get('resourceType') or rtype}/{row.get('id')}"
+        st = held.get(ref)
         rt = hub.record_type(row.get("resourceType") or rtype) if st else None
+        if st and faces and faces.get(ref):
+            from . import visibility
+            row = visibility.redact(hub, member, {**faces[ref]["data"], "meta": row.get("meta")})
         if st and rt is not None and rt.lifecycle and path in (rt.lifecycle["path"], rt.lifecycle.get("field")):
             row = schema.put(row, rt.lifecycle["path"], st)
         return value(row, path)
@@ -1564,7 +1570,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
         # widget that asks for notices by name (its where reads row.kind)
         kinds = {"kind": {"$ne": "notice"}} if "row.kind" not in (expr.paths(w["where"]) if w["where"] else []) \
             else {}
-        found = hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1)],
+        found = hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1), ("n", -1)],
                                   limit=1000, fields=["id", "run_id"])
         hub.db.items.prefetch(r["id"] for r in found)   # each item, run and record these name: one read each, not one a row
         hub.db.runs.prefetch(r["run_id"] for r in found)
@@ -1746,8 +1752,8 @@ def context(hub, member: dict, view: View, of: str | None = None, start: str | N
 
 
 def _labelled(hub, w: dict) -> dict:
-    """The widget with each column that has no label of its own headed by its field's label (``Topic count`` of
-    ``topic_count`` is the field's "Topics found"), not by its path put into words. A path the type has no field for keeps
+    """The widget with each column that has no label of its own headed by its field's label (``Item count`` of
+    ``item_count`` is the field's "Items found"), not by its path put into words. A path the type has no field for keeps
     the words made of it."""
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
     if rt is None or not w.get("columns"):
@@ -1876,7 +1882,7 @@ def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None, stops: dict
 
 def _running_stops(hub, member: dict, rt, rows: list, stops: dict | None = None) -> list[dict]:
     """The stops (``Hub.stops_of``) the cards of a board wait at while their own work is at one its status has no value
-    for (Collecting topics, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
+    for (Collecting items, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
     they are in."""
     out: dict = {}
     for s in (hub.stops_of(member, rows) if stops is None else stops).values():
@@ -2003,9 +2009,10 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                  else _item_value(hub, member) if w["source"] == "items" else _value)
         # a record being revised while a version of it is in use (a released document with a draft revision) reads in
         # the state in use, in a table's status column, a sort by it and a tree's lozenge, as its page and board say
-        held = hub.in_force_states(rows) if w["source"] == "records" and w.get("type") else {}
+        faces = hub.in_force_rows(rows) if w["source"] == "records" and w.get("type") else {}
+        held = {ref: hub.record_type(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in faces}
         if held:
-            value = _in_force_value(hub, value, held, w["type"])
+            value = _in_force_value(hub, value, held, w["type"], faces if w["kind"] == "board" else None, member)
         rank = _rank_of(hub, w)
         if rank:  # in the order people dragged them to: those not yet placed last, as they were
             placed = [r for r in rows if schema.first(r, rank["path"]) not in (None, "")]

@@ -409,9 +409,14 @@ def test_the_read_only_checks_run_again_every_hour_with_the_same_lines(live):
     hub, app, port = live
     out = io.StringIO()
     t = selfcheck.start_hourly(port, interval=0.05, out=out)
-    deadline = time.time() + 30
-    while "nova selfcheck:" not in out.getvalue() and time.time() < deadline:
-        time.sleep(0.1)
+    try:
+        deadline = time.time() + 30
+        while "nova selfcheck:" not in out.getvalue() and time.time() < deadline:
+            time.sleep(0.1)
+    finally:
+        t.stop.set()  # the clock must not outlive the test: it would go on every 50 ms for the rest of the shard
+        t.join(timeout=60)
+    assert not t.is_alive()
     first = out.getvalue().splitlines()[0]
     assert first.startswith("nova selfcheck: passed (commit "), out.getvalue()
     assert "demo" not in out.getvalue()  # the checks that write are not part of it

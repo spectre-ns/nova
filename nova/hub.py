@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import blocks as blockmod
@@ -35,7 +35,7 @@ from . import overlay_scripts
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer
 from .db import Database, open_database, utcnow
-from .store import ASC, DESC
+from .store import ASC, DESC, RUNS_NEWEST
 from .catalog import CatalogMixin, lifecycle_fit
 from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
@@ -1888,9 +1888,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """For a demo's setup: within ``with hub.as_of(12, "14:30"):`` the clock reads that time on the day ``days_ago``
         days before today (the organization's own day and clock), so what is written there has the history an organization
         that had used it for a while would. It goes on from there; the track chains and verifies as ever."""
-        from datetime import datetime, time, timedelta, timezone
+        from datetime import datetime, time, timedelta
         hour, minute = (int(x) for x in at.split(":"))
-        zone, real = self.engine.zone(), datetime.now(timezone.utc)   # the real clock, though one is set back already
+        zone, real = self.engine.zone(), clock.real()   # the real clock, though one is set back already
         day = real.astimezone(zone).date() - timedelta(days=days_ago)
         return clock.back_dated(min(clock.utc(datetime.combine(day, time(hour, minute)), zone), real))
 
@@ -2994,7 +2994,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if had and module and had["module"] == module:
                 continue
             if had:
-                raise Invalid(f"the data class {dc['id']} already exists")
+                raise Invalid(f"the access class {dc['id']} already exists")
             self.db.data_classes.insert({"_id": dc["id"], "id": dc["id"], "name": dc.get("name", dc["id"]),
                                          "description": dc.get("description", ""), "module": module, "made_by": None})
         self._sync_people_only(installer, p.roles)
@@ -3124,7 +3124,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
 
     def declared_groups(self) -> dict[str, dict]:
-        """The overlay's own settings groups by key (``{"sbir": {key, label, description, fields}}``)."""
+        """The overlay's own settings groups by key (``{"<group>": {key, label, description, fields}}``)."""
         return {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
 
     def organization_editable(self) -> tuple[str, ...]:
@@ -5220,6 +5220,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return True
         return self.may_write(member, ref.split("/", 1)[0]) or self.holds_work_on(member, ref)
 
+    def _holds_step_on(self, member: dict, ref: str, steps: list[str]) -> bool:
+        """Whether open work of one of these steps of a run walking the record is the member's: given to them, or claimed by
+        them (a role's work nobody holds yet is no one's: ``holds_work_on`` is the wider question)."""
+        for run in self.engine.runs(record=ref, status="running", limit=200):
+            if self.db.items.find_one({"run_id": run["id"], "step_id": {"$in": list(steps)},
+                                       "status": {"$in": ["open", "claimed", "held"]},
+                                       "$or": [{"assignee": member["id"]}, {"claimed_by": member["id"]}]}):
+                return True
+        return False
+
     def holds_work_on(self, member: dict, ref: str) -> bool:
         """Whether the member has work to do on the record now: an open step of a run walking it is theirs (named or
         claimed by them, or one they may take)."""
@@ -5565,7 +5575,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         last = self.db.events.find_one({"subject": ref, "action": "record.viewed", "actor": member["id"],
                                         "data.how": "file" if how == "file" else {"$ne": "file"}},
                                        sort=[("seq", DESC)])
-        if last and last["at"] >= (datetime.now(timezone.utc) - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z"):
+        if last and last["at"] >= (clock.real() - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z"):
             return
         self.track.append(member, "record.viewed", ref, data={"how": how})
 
@@ -5590,7 +5600,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         refs = list(dict.fromkeys(refs))
         digest = hashlib.sha256("\n".join(sorted(refs)).encode()).hexdigest()
-        since = (datetime.now(timezone.utc) - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        since = (clock.real() - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         if self.db.events.find_one({"action": "records.listed", "actor": member["id"], "data.refs_sha256": digest,
                                     "data.how": how, "at": {"$gte": since}}, fields=["seq"]):
             return None
@@ -5891,6 +5901,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         got = self._released_at(ref, meaning)
         return got["at"] if got else None
 
+    @staticmethod
+    def workflow_only_keys(rt) -> set[str]:
+        """The top-level keys of the fields only a workflow writes (``by: "workflow"``: a dates, a number, who a package's
+        approval was given to): changing them is bookkeeping, not writing the record, so it makes no one its author."""
+        return {f["path"] for f in (rt.fields if rt else []) if f.get("by") == "workflow" and "." not in f["path"]}
+
     def revision_authors(self, ref: str, before: int | None = None) -> set[str]:
         """Who wrote what the record says now: whoever created it or changed a field other than its lifecycle state,
         since it was last in its lifecycle's ``in_use`` state (the approved revision others reviewed). Moving a
@@ -5904,6 +5920,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                             sort=[("version", ASC)])
         authors: set[str] = set()
         prev = None
+        bookkeeping = self.workflow_only_keys(rt)
         for r in rows:
             d = r["data"]
             state = schema.first(d, lc["path"]) if lc else None
@@ -5911,7 +5928,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 authors, prev = set(), d  # an approved revision: later edits start a new one
                 continue
             strip = (lambda x: {k: v for k, v in x.items() if not (lc and k == lc["path"].split(".")[0])
-                                and k not in ("meta", "revision")})
+                                and k not in ("meta", "revision") and k not in bookkeeping})
             if prev is None or strip(d) != strip(prev):
                 authors.update(self.writers_of(r))  # a version several people wrote together names them; a run's, whoever started it
             prev = d
@@ -6856,8 +6873,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         if by["authors"] and member["id"] in self.revision_authors(ref):
             return None
+        if by.get("work") and self._holds_step_on(member, ref, by["work"]):
+            return None
         who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
             + (["whoever has written it"] if by["authors"] else []) \
+            + (["whoever it was given to"] if by.get("work") else []) \
             + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
         words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
         return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
@@ -7550,7 +7570,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
-        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
+        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id"])
         self.engine.start(starter, owner, record=ref, cause=cause, via_automation=True, on_create=True,
                           previous=last["id"] if last else None)
@@ -7601,7 +7621,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if schema.starts_again(rt, before, rec) != owner or self._governed(rt, rec) \
                 or self.db.runs.find_one({"workflow_id": owner, "record": ref, "status": "running"}, fields=["id"]):
             return False
-        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
+        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id"])
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
@@ -7625,7 +7645,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         owner = rt.workflow["id"]
         if schema.starts_workflow(rt, rec) != owner or self._governed(rt, rec):
             return False
-        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=[("created_at", DESC)],
+        last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id", "status", "version"])
         wf, row = self.workflow(owner)
         if last and (last["status"] == "running" or last["version"] >= row["version"]):
@@ -7716,6 +7736,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row["comment"] = comment.strip()[:500]
         if authors:
             row["authors"] = list(dict.fromkeys(authors))
+        via = getattr(getattr(self, "engine", None), "_via", None) if run_id else None
+        if via and via[0] == run_id and via[1] is not None:
+            row["via"] = via[1]  # the event that set this automation going: ``writers_of`` finds whose action it was
         self.db.record_versions.insert(row)
         if any(f["type"] == "markdown" for f in rt.fields):
             self._retitle(rt, rec)
@@ -8097,6 +8120,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for crt, rref, data, old, new in todo:
                 self._hand_over(member, crt, rref, data, old, new, cause)
 
+    def _only_own_office_saves(self, member: dict, rtype: str, rid: str, expected_version) -> bool:
+        """Whether every version of the record after ``expected_version`` is a save of its open office document made by
+        ``member`` (the page saves the document before a move, so the form's version is one behind). A version made by
+        anyone else, or any other change, is a change they did not see. A save may also credit people whose own saves
+        of the document the form already holds (a sitting that has not ended carries them as authors): their words
+        were seen. Anyone else it credits wrote something the form did not show."""
+        from .integrations.wopi import EDITED_BY
+        try:
+            seen = int(str(expected_version))
+        except ValueError:
+            return False
+        later = list(self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": seen}}))
+        if not later:
+            return False
+        held = {member["id"]}  # whose words the form shows: its own person, and each who saved the document before it
+        for v in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$lte": seen}},
+                                              fields=["actor", "authors", "comment"]):
+            if str(v.get("comment") or "").startswith(EDITED_BY):
+                held |= {v.get("actor"), *(v.get("authors") or [])}
+        return all(
+            v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
+            and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
+
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, _signature: int | None = None,
                       expected_version: str | None = None, comment: str | None = None,
@@ -8142,6 +8188,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
             self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
             now = str((before.get("meta") or {}).get("versionId", ""))
+            if expected_version is not None and str(expected_version) != now and rt.lifecycle \
+                    and schema.first(data, rt.lifecycle["path"]) not in (None, schema.first(before, rt.lifecycle["path"])) \
+                    and self._only_own_office_saves(member, rtype, rid, expected_version):
+                expected_version = None  # a move after the person's own save of the open document: not another's change
             if expected_version is not None and str(expected_version) != now:
                 last = self.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", DESC)])
                 who = self.member(last["actor"])["name"] if last and self.db.members.exists(
@@ -8414,7 +8464,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"editing it")
         rf = rt.field(rank) if rank else schema.rank_field(rt)
         if rank and (rf is None or not rf.get("rank")):
-            raise Invalid(f"{(rf or {}).get('label') or rank} is not a field that keeps an order (rank = true), so "
+            raise Invalid(f"{(rf or {}).get('label') or rank} is not a field that keeps an order (\"rank\": true), so "
                           f"{schema.mid_sentence(rt.label)} records are not placed by it")
         if rf is None:
             raise Invalid(f"{rt.label} has no field that keeps an order (a string field with rank = true), so its "
@@ -8827,11 +8877,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           + (f"it is at {now[0]} {now[1]}" if now != (word, was) else "it has changed since")
                           + ": update the pin, then sign")
 
-    def version_words(self, member: dict | None, ref: str, version: int | None = None) -> tuple[str, str]:
+    def version_words(self, member: dict | None, ref: str, version: int | None = None, signed: bool = False) -> tuple[str, str]:
         """How a version of a record (None: the one now) is named to ``member``, as (word, value): by the field its
         type numbers its versions by (``version``: a document's revision), as that version held it, ("revision",
         "4"); else, or where they may not read that field, by the hub's own count of the record's writes ("version",
-        "3"), which is what a pin keeps."""
+        "3"), which is what a pin keeps. ``signed``: the version is one a signature was given on: a revision is numbered
+        by the move the signature approves, so where that version holds no number yet it is the one the record held at
+        the next version that does (the first approval of a document signs what becomes its revision 0)."""
         n = self.record_version(ref) if version is None else version
         rtype, rid = ref.split("/", 1)
         rt = self.record_type_for_reading(rtype)
@@ -8839,6 +8891,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if f is not None and member is not None and self.may_read(member, rtype) and visibility.may_field(self, member, f):
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": n})
             v = schema.first(row["data"], f["path"]) if row else None
+            if v in (None, "") and signed and row:   # numbered by the move it was signed for: the next version that holds one
+                for later in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": n}},
+                                                          sort=[("version", ASC)], fields=["version", "data"]):
+                    v = schema.first(later["data"], f["path"])
+                    if v not in (None, ""):
+                        break
             if v not in (None, "") and not isinstance(v, (bool, dict, list)):
                 return (f["label"] if f["label"][:2].isupper() else f["label"].lower()), str(v)
         return "version", str(n)
@@ -9174,7 +9232,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         wf = self._active_workflow(wid)
         if wf is None or state not in {st["id"] for st in (wf.shape or {}).get("states", [])}:
             return
-        last = self.db.runs.find_one({"workflow_id": wid, "record": ref}, sort=[("created_at", DESC)], fields=["id"])
+        last = self.db.runs.find_one({"workflow_id": wid, "record": ref}, sort=RUNS_NEWEST, fields=["id"])
         starter = member if member.get("kind") in ("person", "agent", "service") else \
             {"id": f"type:{rt.id}", "kind": "automation", "name": rt.label, "status": "active"}
         try:
@@ -9454,7 +9512,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         before T-4 was linked and Amount changed"). A signature covers its version and what its own
         work did after it (a decision carried out, an approved record published); the rest changed after it, a
         workflow's notes on the record (``note = true``) aside."""
-        word, num = self.version_words(member, ref, sig.get("version") or None) if sig.get("version") else ("version", "")
+        word, num = self.version_words(member, ref, sig.get("version") or None, signed=True) if sig.get("version") else ("version", "")
         if sig.get("current"):
             return f"This {word}"   # "revision" where the type numbers its revisions: one number, as the page says it
         ver = sig.get("version")

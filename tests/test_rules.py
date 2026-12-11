@@ -10,12 +10,12 @@ from bson import json_util
 
 import defs
 
-from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, snapshot_onto, visit_run, a_document_space, remove_module
+from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, snapshot_onto, visit_run, a_document_space, remove_module
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
-from nova import decimals, models, remarks, visibility
+from nova import clock, decimals, models, remarks, visibility
 from nova.models import ModelError, ModelGateway, default_model
 from nova import web_access
 # fixtures of the behaviour tests that the rules below stand on (none of these files imports this one at its top)
@@ -701,6 +701,7 @@ def test_litellm_backend_sends_a_schema_and_trace_metadata(hub):
         AgentRunner(LocalClient(hub, agent["id"]), gw, quiet).work_once()
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert seen["path"] == "/v1/chat/completions" and seen["body"]["model"] == "gp-local"
     assert seen["body"]["response_format"]["type"] == "json_schema"
     assert seen["body"]["metadata"]["trace_user_id"] == "service-admin-agent"
@@ -1059,6 +1060,7 @@ amount = "{{input.amount}}"
             hub.engine.retry(M(hub, "rana"), run["id"], "post")  # it did not fail this time
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert run["status"] == "completed" and run["ctx"]["post"]["erp_ref"] == "ACC-SINV-0001"
     assert not hub.db.items.find({"run_id": run["id"], "kind": "notice", "status": "open"})
     assert any(x["action"] == "step.retried" for x in hub.track.list(run_id=run["id"]))
@@ -1308,13 +1310,29 @@ def test_a_signature_can_be_limited_to_a_role_and_a_state(docs):
         hub.sign_record(M(hub, "liam"), _doc(hub), meaning)
 
 
+def test_runs_made_in_the_same_second_come_back_newest_first_every_time(docs, monkeypatch):
+    """``created_at`` is whole seconds, so the runs one move starts tie on it; their number says which came first.
+    Undo: take ``("n", -1)`` out of ``RUNS_NEWEST`` (nova/store.py) and ties fall to the random run ids."""
+    from datetime import datetime, timezone
+    from nova.engine import home_run
+    hub = docs
+    ref = f"Document/{make_doc(hub, M(hub, 'rana'), {'title': 'Tied', 'body': 'Same second.'})['id']}"
+    monkeypatch.setattr(clock, "instant", lambda: datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc))
+    made = [home_run(hub, "follow-notice", title=f"Notice {k}", started_by="hub", cause=None, record=ref)
+            for k in range(8)]
+    seen = hub.engine.runs(record=ref)
+    assert len({r["created_at"] for r in seen if r["id"] in made}) == 1  # they do tie
+    assert [r["id"] for r in seen if r["id"] in made] == made[::-1]
+    assert [r["id"] for r in hub.engine.runs(record=ref)] == [r["id"] for r in seen]  # and the same again
+
+
 def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_makes(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
-    i = item_for(hub, hub.engine.runs(record=ref)[0], "approve")
+    i = item_for(hub, run_on(hub, ref, "dms-document"), "approve")
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "approve")
     assert hub.records.read("Document", d["id"])["status"] == "released"
@@ -1328,7 +1346,7 @@ def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(docs):
     d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
-    hub.engine.cancel(rana, hub.engine.runs(record=ref)[0]["id"], "wrong draft")
+    hub.engine.cancel(rana, run_on(hub, ref, "dms-document")["id"], "wrong draft")
     assert hub.records.read("Document", d["id"])["status"] == "draft"  # abandoned = { review = draft }
     hub.update_record(rana, ref, {"body": "Use the yellow bin."})  # editable again
 
@@ -1897,7 +1915,7 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana),
                                   "keeper": "liam"})  # the keeper is no approver, so Amara (its keeper) hands it on
     hub.update_record(rana, dref, {"status": "review"})
-    review = hub.engine.runs(record=dref)[0]
+    review = run_on(hub, dref, "dms-document")
     i = item_for(hub, review, "approve")
     ctx = json.dumps(hub.engine.context(amara, i))
     assert "within one hour" in ctx  # what is signed is shown
@@ -1908,6 +1926,16 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
         hub.engine.decide(amara, i, "approve", seen="0" * 64)
     hub.engine.decide(amara, i, "approve", seen=hub.engine.shown_digest(amara, i))
     assert hub.records.read(*dref.split("/"))["status"] == "released"
+
+
+def test_runs_made_in_the_same_second_come_back_newest_first_by_their_number(hub):
+    """A run's time is only to the second, so ``Engine.runs`` breaks a tie by the run's number (``n``, in the order they
+    were made), not by whatever order the store returns."""
+    from nova.engine import _run_doc
+    ref = "Thing/1"
+    for n, rid in ((1, "run-z"), (2, "run-m"), (3, "run-a")):   # ids that sort the other way to their numbers
+        hub.db.runs.insert(_run_doc(id=rid, n=n, workflow_id="w", version=0, record=ref, created_at="2026-01-01T00:00:00Z"))
+    assert [r["id"] for r in hub.engine.runs(record=ref)] == ["run-a", "run-m", "run-z"]
 
 
 def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
@@ -3172,7 +3200,7 @@ def test_when_someone_leaves_their_work_and_their_agents_approvals_are_not_stran
 
 def test_an_overdue_item_whose_escalation_role_is_empty_reaches_someone(hub):
     """The assistant's question escalates to technicians; with no technician on duty it goes to the workshop manager."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
@@ -3181,7 +3209,7 @@ def test_an_overdue_item_whose_escalation_role_is_empty_reaches_someone(hub):
         hub.set_status(M(hub, "rana"), mid, "disabled", "away", stop="all")
     assert not hub.active_holders("workshop-technician", persons_only=True)
     hub.db.items.set(iid, {"due_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc) + timedelta(minutes=1))
+    hub.engine.tick(clock.real() + timedelta(minutes=1))
     notes = hub.db.items.find({"kind": "notice", "title": {"$regex": "^Overdue"}, "run_id": run["id"]})
     assert notes and all(n["role"] == "workshop-manager" for n in notes)
 
@@ -3219,13 +3247,13 @@ def test_a_persons_credentials_are_their_own_and_can_be_revoked(hub):
 def test_overdue_work_keeps_escalating_past_whoever_is_late_and_can_be_taken_over(hub):
     """A claimed item that stays late is raised again (and higher), never only to the person who is late, and the
     escalation role takes it over."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     assert iid in hub.engine.tick(now)["overdue"]
     assert iid not in hub.engine.tick(now)["overdue"]              # not again before its time allowed has passed
     assert iid in hub.engine.tick(now + timedelta(hours=1, minutes=1))["overdue"]
@@ -3242,7 +3270,6 @@ def test_overdue_work_keeps_escalating_past_whoever_is_late_and_can_be_taken_ove
 def test_work_assigned_to_someone_away_can_be_moved_to_another_who_can_do_it(hub):
     """An item waiting, assigned to one technician, is not stuck when they are away: the escalation role moves it to
     another technician (or the queue) before it is late, or takes it over once it is; the one who had it is told."""
-    from datetime import datetime, timedelta, timezone
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
@@ -3268,7 +3295,7 @@ def test_work_assigned_to_someone_away_can_be_moved_to_another_who_can_do_it(hub
     assert told and "Noor is on holiday" in told["title"]
     # overdue and assigned (never claimed): the notice says "you may take it over", and it can be
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     late = hub.engine.item(iid)
     assert late["escalated"] and hub.engine.may_take_over(M(hub, "rana"), late)
     out = hub.engine.take_over(M(hub, "rana"), iid, "Kim is in workshop all day")   # a manager never does it
@@ -4106,9 +4133,9 @@ def test_a_delivery_connector_delivers_only_on_its_channels_what_it_may_read(hub
 
 
 def test_a_page_still_queued_past_its_deadline_is_escalated_and_given_to_a_person_to_phone(hub):
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run, msg = _critical_page(hub)
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     assert hub.channel_settings("page")["deadline_minutes"] == 5 and hub.channel_settings("fax")["deadline_minutes"] > 5
     assert hub.outbox_tick(now + timedelta(minutes=3)) == []  # not late yet
     assert hub.outbox_tick(now + timedelta(minutes=6)) == [msg["id"]]
@@ -4911,12 +4938,11 @@ def test_a_resting_wait_is_rechecked_only_by_its_own_record_is_not_open_work_and
 
 def _late_technician_item(hub):
     """An assistant's question left past its due time, and the notices the clock sent about it."""
-    from datetime import datetime, timezone
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    assert iid in hub.engine.tick(datetime.now(timezone.utc))["overdue"]
+    assert iid in hub.engine.tick(clock.real())["overdue"]
     return run, iid
 
 
@@ -4968,11 +4994,10 @@ def test_an_overdue_notice_goes_when_the_run_it_is_about_is_cancelled(hub):
 def test_the_clock_closes_an_overdue_notice_whose_work_ended_by_another_way(hub):
     """Work that ends without being finished (changed in the database by an operator, say) leaves its notices
     standing; the next tick closes them rather than leave a "take it over" for work that is not there."""
-    from datetime import datetime, timezone
     run, iid = _late_technician_item(hub)
     assert _open_overdue_notices(hub, run)
     hub.db.items.set(iid, {"status": "cancelled"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     assert not _open_overdue_notices(hub, run)
 
 
@@ -4980,14 +5005,13 @@ def test_unclaimed_overdue_work_reaches_its_escalate_to_role_even_someone_who_al
     """Rule: an item no one claimed, past its due time, goes to the step's ``escalate_to`` role: no one is "late" on
     work they never took, so a holder of that role who also holds the step's own role is told all the same (the
     only workshop director is also a technician)."""
-    from datetime import datetime, timezone
     from nova.hub import member_ref
     hub.authz.write([("role:workshop-assistant", "assignee", member_ref("amara"))])
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    assert iid in hub.engine.tick(datetime.now(timezone.utc))["overdue"]
+    assert iid in hub.engine.tick(clock.real())["overdue"]
     notes = hub.db.items.find({"kind": "notice", "run_id": run["id"], "title": {"$regex": "^Overdue"}})
     reached = {n.get("role") for n in notes} | {n.get("assignee") for n in notes}
     assert "workshop-technician" in reached or "amara" in reached, notes
@@ -6179,7 +6203,7 @@ def test_a_directive_names_only_the_organizations_own_classes_and_must_withhold_
     ref, _ = _ellen_and_her_result(hub)
     with pytest.raises(Invalid) as e:
         _lockbox(hub, ref, withhold_classes=["workshop-intak"])
-    assert "not a data class" in str(e.value.problems)
+    assert "not an access class" in str(e.value.problems)
     with pytest.raises(Invalid):
         _lockbox(hub, ref)  # withholds nothing
 
@@ -6358,43 +6382,37 @@ def _utc(*a):
     return datetime(*a, tzinfo=timezone.utc)
 
 
-def test_today_is_the_organizations_date_not_the_servers(hub, monkeypatch):
+def test_today_is_the_organizations_date_not_the_servers(hub, server_zone):
     """A Halifax organization on a server in another zone: at 00:30 UTC it is still 20:30 the evening before in Halifax
     (AST, -4), so a note signed then carries the organization's date and its visit period the organization's wall time."""
-    import time
     from datetime import datetime
     from zoneinfo import ZoneInfo
     from nova import expr
-    monkeypatch.setenv("TZ", "Asia/Tokyo")  # whatever the server's own zone is, it is never used
-    time.tzset()
-    try:
-        assert hub.organization["timezone"] == "America/Halifax"
-        hub.engine._now = _utc(2026, 11, 23, 0, 30)
-        assert hub.engine.now() == datetime(2026, 11, 22, 20, 30) and hub.engine.now().tzinfo is None
-        when = hub.pack.scripts.workshop._when(hub.engine, {"valid_days": 30, "minutes": 20})  # what workshop.clock-now gives a note
-        assert when["today"] == "2026-11-22" and when["now"] == "2026-11-22T20:30:00"
-        assert when["valid_until"] == "2026-12-22"
-        assert (when["start"], when["end"]) == ("2026-11-22T20:10", "2026-11-22T20:30")
-        assert hub.engine.utc(hub.engine.now()) == "2026-11-23T00:30:00Z"  # instants are still stored in UTC
-        # a run's run.today, and date shifts from it, are the organization's
-        run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_customer(hub),
-                               inputs={"notice_hours": 48})
-        today = hub.engine.run(run["id"])["ctx"]["run"]["today"]
-        assert today == "2026-11-22"
-        assert expr.holds("record.due <= run.today + 1d", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
-        assert not expr.holds("record.due <= run.today", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
-        # the clock's tick (schedules, overdue work) reads the organization's wall time from an instant
-        assert hub.engine.tick(_utc(2026, 11, 23, 0, 30))["at"] == "2026-11-22T20:30"
-        # in summer Halifax is on ADT (-3): 00:30 UTC on 1 July is 21:30 on 30 June
-        hub.engine._now = _utc(2026, 7, 1, 0, 30)
-        assert hub.engine.now() == datetime(2026, 6, 30, 21, 30)
-        # with no clock set, "now" is Halifax's, not Tokyo's
-        hub.engine._now = None
-        hfx = datetime.now(ZoneInfo("America/Halifax")).replace(tzinfo=None)
-        assert abs((hub.engine.now() - hfx).total_seconds()) < 60
-    finally:
-        monkeypatch.delenv("TZ")
-        time.tzset()
+    server_zone("Asia/Tokyo")  # whatever the server's own zone is, it is never used (put back, and told, after the test)
+    assert hub.organization["timezone"] == "America/Halifax"
+    hub.engine._now = _utc(2026, 11, 23, 0, 30)
+    assert hub.engine.now() == datetime(2026, 11, 22, 20, 30) and hub.engine.now().tzinfo is None
+    when = hub.pack.scripts.workshop._when(hub.engine, {"valid_days": 30, "minutes": 20})  # what workshop.clock-now gives a note
+    assert when["today"] == "2026-11-22" and when["now"] == "2026-11-22T20:30:00"
+    assert when["valid_until"] == "2026-12-22"
+    assert (when["start"], when["end"]) == ("2026-11-22T20:10", "2026-11-22T20:30")
+    assert hub.engine.utc(hub.engine.now()) == "2026-11-23T00:30:00Z"  # instants are still stored in UTC
+    # a run's run.today, and date shifts from it, are the organization's
+    run = hub.engine.start(M(hub, "jo"), _fee_workflow(hub), record=_customer(hub),
+                           inputs={"notice_hours": 48})
+    today = hub.engine.run(run["id"])["ctx"]["run"]["today"]
+    assert today == "2026-11-22"
+    assert expr.holds("record.due <= run.today + 1d", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
+    assert not expr.holds("record.due <= run.today", {"record": {"due": "2026-11-23"}, "run": {"today": today}})
+    # the clock's tick (schedules, overdue work) reads the organization's wall time from an instant
+    assert hub.engine.tick(_utc(2026, 11, 23, 0, 30))["at"] == "2026-11-22T20:30"
+    # in summer Halifax is on ADT (-3): 00:30 UTC on 1 July is 21:30 on 30 June
+    hub.engine._now = _utc(2026, 7, 1, 0, 30)
+    assert hub.engine.now() == datetime(2026, 6, 30, 21, 30)
+    # with no clock set, "now" is Halifax's, not Tokyo's
+    hub.engine._now = None
+    hfx = clock.real().astimezone(ZoneInfo("America/Halifax")).replace(tzinfo=None)
+    assert abs((hub.engine.now() - hfx).total_seconds()) < 60
 
 
 def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(docs):
@@ -6539,7 +6557,7 @@ def test_a_record_shows_each_field_as_its_type_says_of_it(hub):
     page, shown = details(gone)
     assert "Due" not in shown and "2026-12-29" not in shown, shown  # withdrawn: why, not by when
     assert "Why withdraw it SOP-112 replaced it" in shown and "Kept by" not in shown
-    assert "Not filled in Revision, Who must read it" in shown  # anyone may fill those in
+    assert "Not filled in" not in shown  # an optional field left empty is left out, not listed
     assert "2026-12-29" not in app.record_words_html(hub.records.read("Memo", gone["id"]))
     stored = hub.records.read("Memo", gone["id"])
     assert stored["due_on"] == "2026-12-29"  # kept: only not shown
@@ -8065,7 +8083,7 @@ def test_a_signed_move_a_step_lets_through_is_its_signers_whoever_holds_the_step
     item = item_for(hub, run, "work")
     hub.engine.claim(liam, item)
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
-    assert "holds 'Do the work'" in why["doing"] and "stopped" not in why  # unsigned: still the holder's
+    assert "'Do the work' is assigned to" in why["doing"] and "stopped" not in why  # unsigned: still the holder's
     assert "stopped" in [m["to"] for m in hub.transition_screen(amara, ref)["may"]]
     with pytest.raises(Denied, match="needs the workshop director role"):
         hub.move_record(liam, ref, "stopped", signature="Stopped")  # holding the step is not signing it
@@ -8124,7 +8142,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     assert why == {"done": "'Do the work' is for the technician role"}
     hub.engine.claim(liam, run["item"])
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
-    assert "holds 'Do the work'" in why["done"] and "Liam" in why["done"]
+    assert "'Do the work' is assigned to" in why["done"] and "Liam" in why["done"]
     hub.move_record(liam, ref, "done", {"outcome": "Fixed"})
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
     assert why["approved"] == "its workflow moves it, and is not waiting for it to be moved to “Approved” now"
@@ -9485,7 +9503,6 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
     """A person holding a step's escalate_to role may claim the step's item once it is overdue (not before; never
     an agent), and the overdue notice's Take it over claims the item and acknowledges the notice; one held by
     someone else is taken off them, and they are told."""
-    from datetime import datetime, timezone
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")   # an assistant's step, escalated to the technicians
@@ -9493,7 +9510,7 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
     assert hub.engine.eligibility(liam, hub.engine.item(iid)) == (False, "it needs the assistant role")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    hub.engine.tick(datetime.now(timezone.utc))
+    hub.engine.tick(clock.real())
     note = hub.db.items.find_one({"kind": "notice", "escalates": iid, "role": "workshop-technician"})
     assert note and hub.engine.escalated_item(liam, hub.engine.item(note["_id"]))["id"] == iid
     assert hub.engine.escalated_item(M(hub, "jo"), hub.engine.item(note["_id"])) is None
@@ -9510,13 +9527,13 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
 
 
 def test_repeated_escalations_of_one_item_are_one_notice_row_with_a_count(hub):
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run = hub.engine.start(M(hub, "jo"), "workshop-customer-question", record=_customer(hub),
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     for hours in (0, 2, 4):
         assert iid in hub.engine.tick(now + timedelta(hours=hours))["overdue"]
     rows = hub.db.items.find({"kind": "notice", "escalates": iid, "role": "workshop-technician"})
@@ -10259,7 +10276,7 @@ def test_a_type_keeps_its_key_and_no_other_type_takes_it_even_once_retired(hub):
     hub.create_record(amara, "Widget", {"x": "1"})
     with pytest.raises(Invalid) as e:
         hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"'))
-    assert any('its records are keyed WID' in p and 'key = "WID"' in p for p in e.value.problems)
+    assert any('its records are keyed WID' in p and 'set the key to "WID"' in p for p in e.value.problems)
     p = hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"\nkey = "WID"'))
     hub.approve(amara, "type", "Widget", p["version"])
     with pytest.raises(Invalid):
@@ -10518,9 +10535,9 @@ _KIT_HEAD = 'id = "Kit"\ndata_class = "products"\n[[field]]\nname = "code"\n'
 
 @pytest.mark.parametrize("fields, words", [
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ngraph = "Used in"\n',
-     "graph is a table"),
+     "graph is an object"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ngraph = { down = "Has" }\n',
-     "graph is a table"),
+     "graph is an object"),
     ('[[field]]\nname = "up"\ngraph = { down = "Has", up = "In" }\n', "graph is for a reference"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Document"]\nrel = "made-of"\n'
      'graph = { down = "Has", up = "In" }\n', "its own type"),
@@ -12057,7 +12074,7 @@ def _stamped_jobs(hub, flow=None):
         hub.approve(amara, "type", "Job", hub.propose("type", rana, walked, "walked")["version"])
 
 
-def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub):
+def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub, frozen_clock):
     """A move's ``stamp`` fields are set by that move as it is made, in its own write: a member field to who made it,
     a date to the organization's today, a time to now (to the second). A signature that makes the move covers them and
     the move's checks read them, so a check keeps whoever finished a job from approving it. Nobody writes a stamped
@@ -12094,7 +12111,7 @@ def test_a_moves_stamp_names_who_made_it_and_when_and_nothing_else_writes_it(hub
 
 
 @pytest.mark.parametrize("flow", [JOB_FLOW, ARRIVING_JOB_FLOW], ids=["the-work-is-the-move", "the-edge-moves-after"])
-def test_a_workflows_move_is_stamped_with_whoever_did_the_work_it_follows(hub, flow):
+def test_a_workflows_move_is_stamped_with_whoever_did_the_work_it_follows(hub, flow, frozen_clock):
     """A move its workflow makes is stamped with a person, never the workflow: whoever did the step that is the move
     or, when the edge makes the move once the work on the state is done, whoever did that work."""
     from nova import workflows
@@ -14036,7 +14053,7 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
          "key.from: client is not required: a record with none could not be keyed"),
         (head + 'key = { from = "client.code" }\n' + ref.replace('"Client"', '["Client", "Job"]'),
          "key.from: client points at Client or Job; it must point at one type, whose code field holds the code"),
-        (head + 'key = { from = "client.name" }\n' + ref, "key.from: Client's name is not marked key_code = true: say "
+        (head + 'key = { from = "client.name" }\n' + ref, "key.from: Client's name is not marked \"key_code\": true: say "
                                                            "which field holds the code that starts a key"),
         (head + 'key = { from = "client.nope" }\n' + ref, "key.from: Client has no field 'nope', the one that holds "
                                                            "the code"),
@@ -14051,7 +14068,7 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
     assert any("has no field 'title'" in p for p in e.value.problems), e.value.problems
     with pytest.raises(Invalid) as e:  # a field that is there but is not marked as the code
         _in_force(hub, head.replace("Job", "Task3") + 'key = { from = "client.code" }\n' + ref.replace("Client", "Plain"))
-    assert any("Plain's code is not marked key_code = true" in p for p in e.value.problems), e.value.problems
+    assert any("Plain's code is not marked \"key_code\": true" in p for p in e.value.problems), e.value.problems
     for bad in ('type = "number"\nrequired = true\n', 'required = false\n', 'list = true\nrequired = true\n'):
         src = 'id = "X"\ndata_class = "x"\n[[field]]\nname = "c"\nkey_code = true\n' + bad
         with pytest.raises(DefinitionError, match="key_code is for a required string field of one value"):

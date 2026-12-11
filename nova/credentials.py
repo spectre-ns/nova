@@ -14,6 +14,7 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
+from . import clock
 from .db import utcnow
 from .workflows import acts_only_source
 
@@ -135,7 +136,7 @@ class CredentialsMixin:
         limit = MEMBER_MAX_FAILURES if ckey else MAX_FAILURES
 
         def write():
-            now = datetime.now(timezone.utc)
+            now = clock.real()
             extra = {}
             if ckey:
                 _, c_locked = self._bump_failures(ckey, now, MAX_FAILURES)
@@ -168,7 +169,7 @@ class CredentialsMixin:
 
     def _check_locked(self, mid: str, what: str, actor: dict | None = None, client: str | None = None) -> None:
         from .hub import Denied
-        now = datetime.now(timezone.utc)
+        now = clock.real()
         ckey = self._client_key(client)
         here = self._locked_until(ckey, now) if ckey else None
         until = here or self._locked_until(str(mid)[:64], now)
@@ -348,7 +349,7 @@ class CredentialsMixin:
             raise Invalid(f"{target['name']} is switched off")
         raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(20))
         code = "-".join(raw[i:i + 5] for i in range(0, 20, 5))
-        expires = _stamp(datetime.now(timezone.utc) + SETUP_LIFETIME)
+        expires = _stamp(clock.real() + SETUP_LIFETIME)
         with self.db:
             self.db.setup_codes.update({"member": mid, "used_at": None}, {"$set": {"used_at": "superseded " + utcnow()}},
                                        many=True)
@@ -439,7 +440,7 @@ class CredentialsMixin:
             member = self.member(mid)
         except NotFound:
             member = None
-        if (not row or row["used_at"] or _parse(row["expires_at"]) <= datetime.now(timezone.utc) or not member
+        if (not row or row["used_at"] or _parse(row["expires_at"]) <= clock.real() or not member
                 or member["status"] != "active" or member["kind"] != "person"):
             self._record_failure(mid, "use a setup code", client=client)
             raise Denied("that setup code is not valid for this member (it may have been used, or expired)")
@@ -457,14 +458,14 @@ class CredentialsMixin:
         raw = "novas_" + secrets.token_urlsafe(32)
         h = _sha(raw)
         self.db.sessions.insert({"_id": h, "session_hash": h, "member": member["id"], "created_at": utcnow(),
-                                 "expires_at": _stamp(datetime.now(timezone.utc) + SESSION_LIFETIME), "revoked": 0})
+                                 "expires_at": _stamp(clock.real() + SESSION_LIFETIME), "revoked": 0})
         return raw
 
     def session_member(self, raw: str) -> dict | None:
         if not raw or not raw.startswith("novas_"):
             return None
         row = self.db.sessions.find_one({"_id": _sha(raw), "revoked": 0})
-        if not row or _parse(row["expires_at"]) <= datetime.now(timezone.utc):
+        if not row or _parse(row["expires_at"]) <= clock.real():
             return None
         try:
             m = self.member(row["member"])

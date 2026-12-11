@@ -10,13 +10,14 @@ import json
 import re
 import threading
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 import defs
 from conftest import M, workshop_overlay, item_for
+from nova import clock
 from nova import portal as portal_mod
 from nova.hub import Denied, Invalid
 from nova.portal import Clash, Portal, check_config
@@ -323,7 +324,7 @@ def test_a_code_expires(hub):
     person(hub)
     got = p.begin_sign_in(CARD, {"birthDate": BORN}, client="10.0.1.1")
     cid = portal_mod._sha(got["challenge"])
-    hub.db.portal_codes.set(cid, {"expires_at": portal_mod._stamp(datetime.now(timezone.utc) - timedelta(seconds=1))})
+    hub.db.portal_codes.set(cid, {"expires_at": portal_mod._stamp(clock.real() - timedelta(seconds=1))})
     with pytest.raises(Invalid):
         p.finish_sign_in(got["challenge"], got["dev_code"], client="10.0.1.1")
     msg = hub.db.outbox.get(code_rows(hub)[0]["id"])
@@ -654,6 +655,7 @@ def test_the_portal_talks_to_a_served_hub_over_http(hub):
         assert "member" not in cfg and "uri" not in json.dumps(cfg).lower()
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 # ------------------------------------------------------------------------------------------- the pages
@@ -842,6 +844,7 @@ def test_the_listener_refuses_a_large_body_by_its_length_and_times_out_an_idle_c
             assert s.recv(200) == b"", "the server closed the idle connection (a slow client holds no thread)"
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_registering_lands_on_a_request_page(hub):
@@ -1014,7 +1017,7 @@ def _pack_with(hub, change):
 
 
 def test_bookings_are_cards_with_the_next_step_and_why_not_cancel(hub):
-    today = datetime.now(timezone.utc)  # a Tuesday morning: on a Friday afternoon, the first free slot is days away
+    today = clock.real()  # a Tuesday morning: on a Friday afternoon, the first free slot is days away
     hub.engine._now = (today + timedelta(days=(1 - today.weekday()) % 7 or 7)).replace(hour=12, minute=0, second=0)
     p, ref, token = signed_in(hub)
     soon = next(s for s in p.free_slots("forms", limit=10000))
@@ -1067,19 +1070,12 @@ def test_the_portals_colours_follow_the_theme():
 
 
 def _laid_out(page: str, width: int) -> dict:
-    """A portal page as a headless Chrome lays it out ``width`` pixels wide, with the portal's own styles: each
-    button's words, whether they are inside the button and on how many lines, and whether the page is wider than the
+    """A portal page as a headless Chrome lays it out ``width`` pixels wide, with the portal's own styles and Nova's fonts:
+    each button's words, whether they are inside the button and on how many lines, and whether the page is wider than the
     window. Skipped without Chrome."""
-    import os
-    import subprocess
-    import tempfile
-    from nova.web.assets import CSS
+    from chrome_helper import after_load, app_css, chrome_json
     from nova.web.portal_app import PORTAL_CSS
-    from test_page_editor import _chrome
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
-    probe = """<pre id="out"></pre><script>
+    probe = """<pre id="out"></pre><script>""" + after_load("""
     const buttons = [...document.querySelectorAll(".btn")].map((b) => {
       const r = document.createRange(); r.selectNodeContents(b);
       const t = r.getBoundingClientRect(), o = b.getBoundingClientRect();
@@ -1088,24 +1084,10 @@ def _laid_out(page: str, width: int) -> dict:
     });
     document.getElementById("out").textContent = JSON.stringify(
       {buttons, wide: document.documentElement.scrollWidth > window.innerWidth});
-    </script>"""
-    page = page.replace('<link rel="stylesheet" href="/static/portal.css">', f"<style>{CSS}{PORTAL_CSS}</style>")
+    """) + "</script>"
+    page = page.replace('<link rel="stylesheet" href="/static/portal.css">', f"<style>{app_css()}{PORTAL_CSS}</style>")
     page = page.replace("</body>", probe + "</body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "p.html")
-        Path(path).write_text(page, encoding="utf-8")
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            out = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  f"--window-size={width},900", "--dump-dom", "file://" + path],
-                                 capture_output=True, text=True, timeout=60, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if out.returncode != 0 or '<pre id="out">' not in out.stdout:
-        pytest.skip("Chrome did not run: " + out.stderr[-300:])
-    return json.loads(html.unescape(out.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0]))
+    return chrome_json(doc=page, window=(width, 900), budget=5000, timeout=60)
 
 
 def test_a_buttons_words_wrap_inside_it_and_never_run_out_of_both_ends(hub):

@@ -3,7 +3,7 @@ graph in nova/web/assets.py). The page is the real one, served by the app over a
 test script drives the graph as a person would, by a click and by the keyboard.
 
 What it holds to: the graph marks the states an agent works in (the agent's name on hover), a way out that is taken with
-no one's click (dotted, "auto"), and one that runs automations; a click on a state or a way out opens its details beside
+no one's click (dotted, "auto"), and one that runs automations; a click on a state or a way out opens its details under
 the graph, marked as selected, with the words the hub says; Enter and Space open them from the keyboard and give focus
 to them; Escape puts them away and gives focus back; the proposed version drawn under the active one does the same;
 and at a phone's width nothing scrolls sideways and the details sit under the graph.
@@ -16,6 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from chrome_helper import NO_FRAMES_JS, after_load, app_css
 from conftest import UNTIL_JS, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
@@ -45,7 +46,7 @@ BREAKDOWN = SCRIPT + """
     const edge = pick("edge:approved").closest("g.wf-elabel");
     out.marks = { n: edge.querySelector(".n-t").textContent, a: !!edge.querySelector(".ki-t"), title: edge.querySelector("title").textContent };
 
-    // a click on a state opens its details beside the graph, and marks the state
+    // a click on a state opens its details under the graph, and marks the state
     click(pick("state:drafting-legs"));
     await until(() => !panel.hidden, "the panel");
     out.state = { title: panel.querySelector("h3").textContent, text: panel.textContent, pressed: pick("state:drafting-legs").getAttribute("aria-pressed"),
@@ -153,20 +154,21 @@ def served(hub, path, script, width, height, propose=None):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}{path}", headers={"Cookie": "nova_as=lee"})
-        page = urllib.request.urlopen(req).read().decode()
+        page = urllib.request.urlopen(req, timeout=60).read().decode()
     finally:
         httpd.shutdown()
-    page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + assets.CSS + "</style>")
+        httpd.server_close()
+    page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + app_css() + "</style>")
     page = page.replace('<script src="/static/app.js" defer></script>', "")
     out = ("<pre id=out></pre><script>const out = {}; window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l;"
-           " document.getElementById('out').textContent = JSON.stringify(out); };</script>"
+           " document.getElementById('out').textContent = JSON.stringify(out); };" + NO_FRAMES_JS + "</script>"
            "<script>" + assets.JS.replace("</script", "<\\/script") + "</script>"
-           "<script>window.addEventListener('load', () => {" + script + "});</script></body>")
+           "<script>" + after_load(script) + "</script></body>")
     return _run(page.replace("</body>", out), width, height, path)
 
 
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
-def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_beside_the_graph(firm, width, height):  # noqa: F811
+def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_graph(firm, width, height):  # noqa: F811
     got = served(firm, "/workflows/flows-trip", BREAKDOWN, width, height)
     assert got.get("error") is None, got.get("error")
     assert got["start"]["hidden"] and got["start"]["hint"]
@@ -203,13 +205,10 @@ def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_beside_the_g
     assert got["escape"]["hidden"] and got["escape"]["emptied"] and got["escape"]["focusBack"] == "state:reviewing-legs"
     assert got["escape"]["unmarked"] and got["escape"]["says"] == "Details closed."
     assert got["close"] == {"hidden": True, "focusBack": "state:reviewing-legs"} and got["toggled"]
-    # the layout: the page never scrolls sideways; beside the graph on a wide page, under it on a phone
+    # the layout: the page never scrolls sideways; the page has no side column, so the details open under the graph at every width
     lay = got["layout"]
     assert got["page"] <= 0 and lay["page"] <= 0 and lay["panelRight"] <= lay["viewport"] + 1
-    if width >= 1000:
-        assert st["beside"]
-    else:
-        assert lay["panelTop"] >= lay["canvasBottom"] - 1
+    assert not st["beside"] and lay["panelTop"] >= lay["canvasBottom"] - 1
 
 
 def test_a_way_out_taken_with_no_click_is_dotted_and_says_auto_and_a_decision_says_who_signs(firm):  # noqa: F811

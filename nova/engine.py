@@ -29,10 +29,11 @@ import secrets
 import socket
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 from . import blocks as blockmod
 from . import clock
+from . import ids as newid
 from . import expr
 from . import schema
 from . import visibility
@@ -42,7 +43,7 @@ from .visibility import kept_by_reach
 from . import workflows as wfmod
 from .states import ARRIVE, FAILED
 from .db import utcnow
-from .store import DuplicateKey
+from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
 from .fields import FieldError, coerce, from_run, json_schema
 from .pack import taken
@@ -71,7 +72,7 @@ def _as_reader(fn):
 
 
 def _new_id(prefix: str) -> str:
-    return f"{prefix}-{secrets.token_hex(4)}"
+    return newid.new(prefix + "-")
 
 
 # ---------------------------------------------------------------------------------------------- core actions
@@ -539,7 +540,7 @@ def act_record_advance(engine, run, step, params, actor):
     assign = params.get("assign")
     say = str(params.get("say") or "").strip() or None
     if "/" not in ref or not to:
-        raise ValueError(f"record.advance: say the record (ref = \"Type/id\") and the state to move it to (to); "
+        raise ValueError(f"record.advance: say the record (\"ref\": \"Type/id\") and the state to move it to (to); "
                          f"ref is {ref!r}, to is {to!r}")
     if not isinstance(answer, dict):
         raise ValueError("record.advance: answer is a table of field = value")
@@ -949,7 +950,8 @@ def _item_doc(hub, **fields) -> dict:
 
 def _run_doc(**fields) -> dict:
     """A new run with every field it has: what is not given takes its default."""
-    doc = {"id": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
+    # ``n``: the run's number in the order they were made (a time is only to the second), for a stable order
+    doc = {"id": None, "n": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
            "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "came": None, "laps": None,
            "deadline_at": None, "deadline_missed_at": None, "created_at": utcnow(), "updated_at": utcnow()}
@@ -966,7 +968,7 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
     (version 0), ended as it is made, its steps passed over. Returns its id."""
     wf, _ = hub.workflow(wid, 0)
     run_id = _new_id("run")
-    hub.db.runs.insert(_run_doc(id=run_id, workflow_id=wid, version=0, title=title, record=record,
+    hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=0, title=title, record=record,
                                 status="completed", ctx=ctx or {}, steps={s.id: {"state": "skipped"} for s in wf.steps},
                                 started_by=started_by, root_event=cause))
     return run_id
@@ -977,10 +979,12 @@ _PAGES_LOCK = threading.Lock()
 
 
 class Engine:
+    ZONE_FOR = 2  # seconds ``zone`` goes on with the time zone it read before it reads the setting again
+
     def __init__(self, hub):
         self.hub = hub
         self._now = None
-        self._zone = None  # (until, the organization's ZoneInfo): ``zone`` reads the setting at most every 2 seconds
+        self._zone = None  # (until, the organization's ZoneInfo): ``zone`` reads the setting at most every ``ZONE_FOR`` seconds
         self._advancing: set = set()  # runs advancing now (a record change inside one does not re-enter it)
         # (the workflow, the record) whose ``record.advance`` is finishing the open work of that record: that record's own
         # events (event.by_workflow) are the asking workflow's; what else changes while it runs is made by whoever made it
@@ -993,6 +997,8 @@ class Engine:
         # the people chosen, in the transition that is being made, for the work it sets going: "<workflow>/<step>" ->
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
         self._picks: dict = {}
+        # (run id, event) while that run's automation acts: the event that set it going, kept on the versions it writes
+        self._via: tuple | None = None
         self._answer: dict = {}  # a move by hand that does the open step: that step's own answers, beside the move's
         self._answer_ref: str | None = None  # the record they were given for: no other record's step takes them
         # the words ``record.advance`` gives the move it makes, by the run whose work it finishes: the move's History
@@ -1011,7 +1017,7 @@ class Engine:
         hub = self.hub
         name = hub.organization.get("timezone") or ((hub.pack.organization or {}).get("timezone") if hub.pack else None)
         tz = clock.zone(name)
-        self._zone = (time.monotonic() + 2, tz)  # a page shows many times: read the setting once, not per time
+        self._zone = (time.monotonic() + self.ZONE_FOR, tz)  # a page shows many times: read the setting once, not per time
         return tz
 
     def now(self) -> datetime:
@@ -1049,7 +1055,7 @@ class Engine:
             flt["record"] = record
         if status:
             flt["status"] = status
-        order = [("created_at", -1)]
+        order = RUNS_NEWEST
         if mentions:  # about it, or carrying it anywhere in its data: a run keeps the records it carries in ``refs``
             flt["refs"] = mentions
         reach = self.hub.reach(member) if member is not None else None
@@ -1275,7 +1281,8 @@ class Engine:
                 lc = lc_type.lifecycle if lc_type else None
                 ctx["run"]["start_state"] = schema.first(hub.records.read(*record.split("/", 1)), lc["path"]) \
                     if lc else None
-            hub.db.runs.insert(_run_doc(id=run_id, workflow_id=wid, version=row["version"], title=title,
+            hub.db.runs.insert(_run_doc(id=run_id, n=hub.db.next_seq("runs"), workflow_id=wid, version=row["version"],
+                                        title=title,
                                         record=record, subject=subject, ctx=ctx, started_by=actor["id"],
                                         steps={s.id: {"state": "pending"} for s in wf.steps}))
             seq = hub.track.append(actor, "run.started", record or "", run_id=run_id, cause=cause,
@@ -1288,6 +1295,19 @@ class Engine:
                 self._take_up_at(run_id, wf, at_state, actor, carry)
             self.advance(run_id, seq)
         return self.run(run_id)
+
+    def guard_refusal(self, wf, actor: dict, record: str | None) -> str | None:
+        """Why a record's page does not offer ``wf`` to ``actor``, or None: a workflow that says ``trigger.offer_by_guard``
+        is offered only where its start guard lets this person start it on that record (what the guard refuses, the page
+        does not offer)."""
+        if not (wf.offer_by_guard and wf.start_guard):
+            return None
+        from .hub import Invalid
+        try:
+            self._start_guard(wf, actor, record, None, {})
+        except Invalid as refused:
+            return str(refused)
+        return None
 
     def _start_guard(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> None:
         """``trigger.start_guard``: the guard (a pack's or a module's ``GUARDS``) is given the start's inputs and
@@ -1581,8 +1601,8 @@ class Engine:
         return bool(edge) and step.state in (edge.get("ends_pass") or [])
 
     def _go_round(self, run: dict, wf, cause) -> bool:
-        """A run that moved its record back round a loop of its own to a stop inside an earlier status (a proposal
-        sent back from management to the SME's review, an automation's ``on_fail`` back to the decision it follows)
+        """A run that moved its record back round a loop of its own to a stop inside an earlier status (a document
+        sent back from approval to its review, an automation's ``on_fail`` back to the decision it follows)
         goes back round itself: the work of that stop, of every state the record can come to from there, and of the
         edges out of them is set to be done again (pending), and the run goes on from the stop as it went on from it
         the first time. Nothing before the stop runs again (the start edge's automations, the work of the states before
@@ -2507,7 +2527,7 @@ class Engine:
         goes back in the queue, ``JOB_ATTEMPTS`` times at most. Returns how many it found."""
         hub = self.hub
         host, limit, found = socket.gethostname(), 2 * engine_timeout() + JOB_MARGIN, 0
-        now = datetime.now(timezone.utc)
+        now = clock.real()
         for row in hub.db.runs.find({"status": "running", "jobs": {"$ne": None}}, fields=["id", "steps"]):
             for sid, st in (row.get("steps") or {}).items():
                 if not isinstance(st, dict) or st.get("state") != "running":
@@ -2626,9 +2646,9 @@ class Engine:
                                 if fn is None:
                                     raise ValueError(f"there is no action {step.action!r}")
                                 if step.for_each:
-                                    output, params = self._for_each(run, step, fn, actor, live)
+                                    output, params = self._for_each(run, step, fn, actor, live, cause)
                                 else:
-                                    output = self._act(fn, run, step, params, actor)
+                                    output = self._act(fn, run, step, params, actor, cause)
                             if step.state:
                                 self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
@@ -2811,7 +2831,7 @@ class Engine:
         hub, tz = self.hub, self.zone()
         out = []
         for row in hub.db.runs.find({"status": "running", "deadline_at": {"$ne": None, "$lte": clock.stamp(now_utc, tz)},
-                                     "deadline_missed_at": None}, sort=[("deadline_at", 1)]):
+                                     "deadline_missed_at": None}, sort=[("deadline_at", 1), ("n", 1)]):
             run = _plain(row)
             try:
                 wf, _ = hub.workflow(run["workflow_id"], run["version"])
@@ -2835,7 +2855,7 @@ class Engine:
         q = {"status": "running", **_WAITING}
         if ref:
             q["waits_on"] = {"$in": [ref, "*"]}
-        rows = self.hub.db.runs.find(q, fields=["id"])
+        rows = self.hub.db.runs.find(q, fields=["id"], sort=RUNS_OLDEST)   # the oldest first, the same on every run
         for r in rows:
             if r["id"] in self._advancing:
                 continue  # that run is advancing now and checks its waits itself
@@ -2882,16 +2902,21 @@ class Engine:
             except Exception:  # noqa: BLE001 - over what is not there yet: it does not follow (yet)
                 continue
         # written as states and edges: where the record lands, then the work waiting for it there
+        ref = str(run.get("record") or "")
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
         for s in [s for s in out if s.on_edge and s.state]:
+            landed = live  # the work waiting there is read with the record as the move leaves it (a draft's task asks for a draft)
+            if rt is not None and rt.lifecycle and s.state in rt.states() and isinstance(live.get("record"), dict):
+                landed = {**live, "record": schema.put(dict(live["record"]), rt.lifecycle["path"], s.state)}
             out += [w for w in wf.steps if w.at_state == s.state and w.kind != "automation" and w not in out
-                    and (not w.when or self._holds_quietly(w.when, live))]
+                    and (not w.when or self._holds_quietly(w.when, landed))]
         return out
 
     @staticmethod
     def _reads_outcome_of(when: str, ids) -> bool:
         """Whether the condition ``when`` reads the outcome of one of the steps ``ids`` (``manage.outcome``): by the
         path it reads, never by the letters of the step's id appearing anywhere in the text (a step ``manage`` is not
-        read by ``sme.outcome == 'to-management'``)."""
+        read by ``review.outcome == 'to-approval'``)."""
         try:
             return any(p.split(".", 1)[0] in ids and ".outcome" in p for p in expr.paths(when))
         except Exception:  # noqa: BLE001 - a condition that does not parse reads nothing
@@ -3025,7 +3050,7 @@ class Engine:
 
         def need(wid, wtitle, s, same=False):
             n = self.assignable(wid, wtitle, s, about=run.get("record"),
-                                **({"run": run, "mover": actor, "doing": step.id} if same else {}))
+                                **({"run": run, "mover": actor, "doing": step.id, "deciding": step.kind == "gate"} if same else {}))
             if n and n["key"] not in seen:
                 seen.add(n["key"])
                 out.append(n)
@@ -3058,7 +3083,8 @@ class Engine:
         return not (kept_by_reach(self.hub, member, about) or self.hub.reach(member).off_team(about))
 
     def assignable(self, wid: str, wtitle: str, s, *, run: dict | None = None, mover: dict | None = None,
-                   doing: str | None = None, rec: dict | None = None, about: str | None = None) -> dict | None:
+                   doing: str | None = None, rec: dict | None = None, about: str | None = None,
+                   deciding: bool = False) -> dict | None:
         """People's work at step ``s`` of workflow ``wid`` as one to be given to a person where it is set going (see
         ``assignments_needed``), else None. ``people`` are those who hold its role; in ``run`` (the work it is set
         going in), only those its ``not_by`` does not keep off it (``not_by_bar``: ``mover`` finishing ``doing`` has
@@ -3067,7 +3093,8 @@ class Engine:
         else the run's), nor, where the scope it falls under lists its people (a project's members), anyone not on
         that list (``Reach.off_team``): they are left out of ``people`` and not named, and kept in ``unreached`` so that a person
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
-        says so."""
+        says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
+        a move: a decision judges what others wrote)."""
         if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
             return None
         holders = self.hub.active_holders(s.role)
@@ -3092,9 +3119,41 @@ class Engine:
         if not people:
             return None
         last = self.last_doer(about, wid, s.id)  # whoever did this work before on the record: offered first
+        offered = {m["id"] for m in people}
+        default = None
+        if s.default_to:  # the step's own first choice (default_to): the first it names whom the work could go to
+            record = rec if rec is not None else (self.hub.records.read(*about.split("/", 1)) if about and "/" in about else None)
+            default = next((w for w in self.default_people(s, {"record": record or {}, "run": (run or {}).get("ctx", {}).get("run") or {}},
+                                                           None if deciding else mover) if w in offered), None)
         return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role, "people": people,
-                "barred": barred, "unreached": unreached,
-                "last": last if last in {m["id"] for m in people} else None}
+                "barred": barred, "unreached": unreached, "default": default,
+                "last": last if last in offered else None}
+
+    def default_people(self, step, ctx: dict, mover: dict | None = None) -> list[str]:
+        """The members a step's ``default_to`` names, in order: ``"mover"`` is whoever makes the move (none, where nobody does),
+        any other entry a placeholder over ``ctx`` that names a member. Ids only: whether they may do the work is asked after."""
+        out = []
+        for c in step.default_to or []:
+            if c == "mover":
+                who = (mover or {}).get("id")
+            else:
+                try:
+                    who = self._render(c, ctx)
+                except Exception:  # noqa: BLE001 - a placeholder that reads nothing names nobody
+                    who = None
+                who = (who.get("reference") if isinstance(who, dict) else who) or ""
+                who = str(who).split("/")[-1].removeprefix("member:")
+            if who and who not in out:
+                out.append(str(who))
+        return out
+
+    def _could_hold(self, who: str, step) -> bool:
+        """Whether ``who`` is an active person holding the step's role (a default that is not is passed over)."""
+        try:
+            m = self.hub.member(who)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(m and m["status"] == "active" and m["kind"] == "person" and (not step.role or step.role in m["roles"]))
 
     def last_doer(self, about: str | None, wid: str, step_id: str) -> str | None:
         """The person who last did step ``step_id`` of workflow ``wid`` in a run about the record ``about`` (the newest
@@ -3232,16 +3291,20 @@ class Engine:
                              f"in {fname}; a step goes through {wfmod.MAX_EACH} records at most, so narrow them first")
         return [f"{x['record']['resourceType']}/{x['record']['id']}" for x in found]
 
-    def _act(self, fn, run, step, params, actor) -> dict:
+    def _act(self, fn, run, step, params, actor, cause=None) -> dict:
         """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores
         (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
         step was not done for, so its titles are worded for no one in particular, who is told only what is open to
         every reader, not for whoever's move happened to run the automation. A notice made for one person words its
         titles for them (``Mentions._send``, ``reading_as`` there), as before."""
-        with self.hub.reading_as(None):
-            return fn(self, run, step, params, actor) or {}
+        before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
+        try:
+            with self.hub.reading_as(None):
+                return fn(self, run, step, params, actor) or {}
+        finally:
+            self._via = before
 
-    def _for_each(self, run, step, fn, actor, live):
+    def _for_each(self, run, step, fn, actor, live, cause=None):
         items = self._each_of(step, live)
         if items is None or items == "":
             items = []
@@ -3263,7 +3326,7 @@ class Engine:
                 continue
             params = self._render(step.params, ctx)
             rendered.append(params)
-            outputs.append(self._act(fn, run, step, params, actor))
+            outputs.append(self._act(fn, run, step, params, actor, cause))
         return {"each": outputs, "passed_over": passed_over}, rendered
 
     def cancel(self, actor: dict, run_id: str, reason: str) -> None:
@@ -3531,12 +3594,12 @@ class Engine:
         flt = {"workflow_id": wf.id, "status": "running", path: value}
         within = getattr(wf, "one_open_within", None)
         if within:  # only the same submission twice: a run started a moment ago
-            since = datetime.now(timezone.utc) - timedelta(seconds=wfmod.duration_seconds(within))  # as created_at
+            since = clock.real() - timedelta(seconds=wfmod.duration_seconds(within))  # as created_at
             flt["created_at"] = {"$gte": since.strftime("%Y-%m-%dT%H:%M:%S")}
         for name in getattr(wf, "one_open_same", None) or []:
             v = values.get(name[6:])
             flt[f"ctx.input.{name[6:]}"] = v.get("reference") if isinstance(v, dict) and "reference" in v else v
-        for row in self.hub.db.runs.find(flt, sort="created_at"):
+        for row in self.hub.db.runs.find(flt, sort=RUNS_OLDEST):
             ref = row.get("record") or ""
             if wf.one_open_while and ref != value and "/" in ref:
                 # only while its record is still where the condition says (a request not yet booked)
@@ -3608,6 +3671,9 @@ class Engine:
             who = self._render(step.assign_to, self._live_ctx(run))
             who = (who.get("reference") if isinstance(who, dict) else who) or ""
             who = str(who).split("/")[-1]
+        if who is None and step.default_to:  # no move picked one (a record made, a revision a review asked for): the step's default
+            live = self._live_ctx(run)
+            who = next((w for w in self.default_people(step, live) if self._could_hold(w, step)), None)
         if who:
             try:
                 m = self.hub.member(who)
@@ -3976,9 +4042,10 @@ class Engine:
 
     def _notice(self, run: dict, step, text: str, *, role: str | None = None, assignee: str | None = None,
                 cause: int | None = None, priority: str | None = None, about: str | None = None,
-                escalates: str | None = None) -> str:
+                escalates: str | None = None, hands: bool = False) -> str:
         """A notice. One that ``escalates`` an overdue item is the one row for that item and that recipient: told
-        again, the open notice takes the new words and counts the repeat (``repeats``) instead of a new row."""
+        again, the open notice takes the new words and counts the repeat (``repeats``) instead of a new row. One that
+        ``hands`` work to its assignee is done once that work is no longer theirs (``close_hand_notices``)."""
         prio = priority or (getattr(step, "priority", None) if step else None) or "normal"
         prio = prio if prio in ("normal", "urgent") else "normal"
         if escalates:
@@ -3993,6 +4060,7 @@ class Engine:
                 return prior["_id"]
         item_id = _new_id("item")
         more = {"escalates": escalates, "repeats": 1} if escalates else {}
+        more |= {"hands": True} if hands else {}
         self.hub.db.items.insert(_item_doc(
             self.hub, id=item_id, run_id=run["id"], step_id=step.id if step else "", kind="notice", title=text,
             role=role, assignee=assignee, persons_only=1, status="open", cause=cause,
@@ -4788,7 +4856,7 @@ class Engine:
         if not m or m["status"] != "active" or m["kind"] != "person":
             return None
         ref = run.get("record") if "/" in str(run.get("record") or "") else None
-        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref)
+        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref, hands=True)
         if ref:
             from .following import following_of
             from .hub import Denied, NotFound
@@ -5076,7 +5144,7 @@ class Engine:
 
     @staticmethod
     def outcome_label(step, outcome: str) -> str:
-        """An outcome as people see it: its edge's label (Send back to the SME), or its code in words where it has
+        """An outcome as people see it: its edge's label (Send back to review), or its code in words where it has
         none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
         return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
 
@@ -5846,7 +5914,7 @@ class Engine:
                 raise Invalid(f"the decision is one of: {', '.join(said)}")
             self._require_links(run, step, outcome)
             if outcome in step.say_why and not str(comment or "").strip():
-                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: say why.")
+                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: {step.why_words.get(outcome) or 'say why'}.")
             values = {"outcome": outcome, "comment": comment or ""}
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed
@@ -6204,7 +6272,7 @@ class Engine:
         is final, or reaches a state its lifecycle marks done or ended (``on_record``): nothing is left to do about it.
         Each closing is on the track with why."""
         rows = self.hub.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]},
-                                       "output.about": {"$in": refs}}, fields=["run_id"])
+                                       "output.about": {"$in": refs}}, fields=["run_id"], sort="n")
         for row in rows:
             self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
             self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
@@ -6222,13 +6290,35 @@ class Engine:
         if item_id:
             where["escalates"] = item_id
         closed = []
-        for row in self.hub.db.items.find(where, fields=["run_id", "escalates", "step_id"]):
+        for row in self.hub.db.items.find(where, fields=["run_id", "escalates", "step_id"], sort="n"):
             late = self.hub.db.items.get(row["escalates"])
             if late and late["status"] in ("open", "claimed") and late.get("step_id") == row.get("step_id"):
                 continue  # still late, and still at that step
             self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
             self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
                                   data={"why": "the work it was about is no longer open"})
+            closed.append(row["_id"])
+        return closed + self.close_hand_notices(actor, cause, run_id=run_id, item_id=item_id)
+
+    def close_hand_notices(self, actor: dict, cause: int | None, *, run_id: str | None = None,
+                           item_id: str | None = None) -> list[str]:
+        """The notices that gave a person work (``told_of_work``) are done once the work is no longer theirs: it was
+        done, sent back or on to someone else, taken from them, or its run ended. Each closing is on the track.
+        ``run_id`` / ``item_id`` (an item of the run) narrow it to one run; neither looks at all of them."""
+        where = {"kind": "notice", "status": {"$in": ["open", "claimed"]}, "hands": True}
+        run_id = run_id or ((self.hub.db.items.get(item_id) or {}).get("run_id") if item_id else None)
+        if run_id:
+            where["run_id"] = run_id
+        closed = []
+        for row in self.hub.db.items.find(where, fields=["run_id", "step_id", "assignee"]):
+            mine = {"run_id": row.get("run_id"), "step_id": row.get("step_id"), "kind": {"$ne": "notice"},
+                    "status": {"$in": ["open", "claimed"]},
+                    "$or": [{"assignee": row.get("assignee")}, {"claimed_by": row.get("assignee")}]}
+            if self.hub.db.items.find_one(mine, fields=["_id"]):
+                continue  # still theirs, and still at that step
+            self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
+            self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
+                                  data={"why": "the work it gave is no longer theirs to do"})
             closed.append(row["_id"])
         return closed
 
@@ -6256,7 +6346,7 @@ class Engine:
         self.recover_jobs()
         old = [st for row in self.hub.db.runs.find({"status": "running", "jobs": {"$ne": None}}, fields=["steps"])
                for st in (row.get("steps") or {}).values() if isinstance(st, dict) and st.get("state") == "queued"
-               and (datetime.now(timezone.utc) - _parse(st["queued_at"])).total_seconds() > 120]
+               and (clock.real() - _parse(st["queued_at"])).total_seconds() > 120]
         if old:
             self.run_jobs()
         ticked = self._module_ticks(now_utc)  # after the rest: outside I/O never holds up what time makes due

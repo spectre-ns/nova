@@ -81,6 +81,12 @@ def utcnow() -> str:
     return clock.instant().replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+# Runs, newest or oldest first. ``created_at`` is whole seconds, and the runs one move starts (a review and the notice
+# to a record's followers) share a second, so ``n``, the run's number in the order it was made, breaks the tie.
+RUNS_NEWEST = [("created_at", -1), ("n", -1)]
+RUNS_OLDEST = [("created_at", 1), ("n", 1)]
+
+
 def _sort(sort) -> list[tuple[str, int]]:
     if not sort:
         return []
@@ -141,6 +147,7 @@ class Collection:
             sort = _sort(sort)
             cur = self.c.find(flt or {}, {f: 1 for f in fields} if fields else None, session=self.store.session())
             # always a full order: the insertion order (_id for counters) breaks ties, so a page is the same each time
+            # (for the ids ``nova.ids`` makes, _id ascending is the order the rows were made)
             cur = cur.sort(sort + ([("_id", ASC)] if all(f != "_id" for f, _ in sort) else []))
             if skip:
                 cur = cur.skip(skip)

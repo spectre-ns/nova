@@ -4,15 +4,9 @@ The visual view turns the page's HTML back into markdown in the browser (``MD.to
 is checked here with the server's own renderer on both ends: markdown -> server HTML -> the editor's markdown ->
 server HTML again must read the same. That part runs the script in a headless Chrome and is skipped without one."""
 
-import glob
 import json
-import os
-import shutil
-import subprocess
-import tempfile
 
-import pytest
-
+from chrome_helper import chrome_say
 from nova import markup
 from nova.web import assets
 from notes import notes  # noqa: F401 - the fixture
@@ -83,39 +77,10 @@ CORPUS = [
 ]
 
 
-def _chrome():
-    for c in [os.environ.get("NOVA_TEST_CHROME"), shutil.which("chromium"), shutil.which("google-chrome"),
-              shutil.which("chrome-headless-shell"),
-              *sorted(glob.glob(os.path.expanduser(
-                  "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell")))]:
-        if c and os.path.exists(c):
-            return c
-    return None
-
-
 def _run_in_chrome(script: str, wait_ms: int = 0) -> str:  # wait_ms: let timers and fetches the script set run first
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
     page = ("<!doctype html><meta charset=utf-8><body><pre id=out></pre><script>" + assets.JS.replace("</script", "<\\/script")
             + "</script><script>" + script + "</script></body>")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.html")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(page)
-        env = dict(os.environ)
-        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-        try:
-            out = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/u",
-                                  *([f"--virtual-time-budget={wait_ms}"] if wait_ms else []),
-                                  "--dump-dom", "file://" + path], capture_output=True, text=True, timeout=60, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            pytest.skip(f"Chrome did not run: {exc}")
-    if out.returncode != 0 or '<pre id="out">' not in out.stdout:
-        pytest.skip("Chrome did not run: " + out.stderr[-300:])
-    import html
-    return html.unescape(out.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
+    return chrome_say(doc=page, budget=wait_ms, timeout=60)
 
 
 def test_markdown_round_trips_through_the_visual_view():

@@ -10,9 +10,10 @@ import pytest
 from conftest import M, item_for, snapshot_onto
 from dmstree import build_dms, decide, doc, read, ref, release, space, status, template
 from nova.hub import Invalid
-from test_dms_templates import document_xml, dotx, para, sdt
+from test_dms_templates import document_xml, docx, dotx, para, sdt
 from test_dms_xlsx_fill import S1, book, cell, part
 from test_module_workflows import open_run
+from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 MARK = "{REQUIRES INPUT}"
 NAMES = [("fill_client", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3"), ("fill_start", "Inputs!$B$4")]
@@ -200,3 +201,37 @@ def test_words_written_over_the_red_mark_through_the_fill_in_lose_the_red_and_th
     after = wc.unmark(typed, ["lead"])
     assert "Sam" in word_field(after, "lead") and "FF0000" not in word_field(after, "lead")
     assert wc.unmark(xml, ["lead"]) == xml                        # a field still holding the mark keeps its red
+
+
+def test_a_file_attached_to_a_document_made_by_hand_is_read_for_its_own_fields_so_fill_in_is_offered_and_the_approval_warns(dms, monkeypatch):
+    """S6: a document nobody made from a template has no ``to_fill`` flag; a Word file with an empty field attached to it is read
+    for what it holds, as the package checklist reads it, so the page does not say there is nothing to fill."""
+    h = dms
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
+    d = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    assert not read(h, d).get("to_fill")
+    mod = next(m for m in h.pack.modules if m.id == "dms").module
+    assert mod.lib.package_fields.has_unfilled(h, read(h, d))
+    asked = {"run": {"record": d}, "by": {"id": "sam"}}
+    assert mod.lib.templates.fill_start_guard({}, asked, hub=h) == []               # Fill in its fields is offered
+    (line, *_) = mod.provide_still_to_fill(h.engine, {"record": d}, None, M(h, "amara"))
+    assert "still has fields to fill" in line                                         # and the approval warns of it
+    plain = ref(doc(h, "sam", "Notes", space(h, "Work"), ("Notes.docx", docx(para("Only words, no fields.")))))
+    assert "no fields still to fill" in mod.lib.templates.fill_start_guard({}, {**asked, "run": {"record": plain}}, hub=h)[0]
+
+
+def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_file_attached_has_an_empty_one(dms, server, monkeypatch):
+    """S6: ``to_fill`` is set only for a copy made from a template; the page read the file for the warning but its button
+    waited on the flag, so after an attach the person was told to use a button that was not there. The page offers it
+    (``trigger.offer_by_guard``) whenever the draft's own file has a field left, and a card names the field."""
+    h = dms
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
+    one = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    none = ref(doc(h, "sam", "Notes", space(h, "Work"), ("Notes.docx", docx(para("Only words, no fields.")))))
+    assert not read(h, one).get("to_fill")
+    tok = token(h, "sam")
+    code, page = call(server, "GET", f"/records/{one}", tok)
+    assert code == 200 and f"/start/dms-document-fill?record=Document%2F{one.split('/', 1)[1]}" in page
+    assert "Fields still to fill" in page and "Client (still shows the template" in page
+    code, page = call(server, "GET", f"/records/{none}", tok)
+    assert code == 200 and "/start/dms-document-fill?" not in page and "Fields still to fill" not in page

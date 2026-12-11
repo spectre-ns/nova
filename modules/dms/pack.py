@@ -391,7 +391,8 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         return [f"Approving it is refused. {lib.package_fields.refusal(hub, ref, left)}"] if left else []   # noqa: F821
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
-    left = [r for r, d in docs.items() if d.get("to_fill") and d.get("status") != "released"]
+    left = [r for r, d in docs.items() if d.get("status") != "released"
+            and (d.get("to_fill") or lib.package_fields.has_unfilled(hub, d))]   # noqa: F821 - a file attached later counts
     if not left:
         return []
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
@@ -411,6 +412,23 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
 
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill}
+
+
+def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
+    """The card of a draft's page that says which of its fields are still to fill, read from its file (a copy made from a
+    template, a Word file attached later and one saved in the office editor alike): each by its title in the document and
+    how it is unfilled. None for a document that is not a draft, a template, or has none left."""
+    if rec.get("status") != "draft" or rec.get("template"):
+        return None
+    left = [f for f in lib.package_fields.document_fields(hub, rec) or [] if f["state"] != "filled"]   # noqa: F821
+    if not left:
+        return None
+    how = lib.package_fields.HOW   # noqa: F821
+    return {"title": "Fields still to fill", "lines": [f"{f['title']} ({how[f['state']]})" for f in left],
+            "note": "Fill them in with Fill in its fields, where it is offered, or write in the document itself (Edit)."}
+
+
+PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill}}
 
 
 def act_training_overdue(engine, run, step, params, actor):
@@ -687,7 +705,7 @@ ACTION_PARAMS = {
         {"name": "values", "label": "Values the record already knows", "type": "text",
          "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), with the words to write into each document of a new package where that field is still unfilled; {{record.<field>}} in each value"},
         {"name": "values_from", "label": "Where the values came from", "type": "string",
-         "help": "said by the fill-in form beside each field Nova filled, as 'Filled from SBIR-12': a short name of the record; or {{record.<field>}}"},
+         "help": "said by the fill-in form beside each field Nova filled, as 'Filled from DOC-12': a short name of the record; or {{record.<field>}}"},
         {"name": "no_task", "label": "No task for its owner", "type": "boolean",
          "help": "the package gives its owner no task of its own to prepare it (the record that made it has the work); one that is returned to its owner gives one again"},
         {"name": "every_field_required", "label": "Every field required", "type": "boolean",

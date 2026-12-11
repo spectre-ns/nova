@@ -3,7 +3,6 @@ reader (so sheets and slides keep their headings), failures falling back to the 
 import http.server
 import io
 import threading
-import time
 import zipfile
 
 import pytest
@@ -62,6 +61,7 @@ class Fake:
 
     def __init__(self, results: dict, status: int = 200, delay: float = 0.0):
         self.results, self.status, self.delay, self.requests = results, status, delay, []
+        self.release = threading.Event()  # set at the end: a delayed answer is let go then, not by a clock
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -69,7 +69,7 @@ class Fake:
                 n = int(self.headers.get("Content-Length") or 0)
                 outer.requests.append({"path": self.path, "type": self.headers.get("Content-Type", ""),
                                        "body": self.rfile.read(n)})
-                time.sleep(outer.delay)
+                outer.release.wait(outer.delay)
                 target = self.path.rsplit("/", 1)[-1]
                 data = outer.results.get(target, b"")
                 try:
@@ -88,6 +88,7 @@ class Fake:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
+        self.release.set()
         self.server.shutdown()
         self.server.server_close()
 
@@ -161,7 +162,7 @@ def test_xlsx_goes_to_collabora_and_falls_back_when_it_fails(fake, caplog):
 
 
 def test_a_timeout_falls_back_and_is_logged(fake, monkeypatch, caplog):
-    fake({"odp": ODP}, delay=1.0)
+    fake({"odp": ODP}, delay=30.0)  # answers only when the test is over: the 0.2 s timeout comes first, whatever the load
     monkeypatch.setattr(cool, "CONVERT_TIMEOUT", 0.2)
     deck_bytes = deck(["s.xml"], {"s.xml": slide("Native", ["words"])})
     with caplog.at_level("WARNING", logger="nova.collabora"):
@@ -179,10 +180,9 @@ def test_unreachable_collabora_is_not_asked_again_for_a_while(monkeypatch, caplo
     cool.reset_conversion()
 
 
-def test_no_server_configured_uses_only_the_native_readers(fake):
+def test_no_server_configured_uses_only_the_native_readers(fake, monkeypatch):
     f = fake({"ods": ODS})
-    import os
-    del os.environ["NOVA_COLLABORA_CONVERT_URL"]
+    monkeypatch.delenv("NOVA_COLLABORA_CONVERT_URL")
     assert filetext.text_of(small_xlsx(), "b.xlsx").startswith("Budget\nItem | Total cost")
     assert filetext.text_of(b"x", "a.xls") is None
     assert f.requests == []

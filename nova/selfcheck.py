@@ -525,18 +525,21 @@ def main(port: int = 8200, env=None, out=None, *, fresh: bool = False, hourly: b
 
 def start_hourly(port: int, interval: float = 3600.0, env=None, out=None) -> threading.Thread | None:
     """In ``nova serve --agents``: the read-only checks again every ``interval`` seconds (an hour), the same lines to the
-    log. It asks the server it lives in by its port, as the check at the start does. ``interval`` 0 or less: none."""
+    log. It asks the server it lives in by its port, as the check at the start does. ``interval`` 0 or less: none.
+    The thread carries a ``stop`` event: set it (and join) and the clock ends at once."""
     if interval <= 0 or not port:
         return None
 
+    stop = threading.Event()
+
     def loop():
-        while True:
-            time.sleep(interval)
+        while not stop.wait(interval):
             try:
                 main(port=port, env=env, out=out, hourly=True)
             except Exception as exc:  # noqa: BLE001 - the clock goes on; a check that cannot run says so
                 print(f"nova selfcheck: could not run: {type(exc).__name__}", file=out or sys.stdout, flush=True)
 
     t = threading.Thread(target=loop, name="selfcheck", daemon=True)
+    t.stop = stop  # type: ignore[attr-defined]
     t.start()
     return t

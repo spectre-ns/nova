@@ -22,7 +22,7 @@ import pytest
 
 import defs
 from conftest import item_for, make_doc, quiet, snapshot_hub
-from nova import keep, pack as packmod, remarks, schema, web_access, workflows
+from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
@@ -951,6 +951,22 @@ def test_the_analyst_s_review_is_written_into_the_batch_s_word_document_as_a_dra
     item = firm.db.items.get(item_for(firm, run, "look"))
     assert item["assignee"] == "priya"
     assert refused(lambda: firm.engine.claim(firm.member("ethan"), item["id"]), Denied)           # not a decision for another
+
+
+def test_the_note_on_a_draft_a_person_wrote_does_not_say_no_person_has_checked_it(firm):
+    """The line that no person has checked the draft is only for an agent's: a person who does the drafting step (an agent passed it
+    up) is not an agent, and the note of the draft they wrote says who drafted it and who keeps it."""
+    pages = firm._lib.pages
+    agent = " ".join(pages._draft_note("the analyst agent", "2026-12-01", None, "the SME")[0].split())
+    person = " ".join(pages._draft_note("Ethan Bouchard", "2026-12-01", None, "the SME", True)[0].split())
+    assert "No person has checked it yet" in agent
+    assert "No person has checked it" not in person and person.startswith("Drafted by Ethan Bouchard on 2026-12-01") \
+        and person.endswith("The SME keeps it, asks for another draft, or drops it.")
+    for name in ("openteams-sbir-batch", "openteams-sbir-proposal"):        # the workflows tell the action who did the step
+        src = (Path(__file__).parent.parent / "overlays" / "openteams" / "workflows" / f"{name}.json").read_text()
+        wf = json.loads(src)
+        drafts = [a for e in wf["edge"] for a in e.get("do", []) if a.get("unread")]
+        assert drafts and all(a["params"]["by_kind"].endswith(".by_kind}}") for a in drafts)
 
 
 def test_keeping_the_review_says_who_kept_it_in_the_note_keeps_the_lead_s_edits_and_fills_the_rows(firm):
@@ -2163,8 +2179,18 @@ def notices(h, since=None):
     """Every notice on the board that tells of the process itself, as ``(who it is for, its words)``, oldest first. A follower's "N changes" notice (a person
     who was given work on a record follows it) is another thing, and left out."""
     rows = sorted((r for r in h.db.items.find({"kind": "notice"}) if not (r.get("output") or {}).get("follows")),   # not "SBIR-1: 5 changes": what a follower is told
-                  key=lambda r: str(r.get("created_at")))
+                  key=lambda r: (str(r.get("created_at")), r["n"]))      # made in one second: in the order they were made
     return [(r.get("assignee") or f"role:{r.get('role')}", r["title"]) for r in rows]
+
+
+def test_notices_made_in_one_second_come_back_in_the_order_they_were_made(firm):
+    """The helper that every notice test reads through: two notices of one second (whole-second ``created_at``) keep their order of
+    making, whatever their random ids sort as (the later one's id sorts first here)."""
+    same = "2027-03-01T10:00:00Z"
+    for iid, who in (("zz-made-first", "ethan"), ("aa-made-second", "priya")):
+        firm.db.items.insert(engmod._item_doc(firm, id=iid, kind="notice", title=f"told {who}", assignee=who, role=None,
+                                              created_at=same, updated_at=same))
+    assert [words for _, words in notices(firm) if words.startswith("told ")] == ["told ethan", "told priya"]
 
 
 def told_about(h, ref):
@@ -2324,6 +2350,38 @@ def test_a_withdrawal_asks_its_reason_alone_and_the_other_ways_on_keep_their_not
     keep_application(firm, "DEMO-C01-01")
     iid = item_for(firm, run_of(firm, ref, "openteams-sbir-proposal", status="running"), "sme")
     assert 'name="comment"' not in page("withdraw-sme") and 'name="comment"' in page("to-management")
+
+
+def test_the_sbir_steps_offer_every_way_on_though_the_record_refuses_the_type_s_own_moves_to_a_person(firm):
+    """Walk 2 blockers: the type's own moves to Released, Review and Discarded are only its workflow's (Release with its package,
+    Send for review, Discard draft), so the record's list refuses them for a person; that refusal hid the workflow's own edges to
+    the same states and was printed into the step's words. The edge's own move is asked, not another move to the same state:
+    the SME's draft decision (Keep, Ask for another draft, Drop, Withdraw), the lead's Accept and Reject at Assigning topics,
+    and the SME's Send to management and Withdraw at SME review are all there, and the strip says nothing of "only its workflow"."""
+    from nova.web.server import App
+    app = App(firm, dev=False)
+
+    def strip(ref, who):
+        page = str(app.page_record({"me": firm.member(who), "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
+        return page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+
+    def offered(ref, who, wf, step, outcomes):
+        iid = item_for(firm, run_of(firm, ref, wf, status="running"), step)
+        text = strip(ref, who)
+        for outcome in outcomes:
+            assert f'href="/items/{iid}/answer?outcome={outcome}' in text or f'href="/items/{iid}/decide?outcome={outcome}' in text, \
+                (outcome, text)
+        assert "only its workflow moves" not in text and "Discard draft" not in text and "Release with its package" not in text, text
+
+    batch = kept(firm)                                                       # the lead at Assigning topics
+    offered(batch, "priya", "openteams-sbir-batch", "assign", ("accept", "reject-all"))
+    assign_topics(firm, batch, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(firm, batch)
+    run_all_local(firm, log=quiet)
+    ref = pref(firm, "DEMO-C01-01")                                          # the SME deciding on the draft
+    offered(ref, "ethan", "openteams-sbir-proposal", "read", ("keep", "redraft", "drop", "withdraw-draft"))
+    keep_application(firm, "DEMO-C01-01")                                    # and at SME review
+    offered(ref, "ethan", "openteams-sbir-proposal", "sme", ("to-management", "withdraw-sme"))
 
 
 def test_work_given_and_not_yet_taken_offers_no_give_it_back_until_it_is_taken(firm, web):
@@ -2669,6 +2727,7 @@ def web(firm):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def test_the_topics_workbook_is_shown_and_edited_under_the_word_document_and_no_topics_table_is_left_to_edit(firm, monkeypatch):
@@ -2700,6 +2759,7 @@ def test_the_topics_workbook_is_shown_and_edited_under_the_word_document_and_no_
         assert f"/records/{ref}/office/workbook/{b['workbook']['blob']}?view=1&amp;embed=1" in sealed and "Edit together" not in sealed
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_the_lead_s_step_says_in_a_line_where_the_draft_is_and_shows_none_of_its_words(firm, web):
@@ -2740,13 +2800,13 @@ def status_of_work(web, h, who, ref):
 
 
 def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itself(firm, web):
-    """A stop only the run keeps ("To keep or drop": the record's status does not take it) is told, after the status, while the run is
+    """A stop only the run keeps ("Deciding on the draft": the record's status does not take it) is told, after the status, while the run is
     there, and no longer once an automation has moved the record on: the lozenge beside the key, and Your work's Status."""
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
-    assert _strip_now(page("ethan")) == "Draft · To keep or drop"                       # a stop the run keeps
-    assert status_of_work(web, firm, "ethan", ref) == ["Draft · To keep or drop"]          # told in Your work as on the page
+    assert _strip_now(page("ethan")) == "Draft · Deciding on the draft"                       # a stop the run keeps
+    assert status_of_work(web, firm, "ethan", ref) == ["Draft · Deciding on the draft"]          # told in Your work as on the page
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # an automation moves it on
     assert read(firm, ref)["status"] == "draft"
     assert _strip_now(page("ethan")) == "Draft · SME review"                             # not the stop the run left
@@ -2756,6 +2816,7 @@ def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itse
     assert status_of_work(web, firm, "daniel", ref) == ["In review · Management review"]
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     assert _strip_now(page("ethan")) == "Released · Submitted"
+    assert "Sorting out the package" not in page("ethan").split('class="wf-strip"', 1)[1].split("</section>", 1)[0]   # an automation's instant, no stage
 
 
 def _strip_now(page: str) -> str:
@@ -2771,8 +2832,8 @@ def test_the_strip_rings_the_stop_the_badge_names_while_a_person_keeps_or_drops_
     ref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]
     got = page("ethan")
-    assert read(firm, ref)["status"] == "draft" and _strip_now(got) == "Draft · To keep or drop"
-    assert _strip_now(got) == "Draft · To keep or drop"
+    assert read(firm, ref)["status"] == "draft" and _strip_now(got) == "Draft · Deciding on the draft"
+    assert _strip_now(got) == "Draft · Deciding on the draft"
     decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "keep")                    # the record moves on: both say it
     got = page("ethan")
     assert _strip_now(got) == "Draft · SME review" and _strip_now(got) == "Draft · SME review"
@@ -2788,7 +2849,7 @@ def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keep
         mine = [x for x in rows if f'>{html.escape(title)}</span>' in x]
         assert mine, "the batch has a row in the tree"
         return dots(mine[0])
-    assert read(firm, ref)["status"] != "assigning" and row() == ["Draft · To keep or drop"]
+    assert read(firm, ref)["status"] != "assigning" and row() == ["Draft · Deciding on the draft"]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     assert row() == ["Draft · Assigning topics"]
 
@@ -2796,8 +2857,8 @@ def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keep
 def test_the_batch_strip_rings_the_stop_the_badge_names_while_the_lead_keeps_or_drops_the_review(firm, web):
     ref = reviewed(firm)
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
-    assert read(firm, ref)["status"] != "assigning" and _strip_now(page()) == "Draft · To keep or drop"
-    assert _strip_now(page()) == "Draft · To keep or drop"
+    assert read(firm, ref)["status"] != "assigning" and _strip_now(page()) == "Draft · Deciding on the draft"
+    assert _strip_now(page()) == "Draft · Deciding on the draft"
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     assert _strip_now(page()) == "Draft · Assigning topics" and _strip_now(page()) == "Draft · Assigning topics"
 
@@ -2829,8 +2890,8 @@ def test_a_collected_batch_page_shows_the_month_and_the_narrowing_but_not_the_bo
 
 def test_the_batch_status_is_told_the_same_way(firm, web):
     ref = reviewed(firm)
-    assert _strip_now(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]) == "Draft · To keep or drop"
-    assert status_of_work(web, firm, "priya", ref) == ["Draft · To keep or drop"]
+    assert _strip_now(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]) == "Draft · Deciding on the draft"
+    assert status_of_work(web, firm, "priya", ref) == ["Draft · Deciding on the draft"]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     assert _strip_now(call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]) == "Draft · Assigning topics"
     assert status_of_work(web, firm, "priya", ref) == ["Draft · Assigning topics"]
@@ -2883,7 +2944,7 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     ref = reviewed(firm)
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     assert read(firm, ref)["status"] == "draft"
-    assert _stages(page) == [("past", "Collecting topics"), ("past", "Being reviewed"), ("now", "Draft · To keep or drop"),
+    assert _stages(page) == [("past", "Collecting topics"), ("past", "Being reviewed"), ("now", "Draft · Deciding on the draft"),
                              ("future", "Assigning topics"), ("future", "Released")]
     assert "by its workflow" not in page and 'class="wfs-next"' not in page
     rt = firm.record_type("SbirBatch")
@@ -2904,6 +2965,9 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     got = page("daniel")
     assert _strip_now(got) == "In review · Management review"
     assert "that is <b>In review</b> is not edited." in got and "Management review</b>" not in got
+    # N9: what reopens it is the workflow's own move, which no one is offered here: the line does not name it
+    assert "is not edited. It is edited again only if the work on it sends it back" in got
+    assert "It changes once a workflow reopens it" not in got and "reopens it: Send back" not in got
     assert firm.record_type("SbirProposal").status_label("review") == "In review"
     assert firm.record_type("SbirProposal").state_label("review") == "Management review"   # the workflow's words stay
     assert firm.record_type("Document").status_label("review") == firm.record_type("Document").state_label("review")
@@ -2920,7 +2984,7 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     tree = next(r.split("</summary>")[0] for r in listed.split('class="ot-row')[1:] if f">{title}</span>" in r)
     assert dots(tree) == ["Released · Selected for award"]                         # and the tree beside it (its dot says it)
     other = pref(firm, "DEMO-N02-01")                                              # still at its first stop
-    assert _strip_now(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1]) == "Draft · To keep or drop"
+    assert _strip_now(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1]) == "Draft · Deciding on the draft"
 
 
 def test_an_outcome_is_told_alike_on_the_records_linked_to_it_on_the_board_and_as_where_it_came_from(firm, web):
@@ -2980,6 +3044,10 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     assert steps[0] == "Write down the portal&#x27;s confirmation and who submitted it"
     assert steps[-1] == "Take the proposal&#x27;s package of documents for review"
     assert len(asked(dlg)) == 1
+    # N6: the confirmation is the comment, so the dialog marks it required and says what it is for, as the step's own say_why does
+    assert re.search(r"<label>Comment <span class=\"req\"[^>]*>\*</span><textarea name=\"comment\" rows=\"3\" required>", dlg), dlg
+    assert "Required: give the confirmation the agency&#x27;s portal showed." in dlg
+    assert "Required: say why." in call(web, "GET", f"/items/{iid}/decide?outcome=send-back", tok)[1]   # a send-back still says why
     follows = lambda o: [s.id for s in firm.engine.outcome_follows(run, firm.workflow("openteams-sbir-proposal")[0].step("manage"), o)]
     assert "send-back--to" not in follows("submitted") and "to-management--to" not in follows("send-back")
 
@@ -3609,7 +3677,7 @@ def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the
     code, dialog = call(web, "GET", "/start/openteams-sbir-monthly", token(firm, "priya"))
     assert code == 200
     first = re.search(r'<p class="muted">(.*?)</p>', dialog, re.S).group(1)
-    assert first.startswith("Start opens this month&#x27;s batch now, unless it is already open; the clock also opens it on the first of each month.")
+    assert first == "Opens this month&#x27;s batch of new solicitation topics for review, unless it is already open. The clock also does this on the first of each month."
     code, where = _start_by_hand(web, firm, "priya", "openteams-sbir-monthly")
     (b,) = batches(firm)
     assert code == 303 and where == f"/records/SbirBatch/{b['id']}"        # the batch's page (no prefix: the gateway adds it), not the run's
@@ -3866,12 +3934,12 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     ref = ref_of("SbirBatch", b)
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]      # noqa: E731
     got = page()
-    assert _stages(got) == [("now", "Draft · Collecting topics"), ("future", "Being reviewed"), ("future", "To keep or drop"),
+    assert _stages(got) == [("now", "Draft · Collecting topics"), ("future", "Being reviewed"), ("future", "Deciding on the draft"),
                             ("future", "Assigning topics"), ("future", "Released")]   # the workflow's stages, not draft and released
     assert "Waiting" in _waits(got) and "month's topics" in _waits(got)
     firm._lib.collect.collect(firm, NOON)
     got = page()
-    assert _stages(got)[:3] == [("past", "Collecting topics"), ("now", "Draft · Being reviewed"), ("future", "To keep or drop")]
+    assert _stages(got)[:3] == [("past", "Collecting topics"), ("now", "Draft · Being reviewed"), ("future", "Deciding on the draft")]
     assert "Waiting for" in _waits(got) and "analyst" in _waits(got).lower()
     company_documents(firm)
     run_all_local(firm, log=quiet)
@@ -3905,8 +3973,9 @@ def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm,
         got = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/records/{ref}", token(firm, "priya"))[1]
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert _stages(got) == [("past", "Collecting topics"), ("now", "Draft · Waiting for the export"), ("future", "Being reviewed"),
-                            ("future", "To keep or drop"), ("future", "Assigning topics"), ("future", "Released")]
+                            ("future", "Deciding on the draft"), ("future", "Assigning topics"), ("future", "Released")]
     assert "attach" in _waits(got).lower() or "Attach" in _waits(got)
 
 
@@ -3987,6 +4056,19 @@ def test_a_package_withdrawn_by_document_control_ends_the_proposal_with_its_reas
     assert p["status"] == "discarded" and p["withdrawn_reason"] == why and run_of(firm, ref, WF)["status"] == "completed"
     told = [i for i in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if why in str(i.get("title"))]
     assert told
+
+
+def test_withdrawing_a_submitted_proposal_is_offered_only_once_management_submitted_it(firm):
+    """The proposal is in review (its status) while management reads it too: the late withdrawal, for a proposal already submitted, is
+    not offered there, only after the portal's confirmation was written by the submit."""
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    wf = firm.workflow("openteams-sbir-withdraw-late")[0]
+    assert read(firm, ref)["status"] == "review" and stop(firm, ref) == "review"
+    assert firm.engine.where_refusal(wf, ref)                                                  # management has not submitted it yet
+    decide(firm, "daniel", ref, WF, "manage", "submitted", confirmation="CONF-DEMO-1", assign={f"{WF}/take": "priya"})
+    assert firm.engine.where_refusal(wf, ref) is None                                          # submitted: offered while it waits on its package
 
 
 @pytest.mark.parametrize("stage", ["to-controller", "package-review", "package-fix"])
@@ -4080,3 +4162,10 @@ def test_how_an_agent_is_told_shows_on_a_work_page_only_for_an_agent_s_step_or_t
         return app._work_form(firm.member(who), item, iid, firm.engine.step_of(item)[2])
     assert "How an agent is told" not in page(one, "ethan", "read")            # a person's task: not instructions for them to read
     assert "How an agent is told" in page(two, "sophie", "manage")             # a policy owner may change the skill, so may read it
+
+
+def test_the_batch_and_proposal_forms_never_offer_the_stamps_revised_by_and_proposed_by(firm):
+    from nova import schema
+    for kind in ("SbirBatch", "SbirProposal"):
+        typed = {f["name"] for f in schema.form_fields(firm.record_type(kind))}
+        assert typed and not typed & {"revised_by", "proposed_by"}, kind

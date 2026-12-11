@@ -31,6 +31,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
+from . import clock
 from . import schema
 from . import visibility
 from .db import utcnow
@@ -347,7 +348,7 @@ class OutboxMixin:
                          f"it does not read")
         if row["status"] in OPEN:
             self._refuse_if_no_consent(member, row)
-        now = datetime.now(timezone.utc)
+        now = clock.real()
         stale = _stamp(now - LEASE)
         with self.db:
             # compare-and-set: only one claimer finds it queued (or its lease run out)
@@ -468,7 +469,7 @@ class OutboxMixin:
 
     def outbox_tick(self, now: datetime | None = None) -> list[int]:
         """Escalate every message still undelivered past its channel's deadline, once."""
-        now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        now = (now or clock.real()).astimezone(timezone.utc)
         late = []
         for row in self.db.outbox.find({"status": {"$in": ["queued", "sending"]}, "escalated": 0}):
             conf = self.channel_settings(row["channel"])

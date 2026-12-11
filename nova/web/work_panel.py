@@ -122,11 +122,12 @@ class WorkPanel:
         return self._CONFIRM.sub(fill, text)
 
     def work_panel(self, me, ref: str, *, rt=None, st=None, moves_html: str = "", auto=(), url: str = "",
-                   own: bool = True, block: bool = False) -> str:
+                   own: bool = True, block: bool = False, skip=frozenset()) -> str:
         """The side panel's lifecycle and open-work sections, as HTML (empty when there is neither). ``own``: False on
         the record's own page, where the work walking it is at the top (``record_work``), not a card beside it.
         ``block``: for the page's side column, each part comes as a ``side-block`` section, so it is one card under a
-        wide view (a heading never apart from its value); nothing at all when there is no part."""
+        wide view (a heading never apart from its value); nothing at all when there is no part. ``skip``: records the
+        page lists already ("Linked here"): the family lines do not name them again."""
         out = []
         if rt is not None and rt.lifecycle:
             lc_link = (f'<a class="wf-link" href="{e(url)}/workflow" data-modal>View workflow</a>' if url else "")
@@ -147,11 +148,11 @@ class WorkPanel:
             work = (f'<section class="wp-work" aria-labelledby="wp-work-h"><h2 id="wp-work-h">Open work '
                     f'<span class="count">{len(runs)}</span></h2>{cards}</section>')
             out.append(f'<section class="side-block">{work}</section>' if block else work)
-        out.append(self.family_panel(me, ref, block=block))
+        out.append(self.family_panel(me, ref, block=block, skip=skip))
         return "".join(out)
 
     # ---------------------------------------------------------------------------- sub-records and their parent
-    def family_panel(self, me, ref: str, *, block: bool = False) -> str:
+    def family_panel(self, me, ref: str, *, block: bool = False, skip=frozenset()) -> str:
         """The record a sub-record was made for (a link back), in the side panel. The sub-records made from this one
         are in the page's main column (``started_from``). ``block``: both lines in one ``side-block`` section (empty
         when there are none)."""
@@ -159,17 +160,17 @@ class WorkPanel:
         out = []
         parent = hub.engine.parent_record(ref)
         reach = self.reach_of(me)
-        if parent and hub.may_read(me, parent.split("/", 1)[0]) and not reach.keeps_from(parent):
+        if parent and parent not in skip and hub.may_read(me, parent.split("/", 1)[0]) and not reach.keeps_from(parent):
             out.append(f'<p class="wp-parent"><span class="muted">Made for</span> {self._family_link(parent, me=me)}</p>')
         # the move of another record whose automation started the work walking this one (``workflow.start``,
         # ``record.create``): "Started by “Needs a call” on <the lab result>"; one from before moves were noted on
         # their spawns (or started by an action with no edge) says "Started from <the record>"
-        runs = sorted(hub.db.runs.find({"record": ref}), key=lambda r: str(r.get("created_at") or ""))
+        runs = sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r.get("n") or 0))
         # the latest of its runs that another record's move started: a run a trigger started (its triage), made in
         # the same moment, is not the one that says where the record came from
         by = next((b for b in (hub.engine.started_by(r) for r in reversed(runs)) if b), None)
         src = str((by or {}).get("ref") or "")
-        if "/" in src and src != parent and src != ref and hub.may_read(me, src.split("/", 1)[0]) \
+        if "/" in src and src != parent and src != ref and src not in skip and hub.may_read(me, src.split("/", 1)[0]) \
                 and not reach.keeps_from(src):
             label = (by or {}).get("label")
             # a move named: "Started by “Needs a call” on <the record>"; no move known (the work was started from the

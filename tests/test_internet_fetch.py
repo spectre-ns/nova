@@ -552,18 +552,15 @@ def test_the_overall_timeout(reach):
     assert 0.8 < time.monotonic() - t < 4
 
 
-def test_a_refused_connection_is_a_failure():
+def test_a_refused_connection_is_a_failure(monkeypatch):
     import socket
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    internet._TEST_REACHABLE = frozenset({("127.0.0.1", port)})
-    try:
-        with pytest.raises(Failed, match="connect"):
-            internet.fetch(f"http://127.0.0.1:{port}/", {}, timeout=3)
-    finally:
-        internet._TEST_REACHABLE = frozenset()
+    monkeypatch.setattr(internet, "_TEST_REACHABLE", frozenset({("127.0.0.1", port)}))
+    with pytest.raises(Failed, match="connect"):
+        internet.fetch(f"http://127.0.0.1:{port}/", {}, timeout=3)
 
 
 # ------------------------------------------------------------------------------------------ search

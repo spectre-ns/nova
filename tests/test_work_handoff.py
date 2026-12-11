@@ -294,6 +294,20 @@ def test_work_sent_back_comes_back_to_the_person_with_its_reason(yard):  # noqa:
     assert "came back to you from Una Falk" in told[1] and "Name the hull number" in told[1]
 
 
+def test_the_notice_that_gave_work_is_done_once_the_work_is_no_longer_theirs(yard):  # noqa: F811
+    hub, _ = yard
+    eng = hub.engine
+    bo, una = hub.member("bo"), hub.member("una")
+    run, _ref = _loop(hub)
+    state = lambda who, what: [n["status"] for n in notices(hub, who) if what in n["title"]]  # noqa: E731
+    assert state("bo", "Write it up") == ["open"]                                  # theirs now: still to do
+    eng.complete(bo, item_for(hub, run, "draft"), {"text": "Rudder fitted"}, assign={"loop/check-it": "una"})
+    assert state("bo", "Write it up") == ["done"] and state("una", "Check it") == ["open"]
+    eng.decide(una, item_for(hub, run, "check-it"), "back", "Name the hull number")
+    assert state("una", "Check it") == ["done"]                                    # sent back: no longer hers
+    assert state("bo", "Write it up") == ["done", "open"]                          # it is his again: told again
+
+
 def test_a_person_who_stopped_following_a_record_is_not_made_to_follow_it_again_by_work(yard):  # noqa: F811
     hub, _ = yard
     eng = hub.engine

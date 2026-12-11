@@ -296,6 +296,7 @@ def test_the_workflow_page_shows_its_schedule_deadline_and_timers_in_words(hub):
         code, page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/workflows/{wid}", token(hub, "rana"))
     finally:
         httpd.shutdown()
+        httpd.server_close()
     assert code == 200
     assert "every Monday, Wednesday and Friday at 08:00" in page
     assert re.search(r"done within 1 day; if not, [A-Z][a-z ]+ is told", page)

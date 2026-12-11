@@ -179,6 +179,7 @@
                 "checked": {},
                 "context": {},
                 "context_note": {},
+                "default_to": {},
                 "due": {},
                 "escalate_to": {},
                 "fields": {
@@ -230,6 +231,7 @@
                 "warn": {},
                 "when": {},
                 "where": {},
+                "why_words": {},
                 "remark": {
                   "anyOf": [
                     {
@@ -274,6 +276,7 @@
         "ends_when_not": {},
         "event": {},
         "for_each": {},
+        "offer_by_guard": {},
         "one_open_per": {},
         "one_open_same": {},
         "one_open_while": {},

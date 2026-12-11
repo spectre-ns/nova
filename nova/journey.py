@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 
+from . import clock
 from . import schema, visibility
 from .activity import _action, _has, laps_of, said_of
 from .states import ARRIVE, FAILED, moved_by
@@ -128,7 +129,7 @@ class _Journey:
         self.lc = rt.lifecycle or None
         self.states = set(rt.states()) if self.lc else set()
         self.live = self.busy = False
-        self.now = datetime.now(timezone.utc).isoformat()
+        self.now = clock.real().isoformat()
 
     # ------------------------------------------------------------------ small things
     def who(self, mid, kind=None) -> dict | None:
@@ -164,7 +165,7 @@ class _Journey:
         hub, ref = self.hub, self.ref
         self.changes = hub._record_changes(self.viewer, self.rt, ref)
         self.runs, self.laps = [], {}  # each time round a run went, its own run here (``laps_of``)
-        for r in sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r["id"])):
+        for r in sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r.get("n") or 0, r["id"])):
             laps, kept = laps_of(r), r.get("laps") or []
             for lap in laps:
                 last = lap is laps[-1]

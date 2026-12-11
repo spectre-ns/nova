@@ -14,8 +14,8 @@ The same in every collection:
   field with nothing in it is ``None``.
 * A time is an ISO 8601 string in UTC (``store.utcnow``), named ``at`` or ``..._at``. The live editing collections
   (``live_*``) keep seconds since the epoch instead, since they only compare and subtract them.
-* Numbers in order come from ``store.next_seq(name)``: ``outbox.id`` ("outbox"), ``items.n`` ("items"), an
-  import's number (``importer.run``, "imports"; named by its ``records.imported`` event) and a
+* Numbers in order come from ``store.next_seq(name)``: ``outbox.id`` ("outbox"), ``items.n`` ("items"), ``runs.n`` ("runs"),
+  an import's number (``importer.run``, "imports"; named by its ``records.imported`` event) and a
   record's key, ``records.key`` (ENG-12: its type's key and ``records.kn``, its number within that key, counted as
   "key:<type key>" and never reset; a type under another without a key of its own shares its parent's; a type keyed
   from a record, ``key = { from = ... }``, counts "key:<the code that record holds>", claimed, at 0, when the code is
@@ -127,7 +127,7 @@ SHAPES = {
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix"),
-    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id at comment authors"),
+    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment authors"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
@@ -154,13 +154,14 @@ SHAPES = {
                                      "base_version problems state diff untrusted at updated_at proposal version note"),
     # work. A run's ``at`` is the stop it keeps where its record's status has no value for it, ``came`` where it was
     # before it (a stop, else the record's status); its ``laps``, each time it went back round a loop to such a stop
-    # (``Engine._go_round``): seq, at, to, steps, ctx, reset
-    "runs": ("id", "id workflow_id version title record subject status ctx steps started_by root_event item refs "
+    # (``Engine._go_round``): seq, at, to, steps, ctx, reset. ``n``: its number in the order runs were made, which breaks
+    # a tie of ``created_at`` (whole seconds: a move's review and its notice to followers share one; store.RUNS_NEWEST)
+    "runs": ("id", "id n workflow_id version title record subject status ctx steps started_by root_event item refs "
                    "waits_on resting jobs picks at came laps deadline_at deadline_missed_at created_at updated_at"),
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen "
-                    "asked_again agent_draft"),
+                    "asked_again agent_draft hands"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),

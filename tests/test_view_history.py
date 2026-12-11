@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 
 from conftest import M
+from nova import clock
 from nova import views as viewmod
 from nova.web import charts
 from nova.workflows import DefinitionError
@@ -189,7 +190,7 @@ def test_the_badge_is_the_measure_on_the_last_day_and_the_guide_starts_from_what
 
 
 def test_a_demo_can_write_records_dated_in_the_past_and_the_track_still_verifies(hub):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     _type(hub, SHIPMENT, "Shipment")
     amara = M(hub, "amara")
     with hub.as_of(5, "10:00"):
@@ -198,7 +199,7 @@ def test_a_demo_can_write_records_dated_in_the_past_and_the_track_still_verifies
     new = hub.create_record(amara, "Shipment", {"name": "New"})
     at = {r["version"]: r["at"] for r in hub.db.record_versions.find({"type": "Shipment", "id": old["id"]})}
     then = datetime.fromisoformat(at[1].replace("Z", "+00:00"))
-    assert timedelta(days=4) < datetime.now(timezone.utc) - then < timedelta(days=6) and at[2] >= at[1]
+    assert timedelta(days=4) < clock.real() - then < timedelta(days=6) and at[2] >= at[1]
     assert hub.db.record_versions.find_one({"type": "Shipment", "id": new["id"]})["at"] > at[2]  # the clock came back
     assert any(e["at"] == at[1] for e in hub.db.events.find({}))  # the track's events are dated then too
     assert hub.track.verify()["ok"]
@@ -236,7 +237,6 @@ guide = true
 def test_a_version_on_the_edge_of_a_day_belongs_to_the_day_it_falls_in_by_the_organization_s_clock(hub):
     _, _, (p1, *_rest) = _fixture(hub)
     zone = hub.engine.zone()
-    from nova import clock
     midnight = clock.stamp(datetime(2026, 3, 4), zone)  # the 4th begins here: that day's, not the 3rd's
     hub.db.record_versions.update({"_id": f"{p1}@{hub.db.record_versions.max('version', {'type': 'Parcel', 'id': p1.split('/')[1]})}"},
                                   {"$set": {"at": midnight}})

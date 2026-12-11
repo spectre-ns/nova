@@ -58,6 +58,7 @@ def mock_cool():
     httpd = _discovery_server()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 @pytest.fixture
@@ -352,6 +353,7 @@ def test_an_office_template_is_viewed_in_the_page_like_a_document(docs, monkeypa
         assert ">Open<" in page and "comes with Collabora" not in page
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
@@ -400,7 +402,8 @@ def test_the_editor_page_hides_every_comment_control_in_collabora(docs, mock_coo
         assert f"'{comment}'" in hidden
     assert "post(msg, {id})" in js
     assert "'Frame_Ready') { post('Host_PostmessageReady'); hideComments();" in js
-    assert "'Document_Loaded') { post('Host_PostmessageReady'); hideComments();" in js
+    assert "'Document_Loaded') {\n      post('Host_PostmessageReady'); hideComments(); post('Get_Views');" in js
+    assert "tell({nova: 'office-loaded'})" in js
 
 
 def test_open_now_names_each_person_once_and_reading_only_when_every_view_of_theirs_reads(docs, mock_cool, monkeypatch):
@@ -472,10 +475,11 @@ def test_wopi_listener_serves_nothing_else(docs):
         import urllib.error
         for path in ("/login?as=rana", "/records"):
             with pytest.raises(urllib.error.HTTPError) as exc:
-                urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_port}{path}")
+                urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_port}{path}", timeout=60)
             assert exc.value.code == 404
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monkeypatch):
@@ -594,3 +598,114 @@ def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page
     assert ">Edit together<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
     mine = _page(app, f"/records/{ref}", "rana")[2].decode()
     assert ">Edit together<" in mine and "view=1&amp;embed=1" not in mine
+
+
+def _version_of(hub, ref):
+    return str(hub.records.read(*ref.split("/", 1))["meta"]["versionId"])
+
+
+def test_a_move_after_the_persons_own_save_of_the_open_document_is_not_a_conflict_but_another_persons_change_is(docs, mock_cool, monkeypatch):
+    """The page saves the open document before a move, so the move's form holds the version from before that save: the
+    person's own save is not a change made by someone else (it was refused as "Rana Haddad changed this record")."""
+    from nova.hub import Conflict
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    rana = M(hub, "rana")
+    amara = M(hub, "amara")
+    # another person's save of the document, or any other change of theirs, since the form was drawn: still the guard's
+    opened = _version_of(hub, ref)
+    assert _save(app.wopi, hub, ref, blob, "by amara", who="amara")[0] == 200
+    with pytest.raises(Conflict, match="Amara Okafor changed this record"):
+        hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)
+    opened = _version_of(hub, ref)
+    hub.update_record(amara, ref, {"title": "Visitors, again"})
+    with pytest.raises(Conflict):
+        hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft"
+    # the person's own save, then the move from the form drawn before it: goes through
+    opened = _version_of(hub, ref)   # the version the page's form holds
+    now = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    assert _save(app.wopi, hub, ref, now, "typed first")[0] == 200   # the page's save before the move: a new version
+    assert _version_of(hub, ref) != opened
+    hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)   # not refused
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"
+
+
+def test_a_save_the_record_refused_is_said_on_its_page_to_the_person_whose_text_it_was(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    assert "were not kept" not in _page(app, f"/records/{ref}")[2].decode()
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})   # locks the record
+    held = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    with pytest.raises(Denied):
+        _save(app.wopi, hub, ref, held, "too late")
+    page = _page(app, f"/records/{ref}")[2].decode()
+    assert "data-save-refused" in page and "Your last changes to this file were not kept: the record was locked" in page
+    assert "data-save-refused" not in _page(app, f"/records/{ref}", "amara")[2].decode()   # not her text
+
+
+def test_every_form_that_moves_or_answers_work_saves_the_open_document_first_and_the_edit_page_guards_leaving():
+    """The page script's own text: the forms it saves before (a move, a task's answer, a decision, taking work, a
+    signature) and the guard on the Edit page."""
+    from nova.web import assets
+    m = re.search(r"const SAVES_FIRST = /(.*)/;\n", assets.JS)
+    assert m
+    saves = re.compile(m.group(1).replace("[/]", "/"))   # the script's own pattern, read as Python reads it
+    for url in ("/records/Document/ab12/move", "/items/item-9f2c/complete", "/items/item-9f2c/decide",
+                "/items/item-9f2c/claim", "/items/item-9f2c/take-over", "/items/item-9f2c/release",
+                "/runs/run-1/cancel", "/records/Document/ab12/sign"):
+        assert saves.search(url), url
+    for url in ("/records/Document/ab12/edit", "/items/item-9f2c/ack", "/records/Document/ab12/attach"):
+        assert not saves.search(url), url
+    assert "function leaveGuard()" in assets.JS and "leaveGuard();" in assets.JS and "beforeunload" in assets.JS
+
+
+def test_the_editor_page_asks_collabora_to_answer_its_save_and_tells_the_record_page_how_it_went(docs, mock_cool, monkeypatch):
+    """Collabora answers an Action_Save only when it was asked with Notify; without it the record's page never heard and
+    its move always went ahead on a timer, saved or not. The answer is relayed as saved or as a failure."""
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    assert re.search(r"post\('Action_Save', \{[^}]*DontSaveIfUnmodified: true[^}]*Notify: true[^}]*\}\)", js)
+    resp = js[js.index("MessageId === 'Action_Save_Resp'"):]
+    resp = resp[:resp.index("});")]
+    assert "{nova: 'saved'}" in resp and "nova: 'save-failed'" in resp and "v.success" in resp
+    assert "v.result === 'unmodified'" in resp   # nothing to save is a good answer, not a failure
+    assert "nova: 'office-loaded'" in js   # the page asks only editors that have a document open
+
+
+def _save_before_move_script() -> str:
+    from nova.web import assets
+    start = assets.JS.index("function saveBeforeMove()")
+    return assets.JS[start:assets.JS.index("// A form marked data-leave-guard")]
+
+
+def test_a_move_waits_for_the_save_and_does_not_go_on_when_it_failed_or_never_answered():
+    """The page script's text: the move is submitted only on the editor's `saved`; a failure, or no answer within the
+    wait, says in words that the document could not be saved and does not submit (there is no timer that submits)."""
+    from nova.web import assets
+    js = _save_before_move_script()
+    assert 'm.data.nova === "saved"' in js and 'm.data.nova === "save-failed"' in js
+    assert "const SAVE_WAIT_MS = 15000;" in assets.JS and "setTimeout(() => stop(" in js and "SAVE_WAIT_MS" in js
+    # the only submit is `go`, and `go` is reached from the answer alone (never from the timer)
+    assert js.count("requestSubmit(") == 1 and "setTimeout(go" not in js and "setTimeout(() => go" not in js
+    assert "if (!waiting.size) go();" in js
+    stop = js[js.index("const stop ="):js.index("const go =")]
+    assert "The document could not be saved yet, so nothing was sent" in stop and "try again" in stop
+    assert "requestSubmit" not in stop and "form.submit" not in stop and "go()" not in stop
+    assert 'role: "alert"' in stop
+    # while it waits: the pressed button is off with "Saving the document first…" beside it; at the end (go or stop) both undone
+    assert "submitter.disabled = true" in js and "Saving the document first\\u2026" in js and "submitter.after(saying)" in js
+    end = js[js.index("const end ="):js.index("const stop =")]
+    assert "submitter.disabled = false" in end and "saying.remove()" in end
+    assert js.index("const end =") < js.index("const stop =") < js.index("const go =")
+    assert "end();" in stop and "end();" in js[js.index("const go ="):js.index("const heard =")]   # both ways out re-enable it
+
+
+def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    page = _page(App(hub, dev=True), f"/records/{ref}?edit=1")[2].decode()
+    assert re.search(r'<form[^>]*action="/records/Document/[^"]*/edit"[^>]*data-leave-guard', page)

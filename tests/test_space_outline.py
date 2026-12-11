@@ -34,7 +34,7 @@ def _tree(hub):
     return space, other, procedures, nested, doc, top
 
 
-def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_type(dms):
+def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_type(dms, monkeypatch):
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     nodes = {n["ref"]: n for n in hub.outline(M(hub, "rana"), "DocumentSpace")}
@@ -46,6 +46,11 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
     assert q["n"] == 4 and nodes[ref_of(other)]["kids"] == [] and nodes[ref_of(other)]["n"] == 0
     assert {"DocumentSpace", "Notebook"} <= set(hub.space_types())
     assert hub.outline(M(hub, "rana"), "Document") is None and hub.outline(M(hub, "rana"), "DocumentFolder") is None   # no space
+    # the restrictions in force are read again every two seconds, which a slow run can land inside the counted call (a
+    # second read of the same type): keep them for the hour and read them once, here, before counting
+    monkeypatch.setattr("nova.restrictions._TTL", 3600)
+    hub.restrictions.reset()
+    hub.restrictions._load()
     reads: list[str] = []
     real = hub.records.search
     hub.records.search = lambda t, *a, **k: (reads.append(t), real(t, *a, **k))[1]
@@ -267,6 +272,7 @@ def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empt
     assert not re.search(r'<details data-id="[^"]*" open', page)   # every space starts folded
     main = page[page.index('<main id="main"'):]
     assert "Pick something in the tree" in main and "<table" not in main
+    assert re.search(r'class="muted tree-pick-folded">Open Navigator to pick a space or folder\.</p>', main)   # said where it is, folded away
     assert 'href="/records/DocumentSpace?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
     assert "Document spaces" in re.search(r'<h1>(.*?)</h1>', main).group(1)   # the landing is titled, in view
     folders = _page(server, hub, "rana", "/records/DocumentFolder")   # a type inside the tree: the same layout, and may make its own

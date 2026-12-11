@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
+from nova import clock
 from nova.agents.runner import AgentRunner, HttpClient, Refused
 from nova import decimals, remarks, schema
 from nova.hub import Denied, Invalid
@@ -25,6 +26,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 opener = urllib.request.build_opener(NoRedirect)
+# every call through it fails after a minute without an answer, so a stalled server fails the test and does not hang the
+# job (a call that passes its own timeout keeps it)
+_open = opener.open
+opener.open = lambda fullurl, data=None, timeout=60: _open(fullurl, data, timeout)
 
 
 @pytest.fixture
@@ -34,6 +39,7 @@ def server(hub):
     t.start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def call(base, method, path, token=None, body=None, form=None):
@@ -457,7 +463,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     assert "Amara Okafor" in sigs and "current" in sigs
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
-    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised"})[0] == 303
+    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised", "assign:dms-document/revise": "rana"})[0] == 303
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
     sigs = json.loads(call(server, "GET", f"/api/records/Document/{doc['id']}/signatures", amara)[1])
     assert sigs["signatures"][0]["current"] is False and len(sigs["seen"]) == 64
@@ -1114,9 +1120,9 @@ def test_a_message_to_an_outside_party_shows_its_address_and_its_files_go_to_who
 
 
 def test_the_outbox_page_shows_status_and_a_reader_marks_a_message_delivered_by_hand(hub, server):
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run, msg = _page_message(hub)
-    hub.outbox_tick(datetime.now(timezone.utc) + timedelta(minutes=10))
+    hub.outbox_tick(clock.real() + timedelta(minutes=10))
     noor, jo = token(hub, "noor"), token(hub, "jo")
     page = call(server, "GET", "/outbox", noor)[1]
     assert "Waiting for the connector" in page and "Late" in page and f'/outbox/{msg["id"]}/delivered' in page
@@ -1260,7 +1266,7 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     assert 'class="pagehead"' in page and '<div class="page-bar">' not in page  # the header holds Edit; the bar is only for a page with sections to list
     assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
     editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
-    assert '<form method="post" action="/records/Note/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
+    assert re.search(r'<form method="post" action="/records/Note/' + oncall["id"] + r'/edit" class="page-edit" id="edit"[^>]*>', editing)
     assert 'class="markdown"' in editing and '<article class="page-body">' not in editing   # edited where it is read
     assert "Editing</span>" in editing and ">Cancel</a><button class=\"primary\">Save</button>" in editing
     assert '<h1 class=visually-hidden>' in editing                                     # the title is the title field
@@ -1534,7 +1540,7 @@ def test_a_type_with_kinds_under_it_lists_them_all_and_asks_which_to_add(hub, se
     code, page = call(server, "GET", "/records/Errand/new", tok)
     kinds = re.search(r'<ul class="pick" id="kinds">(.*?)</ul>', page, re.S)
     assert code == 200 and kinds and "Courier" in kinds.group(1) and "kind=Errand" not in kinds.group(1)
-    assert "each is one of the kinds under it" in call(server, "GET", "/records", tok)[1]
+    assert "each is one of the types under it" in call(server, "GET", "/records", tok)[1]
     assert f'/records/Errand/{a["id"]}' in call(server, "GET", "/records/Errand", tok)[1], "its records stay"
 
 
@@ -1806,7 +1812,7 @@ def _book(server, hub, who="amara", at=f"{DAY}T09:00", member="amara", subject=N
                       **({"reason": reason} if reason else {})})
 
 
-def test_every_member_opens_the_calendar(hub, server):
+def test_every_member_opens_the_calendar(hub, server, frozen_clock):
     """Day and week, one column per technician, for everyone; and only their own column when they ask for theirs."""
     for mid in ("rana", "amara", "jo", "noor", "sam"):
         status, page = call(server, "GET", f"/schedule?date={DAY}", token(hub, mid))
@@ -2571,7 +2577,7 @@ def test_a_record_page_reads_in_words(hub, server):
     shown = re.sub(r'<time datetime="[^"]*"', "<time", page)
     rec = hub.records.read(*visit.split("/"))
     assert rec["plannedStartDate"][:16] not in shown and re.search(r">\w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d<", page)
-    assert ">AMB<" not in page and "(as JSON)" not in page and "Not filled in" in page
+    assert ">AMB<" not in page and "(as JSON)" not in page and "Not filled in" not in page
 
 
 def test_only_a_member_who_may_move_a_record_sees_its_moves(hub, server):
@@ -2915,7 +2921,7 @@ def test_the_setup_code_card_offers_the_button_exactly_when_issuing_is_allowed(h
 def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
     import http.client
     host, port = server.removeprefix("http://").split(":")
-    conn = http.client.HTTPConnection(host, int(port))
+    conn = http.client.HTTPConnection(host, int(port), timeout=60)
     conn.request("GET", "/logout", headers={"Cookie": "nova_session=x; nova_as=jo"})
     r = conn.getresponse()
     got = r.headers.get_all("Set-Cookie")

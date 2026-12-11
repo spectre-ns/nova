@@ -185,6 +185,9 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     assert other.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1] == \
         page.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1]
     assert re.search(r'href="\?tab=history#tabs" aria-current=page>History \(\d+\)<', other)
+    # a tab's count is said once, on the tab: the heading of its panel is its plain name
+    work = call(server, "GET", f"/records/{ref}?tab=work", tok)[1]
+    assert work.count("Work (0)") == 1 and '<h2 class="visually-hidden">Work</h2>' in work
 
 
 def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_no_cards(hub, server):
@@ -198,8 +201,9 @@ def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_n
     assert "Followers" not in above and "on this version" not in above and "Kept with" not in above
     panel = tab.split('class="rec-tab"', 1)[1].split("</table>", 1)[0]
     assert panel.count("<table") == 1 and "<th>Title</th>" in panel   # the fields, then the facts, in the one table
-    for row in ("Followers", "Type", "Kept with", "Version", "Last changed"):
+    for row in ("Followers", "Type", "Last changed"):
         assert f"<th>{row}</th>" in panel, row
+    assert "<th>Kept with</th>" not in panel and "<th>Version</th>" not in panel
     assert "No one follows it yet." in panel and "<th>Type</th><td>Brief</td>" in panel
     assert "rec-fact" not in tab and "<h2>Signatures</h2>" not in tab and "/follow" not in tab   # Follow is in the header only
     assert re.search(r">Signatures \(1\)</a>", page)  # the count is on the tab, which has the signatures

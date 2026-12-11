@@ -52,6 +52,7 @@ def model():
     httpd, url = _serve(Ollama)
     yield SimpleNamespace(url=url, **{"seen": seen})
     httpd.shutdown()
+    httpd.server_close()
 
 
 @pytest.fixture
@@ -68,6 +69,7 @@ def engine(model):
     yield SimpleNamespace(start=start, lines=lines)
     for httpd in made:
         httpd.shutdown()
+        httpd.server_close()
 
 
 BLOCK = SimpleNamespace(id="post-claim-to-erp", target="erpnext/claim")

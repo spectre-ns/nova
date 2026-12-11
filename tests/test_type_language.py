@@ -165,7 +165,7 @@ def test_a_workflow_only_field_is_not_required_nor_the_lifecycle_field():
     ps = problems(HEAD + '[[field]]\nname = "on_hand"\ntype = "number"\nby = "workflow"\nrequired = true\n')
     assert any("cannot be required" in p and "every new record would fail" in p for p in ps)
     ps = problems(HEAD + STATUS.replace('choices = ["draft", "final"]\n', 'choices = ["draft", "final"]\nby = "workflow"\n'))
-    assert any(p.startswith("lifecycle.field: status says by") for p in ps)
+    assert any(p.startswith('lifecycle.field: status says "by": "workflow"') for p in ps)
     assert ok(HEAD + '[[field]]\nname = "on_hand"\ntype = "number"\nby = "workflow"\n')
 
 
@@ -358,7 +358,7 @@ def test_an_exact_number_is_declared_with_its_places_and_a_unit_only_beside_a_nu
     dec = '[[field]]\nname = "amount"\ntype = "decimal"\n'
     f = ok(HEAD + dec + 'scale = 2\nunit = "kg"\nmin = 0\n').fields[0]
     assert (f["scale"], f["unit"], f["min"]) == (2, "kg", Decimal("0"))
-    places = "field amount: a decimal keeps a set number of places: scale = 2 (a whole number from 0 to 10)"
+    places = 'field amount: a decimal keeps a set number of places: "scale": 2 (a whole number from 0 to 10)'
     for bad, want in ((dec, places), (dec + "scale = 11\n", places), (dec + "scale = 2.5\n", places),
                       ('[[field]]\nname = "n"\nscale = 2\n', "field n: scale is for a decimal field"),
                       ('[[field]]\nname = "n"\nunit = "kg"\n', "field n: unit is for a number or decimal field"),
@@ -408,7 +408,7 @@ def test_a_types_checks_name_its_fields_and_a_moves_checks_its_parts():
             (chk("run.today > 0"), "check 1: must: run.today: a check reads record.<field> and today"),
             ('[[check]]\nmus = "record.amount > 0"\nmessage = "m"\n', 'check 1: unknown key "mus" (did you mean "must"?)'),
             ('[[check]]\nmus = "record.amount > 0"\nmessage = "m"\n',
-             'check 1: must is the condition that holds, e.g. must = "record.end >= record.start"'),
+             'check 1: must is the condition that holds, e.g. "must": "record.end >= record.start"'),
             (chk("record.lines.*.amount > 0"), "check 1: must: record.lines.*.amount reads every item of a list: read "
                                                "it with sum(), count(), min() or max()"),
             (chk("sum(record.lines.*.amont) > 0"),
@@ -474,7 +474,7 @@ def test_a_moves_stamp_is_one_member_date_or_time_field_the_move_alone_sets():
                       ('stamp = ["done_by"]\nasks = ["done_by"]',
                        where + "stamp: done_by is asked for by the move as well; the move sets it, so it is not asked"),
                       ('stamp = [3]', where + 'stamp is a list of fields the move sets to who made it and when, e.g. '
-                                              'stamp = ["reviewed_by", "reviewed_on"]')):
+                                              '"stamp": ["reviewed_by", "reviewed_on"]')):
         assert want in problems(HEAD + flds + STATUS + bad + "\n"), (bad, problems(HEAD + flds + STATUS + bad + "\n"))
 
 
@@ -500,7 +500,7 @@ def test_a_moves_today_starts_dates_it_asks_for_and_leaves_them_the_movers():
                       ('asks = ["done_on"]\ntoday = ["nobody"]', where + "there is no field 'nobody'"),
                       ('asks = ["done_on"]\ntoday = [3]',
                        where + 'today is a list of the dates it asks for that its screen starts at today, '
-                               'e.g. today = ["amended_on"]')):
+                               'e.g. "today": ["amended_on"]')):
         assert want in problems(HEAD + flds + STATUS + bad + "\n"), (bad, problems(HEAD + flds + STATUS + bad + "\n"))
 
 
@@ -712,7 +712,7 @@ def _extended(hub):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
-def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_threads(hub):
+def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_threads(hub, monkeypatch):
     """Reading a type under another reads its parent first. Requests read types at the same moment, and none of
     them may be told a type is not there (or is broken) because another is reading its parent just then."""
     import threading
@@ -733,7 +733,8 @@ def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_thr
             if real(tid) is None:
                 got.append(tid)
 
-    schema.parse, threads = slowly, [threading.Thread(target=reader, args=(t,)) for t in ("Family", "Lodger") * 3]
+    monkeypatch.setattr(schema, "parse", slowly)
+    threads = [threading.Thread(target=reader, args=(t,)) for t in ("Family", "Lodger") * 3]
     try:
         for t in threads:
             t.start()
@@ -742,7 +743,6 @@ def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_thr
         stop.set()
         for t in threads:
             t.join()
-        schema.parse = slow
     assert got == []
     assert not getattr(hub, "broken_types", {})
 

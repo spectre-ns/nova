@@ -675,7 +675,7 @@ class _Ctx:
             return f"{n} {unit}{'' if n == 1 else 's'} {'after' if today.group(1) == '+' else 'before'} today"
         if head == "run":
             return {"record": "this record", "subject": "the subject of the work", "started_by": "whoever started it",
-                    "start_state": "the state it began in"}.get(first, "the run")
+                    "start_state": "the stage it began in"}.get(first, "the run")
         if head == "input":
             i = next((x for x in wf.inputs if x["name"] == first), None)
             return f"“{(i or {}).get('label') or self.app.human(first)}” (as entered)" if first else "what was entered"

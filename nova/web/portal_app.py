@@ -25,7 +25,7 @@ from http import cookies
 from .assets import CSS, font_file
 from .records_pages import multipart
 from .server import CLIENT_HEADER, FORBIDDEN_PORTS, MAX_BODY, client_address, make_handler
-from .. import decimals
+from .. import clock, decimals
 from ..hub import Invalid
 from ..portal import ACCEPT
 
@@ -475,7 +475,8 @@ class PortalApp:
             return "the day is a number from 1 to 31"
         if not m.isdigit() or not 1 <= int(m) <= 12:
             return "choose the month"
-        this_year = _date.today().year
+        today = clock.real().date()  # the portal knows no zone of its own: the date at UTC
+        this_year = today.year
         if born and not (y.isdigit() and len(y) == 4 and 1900 <= int(y) <= this_year):
             return f"the year has 4 digits, from 1900 to {this_year}, for example 1984"
         if not (y.isdigit() and len(y) == 4 and int(y) >= 1000):
@@ -484,7 +485,7 @@ class PortalApp:
             day = _date(int(y), int(m), int(d))
         except ValueError:
             return f"{MONTHS[int(m) - 1]} {y} has no day {int(d)}"
-        if born and day > _date.today():
+        if born and day > today:
             return f"the {word} is in the future"
         return None
 

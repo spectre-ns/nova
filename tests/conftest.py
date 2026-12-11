@@ -2,6 +2,8 @@ import copy
 import os
 import re
 import sys
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pymongo
@@ -17,9 +19,69 @@ os.environ["NOVA_DEFAULT_MODEL"] = "standin"
 os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ.pop("LITELLM_URL", None)
 
-from nova import remarks, sandbox  # noqa: E402
+from nova import clock, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
+
+# ------------------------------------------------------------------------------------------ the clock the tests read
+# No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
+# UTC for the test organization in Halifax) would compare two dates, a demo dated at build time would be a day old.
+# So every test reads one clock, ``clock.real`` (nova/clock.py, which every date and time the hub reads comes from): it
+# starts at ``CLOCK_AT``, a Tuesday morning in the test organization, and goes on at the real speed, so a sleep, an
+# expiry or the order of two writes still works. It is one clock per process, never started again by a test, and a
+# demo's setup reads it too, so a hub built by one process and read by another is dated the same.
+#   NOVA_TEST_CLOCK        the instant it starts at (ISO, with a zone), to run the suite as of any day or time
+#   NOVA_TEST_CLOCK_SPEED  how many times faster than real it goes (default 1): 3600 reaches a midnight in seconds
+# A test that must not see any time pass (two dates it compares, a day's end) asks for ``frozen_clock``.
+CLOCK_AT = datetime.fromisoformat(os.environ.get("NOVA_TEST_CLOCK") or "2026-12-08T14:00:00+00:00")  # 10:00 in Halifax
+CLOCK_SPEED = float(os.environ.get("NOVA_TEST_CLOCK_SPEED") or 1)
+FROZEN_AT = datetime(2026, 12, 8, 17, 0, tzinfo=timezone.utc)  # what ``frozen_clock`` stops at: 13:00 in Halifax, mid-day
+
+
+class _ProcessClock:
+    """The process's clock: ``CLOCK_AT`` plus the time that has passed since it started, and what ``catch_up`` added."""
+
+    def __init__(self):
+        self.began, self.added = time.monotonic(), timedelta(0)
+
+    def read(self) -> datetime:
+        return CLOCK_AT + self.added + timedelta(seconds=(time.monotonic() - self.began) * CLOCK_SPEED)
+
+    def catch_up(self, then: datetime) -> None:
+        """Move on past ``then``, the time a hub another process built was kept at: what it wrote is never ahead of now."""
+        late = then - self.read()
+        if late > timedelta(0):
+            self.added += late + timedelta(seconds=1)
+
+
+_CLOCK = _ProcessClock()
+
+
+@pytest.fixture(autouse=True)
+def _the_clock(monkeypatch):
+    monkeypatch.setattr(clock, "real", _CLOCK.read)
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """The clock stopped at a mid-day instant (13:00 in the test organization, ``FROZEN_AT``): no time passes while the
+    test runs, so two dates it reads cannot fall either side of the organization's midnight. Returns the instant. Ask
+    for it after the hub (a fixture that makes one), as the last argument."""
+    monkeypatch.setattr(clock, "real", lambda: FROZEN_AT)
+    return FROZEN_AT
+
+
+@pytest.fixture
+def server_zone(monkeypatch):
+    """A function that sets the server's own time zone (``TZ``, and the C library told), for a test of what the hub reads
+    when it is not the organization's. Put back, and the library told again, when the test ends."""
+    def set_zone(name: str) -> None:
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+    yield set_zone
+    monkeypatch.undo()  # TZ as it was; the library still has the zone the test set until it is told
+    time.tzset()
+
 
 # A block's wall clock is longer here: the parallel suite on every core can take more than the hub's few seconds just
 # to start the block's interpreter, and a block that overran fails closed (a workshop request then goes to an
@@ -164,6 +226,39 @@ def _database(monkeypatch, request):
             _put_back(name)
 
 
+@pytest.fixture(autouse=True)
+def _nothing_remembered(monkeypatch):
+    """Every cache that lives in a module, or on a class, for the whole process starts each test empty, so what a test
+    sees never depends on which tests ran before it in this process (a split of the suite into shards changes which
+    do). What a Hub (or an Engine, a Restrictions, a ModelGateway, an App) keeps on itself needs nothing here: each
+    test has a Hub of its own, made over its documents (``snapshot_hub``) and cooled (``_cooled``) when it is not
+    new: the 2 s restrictions cache, the engine's zone, ``Hub._off_premises`` (60 s), ``Hub._internet_read``, the
+    model servers' lists, Collabora's discovery (``Collabora._cached``) and the notes kept for the next page load.
+    Left alone because they are pure functions of their key: ``web_access._CHECKED``, ``remarks``' ``lru_cache``,
+    ``schema.bases()``, ``sandbox._boundary``. Left alone because they are the process's own plumbing, not a result:
+    the Mongo clients and the lease table (``store``, ``anchors``)."""
+    from nova import internet, mcp_client, models, remarks, restrictions, web_access
+    from nova.engine import Engine
+    from nova.integrations import collabora
+    from nova.web import module_pages, portal_app, prefix
+    collabora.reset_conversion()    # the 30 s memo that Collabora could not be reached
+    web_access.forget_tools()       # what an outside server listed, kept for a while
+    models._NEAR.clear()            # hosts found on the premises (a DNS answer)
+    prefix.forget()                 # the prefixes a gateway was seen to send
+    remarks._told.clear()           # the TOML files already warned about, once per process
+    mcp_client._TEST_ALLOW.clear()
+    monkeypatch.setattr(internet, "_TEST_REACHABLE", frozenset())
+    # and no cache runs out of time in the middle of a test: a count of reads, or a value read, would then depend on how
+    # long the test took (a 2 s cache expiring between two askings made a read count 10 or 11). A cache here is kept
+    # until the code that changes what it holds says so, or the test that wants it to run out sets its own duration.
+    forever = 1e9
+    for owner, name in [(restrictions, "_TTL"), (Hub, "OFF_PREMISES_FOR"), (Hub, "INTERNET_FRESH"), (Engine, "ZONE_FOR"),
+                        (collabora, "DOWN_FOR"), (collabora.Collabora, "TTL"), (collabora.Collabora, "RETRY"),
+                        (web_access, "KEEP_SECONDS"), (web_access, "KEEP_FAILED_SECONDS"), (models.ModelGateway, "OFFERED_FOR"),
+                        (models.LiteLLM, "ROUTES_FOR"), (module_pages, "SAID_FOR"), (portal_app, "CONFIG_SECONDS")]:
+        monkeypatch.setattr(owner, name, forever)
+
+
 def one_item_per_run(db) -> None:
     """Each run that has its item has that one item at the top (one key, one history), and every other piece of
     work on it (parallel steps, a step once per person) is a child of it. Notices and sponsor holds are apart."""
@@ -176,23 +271,31 @@ def one_item_per_run(db) -> None:
 
 
 _KEYS = [{"$project": {"k": {"$objectToArray": "$$ROOT"}}}, {"$unwind": "$k"}, {"$group": {"_id": "$k.k"}}]
-_READ: set = set()  # (collection, dbHash of its documents): documents already read, by any test of this process
+_READ: dict = {}  # (collection, dbHash of its documents) -> what was wrong with them (None: nothing): read once per process
 
 
 def stored_as_written_down(name: str) -> None:
     """Every collection in the database ``name``, and every field of its documents, is one ``nova/db.py``
     names (``SHAPES``): the data model is what is written down there, and a field added in passing fails here.
-    Only what a test changed is read (one dbHash says what); the same documents are not read twice.
+    Only what a test changed is read (one dbHash says what); the same documents are not read twice, but the verdict
+    on them is kept, so every test that ends with those documents fails the same way, whichever tests ran before it
+    in this process (a split of the suite into shards changes nothing about which tests fail).
     A test that stores documents of its own making, not the hub's, says so: ``@pytest.mark.own_shapes``."""
     from nova import db as model
     database = _db(name)
     for coll, md5 in _hashes(name).items():
-        if coll.startswith(("system.", "files.")) or md5 == _EMPTY_MD5 or (coll, md5) in _READ:
+        if coll.startswith(("system.", "files.")) or md5 == _EMPTY_MD5:
             continue
-        assert coll in model.SHAPES, f"the collection {coll} is not written down in nova/db.py (SHAPES)"
-        extra = sorted({r["_id"] for r in database[coll].aggregate(_KEYS)} - model.fields(coll))
-        assert not extra, f"{coll}: {', '.join(extra)} is not written down in nova/db.py (SHAPES)"
-        _READ.add((coll, md5))
+        if (coll, md5) not in _READ:
+            problem = None
+            if coll not in model.SHAPES:
+                problem = f"the collection {coll} is not written down in nova/db.py (SHAPES)"
+            else:
+                extra = sorted({r["_id"] for r in database[coll].aggregate(_KEYS)} - model.fields(coll))
+                if extra:
+                    problem = f"{coll}: {', '.join(extra)} is not written down in nova/db.py (SHAPES)"
+            _READ[(coll, md5)] = problem
+        assert not _READ[(coll, md5)], _READ[(coll, md5)]
 
 
 @pytest.fixture
@@ -213,8 +316,8 @@ def store():
 # NOVA_SNAPSHOTS_FRESH=1 it is a directory for that run alone, deleted when it ends (as CI's jobs do, which always
 # build fresh). The fingerprint in the file name is what keeps a stale hub from being used: a hash of what building a
 # hub reads (see ``_fingerprint``), so any change to the code, the packs, the helpers or the test that builds the hub,
-# and each new day (demo data may be written relative to today, in UTC, the machine's zone or a pack's own) makes
-# the old file unreachable, and the hub is built again. Only the files that define a hub count, not the ones that
+# and the clock the tests run on (below) makes the old file unreachable, and the hub is built again. No day makes
+# one: every test reads the same fixed clock, so demo data written relative to today is the same on every day. Only the files that define a hub count, not the ones that
 # ask for it. Old files are never edited, only left to expire.
 _SNAPSHOTS: dict = {}
 _ROOT = Path(__file__).resolve().parent.parent
@@ -237,27 +340,9 @@ def _hash_files(h, paths) -> None:
         h.update(p.relative_to(_ROOT).as_posix().encode() + b"\0" + _digest(p))
 
 
-def _zones(files) -> dict:
-    """The zones whose today a demo may date things in: UTC, the machine's, and every ``"timezone"`` a pack.json under
-    the hashed directories names (each as its tzinfo, so the date is the zone's own)."""
-    import datetime
-    import zoneinfo
-    zones = [datetime.timezone.utc, datetime.datetime.now().astimezone().tzinfo,
-             zoneinfo.ZoneInfo("America/Halifax")]  # the default of nova/clock.py
-    for p in files:
-        if p.name == "pack.json":
-            for name in re.findall(r'"timezone"\s*:\s*"([^"]+)"', p.read_text()):
-                try:
-                    zones.append(zoneinfo.ZoneInfo(name))
-                except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-                    pass
-    return {str(z): z for z in zones}
-
-
 def _common_hash() -> bytes:
-    """What every hub's build reads: the code, the packs, the test helpers, the dependencies, the Python, today."""
+    """What every hub's build reads: the code, the packs, the test helpers, the dependencies, the Python, the clock the tests start from."""
     if not _SHARED_HASH:
-        import datetime
         import hashlib
         h = hashlib.sha256()
         files = []
@@ -276,8 +361,7 @@ def _common_hash() -> bytes:
                                 if q.is_file() and "__pycache__" not in q.parts and q.suffix != ".pyc"):
                     h.update(p.relative_to(Path(where).resolve()).as_posix().encode() + b"\0" + _digest(p))
         h.update(sys.version.encode() + b"\0")
-        for name, zone in sorted(_zones(files).items()):  # a demo dates things in its organization's zone, not UTC
-            h.update(f"{name}={datetime.datetime.now(zone).strftime('%Y-%m-%d')}\0".encode())
+        h.update(f"clock={CLOCK_AT.isoformat()}\0".encode())  # what a demo dates its history from
         _SHARED_HASH.append(h.digest())
     return _SHARED_HASH[0]
 
@@ -361,14 +445,15 @@ def _shared(key: str, make):
     with open(path.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
-            snap, out = pickle.loads(path.read_bytes())
+            snap, out, built = pickle.loads(path.read_bytes())
             got = ({n: ([RawBSONDocument(d) for d in docs], idx) for n, (docs, idx) in snap.items()}, out)
             made = False
+            _CLOCK.catch_up(built)  # what it wrote is dated by the clock of the process that built it
         else:
             got, made = make(), True
             snap = {n: ([bytes(d.raw) for d in docs], idx) for n, (docs, idx) in got[0].items()}
             tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps((snap, got[1])))
+            tmp.write_bytes(pickle.dumps((snap, got[1], _CLOCK.read())))
             tmp.replace(path)
     _SNAPSHOTS[key] = got
     return got, made
@@ -393,10 +478,27 @@ def _as_built(h, modules) -> None:
     from nova import pack as packmod
     for name in modules:  # what install_module did in memory: the module's code runs in this hub
         packmod.add_module(h.pack, packmod.load_module(name))
+    _cooled(h)
+
+
+def _cooled(h) -> None:
+    """The hub's in-memory state with nothing remembered from before its documents were put there: the parse of the
+    definitions, and every cache that is kept for a few seconds of the clock (restrictions, the organization's zone,
+    whether a model is off the premises, the internet list, what the model servers offered). Whichever test built a
+    hub, and however long ago its caches were filled, the test gets this."""
+    from nova.restrictions import Restrictions
     h._defs_reset()
     h._sealed_ok = set()
     h._subjects()
-
+    h.restrictions = Restrictions(h)
+    h.engine._zone = None
+    for name in ("_off_premises", "_internet_read"):
+        h.__dict__.pop(name, None)
+    models = getattr(h, "models", None)
+    if hasattr(models, "_asked"):
+        models._asked.clear()
+    if hasattr(models, "_routes"):
+        models._routes = None
 
 
 _WORKSHOP: dict = {}
@@ -449,8 +551,9 @@ def workshop_overlay(dest: Path | None = None, requires=()) -> str:
 
 def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
     """The path of a copy of the test overlay ``base_pack`` that also runs ``modules`` and attaches ``connectors`` (a dict:
-    connector id -> its settings table), written once into a directory named for what it holds, shared by every test
-    process (the copy keeps the overlay's directory name: its scripts' ids start with it). A connector comes with an
+    connector id -> its settings table), written once into a directory named for what it holds (a hash of every file of
+    the overlay and of the pack.json made), shared by every test process and never removed or changed while any runs
+    (the copy keeps the overlay's directory name: its scripts' ids start with it). A connector comes with an
     overlay, not by installing it on a running hub (connectors/<id>/)."""
     import hashlib
     import shutil
@@ -460,18 +563,20 @@ def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
     for cid, table in (connectors or {}).items():
         data.setdefault("connectors", {})[cid] = dict(table)
     text = remarks.dumps(data)
-    d = Path(tempfile.gettempdir()) / "nova-test-overlays" / hashlib.sha256((str(src) + text).encode()).hexdigest()[:16] / src.name
-    if not (d / "pack.json").exists() or (d / "pack.json").read_text() != text:
-        stage = d.parent / f"{src.name}.{os.getpid()}"
-        shutil.rmtree(stage, ignore_errors=True)
+    h = hashlib.sha256(f"{src.name}\0{text}".encode())
+    for p in sorted(src.rglob("*")):
+        if p.is_file() and p.name != "pack.json" and "__pycache__" not in p.parts:
+            h.update(b"\0" + str(p.relative_to(src)).encode() + b"\0" + p.read_bytes())
+    d = Path(tempfile.gettempdir()) / "nova-test-overlays" / h.hexdigest()[:16] / src.name
+    if not (d / "pack.json").exists():  # a directory is renamed into place whole, so one that is there is complete
+        d.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix="stage-", dir=d.parent))
+        shutil.rmtree(stage)
         shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__"))
         (stage / "pack.json").write_text(text)
-        d.parent.mkdir(parents=True, exist_ok=True)
-        if d.exists():
-            shutil.rmtree(d, ignore_errors=True)
         try:
             os.rename(stage, d)
-        except OSError:  # another process made it first
+        except OSError:  # another process made it first: what it holds is the same bytes
             shutil.rmtree(stage, ignore_errors=True)
     return str(d)
 
@@ -490,26 +595,24 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
     else:
         got = None
     _TEST["next"] = _take(name)
-    out = []
     if got is None:  # this process has not got it yet: build it, or take the run's copy
+        out = []
+
         def make():
+            h = Hub(None, pack=pack)
             out.append(build(h))
             return _snapshot(h), copy.deepcopy(out[0])
-        h = Hub(None, pack=pack)
         got, made = _shared(key, make)
-        if made:
+        if made:  # the database holds what was built: the test is given a new Hub over it, as every other test is
             _BASELINE[name] = (got[0], _hashes(name))
-            return (h, out[0]) if result else h
-        _fill(name, got[0])
+            _TEST["next"] = name  # the hub that built it took the name
+        else:
+            _fill(name, got[0])
     elif _BASELINE[name][0] is not got[0]:
         _fill(name, got[0])
-        h = None
-    else:
-        h = None
-    if h is None:
-        h = Hub(None, pack=pack)
-    else:
-        h._defs_reset()
+    # the Hub is made last, over the documents it will have in the test, whichever process built them and whenever:
+    # never the one that built them (its caches are warm), never one made before they were put there (its are stale)
+    h = Hub(None, pack=pack)
     _as_built(h, modules)
     return (h, copy.deepcopy(got[1])) if result else h
 
@@ -524,8 +627,9 @@ def snapshot_onto(h, key: str, build, modules=()):
         out.append(build(h))
         return _snapshot(h), copy.deepcopy(out[0])
     got, made = _shared(key, make)
-    if made:
-        return out[0]
+    if made:  # ``h`` is the hub that built it, with warm caches and its modules already in: as a copy's hub is, but cooled
+        _cooled(h)
+        return copy.deepcopy(got[1])
     snap, _ = _BASELINE[h.db.name]
     db = h.db.db
     for coll in db.list_collection_names():
@@ -611,17 +715,10 @@ const until = (fn, what, tries = 3000) => new Promise((go, no) => {
 def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     """The page ``doc`` served at ``path`` on a local port (so the script's history calls work as on the real site),
     dumped by headless Chrome after its script has written the result as JSON into ``<pre id="out">``."""
-    import html as htmllib
-    import json
-    import subprocess
-    import tempfile
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from test_page_editor import _chrome
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
+    from chrome_helper import chrome_json
 
     class One(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
@@ -636,32 +733,10 @@ def run_served_page(doc: str, width: int, height: int, path: str = "/") -> dict:
     server = ThreadingHTTPServer(("127.0.0.1", 0), One)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            env = dict(os.environ)
-            if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-                env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-            # on a loaded machine (the whole suite in shards) Chrome may dump the page before its script has written
-            # what it saw: an empty result is run again, up to three times; a script that fails still says so
-            for attempt in range(3):
-                try:
-                    ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox",
-                                          f"--user-data-dir={tmp}/u{attempt}", f"--window-size={width},{height}",
-                                          f"--virtual-time-budget={8000 * (attempt + 1)}", "--dump-dom",
-                                          f"http://127.0.0.1:{server.server_port}{path}"],
-                                         capture_output=True, text=True, timeout=90, env=env)
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    pytest.skip(f"Chrome did not run: {exc}")
-                if ran.returncode != 0 or '<pre id="out">' not in ran.stdout:
-                    pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-                said = htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
-                if said.strip():
-                    break
+        return chrome_json(url=f"http://127.0.0.1:{server.server_port}{path}", window=(width, height), budget=24000)
     finally:
         server.shutdown()
-    assert said.strip(), "the page's script wrote nothing in three runs"
-    got = json.loads(said)
-    assert "error" not in got, got["error"]
-    return got
+        server.server_close()
 
 
 def M(hub, mid):
@@ -697,6 +772,14 @@ def make_doc(hub, actor, data):
 def run_of(hub, workflow_id):
     runs = [r for r in hub.engine.runs() if r["workflow_id"] == workflow_id]
     assert runs, f"no {workflow_id} run"
+    return runs[0]
+
+
+def run_on(hub, ref, workflow_id):
+    """The newest run of ``workflow_id`` about the record ``ref``: a move can start several runs on one record (a review
+    and the notice to its followers), so the run wanted is picked by its workflow, not by its place in the list."""
+    runs = [r for r in hub.engine.runs(record=ref) if r["workflow_id"] == workflow_id]
+    assert runs, f"no {workflow_id} run on {ref}"
     return runs[0]
 
 

@@ -41,8 +41,8 @@ def test_a_data_class_made_under_settings_is_proposed_by_one_policy_owner_and_ap
     assert row["key"] == "harbour-permits" and "harbour-permits" not in hub.data_class_ids()
     with pytest.raises(Denied, match="does not approve it"):
         hub.approve_policy(una, "data_class", "harbour-permits", row["version"])
-    assert any(w["what"].startswith("A new data class") for w in hub.waiting_approvals(finn))
-    assert not any(w["what"].startswith("A new data class") for w in hub.waiting_approvals(una))
+    assert any(w["what"].startswith("A new access class") for w in hub.waiting_approvals(finn))
+    assert not any(w["what"].startswith("A new access class") for w in hub.waiting_approvals(una))
     hub.approve_policy(finn, "data_class", "harbour-permits", row["version"])
     assert "harbour-permits" in hub.data_class_ids() and "harbour-permits" in {d["id"] for d in hub.pack.all_data_classes()}
     assert hub.db.data_classes.get("harbour-permits")["made_by"] == "una"
@@ -61,7 +61,7 @@ def test_a_role_made_under_settings_carries_its_grants_once_approved(yard):  # n
     una, finn, bo = M(hub, "una"), M(hub, "finn"), M(hub, "bo")
     cls = hub.propose_data_class(una, "", "Permits")
     hub.approve_policy(finn, "data_class", "permits", cls["version"])
-    with pytest.raises(Invalid, match="no data class"):
+    with pytest.raises(Invalid, match="no access class"):
         hub.propose_role(una, "", "Permit clerk", read=["nothing-here"])
     row = hub.propose_role(finn, "", "Permit clerk", "Keeps the harbour permits", read=["berths"], write=["permits"])
     assert hub.db.roles.get("permit-clerk") is None  # nothing is in force until another approves it
@@ -259,8 +259,9 @@ def test_addresses_approved_one_after_the_other_are_all_kept_when_the_overlay_pi
     assert opened["allow_domains"] == ["a.org", "b.org"]
 
 
-def test_an_address_approved_in_one_process_is_read_by_another_within_seconds(yard):  # noqa: F811
+def test_an_address_approved_in_one_process_is_read_by_another_within_seconds(yard, monkeypatch):  # noqa: F811
     hub, _ = yard
+    monkeypatch.setattr(hub, "INTERNET_FRESH", 3600)  # "a moment ago" is the whole test, however slow a step is
     una, finn = M(hub, "una"), M(hub, "finn")
     table = {"agents": ["yard-agent"], "allow_domains": [], "search": {"provider": "none"}, "mcp": []}
     hub.pack.internet = dict(table)

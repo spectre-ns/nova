@@ -81,6 +81,12 @@ def document_fields(hub, doc: dict) -> list[dict] | None:
     return file_fields(*got) if got else None
 
 
+def has_unfilled(hub, doc: dict) -> bool:
+    """Whether a Document's own file (Word or workbook) has a field still to fill, read from the file itself: what a person
+    attached after the document was made says so though its ``to_fill`` flag was never set."""
+    return any(f["state"] != "filled" for f in document_fields(hub, doc) or [])
+
+
 def package_documents(hub, pkg: str) -> list[tuple[str, dict]]:
     """The documents a package holds, nearest first: ``(ref, record)``."""
     refs = [r for r in hub.package_contents(pkg) if hub.is_a(r.split("/", 1)[0], "Document")]
@@ -323,7 +329,7 @@ def act_fill_package(engine, run, step, params, actor):
     """``dms.fill-package``: fill the draft documents of a package (``package``, the run's record when not given) from
     ``values`` (one object for all of them, keyed by each field's tag or ``fill_`` name); with ``mark``, every field still
     unfilled after holds ``{REQUIRES INPUT}`` in red. What a field already holds is never written over. ``said`` leads what
-    each document's history says was filled ("Filled by the analyst agent")."""
+    each document's history says was filled ("Filled by the review agent")."""
     hub = engine.hub
     pkg = _package(hub, run, params)
     got = fill_package(hub, actor, pkg, _values(params.get("values")), mark=params.get("mark") is True,

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from . import visibility
 from .states import ARRIVE, FAILED, moved_by
-from .store import ASC
+from .store import ASC, RUNS_OLDEST
 
 # the worst of several messages first: one refused, one not delivered, then one still waiting, ...
 _MESSAGE_ORDER = {"refused": -1, "failed": 0, "queued": 1, "sending": 2, "sent": 3, "delivered": 4}
@@ -347,8 +347,8 @@ class ActivityMixin:
                 ref = row.get("record")
             elif x in made:
                 ref = x
-                row = self.db.runs.find_one({"record": ref, "ctx.run.parent": own}, sort="created_at") \
-                    or self.db.runs.find_one({"record": ref}, sort="created_at")
+                row = self.db.runs.find_one({"record": ref, "ctx.run.parent": own}, sort=RUNS_OLDEST) \
+                    or self.db.runs.find_one({"record": ref}, sort=RUNS_OLDEST)
             else:
                 continue
             key = ref or (row or {}).get("id")

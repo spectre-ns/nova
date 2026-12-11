@@ -1,28 +1,29 @@
 """Answering work in a dialog, in headless Chrome, with the real script and style: while the answer is being sent the
 button that was pressed says "Working…" (with the journey's spinner) and stays that way until the page moves on, however
-long that takes; and the page it moves on to is drawn once. The server here is a stand-in that is slow to answer and says
-where to go the way the real one does for a dialog's post (``X-Redirect``, tests/test_web_answer_speed.py).
+long that takes; and the page it moves on to is drawn once. The server here is a stand-in that says where to go the way the real
+one does for a dialog's post (``X-Redirect``, tests/test_web_answer_speed.py). The post is held in the page until the
+button says it is working, so "slow to answer" is made by the page and not by a sleep in the server: real time does
+not run under the browser's virtual clock.
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
-import html as htmllib
-import json
-import os
-import subprocess
-import tempfile
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import pytest
-
+from chrome_helper import app_css, chrome_json
 from nova.web import assets
-from test_page_editor import _chrome
 
-HEAD = "<!doctype html><meta charset=utf-8><style>" + assets.CSS + "</style>"
+HEAD = "<!doctype html><meta charset=utf-8><style>" + app_css() + "</style>"
 JS = "<script>" + assets.JS.replace("</script", "<\\/script") + "</script>"
 
-HOME = HEAD + """<body><main><a data-modal href="/answer">Keep it…</a></main>""" + JS + """<script>
+# the answer's post waits in the page until the button has been seen saying "Working…" (its release is the `open` below):
+# the answer is slow however fast the server is, and nothing here depends on how long the real network takes
+HOLD = """<script>
+const realFetch = window.fetch.bind(window);
+let release; const held = new Promise((go) => { release = go; });
+window.fetch = (url, opts) => (opts && opts.method === "POST" ? held.then(() => realFetch(url, opts)) : realFetch(url, opts));
+</script>"""
+HOME = HEAD + """<body><main><a data-modal href="/answer">Keep it…</a></main>""" + HOLD + JS + """<script>
 window.addEventListener("load", async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   document.querySelector("a[data-modal]").click();
@@ -32,6 +33,7 @@ window.addEventListener("load", async () => {
   new MutationObserver(() => {
     sessionStorage.seen = JSON.stringify({ label: b.textContent.trim(), disabled: b.disabled,
                                            spinner: !!b.querySelector(".jr-spin"), busy: b.form.getAttribute("aria-busy") });
+    if (b.disabled && b.querySelector(".jr-spin")) release();   // now the answer may come
   }).observe(b, { childList: true, attributes: true, subtree: true });
   b.click();
 });
@@ -45,9 +47,6 @@ document.getElementById("out").textContent = sessionStorage.seen || "";
 
 
 def test_the_button_says_it_is_working_until_the_page_moves_on_and_the_page_is_drawn_once():
-    exe = _chrome()
-    if not exe:
-        pytest.skip("no headless Chrome here")
     seen = {"done": 0, "posts": [], "modal": []}
 
     class One(BaseHTTPRequestHandler):
@@ -64,7 +63,6 @@ def test_the_button_says_it_is_working_until_the_page_moves_on_and_the_page_is_d
             self.rfile.read(int(self.headers.get("Content-Length") or 0))
             seen["posts"].append(self.path)
             seen["modal"].append(self.headers.get("X-Modal"))
-            time.sleep(1.5)  # slower than the old fifteen-second guard would matter here: the point is it is still busy
             self.send_response(204)
             self.send_header("X-Redirect", "/done#work")
             self.end_headers()
@@ -74,30 +72,9 @@ def test_the_button_says_it_is_working_until_the_page_moves_on_and_the_page_is_d
     server = ThreadingHTTPServer(("127.0.0.1", 0), One)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            env = dict(os.environ)
-            if os.environ.get("NOVA_TEST_CHROME_LIBS"):
-                env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
-            said = ""
-            for attempt in range(3):
-                try:
-                    ran = subprocess.run([exe, "--headless", "--disable-gpu", "--no-sandbox",
-                                          f"--user-data-dir={tmp}/u{attempt}", "--window-size=1024,768",
-                                          f"--virtual-time-budget={12000 * (attempt + 1)}", "--dump-dom",
-                                          f"http://127.0.0.1:{server.server_port}/"],
-                                         capture_output=True, text=True, timeout=90, env=env)
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    pytest.skip(f"Chrome did not run: {exc}")
-                if ran.returncode != 0:
-                    pytest.skip("Chrome did not run: " + ran.stderr[-300:])
-                if '<pre id="out">' in ran.stdout:
-                    said = htmllib.unescape(ran.stdout.split('<pre id="out">', 1)[1].split("</pre>", 1)[0])
-                if said.strip():
-                    break
-                seen["done"], seen["posts"], seen["modal"] = 0, [], []
+        got = chrome_json(url=f"http://127.0.0.1:{server.server_port}/", window=(1024, 768), budget=12000)
     finally:
         server.shutdown()
-    assert said.strip(), "the answer never moved the page on"
-    got = json.loads(said)
+        server.server_close()
     assert got == {"label": "Working…", "disabled": True, "spinner": True, "busy": "true"}, got
     assert seen["posts"] == ["/post"] and seen["modal"] == ["1"] and seen["done"] == 1, seen

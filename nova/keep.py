@@ -1,6 +1,6 @@
 """Words an agent wrote that a person keeps as a record, and how an agent is given them back.
 
-A workflow that keeps an agent's draft as a page (a research page, an SBIR page) writes it in the person's name, through
+A workflow that keeps an agent's draft as a page (a research page, a review page) writes it in the person's name, through
 the same calls any record is made by, and an agent with internet access still writes nothing. What this module holds:
 
 * ``compose``: the title and the text a kept draft becomes (the title is the draft's heading, else a fallback), with a

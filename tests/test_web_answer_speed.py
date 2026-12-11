@@ -20,6 +20,7 @@ def web(hub):
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
+    httpd.server_close()
 
 
 NOTE = {"subjective": "Noisy fan 4 days", "objective": "", "assessment": "Worn fan bearing", "plan": "Fluids, rest",
@@ -49,7 +50,7 @@ def post_answer(hub, web, extra):
         def redirect_request(self, *a, **k):
             return None
     try:
-        with urllib.request.build_opener(Stay).open(req) as r:
+        with urllib.request.build_opener(Stay).open(req, timeout=60) as r:
             return r.status, r.headers, r.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.headers, exc.read()

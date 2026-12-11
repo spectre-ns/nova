@@ -371,6 +371,7 @@ def test_a_member_field_with_roles_offers_only_the_people_who_hold_one(school):
         page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", "/records/LessonRequest/new", token(school, "ruth"))[1]
     finally:
         httpd.shutdown()
+        httpd.server_close()
     select = page.split('name="owner"', 1)[1].split("</select>", 1)[0]
     owners = [v for v in re.findall(r'<option value="([^"]*)"', select) if v]
     assert owners == ["gus"], owners

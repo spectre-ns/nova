@@ -94,7 +94,7 @@
     },
     {
       "id": "to-keep",
-      "label": "To keep or drop",
+      "label": "Deciding on the draft",
       "tone": "attention",
       "work": [
         {
@@ -160,7 +160,7 @@
     },
     {
       "id": "to-keep-again",
-      "label": "To keep or drop the second draft",
+      "label": "Deciding on the second draft",
       "tone": "attention",
       "work": [
         {
@@ -334,6 +334,7 @@
             "assessments": "{{review.assessments}}",
             "gaps": "{{review.gaps}}",
             "agent": "{{review.by_name}}",
+            "by_kind": "{{review.by_kind}}",
             "outside": "{{review.outside}}"
           },
           "on_fail": "to-keep"
@@ -402,6 +403,7 @@
             "assessments": "{{redo.assessments}}",
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
+            "by_kind": "{{redo.by_kind}}",
             "outside": "{{redo.outside}}"
           },
           "on_fail": "to-keep-again"

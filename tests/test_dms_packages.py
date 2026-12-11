@@ -2,7 +2,6 @@
 prepares them (editable while it is drafting), a document controller who wrote none of them approves the lot with one
 signature, and approving releases every document in it (dms.release-package, through the same publish a document's own
 release makes). There is no ``issued`` status. Made from a template, it says which revision it was made from."""
-from datetime import date
 
 import pytest
 
@@ -70,7 +69,7 @@ def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_w
     assert open_run(h, "dms-package", p["package"]) and step_state(h, open_run(h, "dms-package", p["package"]), "prepare") == "active"
 
 
-def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_approves_and_releases_the_lot(dms):
+def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_approves_and_releases_the_lot(dms, frozen_clock):
     h = dms
     p = a_package(h)
     h.create_record(M(h, "rana"), "Document", {"title": "Rana's page", "owned_by": link(p["package"]), "parent": link(p["package"])})
@@ -85,7 +84,6 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     h.engine.claim(M(h, "amara"), item)
     h.engine.decide(M(h, "amara"), item, "approve")
     assert status(h, p["package"]) == "released" and h.engine.run(run["id"])["status"] == "completed"
-    today = date.today()
     for r in (p["one"], p["two"]):
         d = read(h, r)
         assert d["status"] == "released" and d["revision"] == 0 and d["effective"] and d["review_by"]
@@ -97,7 +95,6 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     # let go: a released document is now revised by its own workflow, not the package's
     h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "Revised"})
     assert read(h, p["two"])["revision"] == 1
-    assert today
 
 
 def test_a_package_release_makes_the_same_writes_as_a_document_s_own_release(dms):
@@ -162,13 +159,18 @@ def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
     assert [s for s in h.engine.runs(record=p["package"], status="running")] == []
 
 
-def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_no_moves_and_say_why(dms, server):
+def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_no_moves_and_say_why(dms, server, monkeypatch):
     """Walk 4: a withdrawn package's documents stayed drafts and still offered Fill in its fields. Their status stays (the
     package keeps them as they were when it was withdrawn); what goes is every offer, and their page says why."""
     h = dms
     sam = M(h, "sam")
     p = a_package(h)
-    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "to_fill": True})   # as one made from a Word template is
+    from test_dms_templates import docx, para, sdt
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
+    word = h.add_file(sam, "Document", docx(para("Client: ", sdt(1, "client", "Client"))), "Summary.docx",
+                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    # as one made from a Word template is: a Word file with a field still to fill (a PDF has none to fill: not offered)
+    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "file": word, "to_fill": True})
     fill = h.workflow("dms-document-fill")[0]
     assert h.engine.held_refusal(p["two"]) is None and h.engine.where_refusal(fill, p["two"]) is None
     tok = token(h, "sam")

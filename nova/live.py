@@ -22,10 +22,10 @@ from __future__ import annotations
 
 import difflib
 import re
-import secrets
 import threading
 import time
 
+from . import ids as newid
 from . import keep, ot, schema, visibility
 from .hub import Conflict, Denied, Invalid, NotFound
 from .store import DuplicateKey, utcnow
@@ -491,7 +491,7 @@ class Live:
             seq = s["seq"] + 1
             last = self.db.record_versions.find_one({"type": rt.id, "id": rec["id"]}, sort=[("version", -1)])
             self.db.live_ops.insert({"_id": f"{sid}@{seq}", "session": sid, "seq": seq,
-                                     "cid": f"outside-{secrets.token_hex(6)}", "op": op,
+                                     "cid": newid.new("outside-"), "op": op,
                                      "by": (last or {}).get("actor", ""), "at": self.clock(), "outside": True})
             # the record now says ext; what the session has beyond it is saved just below
             upd.update({"text": text, "seq": seq, "base_text": ext, "base_seq": seq})
@@ -589,7 +589,7 @@ class Live:
             raise Invalid("a comment is at most 5000 characters")
         quote = (quote or "").strip()[:500]
         who = self.mentions.check(member, ref, body)  # who may not read the record is not mentioned
-        cid = "c-" + secrets.token_hex(6)
+        cid = newid.new("c-")
         doc = {"_id": cid, "id": cid, "ref": ref, "field": field or "", "file": "", "quote": quote,
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
@@ -618,7 +618,7 @@ class Live:
             raise Denied("only people and agents comment")
         cid = c["id"]
         who = self.mentions.check(member, ref, body)
-        r = {"id": "r-" + secrets.token_hex(5), "by": member["id"], "body": body, "at": utcnow(),
+        r = {"id": newid.new("r-"), "by": member["id"], "body": body, "at": utcnow(),
              "agent": member["kind"] == "agent", "mentions": [m["id"] for m in who],
              **({"outside": True} if self.hub.is_web_agent(member) else {})}  # it read words written outside
         if suggestion:

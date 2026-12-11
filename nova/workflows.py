@@ -46,6 +46,9 @@ first". Without it the refusal says only that the workflow is not for the record
 ``trigger.start_guard = "<guard>"`` names a guard in a pack.py's ``GUARDS`` (a pack's or a module's code) that may
 refuse a start in its own words: ``Engine.start`` runs it on the start's inputs before anything is written, and a
 start it gives problems for is refused with them, so no run is made (a guard that is not loaded refuses every start).
+``trigger.offer_by_guard = true`` (with a ``start_guard``) makes a record's page offer the start only where the guard would
+let this person start it (``Engine.guard_refusal``): for a start whose condition is in what a record holds in a file, which
+``trigger.where`` cannot read.
 
 A ``[deadline]`` table (``within = "5d"``, ``escalate_to = "<role>"``) gives every run a time to be done by: a run still
 open after it is flagged once (``run.deadline_missed``, a notice to that role) and keeps ``deadline_missed_at``.
@@ -304,6 +307,7 @@ class Step:
     meanings_if_did: dict = field(default_factory=dict)  # earlier step -> what signing says when its doer signs
     checked: bool = False            # a gate: its skill's guard checks the decision before it is signed (the answer is {outcome, comment})
     say_why: list = field(default_factory=list)    # the gate's outcomes whose decision needs a comment (a send-back, a withdrawal)
+    why_words: dict = field(default_factory=dict)  # outcome of say_why -> what its comment is for, when it is not why ("give the receipt")
     # the gate's outcomes decided without a signature (a decline: a send-back, a return): recorded, by whom and with the
     # comment, in the history, but no passphrase is asked and no signature is made; every other outcome is signed
     unsigned: list = field(default_factory=list)
@@ -319,6 +323,7 @@ class Step:
     reassign_by: list[str] = field(default_factory=list)
     priority: str = "normal"         # "urgent" puts the work at the top of every queue, marked as urgent
     assign_to: str | None = None
+    default_to: list[str] = field(default_factory=list)   # who the dialog offers first and the work goes to when no move picked: "mover", or a placeholder naming a member
     people_role: str | None = None   # who gets an agent's work here when it goes back to people (rejected, given up)
     for_each: str | None = None      # an automation runs its action once per item of this list
     where: str | None = None         # ... for the items where this holds (over ``each`` and ``each_record``)
@@ -384,6 +389,7 @@ class Workflow:
     ends_when_not: bool = False      # trigger.ends_when_not: an untouched run is withdrawn once its record leaves ``where``
     where_says: str | None = None    # trigger.where_says: the words a start refused by ``where`` gives
     start_guard: str | None = None   # trigger.start_guard: the guard (GUARDS) that may refuse a start in its own words
+    offer_by_guard: bool = False     # trigger.offer_by_guard: the guard also decides whether a record's page offers the start
     deadline: str | None = None      # [deadline] within: a run still open this long after it started is late
     deadline_escalate_to: str | None = None  # [deadline] escalate_to: the role told when it is
     one_open_per: str | None = None  # trigger.one_open_per: "record" or "input.<name>": one open run per value
@@ -518,6 +524,11 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append("trigger.start_guard: the name of a guard (in a pack.py's GUARDS) that may refuse a start in "
                         "its own words")
         start_guard = None
+    if trig.get("offer_by_guard") not in (None, True, False):
+        problems.append("trigger.offer_by_guard: true or false")
+    elif trig.get("offer_by_guard") is True and not start_guard:
+        problems.append("trigger.offer_by_guard: the guard that decides whether a page offers the start is the trigger's "
+                        "start_guard; it needs one")
     inputs = []
     for spec in doc.get("input", []) or []:
         problems += check_spec(spec)
@@ -566,10 +577,13 @@ def parse(source: str, catalog=None) -> Workflow:
             if isinstance(raw.get("meanings_if_did"), dict) else {},
             checked=raw.get("checked") is True,
             say_why=[str(o) for o in raw["say_why"]] if isinstance(raw.get("say_why"), list) else [],
+            why_words={str(k): str(v).strip() for k, v in raw["why_words"].items()} if isinstance(raw.get("why_words"), dict) else {},
             unsigned=[str(o) for o in raw["unsigned"]] if isinstance(raw.get("unsigned"), list) else [],
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
             persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
+            default_to=([raw["default_to"]] if isinstance(raw.get("default_to"), str) else [str(x) for x in raw["default_to"]]
+                        if isinstance(raw.get("default_to"), list) else []),
             reassign_by=[str(r) for r in raw["reassign_by"]] if isinstance(raw.get("reassign_by"), list) else [],
             people_role=raw.get("people_role") or None, for_each=raw.get("for_each") or None, where=raw.get("where") or None,
             until=raw.get("until") or None, wait_for=raw.get("for") or None, at=raw.get("at") or None,
@@ -706,6 +720,15 @@ def parse(source: str, catalog=None) -> Workflow:
                             f"this step " + ("is an automation" if kind == "automation" else "reads none"))
         if step.own_record_only and not any(c.startswith("record:") for c in step.context):
             problems.append(f"{where}: own_record_only is about a step's record: context, and it has none")
+        if raw.get("default_to") is not None:
+            dt = raw["default_to"]
+            if not (isinstance(dt, (str, list)) and step.default_to and all(
+                    isinstance(x, str) and (x == "mover" or x.startswith("{{")) for x in ([dt] if isinstance(dt, str) else dt))):
+                problems.append(f"{where}: default_to is \"mover\" or a placeholder naming a member (\"{{{{record.keeper}}}}\"), "
+                                f"or a list of them, tried in order")
+            elif kind not in ("task", "gate") or not step.role or step.assign_to or step.for_each:
+                problems.append(f"{where}: default_to is for a task or decision given to a role, picked in the dialog "
+                                f"(it has a role, and no assign_to or for_each)")
         if step.people_role and kind != "task":
             problems.append(f"{where}: people_role is for tasks an agent may do")
         if step.priority not in ("normal", "urgent"):
@@ -740,6 +763,10 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: checked is true, on a decision that names a skill (its guard checks the decision before it is signed)")
             if raw.get("say_why") is not None and not (isinstance(raw.get("say_why"), list) and all(o in step.outcomes for o in step.say_why)):
                 problems.append(f"{where}: say_why is the list of the gate's own outcomes whose decision needs a comment")
+            if raw.get("why_words") is not None and not (isinstance(raw.get("why_words"), dict) and all(
+                    k in step.say_why and isinstance(v, str) and v.strip() for k, v in raw["why_words"].items())):
+                problems.append(f"{where}: why_words is a table of outcome = \"what its comment is for\" (give the receipt), "
+                                f"for outcomes that are in say_why")
             if raw.get("unsigned") is not None:
                 if not (isinstance(raw.get("unsigned"), list) and all(isinstance(o, str) for o in raw["unsigned"])):
                     problems.append(f"{where}: unsigned is the list of the gate's own outcomes decided without a "
@@ -869,6 +896,7 @@ def parse(source: str, catalog=None) -> Workflow:
                   inputs=inputs, steps=steps, source=source, when=trig.get("when"), schedule=trig.get("schedule"),
                   for_each=trig.get("for_each"), where=trig.get("where"),
                   ends_when_not=trig.get("ends_when_not") is True, start_guard=start_guard or None,
+                  offer_by_guard=trig.get("offer_by_guard") is True,
                   where_says=says.strip() if says else None,
                   deadline=deadline.get("within") or None, deadline_escalate_to=deadline.get("escalate_to") or None,
                   one_open_per=one or None, allow_duplicate=trig.get("allow_duplicate") is True,

@@ -120,7 +120,7 @@ def window_problems(w: dict, where: str) -> list[str]:
     kept = w.get("kept")
     if kept is not None and (not isinstance(kept, str) or not kept.strip()):
         out.append(f"{where}: kept is the name of a list field of the record the view is of that names the records "
-                   f"that left it (kept = \"carried\")")
+                   f"that left it (\"kept\": \"carried\")")
     elif kept is not None and not w.get("via"):
         out.append(f"{where}: kept goes with via: it keeps counting the records that left the one the view is of")
     return out

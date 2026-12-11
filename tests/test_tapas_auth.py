@@ -128,7 +128,7 @@ def test_the_headers_are_believed_from_any_peer_address(hub, tapas_env, monkeypa
         req = urllib.request.Request(base + path, data=data, method=method, headers={
             "Host": "apps.example.org", "X-Tapas-Id": ALICE, "X-Forwarded-Proto": "https", **headers})
         try:
-            with urllib.request.urlopen(req) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read().decode()
@@ -142,6 +142,7 @@ def test_the_headers_are_believed_from_any_peer_address(hub, tapas_env, monkeypa
         assert call("POST", "/api/events", post, body)[0] == 403  # nothing says where it came from
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 # ------------------------------------------------------------------------------------------------ finding the member

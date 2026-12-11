@@ -38,7 +38,7 @@ states, who does what (roles), and what is signed. Ask only what the request and
 
 ```
 modules/<id>/
-  module.json         "module", roles, data classes, grants
+  module.json         "module", roles, access classes, grants
   types/*.json        record types
   workflows/*.json    workflows, ids "<id>-..."
   views/*.json        views, ids "<id>-..."
@@ -134,7 +134,7 @@ the writer emits any of them that has more than one line that way.
 `keep`, `TICKS`, outside words). `requires` names the modules built on, installed first and never removed under it
 (`["dms", "dms>=15"]`). `shortcuts` are sidebar entries, and the `"everyone"` grants are optional.
 
-Design the data classes first: permissions are per data class, never per type. Give each role the narrowest grants
+Design the access classes first: permissions are per access class, never per type. Give each role the narrowest grants
 that let it do its job. A role an agent may hold reads only what its work needs and usually writes nothing (a drafting
 agent's role reads what it drafts from and holds no write).
 
@@ -147,7 +147,7 @@ agent's role reads what it drafts from and holds no write).
 - `data_class`: one of the module's own, or one of a required module's.
 - Every type extends `Record`, directly or through another type. `extends` names a core base (`Record`, `Page`, `Subject`,
   `Booking`...), the module's own types, or those of modules it `requires`; at most eight deep, never in a loop. A type
-  under another inherits everything and only adds or narrows. What is fixed by the parent (data class, lifecycle, number
+  under another inherits everything and only adds or narrows. What is fixed by the parent (access class, lifecycle, number
   series, period, members, access) a child may not say otherwise; fields, checks, signatures, links and unique keys are
   added to; a field may be narrowed (required, fewer choices, tighter limits); workflow, key, title, layout and screens
   are its own, else the parent's. `"abstract": true` types cannot be made. A type that belongs in the page tree extends
