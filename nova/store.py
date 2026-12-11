@@ -147,6 +147,7 @@ class Collection:
             sort = _sort(sort)
             cur = self.c.find(flt or {}, {f: 1 for f in fields} if fields else None, session=self.store.session())
             # always a full order: the insertion order (_id for counters) breaks ties, so a page is the same each time
+            # (for the ids ``nova.ids`` makes, _id ascending is the order the rows were made)
             cur = cur.sort(sort + ([("_id", ASC)] if all(f != "_id" for f, _ in sort) else []))
             if skip:
                 cur = cur.skip(skip)

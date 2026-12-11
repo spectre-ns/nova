@@ -41,9 +41,9 @@ Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.
 from __future__ import annotations
 
 from . import filetext, markup, visibility
+from . import ids as newid
 
 import re
-import secrets
 from contextlib import contextmanager
 
 from . import web_access
@@ -207,7 +207,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
     def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause) -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
-        mid = "mn-" + secrets.token_hex(6)
+        mid = newid.new("mn-")
         rtype, rid = ref.split("/", 1)
         rec = hub.records.read(rtype, rid)
         with hub.reading_as(m):  # the title names what they may read of other records, and no more

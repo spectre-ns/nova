@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 import unicodedata
 from typing import Protocol
 
 from .db import Database, utcnow
 from . import clock, decimals
+from . import ids as newid
 from .natural import COLLATION
 
 
@@ -52,7 +52,7 @@ def stamped() -> str:
 
 
 def new_id() -> str:
-    return secrets.token_hex(6)
+    return newid.new()
 
 
 def fold(text: str) -> str:
