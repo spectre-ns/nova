@@ -22,7 +22,8 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    # the image is named, not `latest`: a runner image that moves under the suite is a source of variation
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     strategy:
       # one shard failing says nothing of the others: let them all finish
@@ -58,12 +59,14 @@ jobs:
           echo "NOVA_TEST_DATABASE=mongodb://$ip:27017/?replicaSet=rs0&directConnection=true" >> "$GITHUB_ENV"
 
       # The browser tests measure layout, and the runner's Google Chrome draws scrollbars 15 px wide where the
-      # headless shell the tests were written against draws none. So they get the headless shell (tests/test_page_editor.py
-      # reads NOVA_TEST_CHROME first; without one it would find google-chrome on the PATH, or skip).
+      # headless shell the tests were written against draws none. So they get the headless shell (tests/chrome_helper.py
+      # reads NOVA_TEST_CHROME first; with it set, a missing or failing Chrome fails the test instead of skipping it).
+      # Playwright is pinned, and with it the headless-shell build it installs (1.66.0 -> Chrome Headless Shell
+      # 160.0.8195.19, chromium-headless-shell revision 1259): a new Chrome is taken by changing the two lines here.
       - name: Headless Chrome
         run: |
-          npx --yes playwright@1 install chromium-headless-shell
-          exe=$(ls ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | head -n 1)
+          npx --yes playwright@1.66.0 install chromium-headless-shell
+          exe="$HOME/.cache/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell"
           "$exe" --version
           echo "NOVA_TEST_CHROME=$exe" >> "$GITHUB_ENV"
 
