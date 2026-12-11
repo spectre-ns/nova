@@ -347,6 +347,80 @@ def test_a_stuck_move_asks_the_policy_owner_for_the_missing_value_and_goes_on_wi
     assert hub.engine.run(run["id"])["status"] == "completed"
 
 
+def test_a_retrys_values_are_written_only_in_the_move_so_a_locked_record_is_never_changed_by_the_retry_alone(parcels, monkeypatch):
+    """The Stuck box's value goes into the move's own write. Where the retried move fails again, nothing was written (the
+    record is locked: a plain write of it would have been a new version nobody could undo); where it goes through, the
+    move is the only version it made."""
+    from nova.states import ARRIVE
+    hub = parcels
+    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
+    locked = PARCEL.replace("{top}", flow).replace('initial = "open"\n', 'initial = "open"\nlocked = ["open"]\n')
+    hub.approve(amara, "type", "Parcel", hub.propose("type", rana, locked, "locked")["version"])
+    held = {"on": True}
+    monkeypatch.setitem(hub.pack.checks, "parcels.not-held", lambda record, hub, record_type: [HELD] if held["on"] else [])
+    monkeypatch.setattr(hub.engine, "_refused_move", lambda *a, **k: None)
+    ref, run, item = _parcel(hub)
+    hub.engine.complete(amara, item, {"outcome": "ship"})
+    arrive = ARRIVE.format(edge="ship")
+    assert hub.engine.run(run["id"])["steps"][arrive]["state"] == "failed"
+    rid = ref.split("/", 1)[1]
+    versions = lambda: hub.db.record_versions.count({"type": "Parcel", "id": rid})  # noqa: E731
+    before = versions()
+    hub.engine.retry(amara, run["id"], arrive, "filled in", {"tag": "T-7"})   # the move is still held: it fails again
+    assert hub.engine.run(run["id"])["steps"][arrive]["state"] == "failed"
+    assert not _row(hub, ref).get("tag") and _row(hub, ref)["status"] == "open" and versions() == before
+    held["on"] = False
+    hub.engine.retry(amara, run["id"], arrive, "released", {"tag": "T-7"})
+    assert _row(hub, ref)["status"] == "shipped" and _row(hub, ref)["tag"] == "T-7" and versions() == before + 1
+
+
+def test_the_stuck_box_reads_what_it_was_given_as_the_records_own_form_does(parcels, monkeypatch):
+    from nova.states import ARRIVE
+    from nova.web.server import App
+    hub = parcels
+    amara = M(hub, "dr-amara")
+    ref, run, item = _parcel(hub)
+    monkeypatch.setattr(hub.engine, "_refused_move", lambda *a, **k: None)
+    hub.engine.complete(amara, item, {"outcome": "ship"})
+    arrive = ARRIVE.format(edge="ship")
+    app = App(hub, dev=False)
+    monkeypatch.setattr(app, "_run_verb", lambda req, rid, f, act: act())
+    with pytest.raises(Invalid, match="fill in Tag"):   # spaces say nothing
+        app.post_retry({"me": amara, "body": b"_fields=tag&tag=++&reason=x"}, run["id"], arrive)
+    app.post_retry({"me": amara, "body": b"_fields=tag&tag=+T-9+&reason=filled"}, run["id"], arrive)
+    assert _row(hub, ref)["status"] == "shipped" and _row(hub, ref)["tag"] == "T-9"
+
+
+SECOND = '''[[edge.do]]
+id = "then"
+title = "Copy the tag into the reason"
+action = "record.update"
+[edge.do.params]
+ref = "{{run.record}}"
+[edge.do.params.set]
+reason = "{{record.tag}}"
+'''
+
+
+def test_a_value_read_from_the_record_after_an_earlier_automation_of_the_edge_is_not_taken_as_known(parcels):
+    """``reason = {{record.tag}}`` reads the record as the first automation leaves it, not as it is now: the answer is not
+    refused for what the record holds before the edge runs."""
+    hub = parcels
+    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    two = PARCEL_FLOW.replace('tag = "{{pack.tag}}"\n', 'tag = "{{pack.tag}}"\n' + SECOND, 1)
+    hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, two, "reads")["version"])
+    ref, run, item = _parcel(hub)
+    wf = hub.workflow(run["workflow_id"], run["version"])[0]
+    assert "then" in [x.id for x in wf.steps]
+    step = wf.step("pack")
+    asked = hub.engine._edge_move(run, step, {"outcome": "ship", "tag": "T-3"}, amara)
+    assert asked is not None
+    _, written, known = asked
+    assert known.get("tag") == "T-3"          # the first automation's value is known
+    assert "reason" not in known              # but what reads the record after it is not
+
+
 BOOM = '''[[edge.do]]
 id = "boom"
 title = "Fail on purpose"
