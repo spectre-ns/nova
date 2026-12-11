@@ -121,7 +121,7 @@ def test_a_workflow_that_uses_a_block_there_is_not_is_refused_naming_the_blocks_
 
 def test_a_prompt_block_s_params_may_read_only_the_run_and_what_the_step_reads(hub):
     """The words a prompt block is filled with are shown to the agent, so a step's params read the run, or what its
-    ``context`` names (or something under it): never the live record, and never what the step does not read."""
+    ``context`` names (or something under it): the live record only for a field whose data class it reads, and never what the step does not read."""
     from nova.workflows import DefinitionError
     src = hub.workflow("workshop-customer-question")[1]["source"]
     hub.check_workflow(src)  # as it is: the question it is filled from is in its context
@@ -135,7 +135,9 @@ def test_a_prompt_block_s_params_may_read_only_the_run_and_what_the_step_reads(h
             return " | ".join(exc.problems)
         return ""
     assert checked("{{run.title}}") == "" and checked("{{input.question.words}}") == ""
-    assert "a prompt block is filled from the run, not the live record" in checked("{{record.name}}")
+    # the live record may be read only for a field it has, and only once its data class is in what the step reads
+    assert "params read {{record.body}}; add 'record:correspondence' to the step's context" in checked("{{record.body}}")
+    assert "params read {{record.name}}, but Message has no field 'name'" in checked("{{record.name}}")
     assert "params read {{input.other}}; add 'input.other' (or 'input') to the step's context" in checked("{{input.other}}")
 
 
