@@ -87,7 +87,7 @@ class DefinitionPages:
             if df is None:
                 what = "no longer passes the checks: " + (d.get("problem") or "")
             elif kind == "type":
-                what = schema.counted(len(df.fields), "field") + (f", {schema.counted(len(df.lifecycle['states']), 'state')}" if df.lifecycle else "") \
+                what = schema.counted(len(df.fields), "field") + (f", {schema.counted(len(df.lifecycle['states']), 'status', 'statuses')}" if df.lifecycle else "") \
                     + (f", {schema.counted(len(df.signatures), 'signature')}" if df.signatures else "")
             elif kind == "view":
                 n = len(getattr(df, "widgets", []))

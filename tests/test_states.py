@@ -662,3 +662,16 @@ name = "done"
 type = "boolean"
 ''', "")
     assert parse(one).step("survey").state == "next"   # alone, it is that move
+
+
+def test_a_problem_names_its_state_and_its_work_by_title_not_by_id():
+    """The editor says "Open for review: work Decide ..." for a state labelled so, never state-1: work work-1."""
+    text = (HEAD + PICK).replace('id = "open"\n[[state.work]]', 'id = "open"\nlabel = "Open for review"\n[[state.work]]', 1) \
+        .replace('id = "decide"\n', 'id = "decide"\ntitle = "Decide"\non_edge = "yes"\n', 1) \
+        .replace('id = "tell"\n', 'id = "tell"\ntitle = "Tell the physician"\nparms = 1\n', 1)
+    with pytest.raises(wfmod.DefinitionError) as bad:
+        wfmod.parse(text)
+    said = bad.value.problems
+    assert any(p.startswith("state Open for review: work Decide: on_edge is the workflow's to work out") for p in said), said
+    assert any(p.startswith("edge yes: automation Tell the physician: unknown key") for p in said), said
+    assert not any("state open" in p or "work decide" in p or "automation tell" in p for p in said), said

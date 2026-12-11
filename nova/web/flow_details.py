@@ -185,7 +185,7 @@ class FlowDetails:
         if role:
             holders = [m["name"] for m in hub.active_holders(w.role)]
             if holders:
-                out.append({"k": "Held by", "t": _list(holders[:8]) + (f" and {len(holders) - 8} more" if len(holders) > 8 else "")})
+                out.append({"k": "People in the role", "t": _list(holders[:8]) + (f" and {len(holders) - 8} more" if len(holders) > 8 else "")})
         return out
 
     def _wait_items(self, ctx, w) -> list:

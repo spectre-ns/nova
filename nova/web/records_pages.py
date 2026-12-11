@@ -2303,9 +2303,9 @@ class RecordPages:
             return (f'<li><a href="/records/{e(t)}/new?{e(qs)}" data-modal><b>{e(k.label)}</b>'
                     f'<span class="muted">{e(k.summary)}</span></a></li>')
         verb = "Add" if rt.part_of else "Create"
-        body = (f'<div data-modal-body><p class="muted">Which kind of {e(self._lower(rt.label))}?</p>'
+        body = (f'<div data-modal-body><p class="muted">Which type of {e(self._lower(rt.label))}?</p>'
                 + (f'<ul class="pick" id="kinds">{"".join(li(t) for t in kinds)}</ul>' if kinds else
-                   f"<p class='muted'>There is no kind of {e(self._lower(rt.label))} you may add.</p>")
+                   f"<p class='muted'>There is no type of {e(self._lower(rt.label))} you may add.</p>")
                 + f'<div class="filters"><a class="btn secondary" href="/records/{e(rt.id)}" data-modal-close>Cancel'
                   f'</a></div></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body,
@@ -3103,20 +3103,20 @@ class RecordPages:
         raise self._redirect(self.record_href(ref))
 
     def page_kind(self, req, rtype, rid, error: Exception | None = None, chosen: str = "", typed: dict | None = None):
-        """The Change kind dialog: the other kinds of the record's family, and the required fields each adds that the
+        """The Change type dialog: the other kinds of the record's family, and the required fields each adds that the
         record has no value for (``Hub.kinds_for_change``)."""
         me, hub = req["me"], self.hub
         ref = f"{rtype}/{rid}"
         rec = hub.read_record(me, ref)
         kinds = hub.kinds_for_change(me, ref)
         url = f"/records/{e(rtype)}/{e(rid)}"
-        err = f'<div class="flash error" role="alert">{self.refusal_html(error, doing="change the kind")}</div>' if error else ""
+        err = f'<div class="flash error" role="alert">{self.refusal_html(error, doing="change the type")}</div>' if error else ""
         why = hub.kind_change_refusal(me, hub.record_type(rtype), ref, hub.records.read(rtype, rid) or rec)
         if why is not None or not kinds:  # said in words, with no form to fill in
-            said = str(why) if why is not None else f"{hub.short_title(rec)} has no other kind to change to."
+            said = str(why) if why is not None else f"{hub.short_title(rec)} has no other type to change to."
             body = f'<div data-modal-body><p>{e(said)}</p><p><a class="btn secondary" href="{url}" data-modal-close>Close</a></p></div>'
-            return self.layout(req, "Change kind", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
-                                                                  (url, hub.short_title(rec)), (None, "Change kind")])
+            return self.layout(req, "Change type", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                                                  (url, hub.short_title(rec)), (None, "Change type")])
         opts = "".join(f'<option value="{e(k["id"])}"{" selected" if k["id"] == chosen else ""}>{e(k["label"])}'
                        + (f' (needs {e(", ".join(k["needs"]))})' if k["needs"] else "") + "</option>" for k in kinds)
         seen, inputs = set(), ""
@@ -3131,7 +3131,7 @@ class RecordPages:
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
         key = hub.key_of(ref)
         lines = []
-        for k in kinds:  # what each kind does to the key: the old one always opens the record
+        for k in kinds:  # what each type does to the key: the old one always opens the record
             code = (hub.record_type(k["id"]).key or "") if k["id"] else ""
             if key and code and key.rsplit("-", 1)[0] == code:
                 lines.append(f'<li>{e(k["label"])}: it keeps its key, {e(key)}.</li>')
@@ -3139,15 +3139,15 @@ class RecordPages:
                 lines.append(f'<li>{e(k["label"])}: it gets a new key' + (f' ({e(code)}-…)' if code else "")
                              + (f'. The old key, {e(key)}, still opens it' if key else "") + ".</li>")
         body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))} keeps its comments, followers, history and links. '
-                f'Fields the new kind has no place for are kept on the record\'s history.</p>'
+                f'Fields the new type has no place for are kept on the record\'s history.</p>'
                 f'<ul class="plain">{"".join(lines)}</ul>'
                 f'<form method="post" action="{url}/kind" class="card stack"><input type="hidden" name="_version" '
                 f'value="{ver}"><label>Change to<select name="to">{opts}</select></label>{inputs}'
                 f'<label>Why (optional)<input name="comment"></label><div class="filters">'
-                f'<button class="primary">Change kind</button>'
+                f'<button class="primary">Change type</button>'
                 f'<a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form></div>')
-        return self.layout(req, "Change kind", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
-                                                             (url, hub.short_title(rec)), (None, "Change kind")])
+        return self.layout(req, "Change type", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                                             (url, hub.short_title(rec)), (None, "Change type")])
 
     def post_kind(self, req, rtype, rid):
         from .server import Rendered
@@ -3160,7 +3160,7 @@ class RecordPages:
                 raise Invalid(f"there is no record type {to}")
             rec = hub.read_record(me, f"{rtype}/{rid}")
             if f.get("_version") and f["_version"] != str((rec.get("meta") or {}).get("versionId", "")):
-                raise Conflict("this record changed while you were looking at it: open it again, then change its kind")
+                raise Conflict("this record changed while you were looking at it: open it again, then change its type")
             data = {}
             for fld in new.fields:
                 if fld["path"] in f and "." not in fld["path"]:
@@ -3192,7 +3192,7 @@ class RecordPages:
                        primary: bool, edit_live: str | None = None) -> str:
         """The one action row of a record's header, the same for every kind: the one primary move (Edit, when the
         member may edit and the workflow strip has no primary move of its own: ``primary`` False makes it a quiet
-        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change kind. ``edit_live``: the
+        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change type. ``edit_live``: the
         page's own Edit (a page edited together in the live editor), in the place of the plain one."""
         main = edit_live or (f'<a class="btn {"primary" if primary else "secondary"}" href="{url}?edit=1#edit" '
                              f'accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
@@ -3202,7 +3202,7 @@ class RecordPages:
             main = f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + main
         more = [self.follow_button(me, ref), f'<a href="{url}/export" data-modal>Export</a>']
         if change_kind:
-            more.append(f'<a href="{url}/kind" data-modal>Change kind</a>')
+            more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
         menu = ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" title="More actions">'
                 '…</summary><ul class="plain toc">' + "".join(f"<li>{x}</li>" for x in more if x) + "</ul></details>")
         return main + menu
@@ -3216,10 +3216,18 @@ class RecordPages:
         names = ", ".join(f'<a href="/team/{e(x["id"])}">{e(x["name"])}</a>' for x in folk)
         return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
                 f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
-                f"<tr><th>Kind</th><td>{e(rt.label)}</td></tr>"
+                f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
                 f"<tr><th>Kept with</th><td>{e(self._class_in_a_sentence(rt.data_class))}</td></tr>"
-                f"<tr><th>Version</th><td>{e(str(m.get('versionId', '')))}</td></tr>"
-                f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
+                + ("" if self.hub.version_words(me, ref)[0] != "version" else f"<tr><th>Version</th><td>{e(str(m.get('versionId', '')))}</td></tr>")   # a revision-numbered record shows its revision alone
+                + f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
+
+    def _signs_in_words(self, rt, g: dict) -> str:
+        """Who signs one signature of a type, and when, as a person reads it: "A document controller signs “I approve
+        this” while it is in review", never the role's id or the status's code."""
+        who = " or ".join(schema.a_an(schema.mid_sentence((self.hub.db.roles.get(r) or {}).get("name") or r))
+                          for r in g["roles"]) if g["roles"] else "Anyone"
+        when = (" while it is " + " or ".join(rt.state_label(x).lower() for x in g["states"])) if g["states"] else ""
+        return f"{who[:1].upper()}{who[1:]} signs “{g['meaning']}”{when}"
 
     def _draft_name(self, me, rt, rec: dict, ref: str, st) -> str:
         """What a revision being written is called beside the one in force: "Revision 2 (draft, not in force)"."""
@@ -3959,11 +3967,12 @@ class RecordPages:
             if not s["valid"]:
                 covers += ' <span class="loz removed">does not verify</span>'
             return (f'<tr><td>{self.who(s["by"])}</td><td>“{e(s["meaning"] or "")}”{decided}</td>'
-                    f'<td>v{e(str(s["version"]))}</td><td>{covers}</td>'
+                    f'<td>{e(hub.version_words(me, ref, s["version"])[1])}</td><td>{covers}</td>'
                     f'<td class="muted">{self._at(s["at"])}</td><td>{e(s["comment"])}</td>'
                     f'<td><a href="/track/{s["seq"]}">#{s["seq"]}</a></td></tr>')
         rows = "".join(row(s) for s in sigs)
-        out = [("<div class='tablewrap'><table><tr><th>Who</th><th>Meaning</th><th>Version</th><th>Covers</th><th>When</th>"
+        word = hub.version_words(me, ref)[0]   # "revision" where the type numbers its revisions, else "version"
+        out = [(f"<div class='tablewrap'><table><tr><th>Who</th><th>Meaning</th><th>{word.capitalize()}</th><th>Covers</th><th>When</th>"
                 "<th>Comment</th><th>Track</th></tr>" + rows + "</table></div>") if sigs else
                "<p class='muted'>No one has signed this record yet. A move that needs a signature asks for it.</p>"]
         if me["kind"] != "person":
@@ -3984,8 +3993,7 @@ class RecordPages:
             off = "".join(f"<p class='muted'>You do not sign it “{e(g['meaning'])}”: {e(why)}.</p>"
                           for g, why in kept_off)
             if not open_:
-                need = "; ".join(f'“{g["meaning"]}”' + (f' by the {self.hub.role_name(g["roles"])}' if g["roles"] else "")
-                                 + (f' while {" or ".join(g["states"])}' if g["states"] else "") for g in rt.signatures)
+                need = "; ".join(self._signs_in_words(rt, g) for g in rt.signatures)
                 out.append(off or f"<p class='muted'>You cannot sign it now. It is signed: {e(need)}.</p>")
                 return "".join(out)
             out.append(off)
@@ -3996,7 +4004,7 @@ class RecordPages:
                 + "</label>" for g in open_)
             meaning = f'<fieldset class="choices options"><legend>What your signature means</legend>{choice}</fieldset>'
         else:
-            meaning = ('<p class="muted">This kind of record has no set signatures. You may sign it with a meaning '
+            meaning = ('<p class="muted">This type of record has no set signatures. You may sign it with a meaning '
                        'of your own; it is recorded and bound to this version, and it starts no work.</p>'
                        '<label>What your signature means *<input name="meaning" required value="'
                        + e(str(kept.get("meaning", ""))) + '"></label>')
@@ -4027,8 +4035,8 @@ class RecordPages:
                      f'<td>{stops.get(k) or (self._status_of(krt, r) if krt else "")}</td></tr>')
         return (f"<section class='children contents' aria-labelledby='contents-h'><h2 id='contents-h'>Contents "
                 f"<span class='count'>{len(held)}</span></h2>"
-                + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Kind</th>"
-                   f"<th scope='col'>State</th></tr></thead><tbody>{rows}</tbody></table></div>"
+                + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Type</th>"
+                   f"<th scope='col'>Status</th></tr></thead><tbody>{rows}</tbody></table></div>"
                    + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
                    if held else "<p class='muted'>Nothing in it yet. Add a document or a folder to start it.</p>") + "</section>")
 

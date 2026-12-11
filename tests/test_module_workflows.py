@@ -117,7 +117,7 @@ def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_review
 
 
 def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(docs):
-    """Only dms-document writes a document's Revision (revising it numbers the next) and Effective from (approving it
+    """Only dms-document writes a document's Revision (revising it numbers the next) and Released on (approving it
     puts that revision in force): no form or tool offers either, a person who writes one is refused, at create as in
     a draft's edit, and a draft never lists them as not filled in."""
     from nova import mcp
@@ -134,7 +134,7 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
     ref = f"Document/{d['id']}"
     page = str(app.page_record({"me": rana, "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
     empty = "".join(re.findall(r"<th>Not filled in</th><td[^>]*>([^<]*)</td>", page))
-    assert "Revision" not in empty and "Effective from" not in empty
+    assert "Revision" not in empty and "Released on" not in empty
     tools = {t["name"]: t for sv in mcp.servers(hub) if not sv.get("unavailable")
              for t in mcp.tools(hub, sv["id"], rana)}
     for tool in ("create_document", "update_document"):

@@ -1011,7 +1011,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
         setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
-                 if owner else []) + [("/team", "Team", "who works here, their roles and sponsors", "team"),
+                 if owner else []) + [("/team", "Team", "who works here, their roles and owners", "team"),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
@@ -1581,7 +1581,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         """A work item's key: its record's (ENG-12), or the organization's code and its number (``Hub.item_key``)."""
         return self.hub.item_key(iid)
 
-    ITEM_STATUS = {"open": ("To do", ""), "claimed": ("In progress", "prog"), "held": ("Waiting for sponsor", "wait"),
+    ITEM_STATUS = {"open": ("To do", ""), "claimed": ("In progress", "prog"), "held": ("Waiting for the owner", "wait"),
                    "done": ("Done", "done"), "cancelled": ("Cancelled", ""), "waiting": ("Waiting", "wait")}
     STEP_STATE = {"pending": ("To come", ""), "active": ("Now", "prog"), "done": ("Done", "done"),
                   "skipped": ("Not needed", ""), "failed": ("Stopped", "bad"), "waiting": ("Now", "wait"),
@@ -1833,7 +1833,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it) if it["kind"] != "notice" else ""}</td>'
                         f'<td>{self._item_status(me, it, reach) if me else self._item_loz(it)}</td>'
                         f'<td class="muted" style="white-space:nowrap">{self._at(handed_at(it))}</td></tr>')
-        return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Role</th><th>Held by</th>'
+        return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Role</th><th>Assignee</th>'
                 f'<th>Status</th><th>Created</th></tr>{"".join(rows)}</table>')
 
     def _modules_stopped_band(self, me) -> str:
@@ -2071,7 +2071,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         parts = [self._modules_stopped_band(me), self._get_set_up(me), self._urgent_band(me, urgent)]
         if holds:
             parts.append(f'<h2>Waiting for your approval ({len(holds)})</h2>'
-                         f'<p class="muted">High-risk work by agents you sponsor. Nothing happens until you decide.</p>'
+                         f'<p class="muted">High-risk work by agents you own. Nothing happens until you decide.</p>'
                          + self._item_rows(holds, me=me))
         parts.append(self._approvals_section(me, waiting))
         parts.append(f'<h2>In progress with you ({len(doing)})</h2>{self._item_rows(doing, me=me)}')
@@ -2087,7 +2087,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                            f'<td>max risk {e(m["profile"].get("max_risk", "low"))}</td>'
                            f'<td><span class="loz {"done" if m["status"] == "active" else "bad"}">{e(m["status"])}</span></td>'
                            f'</tr>' for m in sponsored)
-            parts.append(f'<h2>Agents you sponsor</h2><p class="muted">You answer for what they do, and you can switch '
+            parts.append(f'<h2>Agents you own</h2><p class="muted">You answer for what they do, and you can switch '
                          f'them off from their page.</p><table class="list">{rows}</table>')
         return self.layout(req, "Your work", "".join(parts),
                            actions=f'<a class="btn secondary" href="/board?who=mine">Your board</a>')
@@ -2456,7 +2456,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             elif to == "todo":
                 eng.release(me, iid, f.get("note", ""))
             else:
-                raise Invalid({"wait": "an approval waits for its sponsor; work is not moved there"}.get(
+                raise Invalid({"wait": "an approval waits for its owner; work is not moved there"}.get(
                     to, "pick a column it may go to"))
         except (Denied, Invalid) as exc:
             if isinstance(exc, Denied):
@@ -2777,7 +2777,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         except KeyError:
             step = None
         crumbs = [("/board", "Board"), (self.run_href(run), self.hub.run_title(req["me"], run)), ("", self._key(iid))]
-        dl = [("Status", self._item_loz(item) + self._urgency(item)), ("Held by", self.holder_html(item)),
+        dl = [("Status", self._item_loz(item) + self._urgency(item)), ("Assignee", self.holder_html(item)),
               ("Role", e(self._role_words(item["role"]) or "—")),
               ("Type", f'{self._ki(item["kind"])} {e({"gate": "decision", "hold": "approval"}.get(item["kind"], item["kind"]))}')]
         if step and item["kind"] in ("task", "gate"):
@@ -3570,7 +3570,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     # the key to the mark on work an agent of the hub could take (``_agent_work``), in every diagram's legend
     AGENT_KEY = '<span><span class="badge agent">AI</span> marks work an agent here could do</span>'
 
-    def _states_view(self, wf, marks: dict | None = None) -> str:
+    def _cond_html(self, wf, src: str, lead: str, step=None, me=None) -> str:
+        """A condition as the workflow's page says it: its words ("only when the document is in review"), never the
+        text as written; a policy owner (``me``) may open that text under "For builders"."""
+        said = (cond_words(wf, src, self.hub.record_type, step) or f"when {src}").removeprefix("when ")
+        raw = (f' <details class="builders"><summary class="muted">For builders</summary><code>{e(src)}</code></details>'
+               if me is not None and self.hub.is_policy_owner(me) else "")
+        return f'<span class="muted">{e(lead)}</span> {e(said)}{raw}'
+
+    def _states_view(self, wf, marks: dict | None = None, me=None) -> str:
         """A workflow written as states and edges (nova/states.py), as its page shows it: where the record
         enters, then each state it stops in with the work done there, and each edge out of it: what the person
         chooses (or, on an automated state, when the record leaves that way), the automations that run on the way,
@@ -3599,7 +3607,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                                   else f"due {wfmod.due_words(st.due, rt and {f['name']: f['label'] for f in rt.fields})}"))
                 if getattr(st, "priority", None) == "urgent":
                     bits.append('<span class="badge urgent">urgent</span>')
-            when = (f' <span class="muted">only when</span> <code>{e(st.when)}</code>'
+            when = (" " + self._cond_html(wf, st.when, "only when", st, me)
                     if st.when and st.kind != "automation" else "")
             kind = {"task": "task", "gate": "gate"}.get(st.kind, "automation")
             letter = {"task": "T", "gate": "D"}.get(st.kind, "A")
@@ -3610,8 +3618,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         def edge_block(edge, automated=False):
             cond = ""
             if edge.get("when"):
-                cond = (f'<div class="wf-cond"><span class="muted">{"when" if automated else "offered only when"}'
-                        f'</span> <code>{e(edge["when"])}</code></div>')
+                cond = (f'<div class="wf-cond">'
+                        f'{self._cond_html(wf, edge["when"], "when" if automated else "offered only when", None, me)}</div>')
             elif automated:
                 cond = '<div class="wf-cond muted">otherwise</div>'
             dos = []
@@ -3620,7 +3628,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 line = f'<span class="ki automation">A</span> {e(st.title)}'
                 own = next((a for a in edge["do"] if a.get("id") == sid), {})
                 if own.get("when"):
-                    line += f' <span class="muted">only when</span> <code>{e(own["when"])}</code>'
+                    line += " " + self._cond_html(wf, own["when"], "only when", st, me)
                 if own.get("to"):
                     line += f' <span class="muted">and sends it to</span> {loz(own["to"])}'
                 dos.append(f"<li>{line}</li>")
@@ -3787,10 +3795,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                        else '<b>a step you may not see</b>')
             lines.append(("Now", now + (self._urgency(item) if item["status"] != "waiting" else "")))
             if item["status"] == "waiting":
-                lines.append(("Held by", f'<span class="muted">Nobody: it waits for</span> '
+                lines.append(("Assignee", f'<span class="muted">Nobody: it waits for</span> '
                                          f'{e(item.get("waiting") or "the workflow to go on")}'))
             else:
-                lines.append(("Held by", self.holder_html(item)))
+                lines.append(("Assignee", self.holder_html(item)))
         if run["status"] == "running":
             beside = [s for s in wf.steps if s.id in shown_steps and s.id != at
                       and shown_steps[s.id]["state"] in ("waiting", "active", "queued", "running")]
@@ -3937,11 +3945,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
             f'<div id="wf-visual"{"" if visual else " hidden"}><div class="ed"><div>'
             '<div class="ed-tools"><button type="button" data-add="state">+ State</button>'
-            '<span class="muted" style="font-size:12px">Select a state, its work, an automation or a way out to change '
+            '<span class="muted" style="font-size:12px">Select a stage, its work, an automation or a way out to change '
             'it. Drag from a state\'s handle onto another state to add a way out.</span></div>'
             '<div class="flowwrap wf-canvas" id="wf-canvas"></div>'
             '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
-            'decision (signed)</span><span><span class="ki automation">A</span> automation: a stop of its own on the '
+            'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
             f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span></div></div>'
             '<div class="ed-panel" id="wf-panel"></div></div></div>'
             f'<div id="wf-text"{" hidden" if visual else ""}><textarea id="wf-toml" class="code" rows="30" '
@@ -4023,11 +4031,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                           default=str).replace("</", "<\\/")
         return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"{f" data-wf-slot={chr(34)}{e(slot)}{chr(34)}" if slot else ""}><div class="wf-split">'
                 f'<div class="flowwrap wf-canvas"></div>'
-                f'<aside class="wf-detail" hidden role="region" aria-label="Details of the selected state or way out">'
+                f'<aside class="wf-detail" hidden role="region" aria-label="Details of the selected stage or way out">'
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
-                '<p class="muted wf-hint">Select a state, a way out or an automation to see what it does.</p>'
+                '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does.</p>'
                 '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
-                'decision (signed)</span><span><span class="ki automation">A</span> automation: a stop of its own on the '
+                'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
                 f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
                 '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
                 '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
@@ -4046,8 +4054,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         main, dl = [], []
         if wf:
             if wf.shape:
-                main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>Where it stops, and how it moves on</h2>'
-                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf) + self._flow(wf), slot="wf-slot")}</div>')
+                main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>Where it is, and how it moves on</h2>'
+                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf), slot="wf-slot")}</div>')
             else:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>How it flows</h2>{self._flow(wf)}</div>')
             could = self._agent_work(wf)
@@ -4862,8 +4870,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 return ""
             picks = "".join(f'<a class="btn secondary" href="/{e(sc["path"])}?kind={e(t)}#register">'
                             f'{e(self.hub.record_type(t).label)}</a>' for t in kinds)
-            return (f'<h2 id="register">Register {e(a_an(label))}</h2><p class="muted">Which kind of {e(label)}?</p>'
-                    f'<div class="filters" id="kinds" role="group" aria-label="Which kind">{picks}</div>')
+            return (f'<h2 id="register">Register {e(a_an(label))}</h2><p class="muted">Which type of {e(label)}?</p>'
+                    f'<div class="filters" id="kinds" role="group" aria-label="Which type">{picks}</div>')
         rt = self.hub.record_type(kind)
         tabs = self._on_screen(rt, "create")  # the type's create screen, when it has one
         fields = self._tabbed(tabs, lambda f: self._input(f, rec or {}, me), f"register-{kind.lower()}") if tabs is not None else \
@@ -5271,7 +5279,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         me, hub = req["me"], self.hub
         groups = {"person": "People", "agent": "Agents", "service": "Services"}
         parts = ["<p>Everyone who works here is a member: people, agents and services. Every agent and service has a "
-                 "person as its sponsor, who answers for what it does and can switch it off.</p>"]
+                 "person as its owner, who answers for what it does and can switch it off.</p>"]
         for kind, title in groups.items():
             rows = []
             for m in hub.members(kind):
@@ -5282,7 +5290,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                             f'<td>{self.who(m["sponsor"]) if m["sponsor"] else ""}</td>'
                             f'<td class="{"" if m["status"] == "active" else "off"}">{e(m["status"])}</td>'
                             f'<td class="muted">{extra}</td></tr>')
-            parts.append(f'<h2>{title}</h2><table><tr><th>Member</th><th>Roles</th><th>Sponsor</th><th>Status</th><th></th>'
+            parts.append(f'<h2>{title}</h2><table><tr><th>Member</th><th>Roles</th><th>Owner</th><th>Status</th><th></th>'
                          f'</tr>{"".join(rows)}</table>')
         def on_duty(r):
             if any(h["status"] == "active" for h in r["holders"]):
@@ -5300,10 +5308,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if out_of_reach and (hub.can(me, "member_admin", "organization:main") or hub.is_policy_owner(me)):
             far = out_of_reach() or []
             if far:
-                parts.insert(0, '<div class="warn" role="status"><p><b>Sponsors who no longer reach what their agent '
-                             'or service does</b> (its credentials end until a member admin names a sponsor who '
+                parts.insert(0, '<div class="warn" role="status"><p><b>Owners who no longer reach what their agent '
+                             'or service does</b> (its credentials end until a member admin names an owner who '
                              'does):</p><ul>' + "".join(
-                                 f'<li>{self.who(x["id"])}, sponsored by {self.who(x["sponsor"])}: '
+                                 f'<li>{self.who(x["id"])}, owned by {self.who(x["sponsor"])}: '
                                  f'{e(", ".join(str(b) for b in x.get("beyond") or []))}</li>' for x in far)
                              + '</ul></div>')
         roles = "".join(f'<tr><td><b>{e(r["name"])}</b><div class="muted">{e(r["description"])}</div></td>'
@@ -5381,7 +5389,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             sp_beyond = hub.beyond_roles(sponsor)
             theirs = self._role_reach(sp_beyond, sponsor)
             for r in sp_beyond:
-                out[r] = (f"its sponsor does not reach this: it {theirs.get(r, 'reaches information')}, which "
+                out[r] = (f"its owner does not reach this: it {theirs.get(r, 'reaches information')}, which "
                           f"{sponsor['name']} does not")
         return out
 
@@ -5431,7 +5439,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'</small></div>'
                 f'<label>Title<input name="title" value="{k("title")}"></label>'
                 f'<label>Email<input name="email" type="email" value="{k("email")}"></label>'
-                f'<div class="field" data-kinds="agent service"><label>Sponsor<span class="kind-hint"> (agents and '
+                f'<div class="field" data-kinds="agent service"><label>Owner<span class="kind-hint"> (agents and '
                 f'services)</span><span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
                 f'<option value=""></option>{self._person_options(kept.get("sponsor"))}</select></label>'
                 f'<small id="{sid}-help" class="help">The person accountable for it.</small></div>'
@@ -5511,14 +5519,14 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             names = {r["id"]: r["name"] for r in hub.roles()}
             token += ('<div class="error">Nobody switched on now holds: ' + ", ".join(e(names.get(r, r)) for r in empty)
                       + ". Work for these roles is raised with the escalation role or a policy owner until someone "
-                      "holds them. Give the roles to someone below, or re-sponsor the agents that stopped.</div>")
+                      "holds them. Give the roles to someone below, or give the agents that stopped a new owner.</div>")
         lone = hub.member_admin_warning()
         if (lone and m["status"] == "active" and (can_admin or hub.is_policy_owner(me))
                 and mid in {a["id"] for a in hub.member_admins()}):
             token += f'<div class="warn" role="status">{e(lone)}</div>'
         actions += self._off_request_card(me, m) + self._member_admin_forms(me, m)
         sponsored = [x for x in hub.members() if x["sponsor"] == mid]
-        sp = ("<h2>Sponsors</h2><ul class='plain'>" + "".join(f"<li>{self.who(x['id'])} · {e(x['status'])}</li>"
+        sp = ("<h2>Agents and services it owns</h2><ul class='plain'>" + "".join(f"<li>{self.who(x['id'])} · {e(x['status'])}</li>"
                                                               for x in sponsored) + "</ul>") if sponsored else ""
         # what a member did lists only for them and for those who administer members or policy
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
@@ -5569,8 +5577,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'What becomes of {e(d["name"])}</label><select id="fate-{e(d["id"])}" name="fate:{e(d["id"])}" '
                         f'required>{opts}</select></td></tr>')
         return (f'<h2 id="switch-off">{e(label)}</h2><form method="post" action="/team/{e(mid)}/{verb}" class="card stack">'
-                f'<p>{e(m["name"])} sponsors {len(deps)} agent{"s" if len(deps) != 1 else ""} or service'
-                f'{"s" if len(deps) != 1 else ""} that would stop with them. Choose a new sponsor for each, or say '
+                f'<p>{e(m["name"])} owns {len(deps)} agent{"s" if len(deps) != 1 else ""} or service'
+                f'{"s" if len(deps) != 1 else ""} that would stop with them. Choose a new owner for each, or say '
                 f'that it stops: nothing stops without someone choosing it.</p>'
                 f'<div class="tablewrap"><table class="fates"><thead><tr><th scope="col">Depends on {e(m["name"])}</th>'
                 f'<th scope="col">What becomes of it</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
@@ -5896,7 +5904,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                        f'{" checked" if prof.get("direct_writes") else ""}> It may change records directly, '
                        f'outside the work it is given</label><p class="muted">Left off, the agent changes records '
                        f'only by answering the steps it is given: the workflow writes what it answers, within its '
-                       f'skills, its highest risk and its sponsor\'s hold. Turned on, it may also create, change '
+                       f'skills, its highest risk and its owner\'s hold. Turned on, it may also create, change '
                        f'and move the records its roles may write, by the API or a tool, where none of those apply.'
                        f'</p></fieldset>'
                        f'<fieldset class="choices options"><legend>Research</legend><label class="radio multi">'
@@ -6007,12 +6015,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             left_out = ("" if not missing else '<details><summary>Not offered ' f'({len(missing)})</summary>'
                         '<ul class="plain">' + "".join(f'<li>{e(p["name"])}: {e(why)}</li>' for p, why in missing)
                         + '</ul></details>')
-            out.append(f'<h2>Sponsor</h2><form method="post" action="/team/{e(mid)}/sponsor" class="card">'
+            out.append(f'<h2>Owner</h2><form method="post" action="/team/{e(mid)}/sponsor" class="card">'
                        f'<label>The person accountable for {e(m["name"])}<select name="sponsor" required>'
                        f'{opts}</select></label>'
-                       f'<small>Only people who reach everything {e(m["name"])} reaches may sponsor it. Their open '
-                       f'approvals and notices about it move to the new sponsor.</small>{left_out}'
-                       f'<button>Change the sponsor</button></form>')
+                       f'<small>Only people who reach everything {e(m["name"])} reaches may own it. Their open '
+                       f'approvals and notices about it move to the new owner.</small>{left_out}'
+                       f'<button>Change the owner</button></form>')
         if m["kind"] == "agent":
             out += self._profile_forms(me, m)
         try:
