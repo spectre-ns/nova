@@ -21,8 +21,9 @@ last person leaves (``IsExitSave``), or the unlock that ends the session (or a w
 makes one: the record's attachment is changed to the new blob through ``Hub.update_record``, so the history keeps
 every saved version, who saved it, and everyone who wrote it. Collabora does not say who typed: a save comes with one
 person's token (whoever saved, or edited last) and carries everyone's changes, so one person's words often reach the
-hub in another's save. The hub therefore counts as the version's **authors** everyone who had the document open to
-edit in that sitting (``joined``: each write token's CheckFileInfo), until the last of them leaves. They are named in
+hub in another's save. The hub therefore counts as the version's **authors** everyone who saved a change to
+the document in that sitting (``joined``: each person whose PutFile changed the file; opening it, with a write token or not,
+makes nobody one), until the last of them leaves. They are named in
 the version's comment and are its ``authors``, so a review that is "not by the record's editors" excludes each of
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
@@ -332,8 +333,6 @@ class Wopi:
         blob = self.current_blob(sess)
         meta = self.hub.db.file_meta(blob) or {}
         write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"])
-        if write:
-            self._join(sess, member["id"])
         rtype, rid = sess["ref"].split("/", 1)
         first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
         self.hub.note_view(member, sess["ref"], how="office")
@@ -398,6 +397,8 @@ class Wopi:
         rtype = sess["ref"].split("/", 1)[0]
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
             cool.extension(sess["name"])))
+        if att["blob"] != sess["base"]:  # their save changed the file: only then are they an author of what it becomes
+            self._join(sess, member["id"])
         modified = _iso(_now())
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
         self.db.update({"_id": sess["_id"]}, {"$set": {"working": att["blob"], "modified": modified,

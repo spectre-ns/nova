@@ -480,3 +480,30 @@ def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_w
     h.move_record(M(h, "dr-amara"), second, "retiring", {"obsolete_reason": "Replaced"})
     decide(h, second, "supersede", "rana", workflow="dms-document", step="retire")
     assert not told("noor", "Gloves") and not told("sam", "Gloves")
+
+
+def test_opening_a_draft_in_the_office_suite_without_saving_makes_nobody_an_author_and_saving_does(dms):
+    from nova.integrations.wopi import Wopi
+    h = dms
+    w = Wopi(h, None)
+    d = ref(doc(h, "sam", "Form", space(h, "Policies"), ("Form.docx", office("docx")), keeper="sam"))
+    a = read(h, d)["file"]
+    rana, sam, noor = M(h, "rana"), M(h, "sam"), M(h, "noor")
+    sess = w.open(rana, d, "file", a["blob"])   # a document controller opens it to edit, looks, and saves nothing
+    token, _ = w.issue(rana, sess["_id"], write=True, origin="")
+    assert w.check_file_info(rana, w.verify(token, sess["_id"]), sess)["UserCanWrite"] is True
+    only = w.open(noor, d, "file", a["blob"])   # someone who may not edit it is given the read-only view, and no write token
+    assert w.check_file_info(noor, w.verify(*[w.issue(noor, only["_id"], write=True, origin="")[0], only["_id"]]),
+                             only)["UserCanWrite"] is False
+    mine = w.open(sam, d, "file", a["blob"])
+    stoken, _ = w.issue(sam, mine["_id"], write=True, origin="")
+    claims = w.verify(stoken, mine["_id"])
+    w.check_file_info(sam, claims, mine)
+    code, _, _ = w.put_file(sam, claims, w.db.get(mine["_id"]), {"x-cool-wopi-isexitsave": "true"},
+                            office("docx", "sam's words"))
+    assert code == 200 and read(h, d)["file"]["blob"] != a["blob"]
+    assert "rana" not in (w.db.get(mine["_id"]).get("joined") or [])
+    assert h.revision_authors(d) == {"sam"}
+    h.update_record(sam, d, {"status": "review"})
+    assert h.engine.eligibility(rana, approval(h, d))[0]   # looked, saved nothing: still allowed to approve
+    assert not h.engine.eligibility(sam, approval(h, d))[0]   # saved: an author, who does not approve it
