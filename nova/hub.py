@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import blocks as blockmod
@@ -1888,9 +1888,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """For a demo's setup: within ``with hub.as_of(12, "14:30"):`` the clock reads that time on the day ``days_ago``
         days before today (the organization's own day and clock), so what is written there has the history an organization
         that had used it for a while would. It goes on from there; the track chains and verifies as ever."""
-        from datetime import datetime, time, timedelta, timezone
+        from datetime import datetime, time, timedelta
         hour, minute = (int(x) for x in at.split(":"))
-        zone, real = self.engine.zone(), datetime.now(timezone.utc)   # the real clock, though one is set back already
+        zone, real = self.engine.zone(), clock.real()   # the real clock, though one is set back already
         day = real.astimezone(zone).date() - timedelta(days=days_ago)
         return clock.back_dated(min(clock.utc(datetime.combine(day, time(hour, minute)), zone), real))
 
@@ -5565,7 +5565,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         last = self.db.events.find_one({"subject": ref, "action": "record.viewed", "actor": member["id"],
                                         "data.how": "file" if how == "file" else {"$ne": "file"}},
                                        sort=[("seq", DESC)])
-        if last and last["at"] >= (datetime.now(timezone.utc) - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z"):
+        if last and last["at"] >= (clock.real() - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z"):
             return
         self.track.append(member, "record.viewed", ref, data={"how": how})
 
@@ -5590,7 +5590,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         refs = list(dict.fromkeys(refs))
         digest = hashlib.sha256("\n".join(sorted(refs)).encode()).hexdigest()
-        since = (datetime.now(timezone.utc) - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        since = (clock.real() - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         if self.db.events.find_one({"action": "records.listed", "actor": member["id"], "data.refs_sha256": digest,
                                     "data.how": how, "at": {"$gte": since}}, fields=["seq"]):
             return None

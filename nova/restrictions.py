@@ -36,8 +36,9 @@ officer); each change is a record change, versioned and on the track like any ot
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
+from . import clock
 from . import schema
 from .workflows import acts_only_source
 
@@ -53,7 +54,7 @@ _TTL = 2.0  # seconds a process keeps the restrictions it read (a change in this
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return clock.real()
 
 
 def _iso(t: datetime) -> str:

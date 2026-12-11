@@ -29,7 +29,7 @@ import secrets
 import socket
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 from . import blocks as blockmod
 from . import clock
@@ -2508,7 +2508,7 @@ class Engine:
         goes back in the queue, ``JOB_ATTEMPTS`` times at most. Returns how many it found."""
         hub = self.hub
         host, limit, found = socket.gethostname(), 2 * engine_timeout() + JOB_MARGIN, 0
-        now = datetime.now(timezone.utc)
+        now = clock.real()
         for row in hub.db.runs.find({"status": "running", "jobs": {"$ne": None}}, fields=["id", "steps"]):
             for sid, st in (row.get("steps") or {}).items():
                 if not isinstance(st, dict) or st.get("state") != "running":
@@ -3532,7 +3532,7 @@ class Engine:
         flt = {"workflow_id": wf.id, "status": "running", path: value}
         within = getattr(wf, "one_open_within", None)
         if within:  # only the same submission twice: a run started a moment ago
-            since = datetime.now(timezone.utc) - timedelta(seconds=wfmod.duration_seconds(within))  # as created_at
+            since = clock.real() - timedelta(seconds=wfmod.duration_seconds(within))  # as created_at
             flt["created_at"] = {"$gte": since.strftime("%Y-%m-%dT%H:%M:%S")}
         for name in getattr(wf, "one_open_same", None) or []:
             v = values.get(name[6:])
@@ -6257,7 +6257,7 @@ class Engine:
         self.recover_jobs()
         old = [st for row in self.hub.db.runs.find({"status": "running", "jobs": {"$ne": None}}, fields=["steps"])
                for st in (row.get("steps") or {}).values() if isinstance(st, dict) and st.get("state") == "queued"
-               and (datetime.now(timezone.utc) - _parse(st["queued_at"])).total_seconds() > 120]
+               and (clock.real() - _parse(st["queued_at"])).total_seconds() > 120]
         if old:
             self.run_jobs()
         ticked = self._module_ticks(now_utc)  # after the rest: outside I/O never holds up what time makes due

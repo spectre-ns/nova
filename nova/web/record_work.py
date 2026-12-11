@@ -22,6 +22,7 @@ import html
 import re
 import urllib.parse
 
+from .. import clock
 from .. import schema
 from .. import visibility
 from ..visibility import Viewer
@@ -571,7 +572,7 @@ class RecordWork:
                 at = datetime.fromisoformat(str(cascade[-1].get("at") or lead["at"]).replace("Z", "+00:00"))
                 if at.tzinfo is None:
                     at = at.replace(tzinfo=timezone.utc)
-                recent = (datetime.now(timezone.utc) - at).total_seconds() < self.RECENT
+                recent = (clock.real() - at).total_seconds() < self.RECENT
             except ValueError:
                 recent = False
         body = [self._set_off_html(me, lead["set_off"], ref) if lead.get("set_off") else "",

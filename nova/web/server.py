@@ -17,11 +17,12 @@ import json
 import re
 import threading
 import urllib.parse
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+from .. import clock
 from .. import remarks
 from . import coolpass
 from .. import blocks as blockmod
@@ -5707,7 +5708,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 lines.append(f'Passphrase set {when} with a setup code issued by {self.who(row["issued_by"])}.')
             else:
                 lines.append(f"Passphrase set {when}.")
-        since = (datetime.now(timezone.utc) - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        since = (clock.real() - timedelta(days=90)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         removed = [ev for ev in hub.db.events.find({"subject": member_ref(mid), "action": "member.roles_changed",
                                                     "at": {"$gte": since}}, sort=[("_id", -1)], limit=20)
                    if (ev.get("data") or {}).get("removed")]
@@ -5716,7 +5717,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                          f'{self.who(ev["actor"])}.')
         if not removed:
             lines.append("No roles taken away in the last 90 days.")
-        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        now = clock.real().replace(microsecond=0).isoformat().replace("+00:00", "Z")
         n = hub.db.sessions.count({"member": mid, "revoked": 0, "expires_at": {"$gt": now}})
         lines.append(f'{n} open session{"s" if n != 1 else ""} now.' if n else "No open sessions now.")
         return ('<div class="account-history"><p class="muted">Their account:</p><ul class="plain">'
@@ -6210,7 +6211,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         """Emergency access that nobody could review in full (``access.unreviewed``: the file's directive keeps it
         from every reviewer): who opened which file and when, and who was told without the reason. For policy
         owners, at the top of the access report, so it is read and not only written."""
-        since = (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat().replace(
+        since = (clock.real() - timedelta(days=days)).replace(microsecond=0).isoformat().replace(
             "+00:00", "Z")
         evs = self.hub.db.events.find({"action": "access.unreviewed", "at": {"$gte": since}}, sort=[("_id", -1)],
                                       limit=50)

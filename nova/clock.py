@@ -52,9 +52,15 @@ def local(t: datetime, tz: ZoneInfo) -> datetime:
 _BACK: ContextVar = ContextVar("clock_back", default=None)  # how far behind the real clock the code in a ``back_dated`` is
 
 
+def real() -> datetime:
+    """The real clock, as an aware UTC instant, and the one place the code reads it (never ``datetime.now`` itself): a test
+    that must not depend on the day it runs sets this one function, and every date and time the hub reads follows."""
+    return datetime.now(timezone.utc)
+
+
 def instant() -> datetime:
     """Now as an aware UTC instant: the real clock, less what a ``back_dated`` in force sets it back."""
-    t = datetime.now(timezone.utc)
+    t = real()
     back = _BACK.get()
     return t - back if back else t
 
@@ -66,10 +72,10 @@ def back_dated(then: datetime):
     history is real, and shows on the charts that read it; the track still chains and verifies."""
     if then.tzinfo is None:
         raise ValueError("back_dated: a time with its zone")
-    real = datetime.now(timezone.utc)
-    if then > real:
+    real_now = real()
+    if then > real_now:
         raise ValueError("back_dated: the clock is set back, not forward")
-    token = _BACK.set(real - then)
+    token = _BACK.set(real_now - then)
     try:
         yield
     finally:
