@@ -460,7 +460,7 @@ class FlowDetails:
             return f"Makes {'one ' if a.get('for_each') else 'a new '}{what}{each}{keep}."
         if act == "record.child":
             rt = hub.record_type(str(p.get("type") or ""))
-            return f"Makes a {rt.label if rt else 'sub-record'} under {ctx.ref_words(p.get('parent') or p.get('ref'))}{each}{keep}."
+            return f"Makes {a_an(rt.label if rt else 'sub-record')} under {ctx.ref_words(p.get('parent') or p.get('ref'))}{each}{keep}."
         if act == "record.update":
             return self._update_sentence(ctx, p, each, keep)
         if act == "record.advance":

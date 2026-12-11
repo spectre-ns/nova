@@ -251,7 +251,7 @@ def check_config(pack) -> list[str]:
         problems.append(f"member: name the service member the portal acts as (one of the pack's members), not {mid!r}")
     else:
         if members[mid].get("kind") != "service":
-            problems.append(f"member: {mid} is a {members[mid].get('kind')}: the portal acts as a service")
+            problems.append(f"member: {mid} is {schema.a_an(members[mid].get('kind'))}: the portal acts as a service")
         portal_roles = set(members[mid].get("roles") or [])
     for key in ("title", "welcome", "privacy", "contact_line"):
         if key in cfg and not isinstance(cfg[key], str):
@@ -367,7 +367,7 @@ def check_config(pack) -> list[str]:
         if record is not None and wf.record not in record and not wf.new_record:
             # a workflow about another type is started on the person only when it makes its own record ([new_record]);
             # one about a type above theirs runs on them as on any of its kinds
-            problems.append(f"{where}: {wid} is about a {wf.record}, not a {record[0]}, and makes no record of its "
+            problems.append(f"{where}: {wid} is about {schema.a_an(wf.record)}, not {schema.a_an(record[0])}, and makes no record of its "
                             f"own ([new_record]) about one")
         return wf
 
@@ -514,7 +514,7 @@ def check_config(pack) -> list[str]:
             if not about or not life:
                 problems.append(f"{w}.cancel_to: {k.get('workflow')} walks no record with a lifecycle to cancel")
             elif k["cancel_to"] not in tos:
-                problems.append(f"{w}.cancel_to: a {about} is not moved to {k['cancel_to']!r} by a person")
+                problems.append(f"{w}.cancel_to: {schema.a_an(about)} is not moved to {k['cancel_to']!r} by a person")
             if not k.get("booking_kind"):
                 problems.append(f"{w}.booking_kind: what its bookings are for (the Booking's kind), so the portal "
                                 f"knows which may be cancelled")
@@ -566,13 +566,13 @@ def checklist_problems(w: str, c, pack, up: list[str]) -> list[str]:
     if not chain:
         return out + [f"{w}.type: there is no record type {tid!r}"]
     if _scoped_doc(chain):
-        return out + [f"{w}.type: a {tid} falls under a scope ([members] or [access]): a person on the portal is no "
+        return out + [f"{w}.type: {schema.a_an(tid)} falls under a scope ([members] or [access]): a person on the portal is no "
                       f"member of one, so a checklist is never about it"]
     fields = {f.get("name"): f for _, doc in reversed(chain) for f in doc.get("field") or [] if isinstance(f, dict)}
     if not any(f.get("type") == "reference" and f.get("rel") == "subject"
                and set(up) & set([f["target"]] if isinstance(f.get("target"), str) else f.get("target") or [])
                for f in fields.values()):
-        out.append(f"{w}.type: a {tid} is not about a {up[0] if up else 'person'} (no rel = \"subject\" reference "
+        out.append(f"{w}.type: {schema.a_an(tid)} is not about {schema.a_an(up[0] if up else 'person')} (no rel = \"subject\" reference "
                    f"to one): a person is shown only their own")
     if (fields.get(c.get("items")) or {}).get("type") != "list":
         out.append(f"{w}.items: the list field of {tid} that holds what is still needed, not {c.get('items')!r}")
@@ -619,7 +619,7 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
         out.append(f"{w}.type: there is no record type {tid!r}")
         return out
     if _scoped_doc(chain):
-        out.append(f"{w}.type: a {tid} falls under a scope ([members] or [access]): a person on the portal is no "
+        out.append(f"{w}.type: {schema.a_an(tid)} falls under a scope ([members] or [access]): a person on the portal is no "
                    f"member of one, so an upload is never filed as one")
     fields = {f.get("name"): f for _, doc in reversed(chain) for f in doc.get("field") or [] if isinstance(f, dict)}
     if chain[0][1].get("abstract"):
@@ -629,7 +629,7 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
         return [f["target"]] if isinstance(f.get("target"), str) else list(f.get("target") or [])
     if not any(f.get("type") == "reference" and f.get("rel") == "subject" and set(up) & set(targets(f))
                for f in fields.values()):
-        out.append(f"{w}.type: a {tid} is not about a {up[0] if up else 'person'} (no rel = \"subject\" reference "
+        out.append(f"{w}.type: {schema.a_an(tid)} is not about {schema.a_an(up[0] if up else 'person')} (no rel = \"subject\" reference "
                    f"to one): what a person sends is filed as theirs")
     ff = fields.get(u.get("file"))
     if not ff or ff.get("type") != "attachment":
@@ -658,7 +658,7 @@ def upload_problems(w: str, u, pack, up: list[str], roles: set[str], mid) -> lis
     dc = next((d.get("data_class") for _, d in chain if d.get("data_class")), None)
     writes = {c for p in pack.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
     if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} (a {tid}'s data class): what a person sends is written as "
+        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s data class): what a person sends is written as "
                    f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
@@ -761,11 +761,11 @@ def ask_problems(w: str, a, pack, roles: set[str], mid) -> list[str]:
                and n not in today and "*" not in str(f.get("path") or "")
                and not (isinstance(f.get("required"), str))]
     if missing:
-        out.append(f"{w}: a {tid} needs {', '.join(missing)}: ask it (fields) or give it (values)")
+        out.append(f"{w}: {schema.a_an(tid)} needs {', '.join(missing)}: ask it (fields) or give it (values)")
     dc = next((d.get("data_class") for _, d in chain if d.get("data_class")), None)
     writes = {c for p in pack.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
     if roles and dc not in writes:
-        out.append(f"{w}.type: {mid} may not write {dc} (a {tid}'s data class): what a person sends is written as "
+        out.append(f"{w}.type: {mid} may not write {dc} ({schema.a_an(tid)}'s data class): what a person sends is written as "
                    f"the portal's member, so give one of its roles write = [\"{dc}\"] ([grants])")
     owner = next((d["workflow"] for _, d in chain if isinstance(d.get("workflow"), dict)), None)
     wid = (owner or {}).get("id")
@@ -792,12 +792,12 @@ def about_problems(w: str, ab, pack, up: list[str], names: dict, given: set) -> 
     if not chain:
         out.append(f"{w}.about.type: there is no record type {tid!r}")
     elif _scoped_doc(chain):
-        out.append(f"{w}.about.type: a {tid} falls under a scope ([members] or [access]): a person on the portal is "
+        out.append(f"{w}.about.type: {schema.a_an(tid)} falls under a scope ([members] or [access]): a person on the portal is "
                    f"no member of one, so a kind is never about it")
     elif not any(f.get("rel") == "subject" and set(up) & set([f["target"]] if isinstance(f.get("target"), str)
                                                               else f.get("target") or [])
                  for _, doc in chain for f in doc.get("field") or [] if isinstance(f, dict)):
-        out.append(f"{w}.about.type: a {tid} is not about a {subject} (no rel = \"subject\" reference to one): a "
+        out.append(f"{w}.about.type: {schema.a_an(tid)} is not about {schema.a_an(subject)} (no rel = \"subject\" reference to one): a "
                    f"person chooses from their own")
     when = ab.get("when")
     if when is not None:
@@ -816,7 +816,7 @@ def about_problems(w: str, ab, pack, up: list[str], names: dict, given: set) -> 
         out.append(f"{w}.about.input: {name} is given by the kind already (inputs or questions); the person's choice "
                    f"gives it")
     elif isinstance(tid, str) and i.get("target") and not {t for t, _ in chain} & set(i["target"]):
-        out.append(f"{w}.about.input: {name} takes a {' or '.join(i['target'])}, not a {tid}")
+        out.append(f"{w}.about.input: {name} takes {schema.a_an(' or '.join(i['target']))}, not {schema.a_an(tid)}")
     return out
 
 
@@ -884,7 +884,7 @@ def answer_problem(q: dict, value) -> str | None:
     if q["type"] in ("decimal", "number"):
         plain = raw.replace("$", "").replace(",", "").replace(" ", "")
         if not FIGURE.fullmatch(plain) or (q["type"] == "number" and "." in plain):
-            return f"{q['label']}: write a {'whole ' if q['type'] == 'number' else ''}number, such as " \
+            return f"{q['label']}: write {schema.a_an('whole ' if q['type'] == 'number' else '')}number, such as " \
                    f"{'3' if q['type'] == 'number' else '1250.00'}"
     elif q["type"] == "date":
         try:
@@ -978,7 +978,7 @@ class Portal:
                 raise ValueError(f"[portal] uploads.{uid}: this organization's {u['type']} has no "
                                  f"{', '.join(gone) or 'type'}")
             if not schema.starts_workflow(rt, self._sent(rt, u, None, None)):
-                raise ValueError(f"[portal] uploads.{uid}: a {u['type']} sent with {u.get('values') or {}} starts no "
+                raise ValueError(f"[portal] uploads.{uid}: {schema.a_an(u['type'])} sent with {u.get('values') or {}} starts no "
                                  f"workflow (its type's workflow when does not hold of it): nothing would read it")
 
     # --- configuration

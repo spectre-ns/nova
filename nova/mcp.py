@@ -690,7 +690,7 @@ def fingerprint(ts: list[dict]) -> str:
 def check_args(schema_: dict, args) -> list[str]:
     if not isinstance(args, dict):
         return ["the arguments are an object"]
-    problems = [f"{k}: is required" for k in schema_.get("required", []) if args.get(k) in (None, "")]
+    problems = [f"{k}: is required" for k in schema_.get("required", []) if (args.get(k).strip() if isinstance(args.get(k), str) else args.get(k)) in (None, "")]
     props = schema_.get("properties", {})
     for k, v in args.items():
         if k not in props:

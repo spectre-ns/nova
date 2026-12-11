@@ -372,7 +372,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     if kind != "links" and src not in SOURCES:
         problems.append(f"{where}: source is one of {', '.join(SOURCES)}")
     elif kind in KINDS and kind != "links" and src not in KINDS[kind]["sources"]:
-        problems.append(f"{where}: a {KINDS[kind]['label'].lower()} shows "
+        problems.append(f"{where}: {schema.a_an(KINDS[kind]['label'].lower())} shows "
                         + " or ".join(SOURCE_LABELS[x].lower() for x in KINDS[kind]["sources"]))
     if src == "records" and not w.get("type"):
         problems.append(f"{where}: say which record type it shows")
@@ -406,7 +406,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     elif rows is not None and (kind not in ("count", "chart", "line") or src != "records"):
         problems.append(f"{where}: rows is for a number, a bar chart or a line chart of records")
     if kind in ("board", "chart") and not w.get("group_by"):
-        problems.append(f"{where}: a {kind} needs group_by: the path whose values make its columns")
+        problems.append(f"{where}: {schema.a_an(kind)} needs group_by: the path whose values make its columns")
     problems += _timeline_problems(w, kind, where)
     problems += _numbers_problems(w, kind, src, where)
     problems += _lanes_problems(w, kind, where)
@@ -873,7 +873,7 @@ def _numbers_problems(w: dict, kind: str, src, where: str) -> list[str]:
         if k == "group_by" and bucket and kind == "history":
             out.append(f"{where}: group_by: a history chart groups by a field's value; a date by {bucket} is not one")
         elif k == "group_by" and bucket and (kind in ("board", "timeline") or src not in ("records", "signatures")):
-            out.append(f"{where}: group_by: a {'timeline' if kind == 'timeline' else 'board'} groups by a field as it is; a date by {bucket} is for a number, "
+            out.append(f"{where}: group_by: {schema.a_an('timeline' if kind == 'timeline' else 'board')} groups by a field as it is; a date by {bucket} is for a number, "
                        f"a bar chart or a line chart of records or sign-offs")
     return out
 

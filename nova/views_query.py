@@ -161,7 +161,7 @@ def _row_col(type_of, rt, rows: dict, path: str) -> Col:
         return Col(text=path, path=cell["path"], label=cell["label"], owner=rt.id, type=cell["type"], field=cell,
                    row=True)
     if cell["type"] != "reference":
-        raise ValueError(f"{path!r}: {cell['label']} is a {cell['type']} column, not a reference to follow")
+        raise ValueError(f"{path!r}: {cell['label']} is {schema.a_an(cell['type'])} column, not a reference to follow")
     target = type_of(cell["target"][0]) if len(cell.get("target") or []) == 1 else None
     if target is None:
         raise ValueError(f"{path!r}: {cell['label']} is followed only when it names one type")
@@ -245,7 +245,7 @@ def columns_of(type_of, rt, w: dict) -> dict:
         ok = NUMERIC + (DATES if fn in ("min", "max") else ())
         for c in parts:
             if c.type not in ok:
-                raise ValueError(f"measure: {fn}() reads a {' or '.join(ok)} field; {c.label} is "
+                raise ValueError(f"measure: {fn}() reads {schema.a_an(' or '.join(ok))} field; {c.label} is "
                                  f"{c.type or 'no field of ' + rt.label}")
             if c.many and not c.table:
                 raise ValueError(f"measure: {c.label} holds a list; a measure reads one value of each record, or a "
@@ -415,7 +415,7 @@ def via_field(rt, name: str) -> dict:
         raise ValueError(f"via: {rt.label} has no field {name!r}"
                          + (f" (its references: {', '.join(refs)})" if refs else " (it has no reference field)"))
     if f["type"] != "reference":
-        raise ValueError(f"via: {rt.label}'s {f['label'].lower()} is a {f['type']} field, not a reference to a record"
+        raise ValueError(f"via: {rt.label}'s {f['label'].lower()} is {schema.a_an(f['type'])} field, not a reference to a record"
                          + (f" (its references: {', '.join(refs)})" if refs else ""))
     return f
 

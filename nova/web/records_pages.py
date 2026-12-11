@@ -3554,7 +3554,7 @@ class RecordPages:
             off = "".join(f"<p class='muted'>You do not sign it “{e(g['meaning'])}”: {e(why)}.</p>"
                           for g, why in kept_off)
             if not open_:
-                need = "; ".join(f'“{g["meaning"]}”' + (f' by {" or ".join(g["roles"])}' if g["roles"] else "")
+                need = "; ".join(f'“{g["meaning"]}”' + (f' by the {self.hub.role_name(g["roles"])}' if g["roles"] else "")
                                  + (f' while {" or ".join(g["states"])}' if g["states"] else "") for g in rt.signatures)
                 out.append(off or f"<p class='muted'>You cannot sign it now. It is signed: {e(need)}.</p>")
                 return "".join(out)
@@ -3726,7 +3726,7 @@ class RecordPages:
         me, hub = req["me"], self.hub
         rt = hub.record_type(rtype)
         if not rt or not rt.lifecycle:
-            raise Invalid(f"a {rtype} has no lifecycle")
+            raise Invalid(f"{schema.a_an(rtype)} has no lifecycle")
         rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}"))
         return self._move_page(req, rt, rec, req["query"].get("to", ""),
                                back=self.safe_back(req["query"].get("_back")))

@@ -2178,7 +2178,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             if wf.record and not any(choices(t)[1] for t in hub.engine.start_on(wf)):
                 continue
             cards.append(f'<li><a href="/start/{e(wf.id)}" data-modal><b>{e(wf.title)}</b>'
-                         f'<span class="muted">{e(wf.summary.strip()[:160])}{"…" if len(wf.summary.strip()) > 160 else ""}'
+                         f'<span class="muted">{e(schema.clip(wf.summary, 160))}'
                          f'</span></a></li>')
         create = self._create_pick(me)
         body = ("<div data-modal-body>"
@@ -3364,7 +3364,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             else:
                 missing = viewer.step_visible(wf, at)[1] if step else []
                 kinds = " and ".join(self._class_name(c).lower() for c in missing)
-                now = (f'<b>a {e(kinds)} step</b> <span class="muted">(kept from your role)</span>' if kinds
+                now = (f'<b>{schema.a_an(e(kinds))} step</b> <span class="muted">(kept from your role)</span>' if kinds
                        else '<b>a step you may not see</b>')
             lines.append(("Now", now + (self._urgency(item) if item["status"] != "waiting" else "")))
             if item["status"] == "waiting":
@@ -3396,7 +3396,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             agents = len(self._agent_work(wf))
             prop = f' <span class="badge proposed">{w["proposed"]} proposed</span>' if w["proposed"] else ""
             rows.append(f'<tr><td><a href="/workflows/{e(wf.id)}"><b>{e(wf.title)}</b></a>{prop}'
-                        f'<div class="muted">{e(wf.summary[:160])}</div></td><td>v{w["row"]["version"]}</td>'
+                        f'<div class="muted">{e(schema.clip(wf.summary, 160))}</div></td><td>v{w["row"]["version"]}</td>'
                         f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(", ".join(wf.starters))}'
                         f'{"<div class=muted>on " + e(wf.event) + "</div>" if wf.event else ""}</td>'
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
@@ -3882,7 +3882,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 out.append(f"<h3>{e(label)}</h3><ul class='plain'>{''.join(lines) or chr(10)}</ul>"
                            if lines else f"<h3>{e(label)}</h3><ul class='plain'><li class='muted'>none</li></ul>")
             elif key.startswith("provider:") and isinstance(val, list):
-                out.append(f"<h3>{e(label)}</h3><p class='muted'>{len(val)} options, offered in the form below.</p>")
+                out.append(f"<h3>{e(label)}</h3><p class='muted'>{schema.counted(len(val), 'option')}, offered in the form below.</p>")
             elif key.startswith("file:"):  # the record's file: open it; its words, when it has some
                 if not isinstance(val, dict):
                     out.append(f"<h3>{e(label)}</h3><p class='muted'>No file.</p>")
@@ -4148,7 +4148,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'</select></label><label>With<select data-slot-with><option value="">Anyone</option>{who_opts}'
                 f'</select></label></div>')
         ctl = f'<select name="{e(f["name"])}"{ids}{req} data-slot-time><option value=""></option>{groups}</select>'
-        count = (f'{len(choices)} free slots over {len(days)} days with {len(whom)} '
+        count = (f'{schema.counted(len(choices), "free slot")} over {schema.counted(len(days), "day")} with {len(whom)} '
                  f'{"person" if len(whom) == 1 else "people"}')
         return (f'<fieldset class="slot-picker" data-slots><legend>{self._label_words(f)}</legend>{pick}'
                 f'<label>Time{ctl}</label>'
@@ -4547,7 +4547,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             where = {"python": "sandbox", "prompt": f"agents with {blk.capability}",
                      "external": f"{blk.engine}: {blk.target}"}[blk.runtime]
             rows.append(f'<tr><td><a href="/blocks/{e(blk.id)}"><b>{e(blk.title)}</b></a>{prop}'
-                        f'<div class="muted">{e(blk.summary[:160])}</div></td><td>{self._rt(blk.runtime)}'
+                        f'<div class="muted">{e(schema.clip(blk.summary, 160))}</div></td><td>{self._rt(blk.runtime)}'
                         f'<div class="muted">{e(where)}</div></td>'
                         f'<td>{"v" + str(row["version"]) if row["version"] else "—"}</td>'
                         f'<td>{e(self._io(blk.inputs))}</td><td>{e(self._io(blk.outputs))}</td><td>{e(used)}</td></tr>')
@@ -4781,9 +4781,9 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return self.layout(req, "Add people", f'<div data-modal-body>{err}{self._add_member_form(kept or {}, req["me"])}</div>',
                            crumbs=[("/team", "Team"), (None, "Add people")])
 
-    def _role_reach(self, roles: set[str], actor: dict | None) -> dict[str, str]:
+    def _role_reach(self, roles: set[str], actor: dict | None, many: bool = False) -> dict[str, str]:
         """What each role reaches that ``actor`` does not, in words ('reads visits and writes intake forms'), or what
-        it reaches at all when ``actor`` is None. Only restricted data classes, emergency access and a closed scope's
+        it reaches at all when ``actor`` is None (``many``: said of several, 'they read', not 'it reads'). Only restricted data classes, emergency access and a closed scope's
         override role (every record of the scope) count."""
         hub, rclasses = self.hub, self.hub.restricted_classes()
         found: dict[str, dict[str, list[str]]] = {}
@@ -4805,7 +4805,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                                                       []).append("reaches")
         out = {}
         for role, classes in found.items():
-            parts = [f'{" and ".join(sorted(set(verbs), reverse=True))} {what}' for what, verbs in classes.items()]
+            said = (lambda v: v.removesuffix("es") if v.endswith("ches") else v.removesuffix("s")) if many else (lambda v: v)
+            parts = [f'{" and ".join(said(v) for v in sorted(set(verbs), reverse=True))} {what}' for what, verbs in classes.items()]
             out[role] = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
         return out
 
@@ -4875,7 +4876,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'{self._req_note(req)}'
                 f'<fieldset class="choices options"><legend>Kind</legend>{kinds}</fieldset>'
                 f'<label>Name{req}<input name="name" required value="{k("name")}"></label>'
-                f'<div class="field"><label>Short id<input name="id"{ids} pattern="[a-z0-9][a-z0-9-]*" '
+                f'<div class="field"><label>Short id<input name="id"{ids} pattern="[a-z0-9][a-z0-9\\-]*" '
                 f'title="Lower-case letters, digits and dashes, starting with a letter or digit" '
                 f'placeholder="made from the name" value="{k("id")}"></label><small id="{cid}-help" class="help">'
                 f'Lower-case letters, digits and dashes; it cannot change. Left empty, it is made from the name.'
@@ -5110,7 +5111,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
 
     GROUPS = {"ollama": "On this server", "litellm": "On this server (through LiteLLM)", "standin": "No model"}
     SERVERS = {"ollama": "Ollama", "litellm": "LiteLLM"}  # how a server that did not answer is named
-    NOT_LISTED = "Not yet allowed for this agent: the organization must list it ([[models.hosted]])"
+    NOT_LISTED = "Not yet allowed for this agent: the organization must list it among its hosted models"
 
     def _model_picks(self, mid: str, prof: dict) -> str:
         """The profile form's three model dropdowns, of the models the hub can reach now (``ModelGateway.offered``):
@@ -5356,7 +5357,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 refusal = hub.setup_code_refusal(me, mid)
             if refusal and refusal["reach"]:  # whoever issues it can sign in as them: someone who reaches as far
                 beyond = set(m["roles"]) & hub.beyond_roles(me)
-                what = self._role_reach(beyond, me)
+                what = self._role_reach(beyond, me, many=True)
                 words = "; ".join(f'as {self._role_words(r)} they {what[r]}' for r in sorted(beyond) if r in what)
                 if refusal["beyond"]:
                     why = (f'{e(m["name"])} reaches information you do not'
@@ -5570,7 +5571,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                  f"<th scope='col'>Event</th></tr></thead><tbody>{trs}</tbody></table></div>" if rows
                  else "<p class='muted'>No one has opened or changed this file.</p>")
         dl = (f'<p><a class="btn secondary" href="/access?subject={urllib.parse.quote(subject)}&amp;format=csv">'
-              f'Download CSV</a> <span class="muted">{len(rows)} events across every record in the file, people '
+              f'Download CSV</a> <span class="muted">{schema.counted(len(rows), 'event')} across every record in the file, people '
               f'and agents alike. Running this report is itself recorded.</span></p>')
         try:
             whose = self.hub.records.read(*subject.split("/", 1)) if "/" in subject else None

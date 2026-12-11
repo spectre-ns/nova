@@ -70,7 +70,7 @@ default = "today"
 '''
     with pytest.raises(Exception) as why:
         schema.parse(bad)
-    assert 'default is for a date field (default = "today") or a member field (default = "me"' in str(why.value)
+    assert 'default is for a date field (today) or a member field (me' in str(why.value)
     good = bad.replace('name = "title"\ndefault = "today"', 'name = "title"\n[[field]]\nname = "on"\ntype = "date"\n'
                        'default = "today"\n[[field]]\nname = "who"\ntype = "member"\ndefault = "me"')
     rt = schema.parse(good)

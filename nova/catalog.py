@@ -940,7 +940,7 @@ class CatalogMixin:
                 for t in (rt.field(n) or {}).get("target", []):
                     if t != "*" and t in known and not any(
                             (rt.is_a(x) if t == rt.id else self.is_a(t, x)) for x in bf["target"]):
-                        problems.append(f"base.{bname}: {base.id}'s {bname} is a {' or '.join(bf['target'])}; "
+                        problems.append(f"base.{bname}: {base.id}'s {bname} is {schema.a_an(' or '.join(bf['target']))}; "
                                         f"{t} does not extend it")
         problems += self._tree_problems(rt, known)
         problems += self._key_problems(rt)
@@ -1341,7 +1341,7 @@ class CatalogMixin:
                               if crt.closing["scope"] else "every record at once; leave scope out"))
             elif crt is not None and p["scope"] and not set(p["scope_target"]) & set(crt.closing["scope_target"]):
                 out.append(f"period.scope: {p['scope']} refers to {' or '.join(p['scope_target'])}, and a "
-                           f"{schema.mid_sentence(crt.label)} closes a {' or '.join(crt.closing['scope_target'])}")
+                           f"{schema.mid_sentence(crt.label)} closes {schema.a_an(' or '.join(crt.closing['scope_target']))}")
         return out
 
     # ------------------------------------------------------------------ views
@@ -1477,7 +1477,7 @@ class CatalogMixin:
                 if rt and w["kind"] in ("board", "timeline") and w["group_by"] and w["group_by"].split(".")[0] in names:
                     try:
                         if views_query.resolve(self.record_type, rt, w["group_by"]).hop:
-                            problems.append(f"{where}: a {w['kind']} groups by a field of its own records, not one a "
+                            problems.append(f"{where}: {schema.a_an(w['kind'])} groups by a field of its own records, not one a "
                                             f"reference reaches ({w['group_by']})")
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
@@ -1552,7 +1552,7 @@ class CatalogMixin:
                 if known is not None and st not in known:
                     out.append(f"{named}: {rt.label} has no {what} {st!r} (its {what}s: {', '.join(known)})")
                 elif st in seen:
-                    out.append(f"{named}: {st!r} is already in column {seen[st]}: a {what} is in one column")
+                    out.append(f"{named}: {st!r} is already in column {seen[st]}: {schema.a_an(what)} is in one column")
                 else:
                     seen[st] = repr(c["label"]) if c["label"] else i + 1
         return out
