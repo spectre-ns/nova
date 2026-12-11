@@ -92,6 +92,7 @@ from .flow_details import FlowDetails
 from .structure_pages import StructurePages
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
+from .access_pages import AccessPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
@@ -146,7 +147,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
           SearchPages, TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -295,6 +296,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
         self.policy_routes(R)
+        self.access_routes(R)
         self.definition_routes(R)
         self.office_routes(R)
         self.mcp_routes(R)
@@ -1015,7 +1017,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         admin ribbon and the settings landing list them; the work sidebar keeps to the work."""
         owner = bool(me and self.hub.is_policy_owner(me))
         setup = ([("/settings/organization", "Organization", "its name, code, contact details and time zone", "organization")]
-                 if owner else []) + [("/team", "Team", "who works here, their roles and owners", "team"),
+                 if owner else []) + [("/team", "Team", "who works here, the groups they are in and their owners", "team"),
                  ("/modules", "Modules", "what the organization has installed", "module"),
                  ("/workflows", "Workflows", "how work moves, step by step", "flow"),
                  ("/define/types", "Record types", "what the organization keeps records of", "type"),
@@ -1036,6 +1038,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                   ("/access", "Access report", "who may read and write what", "access"),
                   ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
                  if owner else [])
+        if self._may_review_access(me):   # the policy owners and the people who manage members
+            audit.insert(2 if owner else 0, ("/settings/access", "Who may do what",
+                                             "what each person and group may do, by person and by group", "access"))
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
@@ -1686,6 +1691,17 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         rt = self.hub.record_type(rtype) if rtype else None
         return rt.label if rt is not None else self.human(rtype)
 
+    def _group_links(self, gids) -> str:
+        """Groups for people to read: each its name, linked to the group's page."""
+        names = {r["id"]: r["name"] for r in self.hub.roles()}
+        return ", ".join(f'<a href="/records/UserGroup/{e(g)}">{e(names.get(g, g))}</a>' for g in gids)
+
+    def _member_groups(self, m: dict) -> str:
+        """The groups a member is in, on their page: each linked to the group's own page, where who else is in it is read."""
+        links = self._group_links(m["roles"])
+        return (f'<h2 id="groups">Groups</h2><p>{links}</p>' if links else
+                '<h2 id="groups">Groups</h2><p class="muted">Not in any group yet.</p>')
+
     def _role_words(self, roles) -> str:
         """Role names for people to read, never their ids: one role, or a list joined with commas."""
         if not roles:
@@ -2259,7 +2275,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return ""
         return ('<section class="card get-set-up" aria-labelledby="set-up-h"><h2 id="set-up-h">Get set up</h2>'
                 '<p>This organization is new. Start here:</p><ul class="plain">'
-                '<li><a href="/team/new">Add your people</a> and give each the roles they work in.</li>'
+                '<li><a href="/team/new">Add your people</a> and put each in the groups they work in.</li>'
                 '<li><a href="/settings">Check the organization\'s settings</a>: its name, time zone and who may approve changes.</li>'
                 '<li><a href="/workflows">Look at the workflows it runs</a>, or <a href="/start">start some work</a>.</li>'
                 '</ul></section>')
@@ -4235,6 +4251,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                            'started. Work that began on it finishes on the version it began on.</p></div>')
         details = ('<aside class="details below"><h3>Details</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        if wf is not None:   # the workflow and who may start and move it, as tabs
+            main.insert(0, self.access_tabs(f"/workflows/{wid}", "first", "Workflow"))
         # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
         return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
                            crumbs=[("/workflows", "Workflows")],
@@ -4407,7 +4425,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                    'it records your Tapas name and that you signed in through Tapas.</p>'
                    if me["kind"] == "person" and not self.picker else "")
         body = (f'{ok}{err}<p>These change how Nova looks and works for you only. '
-                f'<a href="/team/{e(me["id"])}">Your profile</a> shows your roles and what you may do.</p>'
+                f'<a href="/team/{e(me["id"])}">Your profile</a> shows your groups and what you may do.</p>'
                 f'<form method="post" action="/me/settings" class="card settings">{groups}'
                 f'<button>Save settings</button></form>{sign_in}')
         return self.layout(req, "Your settings", body, crumbs=[("/team", "Team"), ("/team/" + me["id"], me["name"]),
@@ -5411,11 +5429,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 prof = m["profile"]
                 extra = (f'{e(prof.get("model", ""))} · max risk {e(prof.get("max_risk", "low"))} · '
                          f'{e(", ".join(prof.get("skills", [])))}') if kind == "agent" else e(m["title"])
-                rows.append(f'<tr><td>{self.who(m["id"])}</td><td>{e(self._role_words(m["roles"]))}</td>'
+                rows.append(f'<tr><td>{self.who(m["id"])}</td><td>{self._group_links(m["roles"])}</td>'
                             f'<td>{self.who(m["sponsor"]) if m["sponsor"] else ""}</td>'
                             f'<td class="{"" if m["status"] == "active" else "off"}">{e(m["status"])}</td>'
                             f'<td class="muted">{extra}</td></tr>')
-            parts.append(f'<h2>{title}</h2><table><tr><th>Member</th><th>Roles</th><th>Owner</th><th>Status</th><th></th>'
+            parts.append(f'<h2>{title}</h2><table><tr><th>Member</th><th>Groups</th><th>Owner</th><th>Status</th><th></th>'
                          f'</tr>{"".join(rows)}</table>')
         def on_duty(r):
             if any(h["status"] == "active" for h in r["holders"]):
@@ -5426,9 +5444,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             parts.insert(0, f'<div class="warn" role="status">{e(lone)}</div>')
         empty = hub.empty_roles()
         if empty:
-            parts.insert(0, '<div class="error">Work is routed to roles that nobody switched on holds: '
-                         + e(self._role_words(empty)) + ". It is raised with the escalation role or a policy owner "
-                         "until someone holds the role.</div>")
+            parts.insert(0, '<div class="error">Work is routed to groups that nobody switched on is in: '
+                         + e(self._role_words(empty)) + ". It is raised with the escalation group or a policy owner "
+                         "until someone is in the group.</div>")
         out_of_reach = getattr(hub, "sponsors_out_of_reach", None)
         if out_of_reach and (hub.can(me, "member_admin", "organization:main") or hub.is_policy_owner(me)):
             far = out_of_reach() or []
@@ -5439,10 +5457,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                                  f'<li>{self.who(x["id"])}, owned by {self.who(x["sponsor"])}: '
                                  f'{e(", ".join(str(b) for b in x.get("beyond") or []))}</li>' for x in far)
                              + '</ul></div>')
-        roles = "".join(f'<tr><td><b>{e(r["name"])}</b><div class="muted">{e(r["description"])}</div></td>'
+        roles = "".join(f'<tr><td><a href="/records/UserGroup/{e(r["id"])}"><b>{e(r["name"])}</b></a><div class="muted">{e(r["description"])}</div></td>'
                         f'<td>{", ".join(self.who(h["id"]) for h in r["holders"])}{on_duty(r)}</td></tr>'
                         for r in hub.roles())
-        parts.append(f"<h2>Roles</h2><table>{roles}</table>")
+        parts.append(f"<h2>Groups</h2><table>{roles}</table>")
         if self.tapas:  # who asked to be added through Tapas, and the invites
             parts.insert(1, self.tapas_team_section(me))
         add = ""
@@ -5568,7 +5586,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'services)</span><span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
                 f'<option value=""></option>{self._person_options(kept.get("sponsor"))}</select></label>'
                 f'<small id="{sid}-help" class="help">The person accountable for it.</small></div>'
-                f'<fieldset class="choices options"><legend>Roles</legend>{self._role_boxes(roles, reasons=self._role_reasons(me))}</fieldset>'
+                f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me))}</fieldset>'
                 '<div class="filters"><button class="primary">Add</button>'
                 '<a class="btn secondary" href="/team" data-modal-close>Cancel</a></div></form>')
 
@@ -5598,8 +5616,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     setup: dict | None = None, passphrase: tuple = ("", False), issued: dict | None = None):
         me, hub = req["me"], self.hub
         m = hub.member(mid)
-        rnames = {r["id"]: r["name"] for r in hub.roles()}
-        info = {"kind": m["kind"], "title": m["title"], "roles": ", ".join(rnames.get(r, r) for r in m["roles"]),
+        info = {"kind": m["kind"], "title": m["title"],
                 "status": "Switched on" if m["status"] == "active" else "Switched off",
                 "sponsor": self.member_name(m["sponsor"]) if m["sponsor"] else None}
         if m["kind"] == "agent":
@@ -5642,9 +5659,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                       f'passphrase itself.</p></div>')
         if empty:
             names = {r["id"]: r["name"] for r in hub.roles()}
-            token += ('<div class="error">Nobody switched on now holds: ' + ", ".join(e(names.get(r, r)) for r in empty)
-                      + ". Work for these roles is raised with the escalation role or a policy owner until someone "
-                      "holds them. Give the roles to someone below, or give the agents that stopped a new owner.</div>")
+            token += ('<div class="error">Nobody switched on is now in: ' + ", ".join(e(names.get(r, r)) for r in empty)
+                      + ". Work for these groups is raised with the escalation group or a policy owner until someone "
+                      "is in them. Put someone in them below, or give the agents that stopped a new owner.</div>")
         lone = hub.member_admin_warning()
         if (lone and m["status"] == "active" and (can_admin or hub.is_policy_owner(me))
                 and mid in {a["id"] for a in hub.member_admins()}):
@@ -5659,7 +5676,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         own = ""
         if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
-        body = (self._values(info) + own + token + "".join(actions) + off_form + sp
+        body = (self._values(info) + self._member_groups(m) + own + token + "".join(actions) + off_form + sp
                 + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
         return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
                                                           if mid == me["id"] else ""))
@@ -6070,24 +6087,24 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         pending = hub.role_request(mid)
         if pending:
             names = {r["id"]: r["name"] for r in hub.roles()}
-            asked = ", ".join(e(names.get(r, r)) for r in pending["roles"]) or "no roles"
+            asked = ", ".join(e(names.get(r, r)) for r in pending["roles"]) or "no groups"
             btns = ""
             if hub.is_policy_owner(me) and me["id"] not in {pending["by"], mid, *pending.get("asked_by", [])}:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-roles" class="inline">'
-                         f'<button>Approve these roles</button></form>')
+                         f'<button>Approve these groups</button></form>')
             if admin or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-roles" class="inline">'
                          f'<button class="secondary">Withdraw the request</button></form>')
             out.append(f'<div class="card"><p><b>Waiting for a second policy owner:</b> {self.member_name(pending["by"])} '
-                       f'asked that {e(m["name"])} hold {asked}.</p>{self._account_history(m)}{btns}</div>')
+                       f'asked that {e(m["name"])} be in {asked}.</p>{self._account_history(m)}{btns}</div>')
         if (admin or owner_path) and mid != me["id"] and m["status"] == "active":
             note = ('<p class="muted">You do not manage members, so any change you ask for waits for a second policy '
                     'owner: two policy owners together can give someone a role that manages members.</p>'
                     if owner_path else "")
-            out.append(f'<h2>Roles</h2><form method="post" action="/team/{e(mid)}/roles" class="card">{note}'
-                       f'<fieldset class="choices options"><legend>Roles {e(m["name"])} holds</legend>'
+            out.append(f'<h2>Change groups</h2><form method="post" action="/team/{e(mid)}/roles" class="card">{note}'
+                       f'<fieldset class="choices options"><legend>Groups {e(m["name"])} is in</legend>'
                        f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None))}</fieldset>'
-                       f'<button>{"Ask for these roles" if owner_path else "Save roles"}</button></form>')
+                       f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
                 and (not self.tapas or self.picker)):  # in Tapas mode people sign in through Tapas: no passphrase to issue

@@ -2761,7 +2761,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
     page = html.unescape(app.page_member({"me": rana, "query": {}, "path": "/team/jo"}, "jo"))
     beyond = hub.beyond_roles(rana)
     assert beyond, "the demo's workshop manager does not reach every class"
-    roles = page.split("Roles Jo Tremblay holds", 1)[1].split("</fieldset>", 1)[0]
+    roles = page.split("Groups Jo Tremblay is in", 1)[1].split("</fieldset>", 1)[0]
     assert "which you do not" in roles and ("reads " in roles or "writes " in roles)
     head = roles.index("These wait for a second policy owner")
     for r in hub.roles():
