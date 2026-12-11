@@ -55,7 +55,7 @@ def test_nobody_issues_a_reorder_request_by_hand_and_a_hand_written_one_only_by_
     assert _read(hub, run["record"])["status"] == "preparing"
     rx = hub.create_record(amara, "PartsOrder", {
         "status": "draft", "intent": "order", "subject": {"reference": _pat(hub)},
-        "medicationCodeableConcept": {"text": "Amoxicillin 500 mg piece"}})
+        "medicationCodeableConcept": {"text": "Drive belt 500 mm piece"}})
     ref = f"PartsOrder/{rx['id']}"
     assert not hub.engine.runs(record=ref)
     with pytest.raises((Denied, Invalid)):
@@ -80,13 +80,13 @@ def test_a_reorder_not_on_the_chart_is_written_signed_as_written_sent_and_the_cu
     amara = M(hub, "amara")
     pat = _pat(hub)
     run = hub.engine.start(M(hub, "jo"), "workshop-parts-reorder", record=pat,
-                           inputs={"part": "Levothyroxine 50 mcg", "supplier": "Spring Garden Supplier"})
+                           inputs={"part": "Hose clamp 50 mm", "supplier": "Spring Garden Supplier"})
     run_all_local(hub, log=quiet)
     hub.engine.decide(amara, item_for(hub, run, "decide"), "reorder", "")
     run_all_local(hub, log=quiet)
     hub.engine.complete(amara, item_for(hub, run, "not-on-history"), {"outcome": "write-it", "notes": "new start"})
     hub.engine.complete(amara, item_for(hub, run, "write-rx"), {
-        "part": "Levothyroxine 50 mcg piece", "directions": "1 piece per service every morning",
+        "part": "Hose clamp 50 mm piece", "directions": "1 piece per service every morning",
         "quantity": 90, "unit": "piece", "repeats": 3, "days_supply": 90})
     hub.engine.decide(amara, item_for(hub, run, "sign-new"), "order", "")
     run_all_local(hub, log=quiet)
@@ -94,17 +94,17 @@ def test_a_reorder_not_on_the_chart_is_written_signed_as_written_sent_and_the_cu
     rx = _read(hub, ref)
     assert rx["status"] == "active" and rx["intent"] == "order"
     assert rx["dosageInstruction"][0]["text"] == "1 piece per service every morning"
-    assert rx["medicationCodeableConcept"]["text"] == "Levothyroxine 50 mcg piece"
+    assert rx["medicationCodeableConcept"]["text"] == "Hose clamp 50 mm piece"
     assert hub.engine.run(run["id"])["status"] == "completed"
     sent = list(hub.db.outbox.find({"run_id": run["id"]}))
-    assert any(m["channel"] == "fax" and "Levothyroxine 50 mcg piece" in m["body"] for m in sent), sent
+    assert any(m["channel"] == "fax" and "Hose clamp 50 mm piece" in m["body"] for m in sent), sent
     assert any(m["channel"] == "customer-portal" and "sent to your supplier" in m["body"] for m in sent), sent
 
 
 def test_a_reorder_not_on_the_chart_not_written_closes_and_tells_the_customer(hub):
     amara = M(hub, "amara")
     run = hub.engine.start(M(hub, "jo"), "workshop-parts-reorder", record=_pat(hub),
-                           inputs={"part": "Levothyroxine 50 mcg", "supplier": "Spring Garden Supplier"})
+                           inputs={"part": "Hose clamp 50 mm", "supplier": "Spring Garden Supplier"})
     run_all_local(hub, log=quiet)
     hub.engine.decide(amara, item_for(hub, run, "decide"), "reorder", "")
     run_all_local(hub, log=quiet)

@@ -809,7 +809,7 @@ def test_parts_orders_and_meter_orders_written_in_the_note_are_sub_records_of_th
     same customer, linked to it. A parts order is written (draft) for the technician to issue on its own page (the
     note's signature never issues one) and starts no reorder; a reading ordered in the signed note is sent."""
     amara = M(hub, "amara")
-    run, ref = _to_the_note(hub, amara, parts_orders="Amoxicillin 500 mg three times a day for 10 days",
+    run, ref = _to_the_note(hub, amara, parts_orders="Drive belt 500 mm, one to fit now and two spare",
                             meter_orders="CBC\nHumidity")
     hub.engine.decide(amara, item_for(hub, run, "sign"), "sign", "")
     run_all_local(hub, log=quiet)
@@ -821,7 +821,7 @@ def test_parts_orders_and_meter_orders_written_in_the_note_are_sub_records_of_th
     (rx,) = by_type["PartsOrder"]
     med = hub.records.read(*rx["ref"].split("/", 1))
     assert med["status"] == "draft" and med["intent"] == "order" and rx["run"] is None
-    assert med["medicationCodeableConcept"]["text"].startswith("Amoxicillin")
+    assert med["medicationCodeableConcept"]["text"].startswith("Drive belt")
     assert med["subject"]["reference"] == run["subject"] and med["encounter"]["reference"] == ref
     assert med["requester"]["reference"] == "Practitioner/amara"
     meters = [hub.records.read(*k["ref"].split("/", 1)) for k in by_type["ServiceRequest"]]
