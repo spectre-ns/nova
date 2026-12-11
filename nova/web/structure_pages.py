@@ -193,6 +193,10 @@ class StructurePages:
                + (f' · <span class="loz moved">{st["pending"][sel]} proposed</span>' if sel in st["pending"] else "")
                + "</p>"]
         editable = sel in st["defined"]
+        if sel in st["pending"]:
+            out.append(f'<p class="muted">A change to {e(rt.plural.lower())} waits for approval '
+                       f'(<a href="/define/types/{e(sel)}">see it</a>). A change made here is added on top of it, '
+                       f'so approving the newer version carries both.</p>')
         if not editable:
             out.append(f'<p class="muted">The organization has not defined {e(rt.plural.lower())} itself yet (its records '
                        f'are kept as they come). <a href="/define/types/new">Define it</a> to give it a structure.</p>')
@@ -281,6 +285,15 @@ class StructurePages:
         self.say_next(req["me"], "structure", (t, str(out["version"])))
         raise self._redirect(f"/define/structure?type={urllib.parse.quote(t)}#st-panel")
 
+    def _structure_base(self, t: str) -> dict:
+        """The version of a type a change here is made on: the newest one still waiting for approval, when one is newer
+        than the version in force (so a second change adds to the first and never drops it), else the one in force."""
+        versions = self.hub.definition_versions("type", t)  # newest first
+        active = next((v for v in versions if v["status"] == "active"), None)
+        waiting = next((v for v in versions if v["status"] == "proposed"
+                        and (active is None or v["version"] > active["version"])), None)
+        return waiting or active or versions[0]
+
     def _structure_change(self, t: str, op: str, one, many) -> tuple[str, str]:
         """The type's text in force with one change made, and the change in words (the proposal's note when the
         person gave none)."""
@@ -291,9 +304,10 @@ class StructurePages:
         if t not in st["defined"] or t not in rts:
             raise Invalid(f"{t or 'that'} is not a record type the organization has defined")
         rt = rts[t]
-        versions = hub.definition_versions("type", t)
-        src = schema.own_text(next((v for v in versions if v["status"] == "active"), versions[0])["source"])
+        base = self._structure_base(t)
+        src = schema.own_text(base["source"])
         doc = remarks.raw(src)   # with its remarks: a change here changes what it says and nothing else
+        on_top = f" (on top of version {base['version']}, which waits for approval)" if base["status"] == "proposed" else ""
         if op == "add-link":
             label = str(one("label")).strip()
             rel = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
@@ -310,7 +324,7 @@ class StructurePages:
             if str(one("back")).strip():
                 link["back"] = str(one("back")).strip()
             doc["link"] = [*(doc.get("link") or []), link]   # added at the end: the rest of the text stays as it was
-            return json_dumps(doc), f"Add the link {label} to {rt.plural.lower()}"
+            return json_dumps(doc), f"Add the link {label} to {rt.plural.lower()}{on_top}"
         if op == "drop-link":
             rel = str(one("rel"))
             links = [x for x in doc.get("link", []) if x.get("rel") != rel]
@@ -320,7 +334,7 @@ class StructurePages:
                 doc["link"] = links
             else:
                 doc.pop("link", None)
-            return json_dumps(doc), f"Remove the link {rel} from {rt.plural.lower()}"
+            return json_dumps(doc), f"Remove the link {rel} from {rt.plural.lower()}{on_top}"
         if op == "owner":
             new = str(one("owner"))
             if new and new not in rts:
@@ -333,7 +347,7 @@ class StructurePages:
             fields = doc.setdefault("field", [])
             if not new:
                 doc.pop("part_of", None)
-                return json_dumps(doc), f"{rt.plural} stand alone (no longer part of another record)"
+                return json_dumps(doc), f"{rt.plural} stand alone (no longer part of another record){on_top}"
             fd = next((x for x in fields if x.get("type") == "reference"
                        and new in hub.concrete([x["target"]] if isinstance(x.get("target"), str)
                                                else x.get("target") or [])), None)
@@ -355,5 +369,5 @@ class StructurePages:
                     if fd["name"] not in names:
                         at = names.index(old_part) + 1 if old_part in names else 0
                         names.insert(at, fd["name"])
-            return json_dumps(doc), f"{rt.plural} are part of {rts[new].plural.lower()}"
+            return json_dumps(doc), f"{rt.plural} are part of {rts[new].plural.lower()}{on_top}"
         raise Invalid(f"there is no change {op!r}")
