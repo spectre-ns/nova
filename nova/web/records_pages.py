@@ -2109,7 +2109,8 @@ class RecordPages:
 
     def _seed_defaults(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a field says its new record's form starts with (``default``): "today", the organization's today, in a date
-        field; "me", whoever is making the record when a person, in a member field; true or false in a yes-or-no field. Not on a form shown again after a
+        field; "me", whoever is making the record when a person, in a member field; true or false in a yes-or-no field; one of its
+        choices in a choice field. Not on a form shown again after a
         refusal (what was typed, or left empty, stays), not over a value the address or a link already gave, and not
         for a field the member may not write."""
         if kept is not None:
@@ -2127,6 +2128,8 @@ class RecordPages:
             elif want == "me" and me.get("kind") == "person":
                 val = me["id"]
             elif isinstance(want, bool) and f["type"] == "boolean":
+                val = want
+            elif isinstance(want, str) and f["type"] == "choice" and want in f["choices"]:
                 val = want
             else:
                 continue

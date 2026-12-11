@@ -748,7 +748,7 @@ A type says who may do it:
 `fields` are member fields of the record of one value (whoever they name, as the record stands); `roles` are role ids; at
 least one. A type under another inherits it. A type that says nothing leaves it to whoever may write both kinds. Whoever
 may, a change is refused, in words, while a workflow run is open on the record (finish or stop the work first) and
-between kinds whose lifecycles differ (the kind is not offered). Core 1.26.
+between kinds whose lifecycles differ (the kind is not offered). Core 1.27.
 
 ### A type whose records may hold an agent's kept words: `keep`
 
@@ -1344,7 +1344,7 @@ workflow writes").
 
 ### A field that starts a new record's form
 
-A date, member or yes-or-no field may say what a new record's form starts it with:
+A date, member, yes-or-no or choice field may say what a new record's form starts it with:
 
 ```json
 {
@@ -1363,6 +1363,12 @@ A date, member or yes-or-no field may say what a new record's form starts it wit
       "name": "private",
       "type": "boolean",
       "default": true
+    },
+    {
+      "name": "priority",
+      "type": "choice",
+      "choices": ["low", "normal", "high"],
+      "default": "normal"
     }
   ]
 }

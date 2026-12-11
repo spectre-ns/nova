@@ -1020,10 +1020,11 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
                         f"(a record not yet placed comes last)")
     if "default" in raw and not (
             (typ in ("date", "datetime") and raw["default"] == "today") or (typ == "member" and raw["default"] == "me")
-            or (typ == "boolean" and isinstance(raw["default"], bool))):
+            or (typ == "boolean" and isinstance(raw["default"], bool))
+            or (typ == "choice" and isinstance(raw["default"], str) and raw["default"] in (choices or []))):
         problems.append(f"{where}: default is for a date field (today) or a member field "
                         f"(me: whoever is making the record, when a person) or a yes-or-no field "
-                        f"(yes or no): what a new record's form starts with")
+                        f"(yes or no) or a choice field (one of its choices): what a new record's form starts with")
     if "change_by" in raw and not _change_by_shape(raw["change_by"]):
         problems.append(f"{where}: change_by is a table of who may change the field once the record exists: "
                         f"{{ fields = [\"lead\"], roles = [\"admin\"] }} (fields: member fields of the record, "
@@ -1331,12 +1332,14 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     if not doc.get("data_class") and not base_ok and not unresolved:  # unresolved: its parent's, when it is read
         problems.append("data_class: say which data class the records belong to (permissions are per class)")
     owners = _owner_decl(doc, problems)  # the types that may own a record of it, or None
-    fields, names, paths = [], set(), set()
+    fields, names, paths, refused = [], set(), set(), set()
     for i, raw in enumerate(_tables(doc, "field", problems, "field")):
         if owners and isinstance(raw, dict) and raw.get("name") == OWNER_FIELD:  # the core's field: only its words are its own
             raw = _owner_field_raw(raw, owners, problems)
         f, ps = _spec(raw, i)
         problems += ps
+        if not f and isinstance(raw, dict) and isinstance(raw.get("name"), str):
+            refused.add(raw["name"])  # what refers to it says nothing more of it (see the end of this function)
         if f:
             if f["name"] in names:
                 problems.append(f"field {f['name']}: two fields share this name")
@@ -1414,6 +1417,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if fd and fd.get("tones"):  # and its tone, likewise
             problems.append(f"field {lf}: a state's tone is lifecycle.tones (its workflow gives its own states "
                             f"theirs), not the field's tones")
+        if fd and fd.get("form_default") is not None:
+            problems.append(f"field {lf}: a lifecycle's state field takes no default: lifecycle.initial says where a "
+                            f"record starts")
         states = lc.get("states") or (fd or {}).get("choices") or []
         if not _strings(states):
             problems.append("lifecycle.states: a list of words")
@@ -1824,9 +1830,27 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems += [p for p in catalog.check_type(rt) if p not in problems]
         except Exception:  # noqa: BLE001 - the type's own problems say why
             pass
+    if refused:
+        problems = _without_echoes(problems, refused, lc)
     if problems:
         raise DefinitionError(problems)
     return rt
+
+
+def _without_echoes(problems: list[str], refused: set[str], lc) -> list[str]:
+    """A field refused for its own reason (a choice with no choices) is said once: what then fails only for want of
+    the field ("there is no field 'status'", and, when it is the lifecycle's field, "'x' is not one of its states") is
+    left out, and comes back as a real problem if the field is fixed and the rest still fails."""
+    states_lost = isinstance(lc, dict) and str(lc.get("field", "status")) in refused and not lc.get("states")
+    out = []
+    for p in problems:
+        m = re.search(r"there is no field '([^']*)'", p)
+        if m and m.group(1) in refused:
+            continue
+        if states_lost and ("is not one of its states" in p or "list its states" in p):
+            continue
+        out.append(p)
+    return out
 
 
 OWNER_FIELD = "owned_by"  # the reference field the core gives a type that says ``owner = ...``
