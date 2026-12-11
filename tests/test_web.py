@@ -1405,6 +1405,8 @@ def test_a_kind_of_page_has_a_second_column_of_spaces_and_the_open_spaces_page_t
     assert len(two) == 2 and all('role="separator"' in x and 'aria-orientation="vertical"' in x and "tabindex=\"0\"" in x
                                  and all(f"aria-value{k}=" in x for k in ("now", "min", "max")) for x in two)
     assert 'data-col="side"' in two[0] and 'aria-label="Resize the sidebar"' in two[0]
+    assert 'aria-valuemin="56"' in two[0]     # the sidebar's resizer ranges from the rail (56) up: dragging it narrow folds it to the rail
+    assert 'class="pane-toggle" data-col="side" aria-label="Collapse the sidebar"' in page   # its button collapses it, not hides it
     assert 'data-col="nav"' in two[1] and 'aria-label="Resize the navigator"' in two[1]
     assert "NovaCols" in page and "var P=" in page and "HAS_NAV=true" in page  # the saved widths are set before first paint
     home = call(server, "GET", "/", sam)[1]

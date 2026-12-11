@@ -7165,7 +7165,8 @@ COLS_CSS = r"""
   .col-resizer:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
   html.col-resizing,html.col-resizing *{cursor:col-resize!important;user-select:none!important;-webkit-user-select:none!important}
   /* hiding a pane: a round button on the pane's edge (it follows the page down, under the top bar); a hidden pane stays as
-     a thin strip (--strip-w, the same number as ``S`` in COLS_BOOT) that holds the button to bring it back */
+     a thin strip (--strip-w, the same number as ``S`` in COLS_BOOT) that holds the button to bring it back; the sidebar is not
+     hidden but narrowed to the rail of icons (``side-icons``, see NARROW_CSS), and the same button widens it again */
   .pane-tab{display:block;position:absolute;top:0;bottom:0;width:24px;z-index:7;pointer-events:none;
     left:calc(var(--side-w,240px) - 12px)}
   .pane-tab[data-col=nav]{left:calc(var(--side-w,240px) + var(--nav-w,340px) - 12px)}
@@ -7177,29 +7178,29 @@ COLS_CSS = r"""
   .pane-toggle:hover{background:var(--neutral);color:var(--fg)}
   .pane-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .pane-toggle svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  html.side-hidden .pane-tab[data-col=side] svg,html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
-  html.side-hidden .side,html.nav-hidden .subnav{overflow:hidden;padding:0}
-  html.side-hidden .side>*,html.nav-hidden .subnav>*{display:none}
-  html.side-hidden .col-resizer[data-col=side],html.nav-hidden .col-resizer[data-col=nav]{display:none}
-  html.side-hidden .pane-tab[data-col=side]{left:2px}
+  html.side-icons .pane-tab[data-col=side] svg,html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
+  html.nav-hidden .subnav{overflow:hidden;padding:0}
+  html.nav-hidden .subnav>*{display:none}
+  html.nav-hidden .col-resizer[data-col=nav]{display:none}
   html.nav-hidden .pane-tab[data-col=nav]{left:calc(var(--side-w,240px) + 2px)}
   /* the sidebar's button sits on its border: the navigator's, on the strip beside it, goes lower, not on top of it */
-  html.nav-hidden:not(.side-hidden) .pane-tab[data-col=nav] .pane-toggle{top:104px}
+  html.nav-hidden .pane-tab[data-col=nav] .pane-toggle{top:104px}
 }
 @media (max-width:900px){.pane-tab{display:none}}
 """
 CSS = CSS + COLS_CSS
 
-# Narrow screens (UI 7.4). From 901 px to RAIL_MAX the sidebar is a rail of icons (the script sets ``side-icons`` on the page;
-# each link keeps its name in its title and for a screen reader), and the navigator starts folded under TREE_MIN. Under 900 px the
+# Narrow screens (UI 7.4). The sidebar is a rail of icons when it is collapsed (the script sets ``side-icons`` on the page;
+# each link keeps its name in its title and for a screen reader): by itself from 901 px to RAIL_MAX, by the person's choice at any
+# width (the button on its edge, or the resizer dragged narrow). The navigator starts folded under TREE_MIN. Under 900 px the
 # top bar keeps a search, the navigator is a button above the page's content, a table is stacked rows (each cell says its
 # column) and a board scrolls by column, never the page.
 NARROW_CSS = r"""
 html.side-icons .side{padding:16px 4px;overflow-x:hidden}
 html.side-icons .side .organization,html.side-icons .side .legal{display:none}
-/* the law line leaves the rail with the words: it is the page's foot instead (also when the sidebar is hidden) */
+/* the law line leaves the rail with the words: it is the page's foot instead */
 .main-legal{display:none;margin:32px 0 0;font-size:12px;line-height:16px;color:var(--subtlest)}
-html.side-icons .main-legal,html.side-hidden .main-legal{display:block}
+html.side-icons .main-legal{display:block}
 .side .mono{display:none}
 html.side-icons .side .sec{display:block;height:1px;margin:8px 8px;padding:0;overflow:hidden;font-size:0;line-height:0;background:var(--border)}
 html.side-icons .side a.nav{justify-content:center;gap:0;padding:10px 0;font-size:0}
@@ -7215,7 +7216,6 @@ html.side-icons .side .mono{display:block;position:absolute;right:2px;bottom:0;m
   background:var(--brand);color:var(--brand-fg);font-size:var(--fs-1);font-weight:700;line-height:14px;text-align:center}
 html.side-icons .side .count{position:absolute;top:0;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:var(--fs-1);line-height:16px}
 html.side-icons .side .count.also{margin:0;right:22px}
-html.side-icons .col-resizer[data-col=side]{display:none}
 .search-icon{display:none}
 @media (max-width:900px){
   .top form.search{display:block;position:relative;flex:1 1 120px;max-width:400px;margin:0 0 0 4px}
@@ -7278,57 +7278,78 @@ function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
 function wide(){return root.clientWidth||innerWidth}
 /* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
-function dflt(c){return c==="nav"&&wide()<@TREE@}
-function got(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return dflt(c)}
-/* from 901 px to @RAIL@ px the sidebar is a rail of icons, R wide: the content gets the room */
+function dflt(c){var w=wide();return c==="side"?w>@NARROW@&&w<=@RAIL@:c==="nav"&&w<@TREE@}
+function saved(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return null}
+function got(c){var v=saved(c);return v===null?dflt(c):v}
+/* the sidebar's own look follows its own state: collapsed it is a rail of icons, R wide; wider it is full (words). A person's
+   choice, kept (the ".hidden" key: "1" the rail, "0" full), wins; by default, from 901 px to @RAIL@ px it is the rail (the
+   content gets the room) and wider windows have it full. The window is asked again each time (a resize moves the default). */
 var R=56;
-function icons(){var w=wide();return w>@NARROW@&&w<=@RAIL@}
 function cl(c,n,max){return Math.max(D[c].min,Math.min(max==null?D[c].max:Math.min(D[c].max,max),Math.round(n)))}
 function room(){return(root.clientWidth||innerWidth)-CONTENT}
-var want={side:get("side"),nav:get("nav")},now={},hid={side:got("side"),nav:HAS_NAV&&got("nav")};
-function eff(c){return hid[c]?S:c==="side"&&icons()?R:now[c]}
+var want={side:get("side"),nav:get("nav")},now={},sv={side:saved("side")},hid={side:got("side"),nav:HAS_NAV&&got("nav")};
+function eff(c){return c==="side"?hid.side?R:now.side:hid[c]?S:now[c]}
 function fit(){
-  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?S:icons()?R:D.side.min)):want.nav;
+  if(sv.side===null)hid.side=dflt("side");
+  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?R:D.side.min)):want.nav;
   now.side=cl("side",want.side,room()-(HAS_NAV?eff("nav"):0));
   if(HAS_NAV)now.nav=cl("nav",want.nav,room()-eff("side"));
   root.style.setProperty(D.side.v,eff("side")+"px");
   root.style.setProperty(D.nav.v,eff("nav")+"px");
-  root.classList.toggle("side-hidden",hid.side);
-  root.classList.toggle("side-icons",icons()&&!hid.side);
+  root.classList.toggle("side-icons",hid.side&&wide()>@NARROW@);
   root.classList.toggle("nav-hidden",hid.nav);
+  try{root.dispatchEvent(new Event("nova-cols"))}catch(e){}
 }
-function hide(c,v){
+/* fold the navigator, or collapse the sidebar to the rail (v true) or widen it (v false); ``keep`` false changes it for now only
+   (a drag keeps it when it ends); what equals the default is not kept at all */
+function hide(c,v,keep){
   if(c==="nav"&&!HAS_NAV)return;
-  hid[c]=!!v;
-  try{if(!!v===dflt(c))localStorage.removeItem(key(c)+".hidden");else localStorage.setItem(key(c)+".hidden",v?"1":"0")}catch(e){}
+  v=!!v;
+  if(c==="side")sv.side=v===dflt(c)?null:v;
+  hid[c]=v;
+  if(keep!==false)try{if(v===dflt(c))localStorage.removeItem(key(c)+".hidden");else localStorage.setItem(key(c)+".hidden",v?"1":"0")}catch(e){}
   fit();
 }
 function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room()-(HAS_NAV?eff("nav"):0))):
   Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
-window.NovaCols={D:D,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,hasNav:HAS_NAV};
+window.NovaCols={D:D,R:R,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,dflt:dflt,hasNav:HAS_NAV};
 fit();
 })();""".replace("@TREE@", str(TREE_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
 
 COLS_JS = r"""
-// The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default.
+// The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default. The sidebar's
+// look follows its width: dragged (or stepped) narrower than SNAP it is the rail of icons (R wide, the full width kept for the
+// way back), wider than SNAP it is full again.
 (function () {
   const C = window.NovaCols;
+  const SNAP = 120;
   const handles = document.querySelectorAll(".col-resizer");
   if (!C || !handles.length) return;
   const narrow = window.matchMedia("(max-width:900px)");
-  function show() {
-    C.fit();
+  function show() { C.fit(); aria(); }
+  function aria() {
     handles.forEach((h) => {
       const c = h.dataset.col;
-      h.setAttribute("aria-valuenow", String(C.now[c]));
-      h.setAttribute("aria-valuemin", String(C.D[c].min));
+      h.setAttribute("aria-valuenow", String(C.eff(c)));
+      h.setAttribute("aria-valuemin", String(c === "side" ? C.R : C.D[c].min));
       h.setAttribute("aria-valuemax", String(C.maxOf(c)));
     });
   }
+  // ``keep`` false (a drag in progress) changes what is drawn only; the drag's end keeps it
   function set(c, px, keep) {
+    if (c === "side") {
+      if (px < SNAP) { C.hide("side", true, !!keep); show(); return; }
+      C.hide("side", false, !!keep);
+    }
     C.want[c] = Math.max(C.D[c].min, Math.min(C.maxOf(c), Math.round(px)));
     show();
     if (keep) C.put(c, C.want[c]);
+  }
+  function reset(c) {
+    C.want[c] = C.D[c].def;
+    C.put(c, C.want[c]);
+    if (c === "side") C.hide("side", C.dflt("side"));
+    show();
   }
   function origin(h) { return h.parentNode.getBoundingClientRect().left; }
   handles.forEach((h) => {
@@ -7351,29 +7372,36 @@ COLS_JS = r"""
       document.documentElement.classList.remove("col-resizing");
       if (h.hasPointerCapture(ev.pointerId)) h.releasePointerCapture(ev.pointerId);
       C.put(c, C.want[c]);
+      if (c === "side") C.hide("side", C.hid.side);
     };
     h.addEventListener("pointerup", end);
     h.addEventListener("pointercancel", end);
     h.addEventListener("lostpointercapture", end);
-    h.addEventListener("dblclick", () => { set(c, C.D[c].def, true); });
+    h.addEventListener("dblclick", () => { reset(c); });
     h.addEventListener("keydown", (ev) => {
       const step = ev.shiftKey ? 64 : 16;
+      const rail = c === "side" && C.hid.side;
       let to = null;
-      if (ev.key === "ArrowLeft") to = C.now[c] - step;
-      else if (ev.key === "ArrowRight") to = C.now[c] + step;
-      else if (ev.key === "Home") to = C.D[c].min;
+      if (ev.key === "Enter") { ev.preventDefault(); reset(c); return; }
+      // the rail has no steps: a key towards wider gives the full sidebar at its last width; stepping the full one under its
+      // least width (or Home) gives the rail
+      if (ev.key === "ArrowLeft") to = rail ? 0 : C.now[c] - step;
+      else if (ev.key === "ArrowRight") to = rail ? C.want[c] : C.now[c] + step;
+      else if (ev.key === "Home") to = c === "side" ? 0 : C.D[c].min;
       else if (ev.key === "End") to = C.maxOf(c);
-      else if (ev.key === "Enter") to = C.D[c].def;
       if (to === null) return;
       ev.preventDefault();
+      if (c === "side" && to < C.D.side.min) to = 0;
       set(c, to, true);
     });
   });
   window.addEventListener("resize", show);
+  document.documentElement.addEventListener("nova-cols", aria);   // the button, or the "[" key, folds or widens the sidebar
   show();
 })();
-// Hiding a pane: the round button on its edge (and, for the sidebar, the "[" key). The state is saved the way the widths are
-// (NovaCols, in the page before the shell is drawn), so the next page is drawn that way from its first paint.
+// Hiding a pane: the round button on its edge (and, for the sidebar, the "[" key; the sidebar is not hidden but narrowed to the
+// rail of icons, and widened again). The state is saved the way the widths are (NovaCols, in the page before the shell is
+// drawn), so the next page is drawn that way from its first paint.
 (function () {
   const C = window.NovaCols;
   const buttons = document.querySelectorAll(".pane-toggle");
@@ -7383,13 +7411,14 @@ COLS_JS = r"""
   function sync() {
     buttons.forEach((b) => {
       const c = b.dataset.col, hidden = !!C.hid[c];
-      const say = (hidden ? "Show the " : "Hide the ") + name[c] + (c === "side" ? " ([)" : "");
+      const verb = c === "side" ? (hidden ? "Widen the " : "Collapse the ") : (hidden ? "Show the " : "Hide the ");
       b.setAttribute("aria-expanded", String(!hidden));
-      b.setAttribute("aria-label", (hidden ? "Show the " : "Hide the ") + name[c]);
-      b.setAttribute("title", say);
+      b.setAttribute("aria-label", verb + name[c]);
+      b.setAttribute("title", verb + name[c] + (c === "side" ? " ([)" : ""));
     });
   }
   function toggle(c) { C.hide(c, !C.hid[c]); sync(); }
+  document.documentElement.addEventListener("nova-cols", sync);   // a drag of the sidebar's edge can fold or widen it
   buttons.forEach((b) => b.addEventListener("click", () => toggle(b.dataset.col)));
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "[" || ev.ctrlKey || ev.metaKey || ev.altKey || ev.defaultPrevented || narrow.matches) return;
