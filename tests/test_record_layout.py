@@ -16,7 +16,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 BRIEF = '''id = "Brief"
 key = "BRF"
-data_class = "correspondence"
+data_class = "workshop-service"
 [[field]]
 name = "title"
 required = true
@@ -51,7 +51,7 @@ label = "Drop it"
 
 MEMO = '''id = "Memo"
 key = "MEM"
-data_class = "correspondence"
+data_class = "workshop-service"
 [[field]]
 name = "title"
 required = true

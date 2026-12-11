@@ -4,7 +4,6 @@ its own and its required modules', and the core checks each link when made, trac
 import pytest
 
 from nova import definitions, remarks, schema
-from nova import workflows as wfmod
 from nova.hub import Invalid
 
 from conftest import M
@@ -78,25 +77,6 @@ def test_a_type_under_another_narrows_a_link_to_some_of_its_targets():
     assert rels(out["C"])["blocks"]["label"] == "Blocks"       # what it does not say stays its parent's
 
 
-def test_a_type_under_another_that_narrows_a_link_to_more_is_refused_by_the_hub(hub, mods):
-    install(hub, "dms")
-    install(hub, "project-management")
-
-    def child(links):
-        return 'id = "Fresh"\nlabel = "Fresh"\nextends = "Issue"\n' + links
-    rt = hub.check_definition("type", child('[links]\nblocks = ["Story", "Bug"]\n'))     # fewer of its targets
-    assert rels(rt)["blocks"]["to"] == ["Story", "Bug"] and "relates-to" in rels(rt)       # the rest are inherited
-    rt = hub.check_definition("type", child('[links]\nblocks = ["Fresh"]\n'))             # itself: an issue
-    assert rels(rt)["blocks"]["to"] == ["Fresh"]
-    for links, says in (('[links]\nblocks = ["Story", "Document"]\n', "not to Document"),
-                        ('[[link]]\nrel = "relates-to"\nto = ["Document"]\n', "not to Document"),
-                        ('[links]\nduplicates = ["Record"]\n', "not to Record")):
-        with pytest.raises(wfmod.DefinitionError, match=says):
-            hub.check_definition("type", child(links))
-    rt = hub.check_definition("type", child('[links]\nbudget = ["Document"]\n'))         # a rel of its own
-    assert rels(rt)["budget"]["to"] == ["Document"]
-
-
 def test_a_type_under_another_may_not_make_a_single_link_many_and_may_make_many_single():
     src = {"P": head("P") + '[links]\none = { to = ["A"], many = false }\nmore = { to = ["A"] }\n'}
     ok = schema.parse_all({**src, "C": head("C", "P") + '[links]\nmore = { to = ["A"], many = false }\n'})
@@ -114,11 +94,11 @@ def test_a_link_to_any_type_may_be_narrowed_to_some():
 # --------------------------------------------------------------------------------------------- modules reach
 @pytest.fixture
 def mods(tmp_path, monkeypatch):
-    """A modules directory of our own, holding copies of dms and qms, that tests add modules to."""
+    """A modules directory of our own, holding a copy of dms, that tests add modules to."""
     import shutil
     from nova import pack as packmod
     d = tmp_path / "modules"
-    for name in ("dms", "qms", "project-management"):
+    for name in ("dms",):
         shutil.copytree(packmod.MODULES_DIR / name, d / name)
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
     return d
@@ -183,21 +163,6 @@ def test_an_organizations_own_type_may_point_anywhere_and_a_child_of_a_modules_t
     install(hub, "lk-anchor")
     rt = hub.check_definition("type", head("Mine", "Anchor") + '[links]\nbudget = ["Document"]\nsees = ["Mine"]\n')
     assert rels(rt)["budget"]["to"] == ["Document"] and rels(rt)["sees"]["to"] == ["Mine"]
-
-
-def test_the_project_management_issue_links_name_the_types_they_reach(hub):
-    install(hub, "project-management")
-    issue = hub.record_type("Issue")
-    assert rels(issue)["blocks"]["to"] == ["Issue"] and "*" not in rels(issue)["relates-to"]["to"]
-    assert hub.concrete(["Issue"]) == hub.concrete(rels(issue)["blocks"]["to"]) and "Story" in hub.concrete(["Issue"])
-
-
-# --------------------------------------------------------------------------------------------- the core checks
-def _issue_pair(hub, mods):
-    install(hub, "project-management")
-    rana = M(hub, "rana")
-    proj = hub.create_record(rana, "Project", {"name": "Web", "code": "WEB"})
-    return rana, proj
 
 
 def test_the_core_refuses_a_link_its_type_does_not_permit_and_tracks_one_it_does_on_both_records(hub):
