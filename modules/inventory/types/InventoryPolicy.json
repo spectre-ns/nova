@@ -1,6 +1,6 @@
 {
   "remark": [
-    "How much control the organization's stock is under: basic (a corner store: nothing is signed), tracked (a small clinic:",
+    "How much control the organization's stock is under: basic (a corner store: nothing is signed), tracked (a small workshop:",
     "adjustments, write-offs and releases are signed) or regulated (ISO 13485 / 21 CFR 820: parts and suppliers are",
     "approved, deliveries inspected and released, held stock leaves only by a nonconformance). A switch left empty takes",
     "its level's setting (its form and page say \"As its level sets\", each switch's help what each level sets); one",

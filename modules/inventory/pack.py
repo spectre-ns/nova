@@ -8,8 +8,8 @@ moves left it, and the part's totals are summed from its lots in that same step.
 materials from component lots and makes the assembly's lot or serials, each knowing what went into it.
 
 What needs a signature first is the inventory policy in force (``inventory.policy``): basic (a corner store: nothing
-is signed), tracked (a small clinic: adjustments, write-offs and releases are signed) or regulated (ISO 13485). What is
-tracked (lots, serials, expiry) is each part's own choice. With no policy signed, the module's own basic policy holds.
+is signed), tracked (a small workshop: adjustments, write-offs and releases are signed) or regulated (ISO 13485).
+What is tracked (lots, serials, expiry) is each part's own choice. With no policy signed, the module's own basic policy holds.
 
 A move is checked before anyone signs it (``inventory.check`` writes the plan onto it), and posted after
 (``inventory.post`` plans it again and refuses when the stock changed since: a signature covers only what was checked).
@@ -23,7 +23,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 LEVELS = ("basic", "tracked", "regulated")
 SIGNOFF = ("none", "self", "second")
 FEFO = ("off", "suggest", "enforce")
-# Each level's switches. A policy may set a switch stricter than its level, never looser (FLOORS): a tracked clinic
+# Each level's switches. A policy may set a switch stricter than its level, never looser (FLOORS): a tracked workshop
 # run by one person signs its own changes (``self``); a regulated one never does.
 PRESETS = {
     "basic": {"signoff": "none", "part_approval": False, "po_required": False, "approved_suppliers_only": False,
@@ -1780,8 +1780,8 @@ def summarize(rec: dict) -> str:
 
 
 def demo(hub) -> None:
-    """Demo only: policy owners hold the module's roles; a clinic with a supply room, a vaccine fridge and a quarantine
-    shelf, a few parts, and their opening stock received by posted moves (under the module's own basic policy, so
+    """Demo only: policy owners hold the module's roles; a small workshop with a supply room, a cold store and a
+    quarantine shelf, a few parts, and their opening stock received by posted moves (under the module's own basic policy, so
     nothing waits for a signature). A dressing kit is an assembly of pads and saline, and a posted build made five:
     the kits' lot traces back to the pad and saline lots in it, and each of those forward to the kits."""
     from nova.hub import member_ref
@@ -1792,22 +1792,22 @@ def demo(hub) -> None:
     hub.authz.write([(f"role:{r}", "assignee", member_ref(m["id"])) for m in owners
                      for r in ("stock-keeper", "purchaser", "inventory-manager", "stock-quality")])
     me = {"id": "module:inventory", "kind": "automation", "name": "Inventory demo", "status": "active"}
-    site = hub.create_record(me, "Location", {"name": "Main clinic", "kind": "site", "structural": True})
+    site = hub.create_record(me, "Location", {"name": "Main site", "kind": "site", "structural": True})
     inside = {"within": f"Location/{site['id']}"}
     room = hub.create_record(me, "Location", {"name": "Supply room", "kind": "room", "purpose": "storage", **inside})
-    fridge = hub.create_record(me, "Location", {"name": "Vaccine fridge", "kind": "fridge", "purpose": "storage",
+    fridge = hub.create_record(me, "Location", {"name": "Cold store", "kind": "fridge", "purpose": "storage",
                                                 "cold_chain": True, **inside})
     hub.create_record(me, "Location", {"name": "Quarantine shelf", "kind": "shelf", "purpose": "quarantine", **inside})
     year = int(_today(hub)[:4])
     parts = {}
     for code, name, cat, unit, tracking, life, where, at, qty, lots in (
-            ("GL-M", "Nitrile gloves, medium", "clinical-supply", "box of 100", "none", None, room, 6, 20,
+            ("GL-M", "Nitrile gloves, medium", "consumable", "box of 100", "none", None, room, 6, 20,
              [(24, "", None)]),
-            ("GZ-10", "Sterile gauze 10x10", "clinical-supply", "pack of 10", "lot", 1095, room, 10, 50,
+            ("GZ-10", "Sterile gauze 10x10", "consumable", "pack of 10", "lot", 1095, room, 10, 50,
              [(40, "GZ2291", f"{year + 2}-03-31")]),
-            ("SY-3", "Syringe 3 mL", "clinical-supply", "box of 100", "none", None, room, 4, 10, [(5, "", None)]),
-            ("VX-FLU", "Influenza vaccine", "vaccine", "dose", "lot", 365, fridge, 15, 40,
-             [(10, "FL4410", f"{year}-12-31"), (20, "FL5102", f"{year + 1}-05-31")]),
+            ("SY-3", "Syringe 3 mL", "consumable", "box of 100", "none", None, room, 4, 10, [(5, "", None)]),
+            ("EP-2", "Two-part epoxy", "consumable", "cartridge", "lot", 365, fridge, 15, 40,
+             [(10, "EP4410", f"{year}-12-31"), (20, "EP5102", f"{year + 1}-05-31")]),
             ("PAD-5", "Non-adherent pad 5x5", "component", "each", "lot", 1095, room, 10, 50,
              [(30, "PD1180", f"{year + 2}-06-30")]),
             ("SAL-10", "Saline 10 mL", "component", "ampoule", "lot", 730, room, 10, 50,
@@ -1835,7 +1835,7 @@ def demo(hub) -> None:
     # for gauze written and not yet submitted
     sup = hub.create_record(me, "Supplier", {
         "name": "Northline Medical Supply", "contact": "Order desk", "phone": "555-0140",
-        "scope": "Clinical consumables: gloves, dressings and syringes"})
+        "scope": "Consumables: gloves, dressings and syringes"})
     for code, number, maker, mpn, days, price in (("GL-M", "NL-44120", "Kestrel Gloves", "KG-NIT-M", 5, "8.50"),
                                                   ("GZ-10", "NL-20310", "Linwood Textiles", "LW-G1010", 10, "1.20")):
         hub.create_record(me, "SupplierPart", {"part": parts[code], "supplier": f"Supplier/{sup['id']}",

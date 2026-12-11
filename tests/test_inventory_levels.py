@@ -1,6 +1,6 @@
 """Inventory at its three levels: purchasing, receiving and inspection, and nonconformance.
 
-A corner store (basic) and a small clinic (tracked) list their suppliers and place orders as written: nothing asks
+A corner store (basic) and a small workshop (tracked) list their suppliers and place orders as written: nothing asks
 for a supplier's approval, an order's approval, an inspection or a nonconformance unless the organization's own policy
 turns it on. Under the regulated level (ISO 13485 7.4, 7.5, 8.2.6, 8.3) quality approves each supplier for a scope,
 the parts listed and a date; an order is approved by someone other than its author before it is placed; and so on.
@@ -204,9 +204,9 @@ def test_at_regulated_an_order_goes_only_to_an_approved_supplier_in_date_and_ano
         hub.engine.claim(rana, i)
     with pytest.raises(Invalid):   # its lines are frozen while it is approved
         hub.update_record(rana, ref, {"requirements": "Anything"})
-    _sign(hub, amara, ref, "inventory-purchase", "approve", "send-back", "Order 30: the clinic is busier in winter")
+    _sign(hub, amara, ref, "inventory-purchase", "approve", "send-back", "Order 30: the workshop is busier in winter")
     po = _read(hub, ref)
-    assert (po["status"], po["return_reason"]) == ("draft", "Order 30: the clinic is busier in winter")
+    assert (po["status"], po["return_reason"]) == ("draft", "Order 30: the workshop is busier in winter")
     assert hub.engine.run(run["id"])["status"] == "completed"
     hub.update_record(rana, ref, {"lines": [{"part": _pref(hub, "GZ-10"), "quantity": 30, "unit_price": "1.25"}]})
     hub.update_record(rana, ref, {"status": "in-approval"})
@@ -751,7 +751,7 @@ def test_at_regulated_a_nonconformance_holds_its_stock_at_once_and_quality_signs
     assert _inv(hub).ledger_problems(hub, _lref(lot)) == []
     assert not _runs(hub, NCW, ref, "running")
     # a nonconformance disposes only of the stock it holds
-    inv, flu = _inv(hub), _lot_of(hub, "VX-FLU")
+    inv, flu = _inv(hub), _lot_of(hub, "EP-2")
     assert _move(hub, rana, "hold", lot=flu)["status"] == "posted"
     for kind in ("release", "scrap"):
         with pytest.raises(inv.Refused, match=f"is not held by {key}"):
@@ -871,8 +871,8 @@ def test_closing_a_nonconformance_says_what_closing_did_for_its_disposition(shop
     assert _read(hub, _lref(gauze))["status"] == "available"
     assert _after(hub, amara, ref, "Close") == [("Release reworked stock and close it", "done")]
     # reworked, but expired before it was verified: not released, so not closed
-    flu = min(_inv(hub).lots_of(hub, _pref(hub, "VX-FLU"), live=True), key=lambda x: x["expiry"])
-    ref = _nc(hub, rana, [flu], code="VX-FLU", description="Labels smudged.")
+    flu = min(_inv(hub).lots_of(hub, _pref(hub, "EP-2"), live=True), key=lambda x: x["expiry"])
+    ref = _nc(hub, rana, [flu], code="EP-2", description="Labels smudged.")
     _propose(hub, rana, ref, "rework")
     _sign(hub, amara, ref, NCW, "dispose", "dispose")
     i = item_for(hub, _run(hub, ref, NCW), "rework-stock")
@@ -906,14 +906,14 @@ def test_a_return_needs_its_rma_a_scrap_writes_stock_off_and_one_holding_nothing
     assert "RMA RMA-77120" in move["reason"]
     assert _sign(hub, amara, ref, NCW, "verify", "close")["status"] == "closed"
     # scrapped: written off whole
-    flu = _lot_of(hub, "VX-FLU")
-    ref = _nc(hub, rana, [flu], code="VX-FLU", description="Fridge alarm overnight: 11 C for 3 hours.")
+    flu = _lot_of(hub, "EP-2")
+    ref = _nc(hub, rana, [flu], code="EP-2", description="Fridge alarm overnight: 11 C for 3 hours.")
     _propose(hub, rana, ref, "scrap")
     nc = _sign(hub, amara, ref, NCW, "dispose", "dispose")
     assert _read(hub, _lref(flu))["status"] == "scrapped" and _read(hub, nc["moves"][-1])["kind"] == "scrap"
     # one another module opens in open from a complaint, about stock used up: it holds nothing, and may be voided
     used = _read(hub, _lref(lot))
-    ref = _nc(hub, rana, [used, _lot_of(hub, "VX-FLU")], found_in="complaint", description="Patient reported a tear.",
+    ref = _nc(hub, rana, [used, _lot_of(hub, "EP-2")], found_in="complaint", description="A customer reported a tear.",
               status="open")
     nc = _read(hub, ref)
     assert (nc["holds_stock"], nc["held"]) == (False, [])
@@ -937,8 +937,8 @@ def test_stock_quality_lists_under_held_only_the_stock_a_nonconformance_still_ho
         [row] = [r for r in views.rows_for(hub, amara, w)[0] if r["id"] == ref.split("/")[1]]
         return value(row, "held")
 
-    flu = _lot_of(hub, "VX-FLU")
-    ref = _nc(hub, rana, [flu], code="VX-FLU", description="Fridge alarm overnight: 11 C for 3 hours.")
+    flu = _lot_of(hub, "EP-2")
+    ref = _nc(hub, rana, [flu], code="EP-2", description="Fridge alarm overnight: 11 C for 3 hours.")
     key = _read(hub, _lref(flu))["meta"]["key"]
     assert key in held_cell(ref)
     _propose(hub, rana, ref, "scrap")
@@ -986,7 +986,7 @@ def test_at_regulated_held_stock_leaves_quarantine_only_by_a_nonconformance_and_
     assert _read(hub, gr)["status"] == "rejected"   # the receipt stays rejected: its line is still to come
     # the views list what is open
     from nova import views
-    other = _nc(hub, rana, [_lot_of(hub, "VX-FLU")], code="VX-FLU", description="Label smudged.")
+    other = _nc(hub, rana, [_lot_of(hub, "EP-2")], code="EP-2", description="Label smudged.")
     rows = {w["title"]: views.rows_for(hub, amara, w)[0] for w in hub.view("inventory-quality").widgets}
     assert {r["id"] for r in rows["Open nonconformances"]} == {nc["id"], other.split("/")[1]}
     assert [r["step_id"] for r in rows["Nonconformances waiting on someone"]] == ["verify"]   # a wait is no one's
@@ -995,7 +995,7 @@ def test_at_regulated_held_stock_leaves_quarantine_only_by_a_nonconformance_and_
 def test_at_regulated_the_morning_check_opens_a_nonconformance_for_stock_it_holds_as_expired(shop):
     hub, rana, amara = shop, M(shop, "rana"), M(shop, "dr-amara")
     _policy(hub, rana, "regulated")
-    early = min((x for x in _inv(hub).lots_of(hub, _pref(hub, "VX-FLU"), live=True)), key=lambda x: x["expiry"])
+    early = min((x for x in _inv(hub).lots_of(hub, _pref(hub, "EP-2"), live=True)), key=lambda x: x["expiry"])
     year = int(early["expiry"][:4])
     hub.engine._now = datetime(year + 1, 1, 5, 7, 0)
     try:
@@ -1004,7 +1004,7 @@ def test_at_regulated_the_morning_check_opens_a_nonconformance_for_stock_it_hold
         ref = f"Nonconformance/{nc['id']}"
         assert (nc["found_in"], nc["status"], nc.get("reported_by"), nc["held"], nc["holds_stock"]) == \
             ("other", "open", None, [_lref(early)], True)
-        assert nc["description"] == f"VX-FLU lot FL4410 expired on {early['expiry']}: held by the daily expiry check"
+        assert nc["description"] == f"EP-2 lot EP4410 expired on {early['expiry']}: held by the daily expiry check"
         # opened by the clock: nobody reported it, so any quality person signs it; expired stock is never used as is
         nc = _propose(hub, rana, ref, "use-as-is", concession="Still potent.")
         assert nc["status"] == "open" and "expired" in nc["return_reason"]
@@ -1018,7 +1018,7 @@ def test_at_regulated_the_morning_check_opens_a_nonconformance_for_stock_it_hold
 def test_at_basic_nothing_opens_a_nonconformance_and_held_stock_is_released_as_before(shop):
     from test_rules import _move
     hub, rana = shop, M(shop, "rana")
-    early = min((x for x in _inv(hub).lots_of(hub, _pref(hub, "VX-FLU"), live=True)), key=lambda x: x["expiry"])
+    early = min((x for x in _inv(hub).lots_of(hub, _pref(hub, "EP-2"), live=True)), key=lambda x: x["expiry"])
     year = int(early["expiry"][:4])
     hub.engine._now = datetime(year + 1, 1, 5, 7, 0)
     try:

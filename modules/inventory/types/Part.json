@@ -40,9 +40,7 @@
       "name": "category",
       "type": "choice",
       "choices": [
-        "clinical-supply",
-        "vaccine",
-        "medication",
+        "consumable",
         "device",
         "office",
         "cleaning",

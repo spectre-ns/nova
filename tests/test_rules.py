@@ -5054,7 +5054,7 @@ def test_a_navigator_is_only_for_a_tree_and_hides_only_its_own_states(hub):
 
 @pytest.fixture
 def stock(hub):
-    """The demo organization with inventory and its demo data: a supply room, a vaccine fridge, a quarantine shelf, four
+    """The demo organization with inventory and its demo data: a supply room, a cold store, a quarantine shelf, four
     parts and their opening lots, under the module's own basic policy (no policy signed)."""
     def build(hub):
         install(hub, "inventory")
@@ -5273,26 +5273,26 @@ def _part_ref(hub, code):
 def test_held_stock_is_split_off_and_only_a_signed_release_frees_it(stock):
     hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
     _policy(hub, rana, "tracked")
-    flu = _lot(hub, "VX-FLU", "FL5102")
+    flu = _lot(hub, "EP-2", "EP5102")
     hold = _move(hub, rana, "hold", 10, lot=flu, location=_place(hub, "Quarantine shelf"), reason="fridge alarm")
     assert hold["status"] == "posted"   # holding is free and immediate
     child = next(x for x in hub.records.search("StockItem", limit=None) if x.get("parent") == f"StockItem/{flu['id']}")
-    assert (child["quantity"], child["status"], child["lot"], child["expiry"]) == (10, "quarantined", "FL5102",
+    assert (child["quantity"], child["status"], child["lot"], child["expiry"]) == (10, "quarantined", "EP5102",
                                                                                     flu["expiry"])
     assert hub.records.read("StockItem", flu["id"])["quantity"] == 10
-    part = _part(hub, "VX-FLU")
+    part = _part(hub, "EP-2")
     assert (part["on_hand"], part["available"], part["quarantined"]) == (30, 20, 10)
-    for kind, more in (("issue", {}), ("transfer", {"location": _place(hub, "Vaccine fridge")})):
+    for kind, more in (("issue", {}), ("transfer", {"location": _place(hub, "Cold store")})):
         refused = _move(hub, rana, kind, 1, lot=child, **more)
         assert refused["status"] == "rejected", kind
     assert "signed release" in refused["reject_reason"]
-    into = _move(hub, rana, "transfer", 1, lot=_lot(hub, "VX-FLU", "FL4410"), location=_place(hub, "Quarantine shelf"))
+    into = _move(hub, rana, "transfer", 1, lot=_lot(hub, "EP-2", "EP4410"), location=_place(hub, "Quarantine shelf"))
     assert "hold" in into["reject_reason"]   # available stock goes into quarantine only by a hold
-    release = _move(hub, rana, "release", lot=child, location=_place(hub, "Vaccine fridge"), reason="alarm was false")
+    release = _move(hub, rana, "release", lot=child, location=_place(hub, "Cold store"), reason="alarm was false")
     assert release["status"] == "submitted" and hub.records.read("StockItem", child["id"])["status"] == "quarantined"
     _sign(hub, amara, f"StockMove/{release['id']}", "inventory-post", "sign-other", "post")
     assert hub.records.read("StockItem", child["id"])["status"] == "available"
-    assert _part(hub, "VX-FLU")["available"] == 30
+    assert _part(hub, "EP-2")["available"] == 30
 
     probe = hub.create_record(rana, "Part", {"code": "TH-1", "name": "Thermometer", "tracking": "serial"})
     assert hub.records.read("Part", probe["id"])["status"] == "active"   # tracked asks for no part approval
@@ -5310,7 +5310,7 @@ def test_held_stock_is_split_off_and_only_a_signed_release_frees_it(stock):
 def test_expired_stock_is_never_issued_and_the_first_to_expire_goes_first_when_regulated(stock):
     from datetime import datetime
     hub, rana, amara = stock, M(stock, "rana"), M(stock, "amara")
-    early, late = _lot(hub, "VX-FLU", "FL4410"), _lot(hub, "VX-FLU", "FL5102")
+    early, late = _lot(hub, "EP-2", "EP4410"), _lot(hub, "EP-2", "EP5102")
     assert _move(hub, rana, "issue", 1, lot=late)["status"] == "posted"   # basic: first expiry, first out is off
     _policy(hub, rana, "regulated")
     first = _move(hub, rana, "issue", 1, lot=late)
@@ -5322,13 +5322,13 @@ def test_expired_stock_is_never_issued_and_the_first_to_expire_goes_first_when_r
         gone = _move(hub, rana, "issue", 1, lot=early)
         assert gone["status"] == "rejected" and "expired" in gone["reject_reason"]
         assert _move(hub, rana, "issue", 1, lot=late)["status"] == "posted"
-        assert _part(hub, "VX-FLU")["available"] == 18   # the expired lot is on hand, never available
-        old = _move(hub, rana, "receive", 5, part=early["part"], location=_place(hub, "Vaccine fridge"),
+        assert _part(hub, "EP-2")["available"] == 18   # the expired lot is on hand, never available
+        old = _move(hub, rana, "receive", 5, part=early["part"], location=_place(hub, "Cold store"),
                     lot_number="FL1", expiry=f"{year}-12-31")
         assert "expired" in old["reject_reason"]
-        release = _move(hub, rana, "hold", lot=_lot(hub, "VX-FLU", "FL4410"))
+        release = _move(hub, rana, "hold", lot=_lot(hub, "EP-2", "EP4410"))
         assert release["status"] == "posted"
-        back = _move(hub, rana, "release", lot=_lot(hub, "VX-FLU", "FL4410"))
+        back = _move(hub, rana, "release", lot=_lot(hub, "EP-2", "EP4410"))
         assert "expired" in back["reject_reason"]
     finally:
         hub.engine._now = None
@@ -5337,24 +5337,24 @@ def test_expired_stock_is_never_issued_and_the_first_to_expire_goes_first_when_r
 def test_the_morning_check_holds_expired_stock_once_by_a_posted_move(stock):
     from datetime import datetime
     hub, rana = stock, M(stock, "rana")
-    early, late = _lot(hub, "VX-FLU", "FL4410"), _lot(hub, "VX-FLU", "FL5102")
+    early, late = _lot(hub, "EP-2", "EP4410"), _lot(hub, "EP-2", "EP5102")
     year = int(early["expiry"][:4])
     hub.engine._now = datetime(year + 1, 1, 5, 7, 0)   # the early lot is past its expiry; the late one is not
     try:
         hub.engine.tick(hub.engine._now)
-        held = _lot(hub, "VX-FLU", "FL4410")
+        held = _lot(hub, "EP-2", "EP4410")
         assert (held["status"], held["quantity"], held["location"]) == ("quarantined", 10, early["location"])
-        assert _lot(hub, "VX-FLU", "FL5102")["status"] == "available"
+        assert _lot(hub, "EP-2", "EP5102")["status"] == "available"
         hold = [m for m in hub.records.search("StockMove", limit=None) if m.get("lot") == f"StockItem/{early['id']}"
                 and m["kind"] == "hold"]
         assert len(hold) == 1 and hold[0]["status"] == "posted" and "expired on" in hold[0]["reason"]
-        assert (hub.title(hold[0]), hub.title(held)) == ("hold VX-FLU lot FL4410", "VX-FLU lot FL4410")
+        assert (hub.title(hold[0]), hub.title(held)) == ("hold EP-2 lot EP4410", "EP-2 lot EP4410")
         assert _inv(hub).ledger_problems(hub, f"StockItem/{early['id']}") == []
-        assert _part(hub, "VX-FLU")["quarantined"] == 10
+        assert _part(hub, "EP-2")["quarantined"] == 10
         hub.engine._now = datetime(year + 1, 1, 6, 7, 0)
         hub.engine.tick(hub.engine._now)   # the next morning: held already, so nothing more
         assert len([m for m in hub.records.search("StockMove", limit=None) if m["kind"] == "hold"]) == 1
-        assert _move(hub, rana, "issue", 1, lot=_lot(hub, "VX-FLU", "FL4410"))["status"] == "rejected"
+        assert _move(hub, rana, "issue", 1, lot=_lot(hub, "EP-2", "EP4410"))["status"] == "rejected"
         assert late["status"] == "available"
     finally:
         hub.engine._now = None

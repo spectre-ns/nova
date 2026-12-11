@@ -2,8 +2,8 @@
 their documents, parts, risk file, complaints, equipment and lots, each where that work would have it."""
 import re
 
-# The demo makes the modules' records itself, as a device maker keeps them: their own demos (a clinic's supply room,
-# a wound care kit, a clinic handbook) are not run beside it.
+# The demo makes the modules' records itself, as a device maker keeps them: their own demos (a workshop's stores,
+# a wound care kit, a handbook) are not run beside it.
 DEMO_REPLACES = ["dms", "qms", "inventory", "plm"]
 
 # ---- the demo

@@ -51,7 +51,7 @@
       "name": "cold_chain",
       "label": "Cold chain",
       "type": "boolean",
-      "help": "kept between 2 and 8 °C: vaccines and other fridge lines go here"
+      "help": "kept between 2 and 8 °C: adhesives, resins and other lines kept cold go here"
     },
     {
       "name": "notes",

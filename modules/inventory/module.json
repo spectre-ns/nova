@@ -3,7 +3,7 @@
     "Inventory (after InvenTree): parts and their bills of materials, the lots that hold them, where they are kept, and",
     "the ledger of stock moves and builds. A lot's quantity is never typed in: only a posted stock move or build changes",
     "it, and it keeps what it changed, so every number has its history. How much is signed is the organization's inventory",
-    "policy: basic for a corner store (nothing), tracked for a small clinic (adjustments, write-offs and releases),",
+    "policy: basic for a corner store (nothing), tracked for a small workshop (adjustments, write-offs and releases),",
     "regulated for ISO 13485 (parts approved, builds signed). It installs alone and knows nothing about any one organization."
   ],
   "module": {
@@ -40,13 +40,15 @@
       " rejecting a stock move or a build back to its writer, are decided without a signature (core 1.24, a gate's",
       " unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for",
       " where it was. Versions approved before keep running as they were. Approvals and postings stay signed, as do",
-      " rejecting a received lot, suspending a supplier and reopening a rework that failed its verification."
+      " rejecting a received lot, suspending a supplier and reopening a rework that failed its verification.",
+      "16: the part categories clinical-supply, vaccine and medication are gone (consumable takes their",
+      " place), and the demo is a small workshop's stores."
     ],
     "requires_core": "1.24",
     "id": "inventory",
     "name": "Inventory",
-    "version": "15",
-    "changes": "Sending back a part, a purchase order, a supplier, a policy change or a nonconformance's disposition, and rejecting a stock move or a build back to its writer, are decided without a signature (core 1.24, a gate's unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for where it was. Versions approved before keep running as they were. Approvals and postings stay signed, as do rejecting a received lot, suspending a supplier and reopening a rework that failed its verification.",
+    "version": "16",
+    "changes": "The part categories clinical-supply, vaccine and medication are gone, consumable takes their place, and the demo is a small workshop's stores: a cold store in place of a vaccine fridge, and a two-part epoxy (EP-2) in place of a vaccine.",
     "summary": "Parts and what they are made of, the lots that hold them, where they are kept, and the moves and builds that change them.",
     "requires": [],
     "shortcuts": ["Part", "StockMove", "Build", "PurchaseOrder", "GoodsReceipt"]
