@@ -6,7 +6,7 @@ Controlled documents (policies, procedures, forms) that are reviewed, released a
 
 `Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
-is `DOC`, its data class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
+is `DOC`, its access class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
 was the document's own `owner` field; the module's upgrade carries each document across).
 
 ## Where documents are kept: document spaces and folders (version 13)
@@ -16,7 +16,7 @@ Every controlled document is kept in a **document space** (`DocumentSpace`, key 
 a space or a folder (required) and its `parent` is a folder. Folders nest. A
 folder is a kind of the core's `Folder` (a page that holds pages and has no text of its own, `nova/base/Folder.json`): it has
 no review and no signature, and its page lists the folders and documents it holds. A document controller makes and renames
-spaces (their own data class, `document-spaces`, which everyone reads); whoever may write controlled documents makes
+spaces (their own access class, `document-spaces`, which everyone reads); whoever may write controlled documents makes
 folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the document spaces and the open space's folders and documents. The sidebar has one entry, Document spaces
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
@@ -96,7 +96,11 @@ States: **draft**, **review**, **released**, **superseded**, and **retiring** (a
 document or a draft, decided by a document controller: superseding it is signed; kept, it goes back where it was, and
 keeping it, a decline of the proposal, is not signed).
 
-- draft: the owner writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
+- draft: whoever the move to draft picked (a document author, chosen in the dialog of Revise, or of a return: a role only limits who
+  can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller). The
+  dialog offers first the person making the move (Revise), then whoever opened this revision (a return goes back to them), then the
+  owner (`default_to`, core 1.39); each only when a document author and not barred. A document just made, or a revision a
+  periodic review asks for (no one's move), goes to its owner.
   Only its owner, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.32); anyone else is
   refused in words and can comment instead. The owner starts as whoever makes the document (the form's default), so its
   author can discard a draft never released, or is told why not. **Revise** is the owner's or a document controller's, and
@@ -108,7 +112,7 @@ keeping it, a decline of the proposal, is not signed).
   Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
   (`office.save_refused`) so it can be found.
 - review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
-  because*). Not the owner, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
+  because*). Not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review (the owner may approve a revision someone else wrote). A
   return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
   who returned it and why. The owner gets a notice with the reason. The same holds for returning a package or a template,
   and for asking for a revision at a periodic review. An approval is given to someone else only by a document controller or

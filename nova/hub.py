@@ -2994,7 +2994,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if had and module and had["module"] == module:
                 continue
             if had:
-                raise Invalid(f"the data class {dc['id']} already exists")
+                raise Invalid(f"the access class {dc['id']} already exists")
             self.db.data_classes.insert({"_id": dc["id"], "id": dc["id"], "name": dc.get("name", dc["id"]),
                                          "description": dc.get("description", ""), "module": module, "made_by": None})
         self._sync_people_only(installer, p.roles)
@@ -5891,6 +5891,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         got = self._released_at(ref, meaning)
         return got["at"] if got else None
 
+    @staticmethod
+    def workflow_only_keys(rt) -> set[str]:
+        """The top-level keys of the fields only a workflow writes (``by: "workflow"``: a dates, a number, who a package's
+        approval was given to): changing them is bookkeeping, not writing the record, so it makes no one its author."""
+        return {f["path"] for f in (rt.fields if rt else []) if f.get("by") == "workflow" and "." not in f["path"]}
+
     def revision_authors(self, ref: str, before: int | None = None) -> set[str]:
         """Who wrote what the record says now: whoever created it or changed a field other than its lifecycle state,
         since it was last in its lifecycle's ``in_use`` state (the approved revision others reviewed). Moving a
@@ -5904,6 +5910,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                             sort=[("version", ASC)])
         authors: set[str] = set()
         prev = None
+        bookkeeping = self.workflow_only_keys(rt)
         for r in rows:
             d = r["data"]
             state = schema.first(d, lc["path"]) if lc else None
@@ -5911,7 +5918,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 authors, prev = set(), d  # an approved revision: later edits start a new one
                 continue
             strip = (lambda x: {k: v for k, v in x.items() if not (lc and k == lc["path"].split(".")[0])
-                                and k not in ("meta", "revision")})
+                                and k not in ("meta", "revision") and k not in bookkeeping})
             if prev is None or strip(d) != strip(prev):
                 authors.update(self.writers_of(r))  # a version several people wrote together names them; a run's, whoever started it
             prev = d
@@ -7716,6 +7723,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row["comment"] = comment.strip()[:500]
         if authors:
             row["authors"] = list(dict.fromkeys(authors))
+        via = getattr(getattr(self, "engine", None), "_via", None) if run_id else None
+        if via and via[0] == run_id and via[1] is not None:
+            row["via"] = via[1]  # the event that set this automation going: ``writers_of`` finds whose action it was
         self.db.record_versions.insert(row)
         if any(f["type"] == "markdown" for f in rt.fields):
             self._retitle(rt, rec)
@@ -8097,6 +8107,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for crt, rref, data, old, new in todo:
                 self._hand_over(member, crt, rref, data, old, new, cause)
 
+    def _only_own_office_saves(self, member: dict, rtype: str, rid: str, expected_version) -> bool:
+        """Whether every version of the record after ``expected_version`` is a save of its open office document made by
+        ``member`` (the page saves the document before a move, so the form's version is one behind). A version made by
+        anyone else, or any other change, is a change they did not see. A save may also credit people whose own saves
+        of the document the form already holds (a sitting that has not ended carries them as authors): their words
+        were seen. Anyone else it credits wrote something the form did not show."""
+        from .integrations.wopi import EDITED_BY
+        try:
+            seen = int(str(expected_version))
+        except ValueError:
+            return False
+        later = list(self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": seen}}))
+        if not later:
+            return False
+        held = {member["id"]}  # whose words the form shows: its own person, and each who saved the document before it
+        for v in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$lte": seen}},
+                                              fields=["actor", "authors", "comment"]):
+            if str(v.get("comment") or "").startswith(EDITED_BY):
+                held |= {v.get("actor"), *(v.get("authors") or [])}
+        return all(
+            v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
+            and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
+
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, _signature: int | None = None,
                       expected_version: str | None = None, comment: str | None = None,
@@ -8142,6 +8175,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
             self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
             now = str((before.get("meta") or {}).get("versionId", ""))
+            if expected_version is not None and str(expected_version) != now and rt.lifecycle \
+                    and schema.first(data, rt.lifecycle["path"]) not in (None, schema.first(before, rt.lifecycle["path"])) \
+                    and self._only_own_office_saves(member, rtype, rid, expected_version):
+                expected_version = None  # a move after the person's own save of the open document: not another's change
             if expected_version is not None and str(expected_version) != now:
                 last = self.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", DESC)])
                 who = self.member(last["actor"])["name"] if last and self.db.members.exists(

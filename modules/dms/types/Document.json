@@ -166,10 +166,11 @@
       "help": "why this revision was opened and what it is meant to change: kept on the revision and shown to whoever reviews it"
     },
     {
-      "remark": "stamp: Revise names who made it, so whoever opened a revision does not also approve it",
+      "remark": "stamp: Revise names who made it, so whoever opened a revision does not also approve it. by: a stamp is already a workflow's field here, but a kind with moves of its own (a batch, a proposal) does not stamp it, so it says so for them: never typed on a form",
       "name": "revised_by",
       "label": "Revised by",
       "type": "member",
+      "by": "workflow",
       "help": "who opened its latest revision (Revise): they do not also approve it"
     },
     {
@@ -177,6 +178,7 @@
       "name": "proposed_by",
       "label": "Proposed by",
       "type": "member",
+      "by": "workflow",
       "help": "who proposed superseding it: they do not also decide it"
     },
     {
@@ -192,7 +194,7 @@
       "type": "list",
       "people": true,
       "help": [
-        "roles (by id, e.g. physician) and people (by member id), one per line: each active person among them is",
+        "The roles and people who must read it, one per line: each active person among them is",
         "asked to read every revision once it is in force, and to sign that they understood it"
       ]
     },
@@ -297,12 +299,14 @@
       "remark": [
         "to_fill: made from a Word or Excel template, whose fields are still to be filled. For a Word file, Fill in its fields",
         "(dms-document-fill) and dms.fill-document write the values into the draft and clear it once no field is left empty;",
-        "an Excel file is not filled yet, and keeps it"
+        "an Excel file is not filled yet, and keeps it. Said only while it holds: a file attached later is read for its own fields",
+        "(dms-document-fill is offered, and the approval warns, whatever it says), so it never claims there are none"
       ],
       "name": "to_fill",
       "label": "Fields still to fill",
       "type": "boolean",
       "by": "workflow",
+      "show": "record.to_fill == true",
       "note": true
     },
     {

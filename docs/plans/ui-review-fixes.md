@@ -623,6 +623,7 @@ Resolution: adopt this glossary on screen and in docs. Ids and keys do not chang
 |---|---|---|
 | Anything kept | record | item, page |
 | Sort of record | type | kind, data class |
+| What a role may read or change | access class | data class |
 | Controlled file | document | |
 | Where it lives | location (a space, then folders) | kept in, in folder, owned by, parent |
 | Reusable set of folders | template | package |

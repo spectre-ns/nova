@@ -59,10 +59,11 @@ def test_start_lists_only_what_can_be_started_from_it_with_each_description_whol
     tok = token(firm, "priya")
     page = call(web, "GET", "/start", tok)[1]
     wf = firm.workflow("openteams-sbir-monthly")[0]
-    assert wf.title in page and len(" ".join(wf.summary.split())) > 160
+    said = " ".join(wf.summary.split())
+    assert wf.title in page and 0 < len(said) <= 200 and said.startswith("Opens this month's batch")   # short: says what it does
     shown = " ".join(" ".join(wf.summary.split()).split())
     text = re.sub(r"<[^>]+>", "", page).replace("&#x27;", "'").replace("&amp;", "&").replace("&quot;", '"')
-    assert shown in " ".join(text.split())                                    # whole: not cut at 160, no ellipsis
+    assert shown in " ".join(text.split())                                    # whole: no ellipsis
     # work about a record that is there is started on that record: its names make no sense in a list
     for title in ("Use this template", "Fill in its fields", "Make a template from this folder", "Review a month's new topics"):
         assert title not in page, title
@@ -163,6 +164,18 @@ def test_a_current_place_outside_a_members_reach_is_not_named(firm):
     assert "Hidden month" not in str(options) and "SBIR documents" not in str(options)
     idx = firm.places(jacob).load(["DocumentSpace", "DocumentFolder"])
     assert not idx.reaches(sref) and "SBIR documents" not in idx.label(sref).replace("…", "")
+
+
+def test_a_folder_s_location_label_starts_with_its_space_for_a_member_who_reads_the_space_and_leaks_nothing_to_one_who_does_not(firm):
+    priya, jacob = firm.member("priya"), firm.member("jacob")
+    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR documents")   # the private one
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Label month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    fref, sref = f"DocumentFolder/{folder['id']}", f"DocumentSpace/{space['id']}"
+    # a field that offers only folders loads only folders: the space above is another type, read as one record when it is asked for
+    mine = firm.places(priya).load(["DocumentFolder"])
+    assert mine.reaches(sref) and mine.label(fref).startswith("SBIR documents › ") and not mine.label(fref).startswith("…")
+    theirs = firm.places(jacob).load(["DocumentFolder"])
+    assert not theirs.reaches(sref) and "SBIR documents" not in theirs.label(fref)    # its title is not leaked
 
 
 def test_whether_start_has_anything_stops_at_the_first_and_is_worked_once_for_a_request(firm, monkeypatch):

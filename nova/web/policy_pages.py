@@ -128,7 +128,7 @@ class PolicyPages:
         form = ""
         if self._owner(me):
             form = ('<form method="post" action="/settings/data-classes" class="card settings stack" style="max-width:760px">'
-                    '<h2>Make a data class</h2><p class="muted">A data class is a kind of information the organization '
+                    '<h2>Make an access class</h2><p class="muted">An access class is a kind of information the organization '
                     'keeps apart: record types name the one they belong to, and a role is given the right to read or '
                     'change it. Nobody can use a new one until a role is given access to it.</p>'
                     f'<label>Name<input name="name" required maxlength="80" value="{e(kept.get("name", ""))}"></label>'
@@ -137,10 +137,10 @@ class PolicyPages:
         body = (f'{self._flash(error, done)}<p class="muted">What the organization keeps apart, and who may read or change '
                 f'each. A change is proposed by one policy owner and approved by another.</p>{self._view_only(me)}'
                 f'{self._waiting(req, "data_class")}'
-                f'<div class="tablewrap"><table><thead><tr><th scope="col">Data class</th><th scope="col">What it holds</th>'
+                f'<div class="tablewrap"><table><thead><tr><th scope="col">Access class</th><th scope="col">What it holds</th>'
                 f'<th scope="col">Where it comes from</th><th scope="col">Who may use it</th><th scope="col"></th></tr>'
                 f'</thead><tbody>{"".join(rows)}</tbody></table></div>{form}')
-        return self.layout(req, "Data classes", body, crumbs=[("/settings", "Settings"), (None, "Data classes")])
+        return self.layout(req, "Access classes", body, crumbs=[("/settings", "Settings"), (None, "Access classes")])
 
     def post_data_class(self, req):
         f = self.form(req)
@@ -188,8 +188,8 @@ class PolicyPages:
                 + (f'<input type="hidden" name="id" value="{e(row["id"])}">' if row else "")
                 + f'<label>Name<input name="name" required maxlength="80" value="{e(name)}"></label>'
                 f'<label>What it is for<input name="description" maxlength="300" value="{e(desc)}"></label>'
-                f'<div class="tablewrap"><table><caption>What the role may do with each data class</caption><thead><tr>'
-                f'<th scope="col">Data class</th><th scope="col" colspan="3">The role may</th></tr></thead>'
+                f'<div class="tablewrap"><table><caption>What the role may do with each access class</caption><thead><tr>'
+                f'<th scope="col">Access class</th><th scope="col" colspan="3">The role may</th></tr></thead>'
                 f'<tbody>{rows}</tbody></table></div>'
                 f'<fieldset class="choices options"><legend>And may also</legend>'
                 + flag("policy_owner", "approve changes to how the organization works (a policy owner)", grants["policy_owner"])
@@ -224,7 +224,7 @@ class PolicyPages:
         if self._owner(me):
             blank = {"read": [], "write": [], "policy_owner": False, "member_admin": False, "break_glass": False}
             new = ('<section class="card settings stack" style="max-width:760px"><h2>Make a role</h2>'
-                   '<p class="muted">A role gives the people who hold it the right to read or change data classes, and '
+                   '<p class="muted">A role gives the people who hold it the right to read or change access classes, and '
                    'work in the workflows that name it. A role made here is given to members on their page under Team.</p>'
                    + self._role_form(None, blank, kept) + "</section>")
         body = (f'{self._flash(error, done)}<p class="muted">What each role may do. A role that comes with a module or the '

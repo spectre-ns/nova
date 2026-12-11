@@ -186,6 +186,19 @@ class OfficePages:
         return (f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}"
                 f"/office/{f['name']}/{a['blob']}?{'' if edits else 'view=1&'}embed=1")
 
+    def refused_save_html(self, rec: dict, a: dict) -> str:
+        """In words, to the person whose last changes to this file the record refused (it locked, or moved on, while
+        they typed): their text is not in the file."""
+        me = self.reader()
+        rt = self.hub.record_type(rec.get("resourceType") or "")
+        f = self._office_field_of(rt, rec, a["blob"]) if me and rt and self.wopi else None
+        why = self.wopi.refusal(me, rec, f["name"], a["blob"]) if f else None
+        if not why:
+            return ""
+        return ('<p class="flash error" role="alert" data-save-refused>Your last changes to this file were not kept: '
+                f'{e(why.rstrip("."))}. What you typed after the last save is not in it. Type it again once the record '
+                'can be edited.</p>')
+
     def _unsigned_note(self, me, ref: str, f: dict, blob: str) -> str:
         """When an earlier version of this file was signed and this one is not: a new blob is a new version."""
         try:

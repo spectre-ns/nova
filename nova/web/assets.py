@@ -545,7 +545,7 @@ section.hand-links h3{display:flex;gap:12px;align-items:center;flex-wrap:wrap;ma
 section.hand-links li{display:flex;gap:8px;align-items:center}section.hand-links form.inline{margin:0;display:inline}
 table.kv th{width:1%;white-space:nowrap;padding:4px 12px 4px 0;border:0;vertical-align:top;font-size:14px;line-height:20px;
 font-weight:400;color:var(--subtlest)}
-table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500}
+table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500;overflow-wrap:anywhere;min-width:0}
 table.kv tr:hover>td{background:transparent}
 /* a table field in the details: its label, then its rows across the whole column (the box adds no width to the cell, so a
    wide table scrolls inside its box and never pushes the side panel); short columns stay as narrow as their words */
@@ -851,6 +851,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .issue-side .status,.issue-side .side-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .details{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px;position:sticky;top:72px}
 .issue-side .details{position:static}
+.details.below{position:static;margin-top:24px}
 .details dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px 8px;margin:12px 0}
 .details dt{color:var(--subtle);font-weight:600}.details dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .details h3{margin:12px 0 0;color:var(--fg)}
@@ -884,8 +885,6 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
 .wf-detail{scroll-margin-top:64px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px 12px;min-width:0;overflow-wrap:anywhere}
-.issue-side.wf-has-panel>.details{display:none}
-.issue-side.wf-has-panel .wf-detail{max-height:calc(100vh - 88px);overflow:auto}
 .wf-detail-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .wf-detail-head h3{margin:12px 0 4px;font-size:16px;line-height:20px}.wf-detail-head h3:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .wf-detail-head button{flex:none}
@@ -2216,14 +2215,12 @@ function editor(root, boot) {
     sel = obj ? { type, obj, owner } : null; redraw(); renderPanel();
   }
   // ---- read only: what a click on a state, a way out or an automation says (boot.details, built by the hub from the
-  // compiled workflow: nova/web/flow_details.py). The panel sits beside the graph (under it on a narrow page), never
+  // compiled workflow: nova/web/flow_details.py). The panel sits under the graph (a page has no side column), never
   // over it; the one selected is drawn marked; Escape or Close puts it away and gives focus back to what was selected.
   const det = boot.details || null;
   let viaKey = false;  // the last activation came from the keyboard: focus goes to the panel
   const detail = ro ? root.querySelector(".wf-detail") : null, split = ro ? root.querySelector(".wf-split") : null;
   const sayEl = ro ? root.querySelector("[data-wf-say]") : null;
-  const slotEl = ro && root.dataset.wfSlot ? document.getElementById(root.dataset.wfSlot) : null;
-  const wide = window.matchMedia ? window.matchMedia("(min-width: 1000px)") : { matches: false };
   const keyOf = (type, obj, owner) => type === "state" ? "state:" + obj.id : type === "edge" ? "edge:" + obj.id
     : type === "start" ? "start" : "do:" + (owner === wf.start ? "start" : owner.id) + ":" + obj.id;
   const panelOf = (type, obj, owner) => !det ? null : type === "state" ? det.states[obj.id] : type === "edge" ? det.edges[obj.id]
@@ -2242,21 +2239,19 @@ function editor(root, boot) {
     const d = sel && panelOf(sel.type, sel.obj, sel.owner);
     if (!d) { closeView(false); return; }
     renderDetail(d);
-    const home = slotEl && wide.matches ? slotEl : split;  // the page's right-hand column on a wide window, else under the graph
-    if (detail.parentNode !== home) home.append(detail);
+    if (detail.parentNode !== split) split.append(detail);  // under the graph: a page has no side column
     detail.hidden = false;
-    if (slotEl) slotEl.parentElement.classList.toggle("wf-has-panel", home === slotEl);
     const head = detail.querySelector("h3");
-    if (sayEl) sayEl.textContent = "Details of " + d.title + " are open beside the graph.";
+    if (sayEl) sayEl.textContent = "Details of " + d.title + " are open under the graph.";
     if (keyboard) head.focus(); else focusKey(sel.key);
     const mark = sel.anchor && detail.querySelector(`[data-anchor="${CSS.escape(sel.anchor)}"]`);
     if (mark) { mark.classList.add("hl"); mark.scrollIntoView({ block: "nearest" }); }
-    else if (home === split) detail.scrollIntoView({ block: "start" });  // under the graph: its top (and its Close) in view
+    else detail.scrollIntoView({ block: "start" });  // its top (and its Close) in view
   }
   function closeView(refocus) {
     const key = sel && sel.key;
     sel = null;
-    if (detail) { detail.hidden = true; detail.textContent = ""; if (slotEl) slotEl.parentElement.classList.remove("wf-has-panel"); }
+    if (detail) { detail.hidden = true; detail.textContent = ""; }
     if (sayEl) sayEl.textContent = "Details closed.";
     redraw();
     if (refocus && key) focusKey(key);
@@ -2284,7 +2279,7 @@ function editor(root, boot) {
         el("h4", {}, sec.h), el("ul", {}, sec.items.map(item)))));
     detail.setAttribute("aria-labelledby", detail.querySelector("h3").id);
   }
-  // Escape, from the graph or the details (which may sit in the page's right-hand column, outside the graph's own box)
+  // Escape, from the graph or the details (which sit under the graph, outside its own box)
   if (ro) document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || !sel || ev.defaultPrevented) return;
     if (root.contains(ev.target) || detail.contains(ev.target) || ev.target === document.body) { ev.preventDefault(); closeView(true); }
@@ -2303,7 +2298,11 @@ function editor(root, boot) {
     if (!who) return wrapText(stepTitle(w), room, W_FONT, 2).map((t) => ({ t }));
     return [{ t: fit(stepTitle(w), room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
   }
-  const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action || "automation";
+  const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
+    "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
+    "notice.send": "Tells people", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
+  const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
+  const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
   const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22, S_FONT, 2);
   function nodes() {
     const ns = new Map(), add = (n) => (ns.set(n.id, n), n);
@@ -3061,7 +3060,7 @@ function editor(root, boot) {
       const ctxOpts = [...cat.data_classes.map((d) => ["record:" + d.id, d.name + " records"]), ["input", "what the starter gave"],
         ...cat.providers.map((p) => ["provider:" + p, p]), ...others.map((o) => [o.id, "answers of " + stepTitle(o)])];
       put(el("fieldset", {}, el("legend", {}, "What it reads"),
-        checks("Context", s, "context", ctxOpts, { help: "data classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
+        checks("Context", s, "context", ctxOpts, { help: "access classes travel with data: whoever takes this work must be allowed to read all of it. To pass one field only, type it below." }),
         csv("Single fields", { get v() { return (s.context || []).filter((c) => !ctxOpts.some(([v]) => v === c)); },
           set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
           { placeholder: "e.g. edit.reference_codes" })));
@@ -4031,16 +4030,20 @@ function docFocus() {
   });
 }
 
-// A move made from a record page that holds an editable office frame saves the document first: the frame is asked to save
+// A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
 // (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
 // short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
 // record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+// Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
+// written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
+// first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
+const SAVES_FIRST = /[/](?:move|sign|(?:items|runs)[/][\w-]+[/](?:complete|decide|claim|release|take-over|ask-again|cancel|move-to-version-in-force)|runs[/][\w-]+[/]steps[/][\w-]+[/]retry)$/;
 function saveBeforeMove() {
   const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
   let passing = false;
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
-    if (passing || !form.action || !/[/]move$/.test(form.action.split("?")[0])) return;
+    if (passing || !form.action || !SAVES_FIRST.test(form.action.split("?")[0])) return;
     const open = frames();
     if (!open.length) return;
     ev.preventDefault();
@@ -4058,6 +4061,19 @@ function saveBeforeMove() {
     open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
     setTimeout(go, 2500);
   }, true);
+}
+
+// A form marked data-leave-guard (a record's Edit page) asks before it is left with changes not saved: the browser's own
+// question, once something in the form was typed or chosen; sending the form is not leaving it.
+function leaveGuard() {
+  document.querySelectorAll("form[data-leave-guard]").forEach((form) => {
+    let dirty = false;
+    const mark = () => { dirty = true; };
+    form.addEventListener("input", mark);
+    form.addEventListener("change", mark);
+    form.addEventListener("submit", () => { dirty = false; });
+    window.addEventListener("beforeunload", (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ""; } });
+  });
 }
 
 // The top bar's search: as words are typed, the server's own list of people, records and work (/search/suggest, a
@@ -4112,6 +4128,7 @@ document.addEventListener("DOMContentLoaded", () => {
   docFocus();
   holdOfficeScroll();
   saveBeforeMove();
+  leaveGuard();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
   kindFields(document);
@@ -6743,7 +6760,14 @@ RECPAGE_CSS = r"""
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
-@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
+@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
+/* a long strip (nine stages) is one row that scrolls sideways inside its own box, never rows of wrapped stages with a chevron
+   at a row's start and moves under the wrong stage: each stage keeps its moves in its own column, and the page script brings the
+   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. */
+@media (min-width:700px){
+  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0}
+  .wf-strip>ol.wfs>li{flex:none;max-width:260px}
+}
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
 @media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
@@ -7070,6 +7094,7 @@ html.side-icons .col-resizer[data-col=side]{display:none}
     stroke-linejoin:round;transform:rotate(-90deg)}
   html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
   .shell>.subnav{order:2}.shell>main{order:3}
+  .shell{align-content:start}  /* rows are as tall as their content: the navigator button's row is not stretched into a blank gap */
   html.nav-hidden .subnav:not(.owner-rail){display:none}
   .shell:has(.owner-rail) .pane-tab[data-col=nav]{display:none}
 }
@@ -7369,6 +7394,20 @@ WORK_JS = """
 })();
 """
 JS = JS + WORK_JS
+
+WFS_JS = """
+(function () {
+  function bring() {  // the strip scrolls sideways when its stages do not fit: the current one is brought into view
+    document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
+      var now = ol.querySelector(".wfs-now");
+      if (!now || ol.scrollWidth <= ol.clientWidth) return;
+      ol.scrollLeft += now.getBoundingClientRect().left - ol.getBoundingClientRect().left - 24;
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bring); else bring();
+})();
+"""
+JS = JS + WFS_JS
 
 WORK_CSS = """
 .work-rows{display:flex;flex-direction:column;gap:8px}

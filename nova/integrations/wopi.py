@@ -255,7 +255,7 @@ class Wopi:
         names = [self._name(m) for m in authors]
         rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
                                 _files=(work,))
-        self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [],
+        self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
                                                         "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
         return rec
@@ -297,6 +297,17 @@ class Wopi:
                 raise Invalid("the document has saved changes that could not be made a version of it, so it is not moved "
                               f"now ({exc}): save or discard them in the editor first") from None
             self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
+
+    def refusal(self, member: dict, rec: dict, field: str, blob: str) -> str | None:
+        """Why the record refused this member's last save of this file (it locked, or moved on, while they typed), as
+        ``_lost`` noted it; None when none was refused, or a later save has been kept since. Shown to the person whose
+        changes were not kept, and to anyone else who had the document open to edit."""
+        sess = self.db.find_one({"ref": f"{rec['resourceType']}/{rec['id']}", "field": field, "base": blob,
+                                 "in_force": {"$ne": True}})
+        lost = (sess or {}).get("refused")
+        if not lost or member["id"] not in {lost.get("by"), *(sess.get("editors") or []), *(sess.get("joined") or [])}:
+            return None
+        return str(lost.get("why") or "it could not be saved")
 
     def _lost(self, member: dict, sess: dict, why: str, blob: str | None = None) -> None:
         """A save the record refused (it locked, or moved on, since) is not dropped silently: the session is flagged with

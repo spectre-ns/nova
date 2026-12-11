@@ -463,7 +463,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     assert "Amara Okafor" in sigs and "current" in sigs
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
-    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised"})[0] == 303
+    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised", "assign:dms-document/revise": "rana"})[0] == 303
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
     sigs = json.loads(call(server, "GET", f"/api/records/Document/{doc['id']}/signatures", amara)[1])
     assert sigs["signatures"][0]["current"] is False and len(sigs["seen"]) == 64
@@ -1266,7 +1266,7 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     assert 'class="pagehead"' in page and '<div class="page-bar">' not in page  # the header holds Edit; the bar is only for a page with sections to list
     assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
     editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
-    assert '<form method="post" action="/records/Note/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
+    assert re.search(r'<form method="post" action="/records/Note/' + oncall["id"] + r'/edit" class="page-edit" id="edit"[^>]*>', editing)
     assert 'class="markdown"' in editing and '<article class="page-body">' not in editing   # edited where it is read
     assert "Editing</span>" in editing and ">Cancel</a><button class=\"primary\">Save</button>" in editing
     assert '<h1 class=visually-hidden>' in editing                                     # the title is the title field
@@ -1540,7 +1540,7 @@ def test_a_type_with_kinds_under_it_lists_them_all_and_asks_which_to_add(hub, se
     code, page = call(server, "GET", "/records/Errand/new", tok)
     kinds = re.search(r'<ul class="pick" id="kinds">(.*?)</ul>', page, re.S)
     assert code == 200 and kinds and "Courier" in kinds.group(1) and "kind=Errand" not in kinds.group(1)
-    assert "each is one of the kinds under it" in call(server, "GET", "/records", tok)[1]
+    assert "each is one of the types under it" in call(server, "GET", "/records", tok)[1]
     assert f'/records/Errand/{a["id"]}' in call(server, "GET", "/records/Errand", tok)[1], "its records stay"
 
 
