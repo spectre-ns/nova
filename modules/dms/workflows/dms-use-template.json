@@ -45,7 +45,7 @@
     },
     {
       "name": "keeper",
-      "label": "Who holds it",
+      "label": "Owner",
       "type": "member",
       "required": false,
       "roles": ["document-author"],

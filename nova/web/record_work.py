@@ -212,7 +212,9 @@ class RecordWork:
         from .holder import holder
         h = holder(item)
         who = self.holder_html(item)
-        lead = f'<span class="muted">Waiting for</span> {who}' if h["member"] else who  # a role's already says it
+        agent = bool(h["member"]) and (self.hub.db.members.get(h["member"]) or {}).get("kind") == "agent"
+        lead = (f'<span class="muted">Waiting for{" the" if agent else ""}</span> {who}'   # "the SBIR analyst agent"
+                if h["member"] else who)  # a role's already says it
         due = item.get("due_at")
         when = (f' <span class="muted">· due {self._at(due)}</span>'
                 if due and item.get("status") in ("open", "claimed", "held") else "")
