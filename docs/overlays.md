@@ -161,7 +161,7 @@ What an overlay says:
 ```json
 {
   "base": "base",
-  "requires": ["crm>=14", "correspondence>=1"],
+  "requires": ["dms>=15"],
   "organization": {
     "id": "lighthouse",
     "kind": "design",
@@ -230,7 +230,7 @@ What the lines say:
 - `requires` gives least versions; `"dms"` alone means any.
 - `"connectors": ["mailbox"]` (not in this one) attaches a connector.
 - `escalation_role` is who gets items no one else can take.
-- A subject's `type` is the record type, from a module (crm's `Client`); a run's `record` points at one. `path` is its web
+- A subject's `type` is the record type, the overlay's own (`types/Client.json` here) or a module's; a run's `record` points at one. `path` is its web
   pages: `/clients`, `/clients/<id>`, and its parts under it. `icon` is its mark in the sidebar: `people`, `records`,
   `list`, `board`, `team` or `module`. `registered_event` is emitted when someone registers one (a workflow can listen
   for it), `""` for none; `register_label` is the box on the register form that emits it; `search_hint` is what its
@@ -277,13 +277,11 @@ A module may itself `requires` other modules (`"requires": ["dms>=15"]`), and it
 own, and those of the modules it requires. A role or code id a module brings that already exists refuses the module, and
 the organization stays unchanged.
 
-Two shared modules: `correspondence` brings `Communication` (a message to or from the subject it is about, owned by
-it: `"owner": "Subject"`) and the data class `correspondence`, so an organization names the class once whatever its trade; a
-trade adds fields to it in `extends/types/Communication.json`, and what a type says about itself as a whole when the
-type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
+A module may add to a type another module it requires brings: fields in `extends/types/<Type>.json`, and what a type
+says about itself as a whole when the type leaves it unset: under `also` a module may add `active`, `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique` or
 `abstract` (never one the type already has; two modules never open the same table: the hub files each module's
-`also` as `also.<module id>`). A module may do this to another's type: it gives `Communication` a status, a handling lifecycle and
-a workflow of its own, and nothing replaces the module's type (it keeps the shared shape, `direction`, `channel`, `subject` line and `body`). `crm` brings `Client` (a core `Subject`) and `crm-client-setup`.
+`also` as `also.<module id>`). So one module may give another's type a status, a handling lifecycle and a workflow of its own,
+and nothing replaces the module's type (it keeps its shared shape and fields).
 
 ### Connectors (`connectors`)
 
@@ -383,8 +381,8 @@ organization's to say:
 
 The pattern is a `number` pattern (`{seq}` once, `{year}` and `{month}` of the record's date if the series has one,
 letters, digits and `- / . _` between, 40 characters at most). It is set whether the module declares the series in the
-type itself (`number`) or adds it to another module's type (`also.number` in an extension, as a module may for crm's
-`Client`), and it is **not** a replacement of the type: nothing is flagged as overridden, and it holds through every
+type itself (`number`) or adds it to another module's type (`also.number` in an extension, as a module may for a
+`Client` another module brings), and it is **not** a replacement of the type: nothing is flagged as overridden, and it holds through every
 module upgrade, because it is applied each time the type is read (`schema._parse`). It is pinned with the organization's other
 settings (`Hub.PACK_CONFIG`, `type_numbers`), so a change goes through `nova overlay review` and `nova overlay upgrade`
 like the rest of the overlay. Refused in words: a type no module gives a number series (nothing to set the pattern of),
@@ -2188,7 +2186,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `summarize(rec) -> str` | a one-line label for a record |
 | `register(form) -> dict` | the subject record built from the registration form |
 | `facts(rec) -> dict` | the headline facts on a subject's page; a value `"member:<id>"` shows that member's name. A module's `facts` is asked as well (each module's, then the organization's): return `None` for a subject that is not yours, and the first answer that is not `None` is the one shown |
-| `ACTIONS = {"name": fn(engine, run, step, params, actor)}` | deterministic actions for automation steps. What one returns is its output: `summary`, a sentence saying what it did ("Asked 2 people to read it."), is what the record's page and a task reading it say of it (a record in it written as its reference, so each reader sees it named as far as they may read it); it is never data the action carries, which goes under its own key (crm's `interaction_summary`), and each record it made and names there (as a reference or a list of them, under any key) is listed under it, linked |
+| `ACTIONS = {"name": fn(engine, run, step, params, actor)}` | deterministic actions for automation steps. What one returns is its output: `summary`, a sentence saying what it did ("Asked 2 people to read it."), is what the record's page and a task reading it say of it (a record in it written as its reference, so each reader sees it named as far as they may read it); it is never data the action carries, which goes under its own key (`call_summary`, say), and each record it made and names there (as a reference or a list of them, under any key) is listed under it, linked |
 | `PROVIDERS = {"name": fn(engine, run, step, member)}` | computed context (`provider:<name>`). A module's are loaded with its code, however the hub is made (an overlay that lists the module, `module install`, `serve`, `agents`, the command line). A module whose files changed after it was reviewed does not run, so its providers are not loaded: a step that reads one is refused in words ("data provider 'x' is not loaded: the m module is not running (...)"), its record page still opens and says so, and every command that opens the hub prints a warning naming the module (`nova module review`, then `module upgrade`) |
 | `GUARDS = {"skill-id": fn(values, ctxview) -> [problems]}` | extra checks on any answer for that skill, from a person or an agent. `ctxview` is what the answerer was shown (`context`, `run`, `step`, `item`), and `by`: who answers (`id`, and `kind`, `person` or `agent`), for a rule that holds an agent only. A guard that takes `hub` is given the `Hub`, to check against what the organization has on file (its rates, its settings); it reads, never writes. A prompt block is guarded by `"block:<id>"`, or by its `extends` skill's guard |
 | `TICKS = {"<module>.<verb>": {"every": seconds, "run": fn(hub, now), "name": "words"}}` | clock work a module brings (the optional `name`, 60 characters or fewer, is what a person reads where this work acted, "SBIR topics collection"; without it they read "Scheduled work (<module>)", never the id): `run(hub, now)` is called from the engine's tick, each at most once in `every` seconds (30 or more; a module's ids start with its own id and a dot; the last run of each is claimed with one atomic compare-and-set on its stamp, so two tickers, a served hub and a cron `nova tick`, never both run it in one period), outside any database transaction, so it may reach an outside service first (`hub.outside(...)`, below) and write through the hub after. `now` is the tick's time, an aware UTC datetime. A function that raises stops nothing: the track has `tick.failed` once for each different thing it says (its exception's words must hold no secret), and the third failure in a row gives the organization's escalation role one notice, which the next success closes. Code that is not running runs none. A `trigger.schedule` cannot go below 15 minutes and starts a run each time, which is why this exists |

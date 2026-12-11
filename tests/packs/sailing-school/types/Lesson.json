@@ -1,0 +1,44 @@
+{
+  "remark": "A lesson a sailor booked: part of the sailor, walked by its own workflow.",
+  "id": "Lesson",
+  "key": "LSN",
+  "label": "Lesson",
+  "plural": "Lessons",
+  "data_class": "sail-requests",
+  "date": "asked",
+  "part_of": "sailor",
+  "title": "Lesson for {sailor}",
+  "workflow": {
+    "id": "sail-lesson",
+    "when": "record.stage == 'asked'"
+  },
+  "field": [
+    {
+      "name": "sailor",
+      "label": "Sailor",
+      "type": "reference",
+      "target": ["Sailor"],
+      "rel": "subject",
+      "required": true
+    },
+    {
+      "name": "asked",
+      "label": "Asked on",
+      "type": "date"
+    },
+    {
+      "name": "stage",
+      "label": "Stage",
+      "type": "choice",
+      "choices": ["asked", "booked"],
+      "required": true
+    }
+  ],
+  "lifecycle": {
+    "field": "stage",
+    "initial": "asked",
+    "abandoned": {
+      "asked": "asked"
+    }
+  }
+}

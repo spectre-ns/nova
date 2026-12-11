@@ -1,0 +1,31 @@
+{
+  "remark": [
+    "A sweep: it only acts. Its start has automations and no state to enter, so the run ends once they have run. It",
+    "writes only follow_up_asked, the field the request's own wait watches: a wait cannot watch the calendar."
+  ],
+  "id": "sail-follow-up-due",
+  "title": "Follow-up dates that have come",
+  "summary": "Each morning, a lesson request whose follow-up date has come is marked as asked for.",
+  "record": "LessonRequest",
+  "trigger": {
+    "schedule": "daily 07:00",
+    "for_each": "LessonRequest",
+    "where": "record.follow_up != null and record.follow_up <= run.today and record.follow_up_asked != record.follow_up"
+  },
+  "start": {
+    "label": "The follow-up date came",
+    "do": [
+      {
+        "id": "asked",
+        "title": "Note that the follow-up was asked for",
+        "action": "record.update",
+        "params": {
+          "ref": "{{run.record}}",
+          "set": {
+            "follow_up_asked": "{{record.follow_up}}"
+          }
+        }
+      }
+    ]
+  }
+}

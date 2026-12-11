@@ -66,12 +66,12 @@ Nova's: `overlays/` here holds examples and demos, which you can read and copy:
 | `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). It runs on document control (`dms`); relationships were left out of it for now |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
-runs (id and least version), installed first, and `Client` is a type the crm module brings:
+runs (id and least version), installed first, and `Client` is a type of its own (`northside/types/Client.json`):
 
 ```json
 {
   "base": "base",
-  "requires": ["correspondence>=1", "dms>=15", "crm>=14"],
+  "requires": ["dms>=15"],
   "organization": {
     "id": "northside",
     "name": "Northside Design",
@@ -147,7 +147,6 @@ Useful `organization` settings:
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |
 | `organization.<module>` | what a module the organization runs does for it; see the module's own settings |
 | `connectors.<id>` | an overlay's table of settings for a connector it attaches (not under `organization`), pinned with its other settings: what the connector's own code reads (`connectors.settings(hub.pack, "<id>")`), such as a `mailbox` connector's `folders` and the NAME of the environment variable that holds its password (`read_env`), never the value itself; the connector's own documentation lists them |
-| `organization.crm` | with the crm module: `services`, the services an enquiry may be about (`{value, label}`; the agent picks one or `other`), and `organization.crm.won`, what a won enquiry opens, in order: `id`, `type`, `when` (over `record`, the enquiry) and `values` (the new record's fields, with `{{record.<field>}}`, `{{enquiry.who}}`, `{{enquiry.consent}}`, `{{enquiry.services}}`, `{{enquiry.year}}`, `{{enquiry.reference}}`, `{{run.today}}` and an earlier one's `{{<id>.reference}}`). Of rules with the same `id`, the first whose `when` holds is opened; Became points at the first record opened, and each starts its own workflow. With none, Became is picked by hand. An overlay may open a `Client` and the service's `Engagement` |
 
 A module's settings sit under its id, so an overlay inherits them with the rest of `organization`, and they change by a
 reviewed overlay upgrade.
@@ -491,12 +490,12 @@ record, and the search box opens it. It need not be unique: of several, the one 
 find. A string field with `"rank": true` keeps a record's place in a list people arrange by dragging (see Manual order
 in [overlays](overlays.md)). A `member` field names a person: its picker offers only active people, and a write that puts an agent or a
 service there is refused. Add `"agents": true` to a field an agent may be chosen for too (a drafter, say), and
-`"roles": ["relationship-manager"]` to one only holders of a role may be named in (an enquiry's owner): its picker
+`"roles": ["coach"]` to one only holders of a role may be named in (a lesson request's owner): its picker
 offers only them, and a create, an edit or a step's answer naming anyone else is refused (someone kept from before,
 who has since left the role, still saves). A `choice` whose list is the organization's own setting takes it from a
-module's provider (`"choices_from": "crm-services"`, a name in a `pack.py`'s `PROVIDERS`, in place of `choices` and
+module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, in place of `choices` and
 `labels`): the form offers that list, a new value outside it is refused, every page says a value by the provider's
-label, and a value kept from before (a service since dropped) still saves. A type's `flag` names a field shown
+label, and a value kept from before (a course since dropped) still saves. A type's `flag` names a field shown
 beside each of its records in a list (a test's result, a lot's status): a choice there reads in its words, in the tone
 its field's `tones` give it (`"tones": { "pass": "done", "fail": "attention" }`, one of waiting, active, attention, done
 and ended, as a lifecycle's `tones`), else as a state of that word reads (available is done, quarantined wants
@@ -559,7 +558,7 @@ told so if they open a record by its address, and finds nothing of it in lists, 
 ### A kind of another type
 
 `extends` can also name a type of the Nova install: a module's or your own. The type is then a kind of that one
-(`types/Farmer.json`, in an overlay that requires the crm module; `Client` is that module's type, and
+(`types/Farmer.json`; `Client` is a module's type or the overlay's own, and
 its `email` field is narrowed here: write only what changes):
 
 ```json
