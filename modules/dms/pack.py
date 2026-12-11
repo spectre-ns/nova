@@ -688,7 +688,7 @@ ACTION_PARAMS = {
         {"name": "values", "label": "Values the record already knows", "type": "text",
          "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), with the words to write into each document of a new package where that field is still unfilled; {{record.<field>}} in each value"},
         {"name": "values_from", "label": "Where the values came from", "type": "string",
-         "help": "said by the fill-in form beside each field Nova filled, as 'Filled from SBIR-12': a short name of the record; or {{record.<field>}}"},
+         "help": "said by the fill-in form beside each field Nova filled, as 'Filled from DOC-12': a short name of the record; or {{record.<field>}}"},
         {"name": "no_task", "label": "No task for its owner", "type": "boolean",
          "help": "the package gives its owner no task of its own to prepare it (the record that made it has the work); one that is returned to its owner gives one again"},
         {"name": "every_field_required", "label": "Every field required", "type": "boolean",

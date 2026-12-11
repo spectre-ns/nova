@@ -445,7 +445,7 @@ class MovesMixin:
         """Where each of ``recs`` stands in its own workflow beyond its status, by reference: the stop its own
         workflow's newest run is at while its state field has no value for it (a decision stop: Draft · To keep or
         drop; ``ended`` False), or the end that work came to that is no status, while the record is still in the
-        status the edge into it left (an outcome its work wrote down: Released · Selected for award; ``ended`` True,
+        status the edge into it left (an outcome its work wrote down: Released · Accepted; ``ended`` True,
         ``states.resting_stops``). ``{ref: {"at", "ended", "status", "run", "wf"}}``; a record at a status of its own
         is not in it. What ``member`` reaches only; the types with no such stop are worked out once and only their
         records' runs are read, in one query. The one reading the record page's header, its strip, the lists, the
@@ -496,8 +496,8 @@ class MovesMixin:
         return out
 
     def stage_of(self, member: dict, recs) -> dict[str, str]:
-        """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting topics``, ``Released ·
-        Selected for award``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at
+        """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting items``, ``Released ·
+        Accepted``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at
         or ended at (``stops_of``, the one reading). A record out of ``member``'s reach, or of a type with no lifecycle, is
         not in it. Every list, board and count that names where a record is reads it here."""
         recs = [r for r in recs if r.get("resourceType") and r.get("id")]

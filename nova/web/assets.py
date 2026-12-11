@@ -25,9 +25,9 @@ def font_file(path: str) -> bytes | None:
         return None
 
 
-# The look is the Nebari design system of OpenTeams (https://github.com/nebari-dev/nebari-design) in OpenTeams' own
-# colours. The accent is OpenTeams' blue (#4d75fe, the focus ring) stepped on Nebari's lightness ramp (buttons and links
-# a step deeper, #375bfa, so white text on them reads); OpenTeams' amber (#faa944) marks warnings. From Nebari: the teal
+# The look is the Nebari design system (https://github.com/nebari-dev/nebari-design) in its own colours. The accent is
+# the blue #4d75fe (the focus ring) stepped on Nebari's lightness ramp (buttons and links a step deeper, #375bfa, so white
+# text on them reads); the amber #faa944 marks warnings. From Nebari: the teal
 # accent, zinc surfaces and neutral, green, yellow and red ramps (hex values of its globals.css), its light and dark
 # semantic roles (canvas, header, card, muted; primary, ring), its 0.625rem radius (--radius and its two smaller steps),
 # and its fonts, Geist and IBM Plex Mono. Token names are Nova's own.

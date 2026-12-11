@@ -312,7 +312,7 @@
     {
       "remark": [
         "prefilled: the fields Nova filled when the document was made (dms.make-package with values and values_from), a line for each:",
-        "the field's tag (or fill_ name) and where its words came from, so the fill-in form says 'Filled from SBIR-12' beside them",
+        "the field's tag (or fill_ name) and where its words came from, so the fill-in form says 'Filled from DOC-12' beside them",
         "by: written by the workflow that made it, never typed"
       ],
       "name": "prefilled",

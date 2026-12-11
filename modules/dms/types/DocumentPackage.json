@@ -108,8 +108,8 @@
     },
     {
       "remark": [
-        "by: set when the package is made (dms.make-package, no_task): the record that made it has the work of preparing it (an SBIR",
-        "proposal's SME writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
+        "by: set when the package is made (dms.make-package, no_task): the record that made it has the work of preparing it (a",
+        "proposal's author writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
       ],
       "name": "no_task",
       "label": "No task for its owner",
@@ -119,7 +119,7 @@
     },
     {
       "remark": [
-        "approver: the document controller its approval is for, when the work that sent it for review picked one (an SBIR proposal's",
+        "approver: the document controller its approval is for, when the work that sent it for review picked one (a proposal's",
         "submission picks one by name): their approval task is theirs. Empty, anyone who holds the role may approve it"
       ],
       "name": "approver",
