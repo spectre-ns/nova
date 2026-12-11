@@ -42,8 +42,8 @@ def test_a_field_s_empty_words_are_a_few_words_and_a_default_is_one_of_three_kin
         schema.parse(flag.format(n="x", t=t, d=d))
     for t, d in (("boolean", '"yes"'), ("boolean", "1"), ("string", "true"), ("date", '"tomorrow"')):
         (said,) = problems(flag.format(n="x", t=t, d=d))
-        assert said.startswith("field x: default is for a date field (default = \"today\") or a member field ")
-        assert said.endswith("(default = true or false): what a new record's form starts with")
+        assert said.startswith("field x: default is for a date field (today) or a member field ")
+        assert said.endswith("or a choice field (one of its choices): what a new record's form starts with")
 
 
 # ------------------------------------------------------------------------------------------- what a page adds
@@ -187,9 +187,9 @@ name = "note"
                        "note": "R1, R2"},
                       {"part": "Part/b", "quantity": Decimal("1.250"), "count": 2.5},
                       {"part": "Part/c", "quantity": Decimal("9.000")}]}
-    assert schema.row_words(rt, cell, holder, "Part/b") == [  # a measure drops the zeros that only pad it, money keeps two
-        "Quantity 2.5", "Price 4.10", "Count 3", "Note R1, R2", "Quantity 1.25", "Count 2.5"]
-    assert schema.row_words(rt, cell, holder, "Part/c") == ["Quantity 9"]
+    assert schema.row_words(rt, cell, holder, "Part/b") == [  # a decimal keeps the places its column chose; a whole float drops its .0
+        "Quantity 2.500", "Price 4.10", "Count 3", "Note R1, R2", "Quantity 1.250", "Count 2.5"]
+    assert schema.row_words(rt, cell, holder, "Part/c") == ["Quantity 9.000"]
     assert schema.row_words(rt, {**cell, "table": "nothing"}, holder, "Part/b") == []
 
 
