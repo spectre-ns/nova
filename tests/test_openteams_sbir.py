@@ -1223,7 +1223,7 @@ def test_accepting_is_refused_in_words_naming_the_topic_when_nothing_or_no_sme_i
     # an SME who was chosen and then lost the role, or left, is refused before the decision, by name and topic
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     firm.authz.delete([("group:sbir-sme", "member", member_ref("ethan"))])
-    assert say() == [f"{lead} Ethan Bouchard ({where}) does not hold the SBIR subject-matter expert role: choose someone who does. {fix}"]
+    assert say() == [f"{lead} Ethan Bouchard ({where}) is not in the SBIR subject-matter expert group: choose someone who is. {fix}"]
     firm.authz.write([("group:sbir-sme", "member", member_ref("ethan"))])
     firm.db.members.set("ethan", {"status": "inactive"})
     assert say() == [f"{lead} Ethan Bouchard ({where}) is not an active person of the organization: choose a person who is. {fix}"]
@@ -1860,7 +1860,7 @@ def test_a_choice_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_co
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)                                                                     # not an error out of the dialog: the move is answered
     title = next(r["title"] for r in read(firm, ref)["topics"] if r["topic_number"] == "DEMO-C01-01")
-    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) does not hold the SBIR subject-matter expert role: choose someone who does.",
+    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) is not in the SBIR subject-matter expert group: choose someone who is.",
                 "Read who each topic")
     assert ("Correct the choices in the Word document, then try again."
             in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"])
@@ -1880,7 +1880,7 @@ def test_each_refused_topic_is_named_at_the_accept_too(firm, monkeypatch):
     assert stop(firm, ref) == "under-review" and not proposals(firm)
     error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
     assert "Ethan Bouchard (Assignee for DEMO-C01-01, " in error and "is not an active person of the organization: choose a person who is." in error
-    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "does not hold the SBIR subject-matter expert role" in error
+    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "is not in the SBIR subject-matter expert group" in error
 
 
 def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, monkeypatch):
@@ -2685,7 +2685,9 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
     def agent_decides(d):    # the person's decision is no longer a person's alone
         look = next(w for st in d["state"] for w in st.get("work", []) if w.get("persons_only") and w.get("skill") == "openteams-sbir-review")
         look.pop("persons_only"), look.pop("assign_to")
-        look["role"] = "sbir-analyst"
+        # who takes its work is who may take the exits out of its state: the analyst agent is given those three
+        firm.authz.write([(f"exit:openteams-sbir-batch/{e}", "taker", "group:sbir-analyst#member") for e in ("keep", "redraft", "drop")])
+        firm._defs.pop(("exit takers",), None)
 
     def agent_edge_saves(d):    # the agent's edge saves something
         edge = next(e for e in d["edge"] if e["id"] == "drafted")
@@ -3446,7 +3448,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
     space = ref_of("DocumentSpace", space_page(firm))
     folder = ref_of("DocumentFolder", proposals_folder(firm))
     for who in (wes, jacob):
-        assert firm.can(who, "reader", "data_class:documents") and not firm.can(who, "reader", "data_class:sbir")
+        assert firm.allowed(who, "view", ("scheme", "documents")) and not firm.allowed(who, "view", ("scheme", "sbir"))
         shown = [r["title"] for _, r in firm.tree(who, "Document")]
         assert not any(t.startswith("SBIR topics") or t.startswith("DEMO-") or t == "Proposals" for t in shown)
         top = [r for d, r in firm.tree(who, "Document") if d == 0]
@@ -3486,7 +3488,7 @@ def test_the_analyst_reaches_the_private_space_and_does_its_batch_and_proposal_w
     assert run_of(firm, ref, "openteams-sbir-batch")["ctx"]["review"]["by"] == AGENT
     assert run_of(firm, prop, "openteams-sbir-proposal")["ctx"]["draft"]["by"] == AGENT
     assert not firm.reach(agent).keeps_from(ref) and not firm.reach(agent).keeps_from(prop)    # it reaches them (a role of the space's scope)
-    assert firm.can(agent, "reader", "data_class:documents") and not firm.can(agent, "writer", "data_class:documents")   # it reads, never writes
+    assert firm.allowed(agent, "view", ("scheme", "documents")) and not firm.allowed(agent, "edit", ("scheme", "documents"))   # it reads, never writes
     assert firm.read_record(agent, ref)["id"]            # the released batch is a company document to it
     # what it is shown as the company's documents: only what is released, never a draft
     released = {d["key"] for d in __import__("nova.sources", fromlist=["x"]).resolve(firm, [{"kind": "type", "type": "Document", "in_use": True}])}
@@ -3501,7 +3503,7 @@ def test_an_agent_other_than_the_analyst_cannot_reach_the_private_space(firm):
     ref = ref_of("SbirBatch", batches(firm)[0])
     prop = pref(firm, "DEMO-C01-01")
     space = ref_of("DocumentSpace", space_page(firm))
-    assert firm.can(other, "reader", "data_class:documents")              # it reads the controlled documents, as any holder of the role does
+    assert firm.allowed(other, "view", ("scheme", "documents"))              # it reads the controlled documents, as any holder of the role does
     assert firm.reach(other).keeps_from(ref) and firm.reach(other).keeps_from(prop) and firm.reach(other).keeps_from(space)
     for target in (ref, prop, space):
         with pytest.raises(Denied):
@@ -3876,7 +3878,7 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert "dms" in firm.installed_modules()      # the overlay brings document control
     app = App(firm, dev=False)
     lee = firm.member("priya")
-    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR proposals"]
+    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR proposals", "Groups"]   # Groups: the generated list of the group records
     listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
     shown = {v.id for v in app._sidebar_views(lee)}
     for left_out in ("base-sbirbatch-list", "base-sbirproposal-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them

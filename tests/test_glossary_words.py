@@ -192,8 +192,8 @@ def test_the_pages_the_walk_visited_say_none_of_the_words_it_found(firm):  # noq
         "/records/Document/new", "/records", "/runs", "/board", "/views/openteams-sbir-proposals", "/search", "/start")]
     urls += [("sophie", url) for url in (
         "/workflows/dms-document", "/define/types/Agency", "/define/types/Agency/edit",
-        "/define/types/Document/edit", "/settings", "/settings/organization", "/settings/roles", "/team", "/team/sbir-analyst",
-        "/settings/data-classes")]
+        "/define/types/Document/edit", "/settings", "/settings/organization", "/settings/access", "/settings/access?by=group", "/team",
+        "/team/sbir-analyst")]   # the Roles and Access classes pages are gone: the one page of who may do what is walked
     found = {}
     for who, url in urls:
         said, _raw = said_on(app, who, url)

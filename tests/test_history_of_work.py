@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, set_access
 from nova.agents.runner import AgentRunner, HttpClient
 from nova.hub import Invalid
 from test_journey import _visit
@@ -269,7 +269,7 @@ def _crate(hub):
         _type(hub, src, tid)
     for src, wid in ((SEAL, "seal-crate"), (CLOSE, "close-parcel")):
         hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, wid)["version"])
-        hub.authz.write([(f"workflow:{wid}", "starter", "group:workshop-technician#member")])   # its Start list: the technicians
+        set_access(hub, wid, start=["workshop-technician"])   # its Start list: the technicians
     crate = f"Crate/{hub.create_record(amara, 'Crate', {'name': 'Spares'})['id']}"
     parcel = f"Parcel/{hub.create_record(amara, 'Parcel', {'name': 'Gaskets', 'crate': {'reference': crate}})['id']}"
     hub.engine.start(amara, "seal-crate", record=crate)

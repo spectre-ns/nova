@@ -374,7 +374,7 @@ def _unit(tmp_path) -> Path:
     d = tmp_path / "mods" / "alpha"
     (d / "types").mkdir(parents=True)
     (d / "workflows").mkdir()
-    (d / "module.toml").write_text('[module]\nid = "alpha"\nname = "Alpha"\nversion = "1"\n\n# a role\n[[roles]]\nid = "r"\nname = "R"\n')
+    (d / "module.toml").write_text('[module]\nid = "alpha"\nname = "Alpha"\nversion = "1"\n\n# a scheme\n[[schemes]]\nid = "r"\nname = "R"\n')
     (d / "types" / "T.toml").write_text(OLD)
     (d / "workflows" / "alpha-w.toml").write_text('id = "alpha-w"\ntitle = "W"\n')
     (d / "pack.py").write_text("ACTIONS = {}\n")
