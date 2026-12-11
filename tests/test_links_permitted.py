@@ -157,6 +157,42 @@ def test_a_module_that_adds_a_link_to_a_type_it_does_not_own_reaches_as_far_as_i
     assert any("Document is the dms module's" in p for p in exc.value.problems), exc.value.problems
 
 
+def test_a_module_type_under_a_type_another_module_gave_a_link_takes_the_link_as_its_parent_has_it(hub, mods):
+    install(hub, "dms")
+    _module(mods, "lk-anchor", {"Anchor": ""})
+    install(hub, "lk-anchor")
+    _module(mods, "lk-ext", {}, requires=["lk-anchor", "dms"], extends={"Anchor": '[links]\nbudget = ["Document"]\n'})
+    install(hub, "lk-ext")  # Anchor now points at a dms type, by a module that stands on dms
+    kid = _module(mods, "lk-kid", {}, requires=["lk-anchor"])  # which stands on lk-anchor alone
+    (kid / "types" / "Kid.toml").write_text('id = "Kid"\nextends = "Anchor"\nlabel = "Kid"\n')
+    install(hub, "lk-kid")
+    assert rels(hub.record_type("Kid"))["budget"]["to"] == ["Document"]  # the link is its parent's, checked there
+    worse = _module(mods, "lk-worse", {}, requires=["lk-anchor"])  # its own link to dms is its own to answer for
+    (worse / "types" / "Worse.toml").write_text('id = "Worse"\nextends = "Anchor"\nlabel = "Worse"\n'
+                                                '[links]\nbudget = ["Document", "Kid"]\n')
+    with pytest.raises(Invalid) as exc:
+        install(hub, "lk-worse")
+    assert any("Document is the dms module's" in p for p in exc.value.problems), exc.value.problems
+
+
+def test_a_type_under_another_narrows_a_link_to_the_types_under_the_parent_s_and_never_to_others(hub):
+    plain = 'data_class = "workshop-service"\n[[field]]\nname = "name"\n'
+    short = 'id = "Short"\nextends = "Leg"\nkey = "SHT"\n'
+    for src, tid in ((f'id = "Stop"\nkey = "STP"\n{plain}', "Stop"),
+                     (f'id = "Leg"\nkey = "LEG"\n{plain}[links]\nblocks = ["Leg", "Stop"]\n', "Leg"),
+                     (f'id = "Other"\nkey = "OTH"\n{plain}', "Other"),
+                     ('id = "Stub"\nextends = "Stop"\nkey = "STB"\n', "Stub")):
+        hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    got = hub.check_definition("type", short + '[links]\nblocks = ["Stub"]\n')  # a type under one the parent names
+    assert [x["to"] for x in got.links if x["rel"] == "blocks"] == [["Stub"]]
+    got = hub.check_definition("type", short + '[links]\nblocks = ["Short"]\n')  # itself: under what the parent is
+    assert [x["to"] for x in got.links if x["rel"] == "blocks"] == [["Short"]]
+    with pytest.raises(schema.DefinitionError) as e:
+        hub.check_definition("type", short + '[links]\nblocks = ["Stub", "Other"]\n')
+    assert e.value.problems == ["link 'blocks' is Leg's, which points at Leg, Stop: a type under it narrows a link to "
+                                "some of those (or to types under them), not to Other"]
+
+
 def test_an_organizations_own_type_may_point_anywhere_and_a_child_of_a_modules_type_may_add_a_link_to_a_module_it_uses(hub, mods):
     install(hub, "dms")
     _module(mods, "lk-anchor", {"Anchor": '[links]\nsees = ["Anchor"]\n'})
