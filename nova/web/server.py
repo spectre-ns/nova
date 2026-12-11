@@ -629,7 +629,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return eng.decide(me, iid, b.get("outcome", ""), b.get("comment", ""), seen=b.get("seen") or "-",
                               assign=b.get("assign") or None)
         if verb == "release":
-            return eng.release(me, iid, b.get("note", ""), escalate=bool(b.get("escalate")))
+            return eng.release(me, iid, b.get("note", ""), escalate=bool(b.get("escalate")),
+                               draft=b.get("draft") if isinstance(b.get("draft"), dict) else None)
         if verb == "ask-again":
             return eng.ask_agent_again(me, iid, b.get("note", ""))
         if verb == "take-over":
@@ -2508,8 +2509,22 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         may = self.hub.engine.ask_again_refusal(me, item) is None
         how = ("You may do the step yourself, or send it back with “Ask the agent again”." if may else
                "Whoever it reaches may do the step themselves or send it back to the agent.")
+        draft = ""
+        kept = item.get("agent_draft")
+        if isinstance(kept, dict) and kept.get("step") == item["step_id"] and isinstance(kept.get("answer"), dict) \
+                and self.hub.engine.eligibility(me, item)[0]:  # its draft is for whoever may take the work over
+            try:
+                labels = {f["name"]: f.get("label") or self.human(f["name"])
+                          for f in self.hub.engine.fields_for(self.hub.engine.step_of(item)[2])}
+            except Exception:  # noqa: BLE001 - only the words of the fields: the draft is shown with its own names
+                labels = {}
+            rows = "".join(f'<tr><th scope="row">{e(labels.get(k) or self.human(k))}</th><td>'
+                           f'{e(v if isinstance(v, str) else json.dumps(v, default=str, ensure_ascii=False))}</td></tr>'
+                           for k, v in kept["answer"].items())
+            draft = (f'<details><summary>Its draft, to finish rather than start again</summary><div class="tablewrap">'
+                     f'<table><tbody>{rows}</tbody></table></div></details>')
         return (f'<div class="card hand-note passed-up" role="note"><p><b>{e(who)} passed this to people'
-                f'{":" if told else "."}</b>{" " + e(told) if told else ""}</p>'
+                f'{":" if told else "."}</b>{" " + e(told) if told else ""}</p>{draft}'
                 f'<p class="muted">{how}</p></div>')
 
     def _item_actions(self, me, item, back: str = "") -> str:
@@ -3425,7 +3440,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         return {
             "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for p in (pack.all_parts() if pack else []) for r in p.roles],
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
-                       for s in (pack.all_skills().values() if pack else [])},
+                       for s in self.hub.skills_now().values()},
             "actions": sorted(self._actions()),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
@@ -3626,7 +3641,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 impact_html = ("<ul>" + "".join(f"<li>{e(n)}</li>" for n in impact) + "</ul>") if impact else \
                     "<p class='muted'>No change to what agents may do.</p>"
                 approve = ""
-                if me["kind"] == "person" and hub.is_policy_owner(me) and v["author"] != me["id"]:
+                if me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
                 withdraw = ""
@@ -4688,7 +4703,7 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 approve = ""
-                if me["kind"] == "person" and hub.is_policy_owner(me) and v["author"] != me["id"]:
+                if me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/blocks/{e(bid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
                 withdraw = ""
@@ -5272,10 +5287,10 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             risks = "".join(f'<label class="radio"><input type="radio" class="opt-input" name="max_risk" value="{r}"'
                             f'{" checked" if prof.get("max_risk", "low") == r else ""}> {r.capitalize()}</label>'
                             for r in ("low", "medium", "high"))
-            skills = sorted(set(hub.pack.all_skills()) if hub.pack else set())
+            titles = hub.skill_choices()
             boxes = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="skills" value="{e(k)}"'
-                            f'{" checked" if k in prof.get("skills", []) else ""}> {e(self.human(k))}</label>'
-                            for k in skills)
+                            f'{" checked" if k in prof.get("skills", []) else ""}> {e(titles[k])}</label>'
+                            for k in sorted(titles, key=lambda k: titles[k].casefold()))
             out.append(f'<h2>What it may do</h2><form method="post" action="/team/{e(mid)}/profile" class="card">'
                        f'<p class="muted">A change that adds (a higher risk, a skill, another model) is proposed, '
                        f'not made: it takes effect when a policy owner other than you approves it. Lowering the risk or '
@@ -5437,12 +5452,15 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             elif verb == "sponsor":
                 hub.set_sponsor(me, mid, str(f.get("sponsor", "")))
             elif verb == "profile":
+                offered = hub.skill_choices()  # a skill the form did not list (retired, say) is not lost by saving
+                kept = [x for x in hub.member(mid)["profile"].get("skills", [])
+                        if x not in offered and hub.pack and x in hub.pack.all_skills()]
                 hub.propose_agent_profile(me, mid, {"model": str(f.get("model", "")),
                                                     "vision_model": str(f.get("vision_model", "")),
                                                     "reading_model": str(f.get("reading_model", "")),
                                                     "max_risk": f.get("max_risk"),
                                                     "thinking": str(f.get("thinking", "")),
-                                                    "skills": many("skills"),
+                                                    "skills": many("skills") + kept,  # what the form did not list stays
                                                     "direct_writes": bool(f.get("direct_writes")),
                                                     "settle": bool(f.get("settle"))},
                                           str(f.get("note", "")))
