@@ -6,11 +6,11 @@ The made-up type is a crate: it is inspected at a stop only its run keeps (the r
 by two edges, ship and scrap, each made by the type's own move that only its workflow makes. Shipping is checked: a held
 crate is not shipped.
 """
-from conftest import M, item_for
+from conftest import M, item_for, set_access
 from nova.web.server import App
 
 CRATE = '''id = "Crate"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 {top}
 [[field]]
 name = "title"
@@ -48,8 +48,6 @@ by = "workflow"
 CRATE_FLOW = '''id = "crate-flow"
 title = "Crate"
 record = "Crate"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "inspecting"
 [[state]]
@@ -59,7 +57,6 @@ label = "Inspecting"
 id = "look"
 title = "Look it over"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -86,6 +83,8 @@ def _crate(hub, **more):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Crate", hub.propose("type", rana, CRATE.replace("{top}", ""), "crates")["version"])
     hub.approve_workflow(amara, "crate-flow", hub.propose_workflow(rana, CRATE_FLOW, "crates")["version"])
+    set_access(hub, "crate-flow", start=["workshop-technician"],
+               exits={"ship": ["workshop-technician"], "scrap": ["workshop-technician"]})
     flow = 'workflow = { id = "crate-flow", when = "record.status == \'open\'" }'
     hub.approve(amara, "type", "Crate", hub.propose("type", rana, CRATE.replace("{top}", flow), "walked")["version"])
     ref = f"Crate/{hub.create_record(amara, 'Crate', {'title': 'Box', **more})['id']}"
