@@ -2,8 +2,8 @@
 the record's page with who holds each piece and its button, History names the people a task done once per person is
 with, and the holder of the state's first task picks the people for the work that follows."""
 
-from conftest import item_for
-from workflow_access import set_lists
+from conftest import item_for, set_access
+
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 
 SIDE = '''id = "side"
@@ -59,7 +59,11 @@ def _start(hub, source=SIDE, who=None, taken_by=None):
     wid = source.split('"')[1]
     p = hub.propose_workflow(una, source, "side by side")
     hub.approve_workflow(finn, wid, p["version"])
-    set_lists(hub, wid, start=["dock-office"], taken_by=taken_by if taken_by is not None else {"look": "yard-lead", "agree": "yard-lead"})
+    taken_by = {"look": "yard-lead", "agree": "yard-lead"} if taken_by is None else taken_by
+    edges = (hub.workflow(wid)[0].shape or {}).get("edges", [])
+    exits = {e["id"]: ([taken_by[e["from"]]] if isinstance(taken_by[e["from"]], str) else taken_by[e["from"]])
+             for e in edges if e.get("from") in taken_by}
+    set_access(hub, wid, start=["dock-office"], exits=exits, by="una", approved_by="finn")
     holder = hub.records.search("Holder", limit=1)[0]["id"]
     run = hub.engine.start(mel, wid, record=f"Holder/{holder}", inputs={"who": who or []})
     return run, holder

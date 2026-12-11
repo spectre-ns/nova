@@ -13,9 +13,8 @@ code (``parcels.not-held``, a pack's code, standing in here) and ship asks for a
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, give_workflow_to, set_access
 from nova.hub import Invalid
-from workflow_access import set_lists
 
 PARCEL = '''id = "Parcel"
 scheme = "workshop-visits"
@@ -139,7 +138,7 @@ def parcels(hub, monkeypatch):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_FLOW, "parcels")["version"])
-    set_lists(hub, "parcel-flow", start=["workshop-technician"], taken_by={"open": "workshop-technician"})
+    give_workflow_to(hub, "parcel-flow", "workshop-technician")
     flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", flow), "walked")["version"])
 
@@ -207,7 +206,7 @@ def _go(hub, ref, to):
     wid = f"close-{hub._closers}"
     src = CLOSER.replace("{wid}", wid).replace("{to}", to)
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "closer")["version"])
-    set_lists(hub, wid, start=["workshop-technician"])
+    set_access(hub, wid, start=["workshop-technician"])
     return hub.engine.run(hub.engine.start(M(hub, "amara"), wid, record=ref, inputs={"target": ref})["id"])
 
 
@@ -252,7 +251,7 @@ def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_i
     assert 'kind = "gate"' in PARCEL_GATE and "fields" not in PARCEL_GATE
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_GATE, "parcels")["version"])
-    set_lists(hub, "parcel-flow", start=["workshop-technician"], taken_by={"open": "workshop-technician"})
+    give_workflow_to(hub, "parcel-flow", "workshop-technician")
     flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", flow), "walked")["version"])
     monkeypatch.setitem(hub.pack.checks, "parcels.not-held", lambda record: [HELD] if record.get("hold") == "yes" else [])

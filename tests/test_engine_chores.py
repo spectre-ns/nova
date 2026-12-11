@@ -5,22 +5,24 @@ note goes with work handed on."""
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, give_workflow_to, set_access
 from nova import engine as enginemod
 from nova.hub import Invalid
 from test_advance import CHORE, CHORE_FLOW, _chore, _go, _run, _status
-from workflow_access import set_lists
 from test_engine_timing import _install as _install_timing, _pat, _walk, _wf, TASK
 
 
-def _install(hub, src):
-    """The workflow in force, started by the front desk, whose work the front desk takes."""
+def _install(hub, src, start=None):
+    """The workflow in force, as the timing tests have it (the front desk starts it and takes the work), except that ``start``
+    names the group that starts it instead."""
     try:
-        wid = _install_timing(hub, src)
+        wid = _install_timing(hub, src, start=start is None)
     except Invalid as bad:
         raise AssertionError(bad.problems) from None
-    set_lists(hub, wid, start=["workshop-front-desk"], taken_by={"*": "workshop-front-desk"})
+    if start:
+        set_access(hub, wid, start=[start])
     return wid
+
 
 INFO = '[[field]]\nname = "info"\ntype = "object"\n'
 SKIP = '[[edge]]\nid = "skip"\nlabel = "Skip it"\nfrom = "waiting"\nto = "finished"\n'
@@ -44,8 +46,7 @@ def chores(hub):
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\', \'checking\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, chore.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, clearing(CHORE_FLOW), "chores")["version"])
-    set_lists(hub, "chore-flow", start=["workshop-technician"],
-              taken_by={s: "workshop-technician" for s in ("waiting", "working", "checking")})
+    give_workflow_to(hub, "chore-flow", "workshop-technician")
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, chore.replace("{top}", flow), "walked")["version"])
     hub._closers = 0
     return hub
@@ -199,14 +200,13 @@ def _crate(hub, title):
     return f"Crate/{hub.create_record(M(hub, 'amara'), 'Crate', {'title': title})['id']}"
 
 
-def test_a_wait_for_each_of_a_list_of_records_is_over_when_each_is_closed_and_a_role_is_told_while_it_waits(crates):
+def test_a_wait_for_each_of_a_list_of_records_is_over_when_each_is_closed_and_no_one_is_told_while_it_waits(crates):
     hub = crates
     amara = M(hub, "amara")
     a, b = _crate(hub, "A"), _crate(hub, "B")
     run = hub.engine.start(M(hub, "jo"), _install(hub, TIDY), record=_pat(hub), inputs={"crates": [a, b]})
     assert hub.engine.run(run["id"])["steps"]["all"]["state"] == "waiting"
-    (notice,) = hub.db.items.find({"run_id": run["id"], "kind": "notice"})
-    assert notice["title"] == "Waiting: All" and notice["role"] == "workshop-technician"
+    assert not list(hub.db.items.find({"run_id": run["id"], "kind": "notice"}))   # a wait names no group: it tells no one
     hub.move_record(amara, a, "shut")
     assert hub.engine.run(run["id"])["steps"]["all"]["state"] == "waiting"   # one is shut, the other is open still
     hub.move_record(amara, b, "shut")
@@ -259,7 +259,7 @@ set = { trail = "pinged" }
 def test_a_wait_ended_by_another_runs_work_on_another_record_names_that_run_and_the_record_it_was_for(chores):
     hub = chores
     amara = M(hub, "amara")
-    _install(hub, PING)
+    _install(hub, PING, start="workshop-technician")   # amara starts it
     near, far = _chore(hub, "Near"), _chore(hub, "Far")
     watch = _wf("watch", _walk(("seen", 'kind = "wait"\nfor_each = "{{input.chores}}"\n'
                                        'until = "each_record.trail == \'pinged\'"\n'), ("report", TASK)),

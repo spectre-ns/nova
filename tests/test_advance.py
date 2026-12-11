@@ -9,10 +9,9 @@ on, so a refused move can be shown.
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, give_workflow_to, set_access
 from nova import web_access
 from nova.following import following_of
-from workflow_access import set_lists
 
 CHORE = '''id = "Chore"
 scheme = "workshop-visits"
@@ -153,8 +152,7 @@ def chores(hub):
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\', \'checking\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, CHORE_FLOW, "chores")["version"])
-    set_lists(hub, "chore-flow", start=["workshop-technician"],
-              taken_by={s: "workshop-technician" for s in ("waiting", "working", "checking")})   # the work was the technicians'
+    give_workflow_to(hub, "chore-flow", "workshop-technician")   # the work was the technicians'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", flow), "walked")["version"])
     hub._closers = 0
     return hub
@@ -182,7 +180,7 @@ def _go(hub, ref, to, params="", wid=None, about=None):
     src = CLOSER.replace("{wid}", wid).replace("{to}", to).replace("{rtype}", about.split("/")[0]) + params
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, "closer")["version"])
-    set_lists(hub, wid, start=["workshop-technician"])
+    set_access(hub, wid, start=["workshop-technician"])
     return hub.engine.run(hub.engine.start(amara, wid, record=about, inputs={"target": ref})["id"])
 
 
@@ -503,7 +501,7 @@ def test_another_workflow_still_cannot_write_the_status_by_record_update(chores)
     src = CLOSER.replace("{wid}", wid).replace("record.advance", "record.update").replace('record = "{rtype}"\n', "").replace(
         'to = "{to}"\n', '[start.do.params.set]\nstatus = "working"\n')  # about no record: it names ``ref``
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "plain")["version"])
-    set_lists(hub, wid, start=["workshop-technician"])
+    set_access(hub, wid, start=["workshop-technician"])
     run = hub.engine.run(hub.engine.start(M(hub, "amara"), wid, inputs={"target": ref})["id"])
     assert run["steps"]["close"]["state"] == "failed" and "only its own workflow" in run["steps"]["close"]["error"]
     assert _status(hub, ref) == "waiting"

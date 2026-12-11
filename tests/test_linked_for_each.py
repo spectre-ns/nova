@@ -4,8 +4,7 @@ import pytest
 
 from nova import workflows as wfmod
 from nova.hub import Invalid
-from tests.conftest import M, item_for
-from workflow_access import set_lists
+from tests.conftest import M, item_for, give_workflow_to, set_access
 
 CRATE = '''id = "Crate"
 key = "CRT"
@@ -78,7 +77,7 @@ def _crate(hub, parcels, *, other=0):
 def _walk(hub, crate):
     hub.approve_workflow(M(hub, "amara"), "mark-parcels",
                          hub.propose_workflow(M(hub, "rana"), MARK_ALL, "mark")["version"])
-    set_lists(hub, "mark-parcels", start=["workshop-technician"], taken_by={"packing": "workshop-technician"})
+    give_workflow_to(hub, "mark-parcels", "workshop-technician")
     amara = M(hub, "amara")
     run = hub.engine.start(amara, "mark-parcels", record=crate)
     i = item_for(hub, hub.engine.run(run["id"]), "pack")
@@ -160,7 +159,7 @@ id = "sealed"
 def _wait(hub, crate):
     amara = M(hub, "amara")
     hub.approve_workflow(amara, "wait-parcels", hub.propose_workflow(M(hub, "rana"), WAIT_ALL, "wait")["version"])
-    set_lists(hub, "wait-parcels", start=["workshop-technician"])
+    set_access(hub, "wait-parcels", start=["workshop-technician"])
     return hub.engine.start(amara, "wait-parcels", record=crate)["id"]
 
 

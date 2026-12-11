@@ -7,14 +7,13 @@ import re
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, give_workflow_to
 from nova import expr
 from nova.hub import Duplicate
 from nova.models import Standin
 from nova.web.assets import JS
 from nova.workflows import DefinitionError, parse
 from test_web import call, server, token  # noqa: F401
-from workflow_access import set_lists
 
 CALLBACK = '''id = "callback"
 title = "Call back"
@@ -55,7 +54,7 @@ def _install(hub, src):
     wid = src.split('"')[1]
     p = hub.propose_workflow(M(hub, "jo"), src, "usability review")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
-    set_lists(hub, wid, start=["workshop-front-desk"], taken_by={"*": "workshop-front-desk"})   # the front desk's to start and to do
+    give_workflow_to(hub, wid, "workshop-front-desk")   # the front desk's to start and to do
     return wid
 
 

@@ -10,9 +10,9 @@ import pytest
 from nova import visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.mentions import mentions_of
-from tests.conftest import M, item_for
+from tests.conftest import M, item_for, give_workflow_to, set_access
 from test_web import call, server, token  # noqa: F401 - server is a fixture
-from workflow_access import set_lists
+
 
 TEAM = '''id = "Team"
 label = "Team"
@@ -141,8 +141,10 @@ def _flow(hub, src: str):
     wid = tomllib.loads(src)["id"]
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "jobs")["version"])
     # the technicians start every flow and take the work of ``job-flow``; a service assistant sorts (``job-sort``)
-    set_lists(hub, wid, start=["workshop-technician"],
-              taken_by={"*": "workshop-service-assistant" if wid == "job-sort" else "workshop-technician"})
+    if wid == "job-sort":
+        set_access(hub, wid, start=["workshop-technician"], exits={"sorted": ["workshop-service-assistant"]})
+    else:
+        give_workflow_to(hub, wid, "workshop-technician")
 
 
 def _world(hub):

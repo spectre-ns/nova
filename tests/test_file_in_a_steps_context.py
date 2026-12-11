@@ -4,9 +4,7 @@ not an attachment, or a record of a class the step does not read, gives the step
 
 import pytest
 
-from conftest import M, item_for
-from test_engine_timing import _install as _install_timing
-from workflow_access import set_lists
+from conftest import M, item_for, give_workflow_to
 
 DOSSIER = '''id = "Dossier"
 scheme = "workshop-service"
@@ -44,8 +42,9 @@ id = "read"
 
 def _install(hub, src):
     """The workflow in force, which the technicians start and take the work of."""
-    wid = _install_timing(hub, src)
-    set_lists(hub, wid, start=["workshop-technician"], taken_by={"*": "workshop-technician"})
+    wid = src.split('"')[1]
+    hub.approve_workflow(M(hub, "rana"), wid, hub.propose_workflow(M(hub, "jo"), src, "dossiers")["version"])
+    give_workflow_to(hub, wid, "workshop-technician")
     return wid
 
 
