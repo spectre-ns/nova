@@ -25,6 +25,7 @@ import urllib.parse
 from .. import schema
 from .. import visibility
 from ..visibility import Viewer
+from .records_pages import REQ
 
 e = html.escape
 
@@ -151,7 +152,7 @@ class RecordWork:
                 f'{e(wf.title)}; version {now} is in force. It finishes on the version it began on, unless you move it.</p>'
                 f'<form method="post" action="/runs/{e(run["id"])}/move-to-version-in-force" class="inline">'
                 f'<input type="hidden" name="_back" value="{{back}}">'
-                f'<label>Why <input name="reason" required></label> <button class="secondary">'
+                f'<label>Why{REQ} <input name="reason" required></label> <button class="secondary">'
                 f'Move it to version {now}</button></form></div>')
 
     def _ended_stop(self, me, ref: str, rt, st) -> tuple[str, str] | None:
@@ -308,7 +309,7 @@ class RecordWork:
                     else:
                         retry = (f'<form method="post" action="/runs/{e(run["id"])}/steps/{e(sid)}/retry" class="inline">'
                                  f'<input type="hidden" name="_back" value="{e(back)}">'
-                                 f'<label>What was fixed <input name="reason" required></label> '
+                                 f'<label>What was fixed{REQ} <input name="reason" required></label> '
                                  f'<button>Try it again</button></form>')
                 elif shown:
                     retry = '<span class="muted">A policy owner has been told and can try it again.</span>'
@@ -394,7 +395,7 @@ class RecordWork:
                     ends.append(f'<details class="cancel-work"><summary class="btn subtle">Cancel '
                                 f'“{e(wf.title)}”…</summary><form method="post" '
                                 f'action="/runs/{e(run["id"])}/cancel" class="inline">'
-                                f'<input type="hidden" name="_back" value="{e(back)}"><label>Why it is cancelled '
+                                f'<input type="hidden" name="_back" value="{e(back)}"><label>Why it is cancelled{REQ} '
                                 f'<input name="reason" required></label> <button class="danger">Cancel this work'
                                 f'</button></form></details>')
         if stopped is None and status and rt is not None and rt.lifecycle and self._has_outside_stop(rt):

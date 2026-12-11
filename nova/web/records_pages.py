@@ -743,6 +743,20 @@ class RecordPages:
         return (f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody>'
                 f'</table></div>')
 
+    def _grant_line(self, t) -> str:
+        """A grant tuple (``["data_class:clinical", "reader", "role:partner#assignee"]``) as a sentence: "The partner role
+        reads Clinical information", never the tuple."""
+        obj, rel, who = (list(t) + ["", "", ""])[:3]
+        rid = who.removeprefix("role:").removesuffix("#assignee")
+        by = "Everyone" if rid == "everyone" else self.hub.role_name(rid).capitalize()
+        kind, _, name = obj.partition(":")
+        if kind == "data_class":
+            what = self.hub._class_label(name)
+            return f"{by} {'reads and changes' if rel == 'writer' else 'reads'} {what}"
+        says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
+                "break_glass": "may open what a subject's restriction withholds"}
+        return f"{by} {says[rel]}" if rel in says else " ".join(str(x) for x in t)
+
     def _kv_row(self, f, rec, label: str | None = None) -> str:
         """One field of a record's details, as a row of its table of labels and values. A field that is a table of
         rows takes the whole width under its label (Jira's and Confluence's way): squeezed into the value column its
@@ -1558,6 +1572,26 @@ class RecordPages:
         return nav + "".join(f'<fieldset id="{i}" class="tabpanel"><legend>{e(t["label"] or "Details")}</legend>'
                              f'{"".join(draw(f) for f in t["fields"])}</fieldset>' for i, t in zip(ids, tabs))
 
+    @staticmethod
+    def _mark_refused(rt, inputs: str, error) -> str:
+        """A refused form's controls with each field its refusal names marked ``aria-invalid`` (red, and the part of a form
+        in tabs that holds it opens). A reason names a field by its label at its start ("Amount: must be a number",
+        "Title is required"), as the form shows the label."""
+        if error is None or not inputs:
+            return inputs
+        reasons = [str(error)] + [str(p) for p in (getattr(error, "problems", None) or [])]
+        named: set[str] = set()
+        for r in reasons:   # the field whose label opens the reason (the longest, so "Title page" is not "Title")
+            hits = [f for f in rt.fields if f.get("label") and re.match(re.escape(str(f["label"]).casefold()) + r"\b", r.casefold())]
+            if hits:
+                longest = max(len(str(f["label"])) for f in hits)
+                named |= {f["path"] for f in hits if len(str(f["label"])) == longest}
+        for path in named:
+            name = re.escape(e(path))
+            inputs = re.sub(rf'<(input|select|textarea)\b(?=[^>]*\bname="{name}(?:\.[^"]*)?")(?![^>]*\baria-invalid)',
+                            r'<\1 aria-invalid="true"', inputs)
+        return inputs
+
     def _inputs(self, rt, rec, me, op: str = "edit", skip=()) -> str:
         """The form's controls: the type's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
         field with the pack's ``advanced`` ones (whole structures, as JSON) folded away below. ``skip``: names of
@@ -1909,7 +1943,7 @@ class RecordPages:
                 else "")
         body = (f'<div class="tree-empty"><p class="muted">Pick something in the tree.</p>'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
-        return self.layout(req, rt.plural, body, heading=False,
+        return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
@@ -2153,7 +2187,7 @@ class RecordPages:
         seed = self._seed_from_links(me, rt, seed, kept)
         seed = self._seed_defaults(me, rt, seed, kept, q)
         start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
-        inputs = self._inputs(rt, seed, me, "create", skip=skip)
+        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip), error)
         files = self._new_files_html(rt, me, kept)
         enc = ' enctype="multipart/form-data"' if files else ""
         verb = "Add" if rt.part_of else "Create"
@@ -2786,6 +2820,8 @@ class RecordPages:
         for x in hub.linked(me, ref):
             t, _, rid = x["ref"].partition("/")
             rt = hub.record_type(t)
+            if x["ref"] == ref:
+                continue  # a record is never offered as a link to itself
             if (not rt or (rt.part_of and x["rel"] == (rt.field(rt.part_of["field"]) or {}).get("rel"))
                     or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
@@ -3550,7 +3586,8 @@ class RecordPages:
         crumbs = part_crumbs or [("/records", "Records"), *(() if in_space else ((f"/records/{rtype}", rt.plural),)), *above, (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
-            inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())
+            inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ()),
+                                        error)
             cancel = self._cancel_to(req, url, kept)
             body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit">'
                     f'<input type="hidden" name="_version" value="{ver}">'
@@ -4181,6 +4218,8 @@ class RecordPages:
         contains: list[str] = []
         for x in hub.linked(me, ref):
             src = x["ref"]
+            if src == ref:
+                continue   # a record is never offered as a link to itself
             srt = hub.record_type(src.split("/", 1)[0])
             link = (srt.link(x["rel"]) if srt else None) or {}
             rel_of = lambda fname: (srt.field(fname) or {}).get("rel") or fname
@@ -5227,7 +5266,8 @@ class RecordPages:
                 shown = [r for r in rows if r[0] in ("unread", "clashes", "roles", "data_classes", "grants_added")]
             for key, label in shown:
                 if plan[key]:
-                    items = "".join(f"<li>{e(' '.join(x) if isinstance(x, list) else x)}</li>" for x in plan[key])
+                    items = "".join(f"<li>{e(self._grant_line(x) if key.startswith('grants_') else
+                                              ' '.join(x) if isinstance(x, list) else x)}</li>" for x in plan[key])
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             if me["id"] not in reviewers:

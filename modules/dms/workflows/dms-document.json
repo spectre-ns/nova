@@ -276,7 +276,8 @@
               "effective": "",
               "review_by": "",
               "revise_asked": false,
-              "revision_reason": "Its periodic review asked for a revision"
+              "revision_reason": "Its periodic review asked for a revision",
+              "change_summary": "Its periodic review asked for a revision"
             }
           }
         }
