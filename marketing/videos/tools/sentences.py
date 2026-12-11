@@ -1,6 +1,6 @@
 """A script's sentences as the build counts them (what `at = k` in the directions means), on the video's timeline.
 
-    <video-venv>/bin/python marketing/videos/tools/sentences.py marketing/videos/scripts/overview.md [4 7 ...]
+    <video-venv>/bin/python marketing/videos/tools/sentences.py marketing/videos/scripts/dms.md [4 7 ...]
 
 Each line is scene.sentence, when the sentence starts in its scene, how long its voice is, and its words as
 captioned. A length with a * is not spoken yet: it is timed as the narrator speaks (Kokoro af_heart, about 215 words a

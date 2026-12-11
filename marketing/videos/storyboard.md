@@ -1,7 +1,6 @@
 # Nova videos: storyboard
 
-Seven narrated videos. The first follows one piece of work through the hub from start to finish. The second shows
-the medical device pack as a whole. The other five each go into one module. Every video is recorded on a real
+The narrated videos: the first shows the medical device pack as a whole, and the others each go into one module. Every video is recorded on a real
 Nova running the script's pack (the medical device pack), in its own scratch database, and is driven in a browser. The narration
 is paced to what is on screen, and callouts are drawn on the page during the recording only.
 
@@ -19,7 +18,6 @@ and person in them is made up.
 
 | # | Video | Script | Length | Where agents come in |
 |---|---|---|---|---|
-| 1 | Nova: one piece of work, start to finish | scripts/overview.md | 188 s | the workflow marks the steps an agent may do (2); the complaint agent reads and sorts (4); its sponsor is told (5); the agent drafts the reports and lists what it doesn't know (7) |
 | 2 | A quality system for medical devices, on one platform | scripts/medical-device.md | 121 s | the complaint agent reads (3); it drafts and lists what it doesn't know (4); who decides what (6) |
 | 3 | Design inputs you can trace (PLM) | scripts/plm.md | 112 s | none, on purpose: scene 1 says so ("No step here is open to an agent") |
 | 4 | One module, three levels (inventory) | scripts/inventory.md | 118 s | the complaint agent triaged the complaint that puts a lot on hold (4); scene 2 says the supplier work is people's |
@@ -28,28 +26,6 @@ and person in them is made up.
 
 Scene numbers are in brackets. The lengths are the scripts' targets. Each video's timeline.json gives its narration
 time as spoken.
-
-## 1. Overview: one piece of work
-
-The high-level video. It follows one complaint about a device from the moment it comes in to the moment it is
-closed:
-
-1. **Title.** A title card ("Agents do the legwork. Named people decide and sign. It's all on the record.") fades
-   to the SpiroLite device page.
-2. **The workflow.** States hold the work and moves carry it on. Some steps an agent may do, and the signed ones
-   are always a person's.
-3. **A complaint comes in.** Kayla logs it. The day it was received starts the clocks.
-4. **The agent reads it.** The complaint agent reads and sorts it. It may say "may be reportable", never "is".
-5. **Its sponsor is told.** The risk is medium, so the agent's sponsor (a person) is asked to look.
-6. **A person decides, and signs.** Omar decides for each regulator and signs with his passphrase. The work goes
-   to a named person.
-7. **The agent drafts the reports.** Each report is due 30 days from the day the complaint was received. The agent
-   drafts it and lists what it doesn't know, and a person reviews it and files it.
-8. **The audit trail.** Every event lands on the record's track, each one chained to the one before, and process
-   analytics shows where work waits.
-9. **One core, packs and modules.** The pack says what kind of business this is, and modules add the parts it needs.
-10. **Cards.** The pack is written to ISO 13485 and 21 CFR 820 (not regulatory advice).
-11. **Close.** "Nova" / "Agents prepare. People decide.", with a blank line kept for the call to action.
 
 ## 2. Medical device pack
 
@@ -89,7 +65,7 @@ One command builds one video from its script (see README.md). It works in this o
    a browser drives it as the scene's person. Callouts are drawn on the page during the recording only, and are
    never part of the product.
 4. **Cards.** Title and closing cards, the decision table card and the pack.toml inset are pages of our own,
-   recorded the same way (cards.py). The overview's title card is laid over the first hub page and fades from it.
+   recorded the same way (cards.py).
 5. **Assembly.** 1920x1080, H.264 with AAC at -16 LUFS. There are two files: one with captions burned in and one with
    soft subtitles, plus an .srt.
 

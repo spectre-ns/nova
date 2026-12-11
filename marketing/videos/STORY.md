@@ -82,14 +82,14 @@ never by pretending the time passed.
 - **For the ear.** Short sentences, contractions, "you". An ellipsis where a speaker would pause. Don't read the
   screen aloud; say why it matters. Never quote what an agent wrote: its words change from take to take.
 - **Pace.** At most 2.5 words a second, and each scene's words fit its shots. A complete walk takes the time it
-  takes: the overview aims for 4 to 5 minutes, the others for 3.5 to 6. If a walk runs past 6 minutes, say so in the
+  takes: 3.5 to 6 minutes. If a walk runs past 6 minutes, say so in the
   script's open questions and propose a split.
 - **Claims.** Every claim keeps its "backed by" entry. "Written to ISO 13485 and 21 CFR 820"; never compliant,
   certified, validated or approved. Agents never sign. Fictional names only. Nothing is regulatory advice.
 - **Spoken forms** go in brackets the first time, as FORMAT.md says. How the voice says a word is the
   pipeline's to settle (its word list); a name it keeps getting wrong is replaced, not respelt.
 
-The voice to match is the overview's narration (scripts/overview.md): read it before writing.
+The voice to match is the dms video's narration (scripts/dms.md): read it before writing.
 
 ## What is on screen
 
@@ -200,20 +200,6 @@ workflow's own rules (a 30-day deadline).
 
 Each brief gives the problem to open on, the workflows to walk from first state to last, and the automation to make
 visible. The script's author walks it on a scratch hub first and writes what the hub really does.
-
-### 1. overview: one complaint, start to finish
-- **For:** an owner or operations lead at a small regulated business, first time seeing Nova.
-- **Problem:** a therapist is burned by a device and calls its maker. A clock starts: write it down, work out how
-  serious it is, decide whether the regulator is told, file within thirty days. Today that is four inboxes, a
-  spreadsheet and whoever remembers to chase.
-- **Walk:** Complaint handling (md-complaint), Received to Closed, with its adverse event reports (md-adverse-event)
-  from Drafting to Filed. Close with a corrective action, so the hub opens the CAPA.
-- **Automation to show:** the workflow starts on Create; the agent reads first; its sponsor is told; the next step is
-  already in a named person's list with its due date; one signature opens a report for each regulator, works out each
-  deadline from the day received, sends the investigation on and hands the drafts to the agent; the complaint waits by
-  itself until every report is filed, then moves to closing; closing opens the CAPA; late work goes to management;
-  the track.
-- **Then:** one core, packs and modules, in one short scene.
 
 ### 2. medical-device: the pack
 - **For:** quality and regulatory leads at small device makers.

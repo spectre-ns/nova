@@ -26,7 +26,7 @@ Chromium's missing libraries are found in `~/.cache/practicehub-video/chromelibs
 ## The file
 
 ```toml
-# directions/overview.toml
+# directions/<slug>.toml (an example: every value is one video's)
 sign = ["omar", "kayla"]         # who types a passphrase on camera (default: every scene's member)
 ack = ["omar", "kayla"]          # whose notices from the demo's seed are cleared first (default: every scene's member)
 dev = true                       # false: people sign in with their passphrase, as the hub is used
@@ -410,7 +410,7 @@ The voice sets the time, and the screen follows it.
   1.2 s on a card, divided by the pace. Scenes play back to back.
 - `pace` (1.5 by default; the directions' top-level `pace` or `--pace` changes it, 0.75 to 2.5) sets everything that
   isn't speech: leads, tails, holds, waits, typing, the cursor's glide, and how long words on screen stay up at least.
-  The voice always keeps its own speed. At 1.5 the overview runs about 4:20 (its speech alone, about 3:55).
+  The voice always keeps its own speed.
 - Steps at sentence k start as sentence k starts on the timeline, or once sentence k - 1's steps are done, whichever
   is later. Steps with `after = true` start as sentence k ends. The last sentence's `after` steps and the `"end"`
   steps run back to back, then the tail: a state an `after` step shows there is seen only if no `"end"` step changes

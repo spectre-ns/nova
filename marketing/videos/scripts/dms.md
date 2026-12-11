@@ -17,7 +17,7 @@
   2. The foot line comes up under them as the auditor asks: "Which version is in force? Who has read it?"
 - callouts:
 - narration: "A customer is burned by a device. So a procedure has to change: from now on, a complaint that mentions heat is read the day it arrives. On a shared drive, that means a new file called 'final'. An email asking everyone to read it. And a spreadsheet of who replied. Months later, an auditor asks: which version is in force? And who's read it?"
-- backed by: the series' framing of work done by hand (STORY.md, video 6: "a folder of files with 'final' in their names, an email asking everyone to read the new one, and a spreadsheet of who replied"); no product claim. The burn is the overview's complaint (scripts/overview.md scenes 1 and 3). The change itself is the sentence Kayla types in scene 4. Each of the three chores is something a later scene shows the hub doing: numbering and publishing (scenes 3 and 6), asking (6), who has read it (8, 9).
+- backed by: the series' framing of work done by hand (STORY.md, video 6: "a folder of files with 'final' in their names, an email asking everyone to read the new one, and a spreadsheet of who replied"); no product claim. The burn is the series' example complaint (a device that burns a customer). The change itself is the sentence Kayla types in scene 4. Each of the three chores is something a later scene shows the hub doing: numbering and publishing (scenes 3 and 6), asking (6), who has read it (8, 9).
 
 ## Scene 2: The same job, as a workflow you can read
 
