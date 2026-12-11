@@ -10,7 +10,7 @@ from tests.conftest import M
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, the test-only neutral organization, built once)
 
 AGENCY = '''id = "Agency"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [[field]]
 name = "label"
 match = true
@@ -19,13 +19,14 @@ name = "city"
 match = true
 '''
 INSTRUMENT = '''id = "Instrument"
-data_class = "clinic-clinical"
+key = "XQI"
+data_class = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
 '''
 CALIBRATION = '''id = "Calibration"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 title = "Calibrate {instrument} for {checker}"
 [[field]]
 name = "instrument"
@@ -92,7 +93,7 @@ def test_a_field_is_read_through_the_base_not_by_its_name():
     from nova import schema
     rt = schema.parse('''id = "Note"
 extends = "Page"
-data_class = "clinic-clinical"
+data_class = "workshop-service"
 [base]
 title = "heading"
 keeper = "writer"

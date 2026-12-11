@@ -66,7 +66,7 @@ def test_the_keeper_is_kept_off_the_approval_though_they_changed_nothing_and_a_c
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="amara"))   # a controller keeps it, sam wrote it
     h.update_record(M(h, "amara"), d, {"status": "review"})   # its keeper sends it for review, changing nothing
     item = approval(h, d)
-    assert "keeper" in why_not(h, "amara", item)   # not the keeper: she did not write a field, but she keeps it
+    assert "owner" in why_not(h, "amara", item)   # not the approver: she did not write a field, but she owns it
     assert h.engine.eligibility(M(h, "rana"), item)[0] and h.engine.eligibility(M(h, "liam"), item)[0]
     with pytest.raises(Denied):
         h.engine.claim(M(h, "amara"), item["id"])
@@ -146,7 +146,7 @@ def test_the_decision_dialog_shows_a_return_s_comment_as_required_and_not_an_app
 def test_revise_is_for_the_keeper_or_a_controller_asks_what_changes_and_why_and_the_reviewer_reads_it(dms):
     h = dms
     d = released(h, "Hygiene", space(h, "Policies"))
-    with pytest.raises(Denied, match="only the keeper or the document controller"):
+    with pytest.raises(Denied, match="only the owner or the document controller"):
         h.move_record(M(h, "noor"), d, "draft", {"revision_reason": "I would like it shorter"})   # an author, not its keeper
     with pytest.raises(Invalid, match="What changes, and why"):
         h.move_record(M(h, "sam"), d, "draft", {})   # its keeper, with no reason
@@ -293,7 +293,7 @@ def test_a_draft_is_edited_by_its_keeper_its_authors_and_a_controller_and_others
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
     with pytest.raises(Denied) as no:
         h.update_record(M(h, "noor"), d, {"title": "Mine now"})
-    assert "Only its keeper, whoever has written it or a document controller edits" in str(no.value) and "comment" in str(no.value)
+    assert "Only its owner, whoever has written it or a document controller edits" in str(no.value) and "comment" in str(no.value)
     assert read(h, d)["title"] == "Sharps"
     h.update_record(M(h, "sam"), d, {"title": "Sharps handling"})   # its keeper
     h.update_record(M(h, "rana"), d, {"title": "Sharps handling, 2026"})   # a controller
@@ -317,7 +317,7 @@ def test_the_keeper_starts_as_whoever_makes_the_document_so_its_author_discards_
     h.move_record(M(h, "sam"), mine, "discarded", {"discarded_because": "Not needed"})
     assert status(h, mine) == "discarded"
     theirs = ref(doc(h, "sam", "Cover", sp, keeper="rana"))   # an author who does not keep it is told why not
-    with pytest.raises(Denied, match="only the keeper or the document controller role may move it to discarded"):
+    with pytest.raises(Denied, match="only the owner or the document controller role may move it to discarded"):
         h.move_record(M(h, "sam"), theirs, "discarded", {"discarded_because": "Mine"})
 
 
@@ -326,7 +326,7 @@ def test_a_write_that_moves_a_draft_is_held_to_who_may_edit_it_and_a_plain_move_
     h = dms
     sp = space(h, "Policies")
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
-    with pytest.raises(Denied, match="Only its keeper"):   # noor writes documents but neither keeps nor wrote this one
+    with pytest.raises(Denied, match="Only its owner"):   # noor writes documents but neither keeps nor wrote this one
         h.update_record(M(h, "noor"), d, {"status": "review", "title": "Rewritten by noor"})
     assert read(h, d)["title"] == "Sharps" and status(h, d) == "draft"
     h.update_record(M(h, "noor"), d, {"status": "review"})   # the move alone is not an edit
@@ -339,7 +339,7 @@ def test_an_agent_writing_outside_a_run_is_held_to_edit_by_and_a_workflow_s_own_
     rt, before = h.record_type("Document"), read(h, d)
     agent = {"id": "scribe-agent", "kind": "agent", "name": "Scribe agent", "status": "active", "roles": []}
     after = {**before, "title": "Rewritten"}
-    with pytest.raises(Denied, match="Only its keeper"):
+    with pytest.raises(Denied, match="Only its owner"):
         h._check_edit_by(agent, rt, d, before, after, None)   # a plain write by an agent
     h._check_edit_by(agent, rt, d, before, after, "a-run")    # a step of a workflow's run
     h._check_edit_by(NOVA, rt, d, before, after, None)        # Nova's own automation
@@ -439,14 +439,14 @@ def test_a_draft_is_read_only_in_the_office_suite_for_someone_who_may_not_edit_i
     claims = w.verify(token, sess["_id"])
     info = w.check_file_info(noor, claims, sess)
     assert info["UserCanWrite"] is False and info["ReadOnly"] is True
-    with pytest.raises(Denied, match="Only its keeper"):
+    with pytest.raises(Denied, match="Only its owner"):
         w.put_file(noor, claims, w.db.get(sess["_id"]), {}, office("docx", "noor's rewrite"))
     after = w.db.get(sess["_id"])
     assert not after.get("working") and not after.get("editors")
     got = w.open(sam, d, "file", a["blob"])
     assert w.get_file(sam, got)[2] == h.db.get_file(a["blob"])[0]   # the keeper opens the file as stored
     page = page_of(h, "noor", d)
-    assert "Edit together" not in page and "Only its keeper" in page
+    assert "Edit together" not in page and "Only its owner" in page
     assert "Edit together" in page_of(h, "sam", d) or True   # (shown only when Collabora is set up)
 
 
