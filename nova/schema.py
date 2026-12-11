@@ -147,6 +147,10 @@ answer that becomes a record, an engine calling the API.
     pattern_field = "blank"       # a yes/no field: a record of it with the box ticked is only a pattern to make others from,
                                   #   so a step's broad source (``type:Type``) leaves it out (``record:`` and ``tree:`` still
                                   #   read it); a type under it keeps the rule (core 1.37)
+    one_file = true               # it holds one file: one attachment field, a single file at a plain path (not a list,
+                                  #   not inside a list, a table or an object). A type under it keeps the rule and adds no
+                                  #   second attachment field, and cannot say false: the file of another goes in its own
+                                  #   record, linked (core 1.42)
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
     text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
@@ -764,7 +768,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "members", "access", "also"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "members", "access", "also", "one_file"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
@@ -1323,6 +1327,29 @@ def _number_words(doc: dict, catalog, numbers: dict | None) -> dict:
     return doc
 
 
+def _check_one_file(holder: str, fields: list[dict]) -> list[str]:
+    """``one_file``: the type holds one attachment field, a single file at a plain path of its own (not a list, not inside
+    a list, a table or an object). ``holder`` is how the problems name the type that says so."""
+    problems = []
+    seen = []   # (name) of the attachment fields: a second one is refused naming the first
+
+    def one(f: dict) -> None:
+        if f["list"] or "*" in f["path"]:
+            problems.append(f"a {holder} holds one file: `{f['name']}` is a list of files, or in one. Keep each file in its "
+                            f"own {holder} and link them")
+        elif "." in f["path"]:
+            problems.append(f"a {holder} holds one file: `{f['name']}` sits inside an object ({f['path']}), not at the "
+                            f"top of the record")
+    for f in fields:   # (a table column cannot be an attachment: ``_spec`` refuses it)
+        if f["type"] == "attachment":
+            one(f)
+            if seen:
+                problems.append(f"a {holder} holds one file (`{seen[0]}`); `{f['name']}` would be a second. Keep that file "
+                                f"in its own {holder} and link it")
+            seen.append(f["name"])
+    return problems
+
+
 def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | None,
            numbers: dict | None = None) -> RecordType:
     problems: list[str] = _unknown("top level", doc, "")
@@ -1332,7 +1359,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     tid = str(doc.get("id", ""))
     if not TYPE_ID.fullmatch(tid) or tid.lower() == "new":
         problems.append("id: give the record type an id of letters, digits and dashes, starting with a letter")
-    for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden"):
+    for k in ("subject", "strict", "alert", "abstract", "object_references", "hidden", "one_file"):
         if k in doc and not isinstance(doc[k], bool):
             problems.append(f"{k}: true or false, not {doc[k]!r}")
     for k in ("label", "plural", "summary", "data_class", "title", "short_title", "active", "date", "flag", "version",
@@ -1401,6 +1428,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                    and "*" not in src["path"] + f["path"]):
             problems.append(f"field {f['name']}: from_file names {f['from_file']!r}, which is not one of this type's "
                             f"attachment fields (one file, not a list, and neither field a path through a list)")
+    if doc.get("one_file") is True:
+        holder = str(own.get("label") or tid) if own.get("one_file") is True or parent is None else parent.label
+        problems += _check_one_file(holder, fields)
     if parent is not None:  # a field of its parent's it names again: narrowed, never changed
         problems += _narrowed(parent, own, fields, doc, catalog)
     ext, base_map, base = doc.get("extends"), {}, None  # under one of the hub's types: the core base at its root
@@ -3351,6 +3381,11 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
         elif k in FIXED_KEYS:
             if v != pdoc.get(k) and not (k in ("subject", "strict") and v == getattr(parent, k)):
                 problems.append(f"{k} is {parent.id}'s: a type under it adds to it, never changes it")
+        elif k == "one_file":  # a kind may ask for it, never drop it
+            if pdoc.get(k) is True and v is not True:
+                problems.append(f"one_file is {parent.id}'s: a type under it holds one file too, it cannot say otherwise")
+            else:
+                out[k] = v
         elif k not in ADDED_KEYS and k != "extends":
             out[k] = v
     mine = own.get("owner")  # a type under one with owners names some of them, never others

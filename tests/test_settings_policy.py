@@ -50,9 +50,8 @@ def test_a_data_class_made_under_settings_is_proposed_by_one_policy_owner_and_ap
     assert signed["data"]["asked_by"] == "una" and signed["actor"] == "finn"
     # the one a type's form lists is the one the hub reads: the new class is in it
     assert "harbour-permits" in {d["id"] for d in hub.data_classes()}
-    # what the pack brought is not changed here
-    with pytest.raises(Invalid, match="comes with"):
-        hub.propose_data_class(una, "berths", "Berths and moorings")
+    # what the overlay brought is changed by proposal too (tests/test_pack_policy_edits.py)
+    assert hub.propose_data_class(una, "berths", "Berths and moorings")["status"] == "proposed"
 
 
 # ------------------------------------------------------------------------------------------ roles
@@ -79,8 +78,7 @@ def test_a_role_made_under_settings_carries_its_grants_once_approved(yard):  # n
     assert hub.can(bo, "reader", "data_class:permits") and not hub.can(bo, "writer", "data_class:permits")
     assert hub.role_grants("permit-clerk") == {"read": ["permits"], "write": [], "policy_owner": False,
                                                "member_admin": False, "break_glass": False}  # berths taken back
-    with pytest.raises(Invalid, match="comes with"):
-        hub.propose_role(una, "shipwright", "Shipwright", read=["berths"])  # a pack's role is changed by an upgrade
+    assert hub.propose_role(una, "shipwright", "Shipwright", read=["berths"])["status"] == "proposed"  # the overlay's role too
 
 
 def test_a_role_marked_people_only_is_enforced(yard):  # noqa: F811
@@ -170,6 +168,43 @@ def test_a_declared_setting_is_proposed_and_approved_and_leaves_the_rest_of_the_
                                         "tide": "neap"}
     with pytest.raises(Invalid, match="nothing to propose"):
         hub.propose_setting(finn, "dock", {"berths": "12"})
+
+
+URL_SCHEMA = [{"key": "register", "label": "Public register", "description": "Where the register is read.",
+               "fields": [{"name": "address", "label": "Search page", "kind": "url", "help": "An https address."},
+                          {"name": "mirror", "label": "Mirror", "kind": "url", "required": True}]}]
+
+
+def test_a_url_setting_is_an_https_address_checked_when_it_is_proposed(yard):  # noqa: F811
+    hub, _ = yard
+    una, finn = M(hub, "una"), M(hub, "finn")
+    assert packmod.settings_schema(URL_SCHEMA, "the organization yard")[0]["fields"][0]["kind"] == "url"
+    hub.pack.settings = packmod.settings_schema(URL_SCHEMA, "the organization yard")
+    for bad in ("http://register.example.org/search", "the public register", "register.example.org/search",
+                "ftp://register.example.org/", "https://", "https://user:pw@register.example.org/", "https://a b.example/x",
+                "javascript:alert(1)", "https://" + "a" * 300 + ".example"):
+        with pytest.raises(Invalid, match="Search page: give an https address"):
+            hub.propose_setting(una, "register", {"address": bad})
+    with pytest.raises(Invalid, match="Mirror: give an https address"):
+        hub.propose_setting(una, "register", {"mirror": ""})  # required
+    row = hub.propose_setting(una, "register", {"address": " https://register.example.org/search ",
+                                                "mirror": "HTTPS://mirror.example.org"})
+    hub.approve_policy(finn, "setting", "register", row["version"])
+    assert hub.organization["register"] == {"address": "https://register.example.org/search",
+                                            "mirror": "HTTPS://mirror.example.org"}
+    row = hub.propose_setting(una, "register", {"address": ""})  # an optional one may be cleared
+    hub.approve_policy(finn, "setting", "register", row["version"])
+    assert hub.organization["register"]["address"] == ""
+
+
+def test_the_declared_settings_page_gives_a_url_field_an_input_of_type_url(yard):  # noqa: F811
+    hub, _ = yard
+    hub.pack.settings = packmod.settings_schema(URL_SCHEMA, "the organization yard")
+    code, _, page = _app(hub).handle("GET", "/settings/declared/register", _as("una"), b"")
+    html = page.decode()
+    assert code == 200 and '<input name="address" type="url"' in html and '<input name="mirror" type="url"' in html
+    code, _, page = _post(_app(hub), "una", "/settings/declared/register", address="http://register.example.org", mirror="https://m.example.org")
+    assert code == 422 and "give an https address" in page.decode()
 
 
 def test_the_law_the_organization_works_under_is_proposed_not_typed_in(yard):  # noqa: F811
