@@ -3531,7 +3531,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False
         if relation in web_access.WRITE_RELATIONS and self.is_answer_only(member):
             return False  # an agent that only answers holds no write relation, whatever its roles say
-        return self.authz.check(member_ref(member["id"]), relation, obj)
+        # a role no definition offers any more (a removed module's, say) grants nothing, whoever gave it the grant: the people
+        # who hold it keep it, and a reinstall gives all of it back
+        gone = {f"role:{r}" for r in self.undefined_role_ids()}
+        return self.authz.check(member_ref(member["id"]), relation, obj, frozenset(gone)) if gone \
+            else self.authz.check(member_ref(member["id"]), relation, obj)
 
     def require(self, member: dict, relation: str, obj: str, what: str) -> None:
         if not self.can(member, relation, obj):
@@ -4595,7 +4599,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         a model off the premises put on an agent's profile by a second policy owner's approval
         (:meth:`approve_agent_profile`), beside what the pack lists. Never a key."""
         return [{"provider": r["provider"], "region": r["region"], "models": [r["spec"]], "agents": [r["agent_id"]],
-                 **({"files": True} if r.get("files") else {})}
+                 **({"files": True} if r.get("files") else {}),
+                 # a listing a second policy owner approved on Settings says outright whether files are given (``files`` is
+                 # there, true or not): it overrides the pack's entry for the model, so an approved narrowing takes effect
+                 **({"decided": True} if r.get("files") is not None else {})}
                 for r in self.db.hosted_listings.find({}, sort=[("agent_id", ASC), ("spec", ASC)])]
 
     def hosted_policy(self) -> list[dict]:
@@ -6436,6 +6443,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not set(f["roles"]) & set(self.roles_of(mid)):
                     names = [self.role(r)["name"] for r in f["roles"] if self._role_known(r)] or f["roles"]
                     out.append(f"{f['label']}: only someone who is {schema.a_an(' or '.join(names).lower())} may be chosen")
+        m = reachmod.plan_of(self).scopes.get(rt.id)  # the roles a scope record lists: each one a role some definition offers
+        if m is not None and m.roles_path:
+            known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
+            field = rt.field(m.roles_path)
+            label = field["label"] if field else m.roles_path
+            added = [r for r in reachmod._words(rec, m.roles_path) if r not in reachmod._words(before or {}, m.roles_path)]
+            unknown = [r for r in added if r not in known]
+            if unknown:
+                out.append(f"{label}: there is no role {' or '.join(repr(r) for r in unknown)}: choose from the roles the "
+                           f"organization has")
         return out
 
     def _same_problems(self, rt: schema.RecordType, rec: dict, before: dict | None) -> list[str]:
@@ -8107,7 +8124,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and member.get("kind") != "automation":
             raise Invalid(f"{schema.a_an(self._scope_label(rt.id))} needs at least one member: "
                           f"add someone before taking the last one off")
-        return [x for x in was if x not in now]
+        gone = [r for r in reachmod._words(before, m.roles_path) if r not in reachmod._words(after, m.roles_path)] if m.roles_path else []
+        # a role taken off the scope record leaves its holders with the work they had on it, as taking a person off does
+        # (``release_scope_work`` leaves them what they still reach another way)
+        holders = [s.split(":", 1)[1] for r in gone for (_, _, s) in self.authz.read(obj=f"role:{r}", relation="assignee")
+                   if s.startswith("member:")]
+        return list(dict.fromkeys([*(x for x in was if x not in now), *holders]))
 
     def _parts_follow_scope(self, rt: schema.RecordType, ref: str, before: dict, rec: dict) -> None:
         """A record that changed scope takes its parts with it, in the same transaction: a part's ``scope`` column is

@@ -571,7 +571,9 @@ mention, and the fields filled from them. What those files say then goes to the 
 the agent may read by every other rule (grants, reach, directives, restrictions), and a step's pictures still go only to
 a vision model on the premises. Leave `files` out and nothing changes: no file. Only the overlay says it (a reviewed
 upgrade); a second policy owner's approval of a profile lists a model, never files. An agent moved to a model the entry
-does not list is kept from files again.
+does not list is kept from files again. A second policy owner can narrow it, never widen it unasked: a listing they approve under
+Settings that says "no files" takes files away from the overlay's entry for that model (it is the last word on it), and a listing that
+gives files is an approval like any other.
 
 A document is read here: an agent whose models are on the premises (its `reading_model`, then its `model`) reads it,
 and writes what it read into the record's fields; the agent off the premises works from those values. So a vision or

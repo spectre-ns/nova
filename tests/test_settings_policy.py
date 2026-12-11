@@ -230,6 +230,7 @@ def test_the_addresses_agents_may_read_change_by_approval_and_what_the_overlay_a
     with pytest.raises(Invalid, match="no agent has internet access"):
         hub.propose_internet(una, add=["pypi.org"])
     hub.pack.internet = {"agents": ["yard-agent"], "allow_domains": ["python.org"], "search": {"provider": "none"}, "mcp": []}
+    hub.db.set_setting("pack_config", {**hub.db.get_setting("pack_config"), "internet": dict(hub.pack.internet)})  # as put into force
     with pytest.raises(Invalid, match="no https"):
         hub.propose_internet(una, add=["https://pypi.org/simple"])
     row = hub.propose_internet(una, add=["PyPI.org"], drop=["python.org"])
@@ -238,6 +239,63 @@ def test_the_addresses_agents_may_read_change_by_approval_and_what_the_overlay_a
     # an upgrade of the overlay that lists one more address: it comes through, what was taken away stays away
     assert hub._internet_with_local({**hub.pack.internet, "allow_domains": ["python.org", "numpy.org"]})["allow_domains"] \
         == ["numpy.org", "pypi.org"]
+
+
+def test_addresses_approved_one_after_the_other_are_all_kept_when_the_overlay_pins_an_empty_list(yard):  # noqa: F811
+    """openteams pins ``allow_domains: []``: an empty reviewed list is still the reviewed list, not a reason to read the one
+    in memory (which already holds the earlier approvals and would drop them from what is stored)."""
+    hub, _ = yard
+    una, finn = M(hub, "una"), M(hub, "finn")
+    table = {"agents": ["yard-agent"], "allow_domains": [], "search": {"provider": "none"}, "mcp": []}
+    hub.pack.internet = dict(table)
+    hub.db.set_setting("pack_config", {**hub.db.get_setting("pack_config"), "internet": dict(table)})
+    for address in ("a.org", "b.org"):
+        row = hub.propose_internet(una, add=[address])
+        hub.approve_policy(finn, "internet", "allow_domains", row["version"])
+    assert hub.db.get_setting("internet_local")["add"] == ["a.org", "b.org"]
+    assert hub.internet_allowed()["now"] == ["a.org", "b.org"]
+    # the hub opened again: the pinned table with what was approved on top
+    opened = hub._internet_with_local((hub.db.get_setting("pack_config") or {})["internet"])
+    assert opened["allow_domains"] == ["a.org", "b.org"]
+
+
+def test_an_address_approved_in_one_process_is_read_by_another_within_seconds(yard):  # noqa: F811
+    hub, _ = yard
+    una, finn = M(hub, "una"), M(hub, "finn")
+    table = {"agents": ["yard-agent"], "allow_domains": [], "search": {"provider": "none"}, "mcp": []}
+    hub.pack.internet = dict(table)
+    hub.db.set_setting("pack_config", {**hub.db.get_setting("pack_config"), "internet": dict(table)})
+    row = hub.propose_internet(una, add=["a.org"])
+    hub.approve_policy(finn, "internet", "allow_domains", row["version"])
+    hub.pack.internet = dict(table)   # this process still holds the list it read before another approved a.org
+    hub.refresh_internet(every=0)
+    assert hub.pack.internet["allow_domains"] == ["a.org"]
+    hub.pack.internet = dict(table)
+    hub.refresh_internet()   # read a moment ago: not again at once
+    assert hub.pack.internet["allow_domains"] == []
+
+
+def test_an_approved_listing_without_files_takes_files_away_from_what_the_overlay_listed(yard):  # noqa: F811
+    hub, _ = yard
+    una, finn = M(hub, "una"), M(hub, "finn")
+    hub.models = gateway(hub)
+    hub.pack.models = {"hosted": [{"provider": "Anthropic", "region": "outside Canada", "models": [OPUS], "agents": ["yard-agent"],
+                                   "files": True}]}
+    assert hub.files_allowed("yard-agent", OPUS)
+    row = hub.propose_hosted(una, "yard-agent", OPUS, files=False)
+    assert hub.files_allowed("yard-agent", OPUS)   # not until it is approved
+    hub.approve_policy(finn, "hosted", f"yard-agent|{OPUS}", row["version"])
+    assert OPUS in hub.hosted_models("yard-agent") and not hub.files_allowed("yard-agent", OPUS)
+    assert not hub.models.files_allowed({"id": "yard-agent"}, OPUS)
+    # giving them back is a widening: it waits for approval too
+    wide = hub.propose_hosted(una, "yard-agent", OPUS, files=True)
+    assert not hub.files_allowed("yard-agent", OPUS)
+    hub.approve_policy(finn, "hosted", f"yard-agent|{OPUS}", wide["version"])
+    assert hub.files_allowed("yard-agent", OPUS)
+    # taking the listing away leaves the overlay's own entry as it was
+    gone = hub.propose_hosted(una, "yard-agent", OPUS, remove=True)
+    hub.approve_policy(finn, "hosted", f"yard-agent|{OPUS}", gone["version"])
+    assert hub.files_allowed("yard-agent", OPUS)
 
 
 # ------------------------------------------------------------------------------------------ 4.4
@@ -278,6 +336,20 @@ def test_a_member_admin_issues_a_passphrase_shown_once_and_never_kept(yard):  # 
         hub.issue_passphrase(mel, "bo")  # not a member admin
     with pytest.raises(Invalid, match="not a person"):
         hub.issue_passphrase(una, "yard-agent")
+
+
+def test_a_member_admin_who_is_not_a_policy_owner_issues_no_passphrase_to_a_policy_owner(yard):  # noqa: F811
+    hub, _ = yard
+    hub.authz.write([("organization:main", "member_admin", "member:mel")])   # Mel manages members; she does not own policy
+    mel, una = M(hub, "mel"), M(hub, "una")
+    assert hub.can(mel, "member_admin", "organization:main") and not hub.is_policy_owner(mel)
+    with pytest.raises(Denied, match="approves changes as a policy owner and Mel Tanner does not"):
+        hub.issue_passphrase(mel, "una")
+    with pytest.raises(Denied, match="approves changes as a policy owner"):
+        hub.issue_setup_code(mel, "una")
+    assert hub.setup_code_refusal(mel, "una")["who"] == ["Finn Corkum"]   # someone who does may
+    assert hub.issue_passphrase(una, "mel")["passphrase"]   # a policy owner issues to a member admin
+    assert hub.issue_passphrase(mel, "bo")["passphrase"]    # and Mel to someone who holds no more than she does
 
 
 def test_the_member_page_offers_it_shows_it_once_and_says_to_hand_it_over_privately(yard):  # noqa: F811
@@ -325,3 +397,22 @@ def test_a_data_class_and_a_role_are_proposed_and_approved_on_the_pages(yard):  
     assert hub.role_grants("permit-clerk")["write"] == ["harbour-permits"]
     code, _, page = _post(app, "una", "/settings/roles", name="", description="x")
     assert code == 422 and b"needs a name" in page
+
+
+# ------------------------------------------------------------------------------------------ a role no definition offers grants nothing
+def test_a_role_nothing_defines_any_more_grants_nothing_but_its_holders_keep_it(yard):  # noqa: F811
+    hub, _ = yard
+    hub.db.roles.insert({"_id": "old-clerk", "id": "old-clerk", "name": "Old clerk", "description": "", "module": "",
+                         "people_only": 0, "made_by": None})   # a removed module's role: the row stays, no definition offers it
+    hub.authz.write([("data_class:berths", "writer", "role:old-clerk#assignee"),   # a grant the overlay or a person gave it
+                     ("organization:main", "policy_owner", "role:old-clerk#assignee"),
+                     ("role:old-clerk", "assignee", "member:mel")])
+    hub._defs_reset()
+    mel = M(hub, "mel")
+    assert "old-clerk" in hub.undefined_role_ids() and hub.roles_of("mel") == ["dock-office"]
+    assert not hub.can(mel, "policy_owner", "organization:main") and not hub.is_policy_owner(mel)
+    assert hub.can(mel, "writer", "data_class:berths")   # by dock-office's own grant: what the other role gave is not needed
+    assert ("role:old-clerk", "assignee", "member:mel") in hub.authz.read(subject="member:mel")   # the assignment is kept
+    hub.db.roles.set("old-clerk", {"made_by": "una"})   # defined again (a reinstall): all of it is back
+    hub._defs_reset()
+    assert hub.can(M(hub, "mel"), "policy_owner", "organization:main")
