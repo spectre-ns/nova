@@ -98,7 +98,7 @@ class JourneyPages:
         if j["busy"]:
             attrs += " data-busy"
         inner = (strip + legend + f'<ol class="timeline jr-stages">{body}</ol>' + live) if body \
-            else "<p class='muted'>Nothing yet.</p>"
+            else "<p class='muted'>Nothing has happened to it yet. Its first move will show here.</p>"
         return f'<section id="journey" class="jr" aria-label="How it got here"{attrs}>{inner}</section>'
 
     def _clock(self, ts, day=None) -> str:

@@ -1261,7 +1261,7 @@ class RecordPages:
         kinds = [t for t in hub.concrete(f["target"]) if hub.record_type(t) and self._may_read(me, t)]
         idx = hub.places(me).load(kinds)
         found = []
-        for ref in idx.recs:
+        for ref in list(idx.recs):  # a copy: reading a place's chain may index more of them
             if ref.split("/", 1)[0] not in kinds or not idx.reaches(ref):
                 continue
             if top and ref != top and top not in idx.chain(ref):
@@ -1812,7 +1812,7 @@ class RecordPages:
             tree = schema.tree_base(rt) if q and not lst.active else None
             recs = keep.framed_all(hub, me, hub.search_records(me, tree.id if tree else rtype, limit=SHOWN + 1,
                                                                text=q or None, **listed))  # without what they may not read
-            more, recs = len(recs) > SHOWN, recs[:SHOWN]
+            more, recs = len(recs) > SHOWN, hub.without_patterns(recs[:SHOWN])  # what a pattern package holds is its own: not listed
             if timed and not lst.order:
                 recs.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         hub.note_list(me, recs, how="search" if q else "list", what=f"records:{rtype}", text=q or None)
@@ -1849,7 +1849,10 @@ class RecordPages:
                  + ("<th>Type</th>" if kinds else "") + ("<th>Status</th>" if lc else "")
                  + "".join(f"<th>{e(f['label'])}</th>" for f in heads) + f"</tr>{rows}</table></div>") if recs else (
             f"<p class='muted'>No {e(self._lower(rt.plural))} "
-            + (f"match '{e(said_q)}'" if said_q else "match" if lst.chips else "yet") + ".</p>")
+            + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
+               "match. Clear a filter to see more." if lst.chips else
+               "yet. Use Create to add the first." if self._may_create(me, rtype) and not self.is_subject_type(rtype)
+               and not rt.part_of else "yet.") + "</p>")
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
         create = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>'
@@ -2971,6 +2974,16 @@ class RecordPages:
                 out.append((f["label"], r))
         return out
 
+    def location_crumbs(self, me, rt, ref) -> list:
+        """The crumbs above a record that sits in a tree, by where it is kept: Records, then its space and the folders
+        down to it (the way up reaches a space: it is the second crumb for every record in it, with no list of the
+        record's own type between); a record in no space has its type's list instead."""
+        hub = self.hub
+        ups = hub.ancestors(me, ref)
+        above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in ups]
+        in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
+        return [("/records", "Records"), *(() if in_space else ((f"/records/{rt.id}", rt.plural),)), *above]
+
     def owner_crumbs(self, me, rt, rec) -> list | None:
         """A part's breadcrumb: its owner (and the owner's own owner, for a part of a part), then the section."""
         owner = self.hub.owner_of(rec)
@@ -3068,8 +3081,8 @@ class RecordPages:
         if why is not None or not kinds:  # said in words, with no form to fill in
             said = str(why) if why is not None else f"{hub.short_title(rec)} has no other kind to change to."
             body = f'<div data-modal-body><p>{e(said)}</p><p><a class="btn secondary" href="{url}" data-modal-close>Close</a></p></div>'
-            return self.layout(req, "Change kind", body, crumbs=[("/records", "Records"), (url, hub.short_title(rec)),
-                                                                  (None, "Change kind")])
+            return self.layout(req, "Change kind", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                                                  (url, hub.short_title(rec)), (None, "Change kind")])
         opts = "".join(f'<option value="{e(k["id"])}"{" selected" if k["id"] == chosen else ""}>{e(k["label"])}'
                        + (f' (needs {e(", ".join(k["needs"]))})' if k["needs"] else "") + "</option>" for k in kinds)
         seen, inputs = set(), ""
@@ -3099,7 +3112,7 @@ class RecordPages:
                 f'<label>Why (optional)<input name="comment"></label><div class="filters">'
                 f'<button class="primary">Change kind</button>'
                 f'<a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form></div>')
-        return self.layout(req, "Change kind", body, crumbs=[("/records", "Records"), (f"/records/{rtype}", hub.record_type(rtype).plural),
+        return self.layout(req, "Change kind", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
                                                              (url, hub.short_title(rec)), (None, "Change kind")])
 
     def post_kind(self, req, rtype, rid):
@@ -3510,7 +3523,7 @@ class RecordPages:
                     "<ul class='plain'>" + "".join(
                         f'<li>{self.key_tag_of(k, hub.title(k))}<a href="{e(self.record_href(f"{k["resourceType"]}/{k["id"]}"))}">{e(hub.title(k))}</a>'
                         f'{self._kind_badge(rtype, k)}</li>'
-                        for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
+                        for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing under this yet. Add one with the buttons above.</p>" if kinds else "<p class='muted'>Nothing under this yet.</p>") + "</section>")
             belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
             if container:   # a space, a folder, a template or a package: what it holds is its content
                 belongs.insert(1, self.contents_html(me, ref, read=read))
@@ -3543,11 +3556,7 @@ class RecordPages:
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
         if not nav and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
-        ups = hub.ancestors(me, ref)
-        above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in ups]
-        # the way up reaches a space: it is the second crumb for every record in it, with no list of this record's own type between
-        in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
-        crumbs = part_crumbs or [("/records", "Records"), *(() if in_space else ((f"/records/{rtype}", rt.plural),)), *above, (None, title)]
+        crumbs = part_crumbs or [*self.location_crumbs(me, rt, ref), (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
             inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())
@@ -3656,7 +3665,7 @@ class RecordPages:
         elif tab == "history":
             panel = parts["recap"] + self._history_panel(me, rt, ref)
         else:
-            panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record.</p>"
+            panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record yet. Moving it along, or starting work on it, shows up here.</p>"
             starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
             if starts:
                 panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
@@ -3921,7 +3930,7 @@ class RecordPages:
         rows = "".join(row(s) for s in sigs)
         out = [("<div class='tablewrap'><table><tr><th>Who</th><th>Meaning</th><th>Version</th><th>Covers</th><th>When</th>"
                 "<th>Comment</th><th>Track</th></tr>" + rows + "</table></div>") if sigs else
-               "<p class='muted'>No one has signed this record.</p>"]
+               "<p class='muted'>No one has signed this record yet. A move that needs a signature asks for it.</p>"]
         if me["kind"] != "person":
             out.append("<p class='muted'>Only people sign records.</p>")
             return "".join(out)
@@ -3986,7 +3995,7 @@ class RecordPages:
                 + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Kind</th>"
                    f"<th scope='col'>State</th></tr></thead><tbody>{rows}</tbody></table></div>"
                    + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
-                   if held else "<p class='muted'>Nothing in it yet.</p>") + "</section>")
+                   if held else "<p class='muted'>Nothing in it yet. Add a document or a folder to start it.</p>") + "</section>")
 
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
         """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
@@ -4112,7 +4121,8 @@ class RecordPages:
                 f'<div class="filters"><button class="primary">Link</button>'
                 f'<a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form></div>')
         return self.layout(req, f"Link {a_an(noun)}", body,
-                           crumbs=[(self.record_href(ref), hub.short_title(rec)), (None, f"Link {a_an(noun)}")])
+                           crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                   (self.record_href(ref), hub.short_title(rec)), (None, f"Link {a_an(noun)}")])
 
     def post_link(self, req, rtype, rid, verb):
         from .server import Rendered
@@ -4231,7 +4241,7 @@ class RecordPages:
                           f"{self._link_state(me, to, read)}{unlinks(r)}</li>")
         if listed:
             out.append("<h2>Linked records</h2><ul class='plain'>" + "".join(listed) + "</ul>")
-        return ("".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"), len(contains) + len(listed)
+        return ("".join(out) or "<p class='muted'>Nothing links to or from this record yet. Use Link to connect it to another record.</p>"), len(contains) + len(listed)
 
     def _history_panel(self, me, rt, ref) -> str:
         """Its history nested by stage (``JourneyPages._journey_html`` over ``Hub.record_journey``): where it has
@@ -4273,7 +4283,7 @@ class RecordPages:
         m = next((x for x in screen["may"] if x["to"] == to), None)
         part = self.owner_crumbs(me, rt, rec)  # a part (a visit) sits under its owner (the patient)
         crumbs = ([*part[:-1], (self.record_href(ref), hub.short_title(rec))] if part else
-                  [("/records", "Records"), (f"/records/{rt.id}", rt.plural), (self.record_href(ref), hub.short_title(rec))])
+                  [*self.location_crumbs(me, rt, ref), (self.record_href(ref), hub.short_title(rec))])
         here = self._state_loz(screen["state"], rt)
         if m is None:
             no = next((x for x in screen["may_not"] if x["to"] == to), None)

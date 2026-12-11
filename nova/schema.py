@@ -768,7 +768,7 @@ KEYS = {
     "members": {"field", "override", "restricted", "roles"},
     "access": {"scope"},
     "period": {"closed_by", "date", "scope"},
-    "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before"},
+    "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before", "pattern"},
     "closing": {"through", "states", "scope"},
     "keep": {"text", "title", "by"},
     "booking": {"marked", "overbook", "overbook_label", "overbook_reason", "overbook_priority", "request",
@@ -2416,11 +2416,15 @@ def _check_package(rt: RecordType, raw) -> list[str]:
                            f"into needs the signature")
         if before and signed is None:
             out.append("package.sign_before: name the signature it needs (package.signed)")
+    pattern = raw.get("pattern", False)
+    if not isinstance(pattern, bool):
+        out.append("package.pattern: true or false (true: the package is only a pattern to make others from, and what it "
+                   "holds is left out of the lists and views of its contents' types)")
     if out:
         return out
     rt.package = {"contents": list(contents), "editable": lists["editable"], "locked": lists["locked"],
                   "frozen": lists["frozen"], "let_go": lists["let_go"], "signed": signed,
-                  "sign_before": list(before), "hold": hold}
+                  "sign_before": list(before), "hold": hold, "pattern": pattern}
     # the package itself is edited only while what it holds is: in a state that locks, freezes or lets go of its
     # contents (sent for review, withdrawn, released) its own fields (title, folder, keeper) are written by its
     # workflow alone, as a locked state's are, and a person still moves it on

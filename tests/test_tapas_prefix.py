@@ -170,7 +170,7 @@ def test_a_piece_of_a_page_gets_its_addresses_and_no_second_script(hub, app, tap
                                        b'<section><a href="/board">x</a></section>')
     assert page == f'<section><a href="{PREFIX}/board">x</a></section>'.encode()
     code, _, nope = get(app, hub, "/no/such/page")
-    assert code == 404 and nope == b"Not found"
+    assert code == 404 and b"We could not find that page" in nope
     # a file or an export (it has a Content-Security-Policy) is not one of Nova's pages: left alone
     kept = (200, {"Content-Type": "text/html", "Content-Security-Policy": "sandbox"}, b'<head><a href="/board">')
     assert pfx.on_the_way_out(PREFIX, *kept) == kept

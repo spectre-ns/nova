@@ -85,6 +85,7 @@ from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
+from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
@@ -142,7 +143,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
-          TapasPages):
+          SearchPages, TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
@@ -281,6 +282,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         R("GET", r"/outbox", self.page_outbox)
         R("POST", r"/outbox/(?P<oid>\d+)/delivered", self.post_outbox_delivered)
         R("GET", r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.get_outbox_file)
+        self.search_routes(R)
         self.calendar_routes(R)
         self.live_routes(R)
         self.work_routes(R)
@@ -349,14 +351,16 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             h = {"Retry-After": "2"}
             if is_api:
                 return 503, {**h, "Content-Type": "application/json"}, _json({"error": msg})
-            return 503, {**h, "Content-Type": "text/plain; charset=utf-8"}, msg.encode()
+            return 503, {**h, "Content-Type": "text/html; charset=utf-8"}, self.problem_page(
+                req, "Nova is busy", msg, "Nothing you did was saved: reload the page to try again.").encode()
         except Exception:  # a bug is a 500 with no detail to the client; the traceback goes to stderr
             import traceback
             traceback.print_exc()
-            msg = b"Something went wrong; it has been logged."
             if is_api:
                 return 500, {"Content-Type": "application/json"}, _json({"error": "internal error"})
-            return 500, {"Content-Type": "text/plain; charset=utf-8"}, msg
+            return 500, {"Content-Type": "text/html; charset=utf-8"}, self.problem_page(
+                req, "Something went wrong", "Something went wrong on our side, and it has been logged.",
+                "Go back and try again; if it happens again, tell whoever looks after Nova.").encode()
         finally:
             SIGNED_IN_THROUGH.set(None)
 
@@ -438,8 +442,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         return 303, {"Location": "/pick"}, b""
                     return 401, {"Content-Type": "text/html; charset=utf-8"}, self.page_unauthenticated(req).encode()
                 return 303, {"Location": "/login"}, b""
-            except (Denied, Invalid, NotFound) as exc:
-                code = 403 if isinstance(exc, Denied) else 422 if isinstance(exc, Invalid) else 404
+            except HubError as exc:  # a refusal: always a 4xx (never a 500, never a page that says 200)
+                code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
                 problems = getattr(exc, "problems", None) or []
                 if is_api:
                     return code, {"Content-Type": "application/json"}, _json({"error": str(exc), "problems": problems})
@@ -447,7 +451,17 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         code = 404 if not any(rx.match(path) for _, rx, _, _ in self.routes) else 405
         if is_api:
             return code, {"Content-Type": "application/json"}, _json({"error": "no such endpoint"})
-        return code, {"Content-Type": "text/html; charset=utf-8"}, b"Not found"
+        try:  # whoever is signed in sees the page inside their own layout
+            req["me"] = self.authenticate(headers, query)
+            self._local.me = req["me"]
+            self.hub.read_as(req["me"])
+        except Exception:  # noqa: BLE001 - nobody, or a sign-in that does not hold: the plain card
+            req["me"] = None
+        said = ("There is nothing at this address. The link may be old, or the page may have moved." if code == 404 else
+                "This address does not take that kind of request.")
+        return code, {"Content-Type": "text/html; charset=utf-8"}, self.problem_page(
+            req, "We could not find that page" if code == 404 else "That did not work", said,
+            "Search for what you were after, or go back to your work.", search=code == 404).encode()
 
     SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -957,8 +971,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                f'<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
                f'stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>'
                + self._organization_menu(me, mark) +
-               f'<form class="search" action="/{e(self.main["path"] if self.main else "records")}" method="get"><input name="q" type="search" '
-               f'placeholder="Search records or open a key" aria-label="Search records or open a key">'
+               f'<form class="search" action="/search" method="get" role="search"><input name="q" type="search" '
+               f'placeholder="Search people, records and work" aria-label="Search people, records and work, or open a key" '
+               f'autocomplete="off">'
                f'<svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/>'
                f'<path d="M16 16l4.5 4.5"/></svg></form>'
                f'<span class="spacer"></span>'
@@ -1246,7 +1261,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>'
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
-                + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "My settings")
+                + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "Your settings")
                 + ('<div role="separator"></div>' + item("/logout", "Sign out") if not self.tapas else
                    '<div role="separator"></div><form method="post" action="/logout" class="menu-form">'
                    '<button type="submit" role="menuitem">Act as someone else</button></form>' if self.picker else "")
@@ -1353,7 +1368,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     f'aria-hidden="true">{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>{mono(icon, label)}{n}</a>')
 
         parts = ['<aside class="side" id="side">',
-                 '<nav aria-label="Main">', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
+                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
                  '<div class="sec">Organization</div>',
                  *(nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects)]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
@@ -1363,8 +1378,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         parts.append(nav("/records", "All records", "records"))
         views = self._sidebar_views(me)
         if views:
-            parts.append('<div class="sec">Views</div>')
-            parts += [nav(f"/views/{v.id}", v.title, "view") for v in views]
+            # views written for a role the person holds come first, under their own heading; the rest follow as Views
+            mine_by_role = [v for v in views if v.roles and set(v.roles) & set(me.get("roles") or [])]
+            rest = [v for v in views if v not in mine_by_role]
+            if mine_by_role:
+                parts.append('<div class="sec">For your role</div>')
+                parts += [nav(f"/views/{v.id}", v.title, "view") for v in mine_by_role]
+            if rest:
+                parts.append('<div class="sec">Views</div>')
+                parts += [nav(f"/views/{v.id}", v.title, "view") for v in rest]
         here = re.match(r"/records/([A-Za-z][A-Za-z0-9_]*)(?:/|$)", req["path"])  # the list a filter was saved on, and no other
         kept = listing.links(self.hub, me, here.group(1)) if me and here else []
         if kept:  # lists they filtered and sorted and kept: each opens as it was saved
@@ -1699,7 +1721,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                            f'<span class="pick-name"><span class="pick-nm">{e(m["name"])}</span> <span class="badge {m["kind"]}">{m["kind"]}</span></span>'
                            f'<span class="pick-role" title="{e(self._role_words(m["roles"]))}">'
                            f'{e(self._role_words(m["roles"]))}</span></span></a>'
-                           for m in self.hub.members() if m["status"] == "active" and m["kind"] != "service")
+                           for m in self.hub.members() if m["status"] == "active" and m["kind"] == "person")
             dev = (f'<section class="auth-dev"><h2>Dev mode: sign in as</h2><p class="muted">Signing asks for the signer\'s '
                    f'passphrase, as it does in use. Here only, someone who has set none leaves it empty; set one under '
                    f'Your passphrase (from your name at the top of the page) to sign with it.</p>'
@@ -1777,7 +1799,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         words), never the workflow's name, which reads the same at every step; About says what the work is about
         (``Hub.run_title``); Status the state of the record it is about, when it has one (given ``me``)."""
         if not items:
-            return '<div class="empty-state">Nothing here.</div>'
+            return '<div class="empty-state">Nothing here yet. Work shows up here as it is given to you or to a role you hold.</div>'
         rows = []
         reach = self.hub.reach(me) if me else None
         for it in items:
@@ -2286,7 +2308,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                                f'</span><span class="n">{len(tiles)}</span></header>{"".join(tiles)}</section>')
             out.append(f'<div class="board">{"".join(colhtml)}</div>')
         if not items:
-            out.append('<div class="empty-state">No work matches these filters.</div>')
+            out.append('<div class="empty-state">No work matches these filters. Clear a filter to see more.</div>')
         if kept_back:
             out.append(f'<p class="muted">{kept_back} item{"s" if kept_back != 1 else ""} you may not open '
                        f'{"are" if kept_back != 1 else "is"} not shown.</p>')
@@ -2455,7 +2477,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'{sopts}</select><button class="secondary" style="margin:0">Filter</button></form>')
         table = (f'<table class="list"><tr><th>Work</th><th>Workflow</th><th>Now at</th><th>Status</th><th>Started by</th>'
                  f'<th>Updated</th></tr>{"".join(rows)}</table>' if rows else
-                 '<div class="empty-state">No work matches.</div>')
+                 '<div class="empty-state">No work matches. Change the status or the workflow above to see more.</div>')
         return self.layout(req, "All work", filt + table, crumbs=[("/", "Organization"), ("", "All work")],
                            actions='<a class="btn" href="/start">Start work</a>' if self.has_start(req) else "")
 
@@ -4077,22 +4099,42 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             page = self.error_page(req, Invalid(said), [])
         return 413, {"Content-Type": "text/html; charset=utf-8"}, page.encode()
 
+    ERROR_TITLES = {403: "You may not do that", 404: "We could not find that"}
+
     def error_page(self, req, exc, problems) -> str:
+        """The one page every refusal is shown on: what was refused, in words, and the way back to where the person
+        was (``_back_link``)."""
         items = "".join(f"<li>{e(str(p))}</li>" for p in problems if str(p) != str(exc))
         back = self._back_link(req)
         body = (f'<div class="error" role="alert"><p>{e(str(exc))}</p>{"<ul>" + items + "</ul>" if items else ""}</div>'
                 f'<p><a href="{e(back)}">{"Back to the page you were on" if back != "/" else "Back to your work"}</a></p>')
-        return self.layout(req, "That did not work", body)
+        code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
+        return self.layout(req, self.ERROR_TITLES.get(code, "That did not work"), body)
+
+    def problem_page(self, req, title: str, said: str, next_step: str, *, search: bool = False) -> str:
+        """An error that is no refusal (a missing page, a bug, a busy database) in the same style as ``error_page``: said
+        in words, with the way back and, for a missing page, the search. It never fails: a page that cannot be drawn
+        in the person's layout is drawn plain."""
+        back = self._back_link(req)
+        find = '<p><a href="/search">Search</a></p>' if search and req.get("me") else ""
+        body = (f'<div class="error" role="alert"><p>{e(said)}</p></div><p class="muted">{e(next_step)}</p>'
+                f'<p><a href="{e(back)}">{"Back to the page you were on" if back != "/" else "Back to your work"}</a></p>{find}')
+        try:
+            return self.layout(req, title, body)
+        except Exception:  # noqa: BLE001 - the layout is what failed: a bare page
+            return (f'<!doctype html><html lang="en"><meta charset="utf-8"><title>{e(title)}</title>'
+                    f'<h1>{e(title)}</h1><p>{e(said)}</p><p><a href="/">Back to your work</a></p></html>')
 
     @staticmethod
     def _back_link(req) -> str:
-        """Where the error page links back to: the page a form was posted from, on this site only; else home."""
-        if req.get("method") == "GET":
-            return "/"
+        """Where the error page links back to: the page a form was posted from or a link was followed from, on this site only;
+        else home."""
         headers = req.get("headers") or {}
         ref = urllib.parse.urlsplit(headers.get("referer", ""))
         same_site = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https")
                                                              and ref.netloc == headers.get("host", ""))
+        if req.get("method") == "GET" and (not ref.path or ref.path == req.get("path")):  # no page before it, or this one
+            return "/"
         if same_site and ref.path.startswith("/") and not ref.path.startswith("//") and "\\" not in ref.path:
             return ref.path + (f"?{ref.query}" if ref.query else "")
         return "/"
@@ -4137,7 +4179,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'autocapitalize="none" spellcheck="false"></label>'
                 f'<label>Setup code<input name="code" autocomplete="one-time-code" required autocapitalize="characters" '
                 f'spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>'
-                f'{self._passphrase_fields(False)}<button class="primary auth-submit">Set my passphrase</button></form>'
+                f'{self._passphrase_fields(False)}<button class="primary auth-submit">Set your passphrase</button></form>'
                 f'<p class="auth-note"><a href="/login">Sign in</a></p>')
 
     def page_setup(self, req):
@@ -4183,7 +4225,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 f'<a href="/team/{e(me["id"])}">Your profile</a> shows your roles and what you may do.</p>'
                 f'<form method="post" action="/me/settings" class="card settings">{groups}'
                 f'<button>Save settings</button></form>{sign_in}')
-        return self.layout(req, "My settings", body, crumbs=[("/team/" + me["id"], me["name"]), (None, "My settings")])
+        return self.layout(req, "Your settings", body, crumbs=[("/team", "Team"), ("/team/" + me["id"], me["name"]),
+                                                              (None, "Your settings")])
 
     def post_settings(self, req):
         f = self.form(req)
@@ -4201,9 +4244,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                  "everywhere else.</p>" if has else
                  "<p>You have no passphrase yet. Set one: every electronic signature asks for it.</p>")
         return (f'<section id="passphrase" class="own-passphrase"><h2>Your passphrase</h2>{ok}{err}{intro}'
-                f'<details{" open" if error or done or not has else ""}><summary>{"Change" if has else "Set"} your '
+                f'<details{" open" if error or done else ""}><summary>{"Change" if has else "Set"} your '
                 f'passphrase</summary><form method="post" action="/me/passphrase" class="card">'
-                f'{self._passphrase_fields(has)}<button>{"Change" if has else "Set"} my passphrase</button></form>'
+                f'{self._passphrase_fields(has)}<button>{"Change" if has else "Set"} your passphrase</button></form>'
                 f'</details></section>')
 
     def page_passphrase(self, req, error: str = "", done: bool = False):
@@ -5380,8 +5423,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if m["status"] == "disabled" and can_admin:
             actions.append(f'<form method="post" action="/team/{e(mid)}/enable" class="inline"><button>Switch on</button></form>')
         if m["status"] == "active" and (m["id"] == me["id"] if m["kind"] == "person" else m["sponsor"] == me["id"]):
-            actions.append(f'<form method="post" action="/team/{e(mid)}/token" class="inline"><input name="label" '
-                           f'placeholder="what the token is for"><button class="secondary">Issue a token</button></form>')
+            actions.append(f'<form method="post" action="/team/{e(mid)}/token" class="inline">'
+                           f'<label class="visually-hidden" for="token-label">What the token is for</label>'
+                           f'<input id="token-label" name="label" placeholder="what the token is for">'
+                           f'<button class="secondary">Issue a token</button></form>')
         token = ""
         if new_token:  # shown in this response only: never put in a URL, where history and logs keep it
             token = (f'<div class="card"><p>The new token, shown once (only its hash is stored). Copy it now:</p>'
@@ -5413,13 +5458,15 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         sponsored = [x for x in hub.members() if x["sponsor"] == mid]
         sp = ("<h2>Sponsors</h2><ul class='plain'>" + "".join(f"<li>{self.who(x['id'])} · {e(x['status'])}</li>"
                                                               for x in sponsored) + "</ul>") if sponsored else ""
-        events = hub.track.list(actor=mid, limit=50)
+        # what a member did lists only for them and for those who administer members or policy
+        may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
+        events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
         own = ""
         if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
-        body = (self._values(info) + own + token + "".join(actions) + off_form + sp + "<h2>Recent actions</h2>"
-                + self._events(events, me))
-        return self.layout(req, m["name"], body, actions=(f'<a class="btn" href="/me/settings">My settings</a>'
+        body = (self._values(info) + own + token + "".join(actions) + off_form + sp
+                + ("<h2>Recent actions</h2>" + self._events(events, me) if may_see_actions else ""))
+        return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
                                                           if mid == me["id"] else ""))
 
     def _switch_off_form(self, m, verb: str, label: str, note: str = "", me: dict | None = None) -> str:

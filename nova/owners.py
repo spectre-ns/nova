@@ -216,6 +216,19 @@ class OwnersMixin:
             return Package(self, ref, prt, state, self.package_hold(prt, state))
         return None
 
+    def without_patterns(self, rows: list[dict]) -> list[dict]:
+        """``rows`` without the records held by a package that is only a pattern (``package.pattern``): what such a
+        package holds is its own content, to make others from, so a list or a view does not count it among the records
+        in use."""
+        if not any(rt.package.get("pattern") for rt in self.package_types().values()):
+            return rows
+        out = []
+        for r in rows:
+            pk = self.package_of(r) if (r or {}).get("resourceType") in self._package_content_types() else None
+            if pk is None or not pk.rt.package.get("pattern"):
+                out.append(r)
+        return out
+
     def package_contents(self, ref: str) -> list[str]:
         """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first, leaving out
         those put aside (``is_gone``)."""
