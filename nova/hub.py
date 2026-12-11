@@ -31,6 +31,7 @@ from . import visibility
 from . import reach as reachmod
 from . import connectors
 from . import pack as packmod
+from . import overlay_diff
 from . import overlay_scripts
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer
@@ -241,6 +242,11 @@ class _OutsideCalls:
 
     def post(self, path: str, body: dict, only: str | None = None):
         return self._call("POST", path, lambda: self.service.post(path, body, only))
+
+    def submit_form(self, page: str, *, fields: dict | None = None, button: tuple | None = None, **more):
+        """A declared search form of a public service submitted (``Service.submit_form``): on the track as a POST to
+        ``page``, never with the values of its fields, its hidden inputs or any cookie."""
+        return self._call("POST", page, lambda: self.service.submit_form(page, fields=fields, button=button, **more))
 
     def _call(self, method: str, path: str, call):
         from . import outside
@@ -728,6 +734,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     proposed.append({"kind": kind, "id": did, **self._propose(
                         kind, actor, did, src, f"The organization pack {p.version} changes this", module=None)})
             retired = self._retire_left_out(actor, p, root)
+            overlay_diff.propose_changes(self, actor, before, cfg)   # what the organization changed here stands; a diff asks
             self._defs_reset()
             self.retire_undefined_role_assignments(actor, f"the organization pack {p.version}")
             self._scopes_ready()
@@ -1373,20 +1380,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [{"module": r, "state": self.module_status(r, sync=False)["state"]} for r in self.module_requires(mid)]
 
     def outside(self, service_id: str, *, base: str, read_env: str | None = None, write_env: str | None = None,
-                public: bool = False, actor=None):
+                public: bool = False, forms: tuple | list | None = None, actor=None):
         """A credentialed client for the outside service ``service_id`` (``nova.outside.Service``: ``get`` and ``post``
         of JSON under ``base``, the bearer the value of the environment variable NAMED by ``read_env`` or
         ``write_env``), each call on the track as ``outside.called``. ``public=True`` is a keyless, read only client for
         a public JSON service (a statistics API, say): no variable is named, a GET carries no Authorization header and
-        a POST is refused. For reviewed module code (ACTIONS, TICKS,
-        PROVIDERS) only: an agent that only answers (a web agent) is refused, and nothing in the web agent's tools or MCP
+        a POST is refused. A public service may also name ``forms`` (paths such as ``("/search",)``): the client then
+        has ``submit_form(page, fields=..., button=...)``, which submits the HTML search form on one of those pages
+        (its hidden inputs kept; a CSV or any file comes back as bytes), and nothing else is ever posted. For reviewed
+        module code (ACTIONS, TICKS, PROVIDERS) only: an agent that only answers (a web agent) is refused, and nothing in the web agent's tools or MCP
         calls it. ``actor`` (a member row or an automation actor) is who the track names;
         the hub's own automation when not given."""
         from .outside import Service
         actor = actor or {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
         if actor.get("kind") == "agent" and self.is_web_agent(actor):
             raise Denied("an agent that only answers does not call an outside service")
-        return _OutsideCalls(self, str(service_id), Service(base, read_env, write_env, public=public), actor)
+        return _OutsideCalls(self, str(service_id), Service(base, read_env, write_env, public=public, forms=forms), actor)
 
     def module_version(self, mid: str) -> str | None:
         """The version of a module installed here: as loaded, else as its last install or upgrade signed it."""
@@ -4694,8 +4703,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 for r in self.db.hosted_listings.find({}, sort=[("agent_id", ASC), ("spec", ASC)])]
 
     def hosted_policy(self) -> list[dict]:
-        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``) and its own."""
-        return list((getattr(self.pack, "models", None) or {}).get("hosted") or []) + self.organization_hosted()
+        """Every model off the premises the organization has listed: the pack's (``[[models.hosted]]``, less what the
+        organization stopped using) and its own."""
+        return self.pack_hosted_now() + self.organization_hosted()
 
     def _hostable(self, spec: str) -> dict | None:
         """``{provider, region}`` for a model off the premises that a second policy owner's approval may list for an

@@ -150,7 +150,8 @@ What an overlay says:
 - **Settings and people**: `organization`, `subjects` (one or more, or none), roles, access classes, grants, members and agents, the calendar.
 - **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
-  `number` with `min` and `max`, `yes_no`, `words`, `person` or `choice` with its `choices`), a `help` and `required`. Settings
+  `number` with `min` and `max`, `yes_no`, `words`, `person`, `url` (an https address, checked when it is proposed) or
+  `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
   top of the overlay's table (`organization_local`). A role may say `"people_only": true`: an agent or a service is refused it.
@@ -612,9 +613,12 @@ and writes what it read into the record's fields; the agent off the premises wor
 reading model off the premises is refused, and so is a profile whose `model` is off the premises and that names a
 vision or reading model: an overlay that does either does not load.
 
-**Who can change the list.** What the overlay lists is part of its pinned settings, so only a reviewed upgrade of the
-overlay changes it or takes it away. Beside it, a policy owner proposes a listing for Claude under Settings and a second
-one approves it; an approved listing can be taken away the same way, once the agent answers with another model.
+**Who can change the list.** The overlay's list is where the organization starts. Under Settings, Where data goes, a
+policy owner proposes to stop using a model the overlay lists, to replace it with another, or to list one for Claude, and a
+second policy owner approves it; the organization's version then stands over the overlay's. An agent whose profile still names
+a model that was stopped is told so on its profile and on that page: what it asks of the model is refused until it is moved to
+another model or the model is listed again. A later overlay upgrade that changes the very model the organization changed is
+not applied over it: it arrives as a proposal with the difference, and a second policy owner decides.
 
 **What is refused.** Each of these is refused, whoever asks:
 
@@ -2393,6 +2397,26 @@ that only answers (a web agent) is refused it, and no MCP call reaches it.
 A service with no key (a public JSON API, core contract 1.14) is `hub.outside("weather", base="https://api.example.org/public/api", public=True)`: no variable is named
 (naming one with `public=True` is refused), a GET sends no `Authorization` header, a POST is refused (a public service is read only), and every other rule above
 still holds.
+
+**A public site's search form** (a public website whose search page has a Download button, an HTML form whose POST returns
+the results as a CSV, and no API): `hub.outside("register", base="https://grants.example.org", public=True, forms=("/search",))`
+declares the pages whose own form may be submitted, and the client then has
+`submit_form(page, *, fields=None, button=None, max_bytes=10_000_000)` returning `(status, headers, raw bytes)`:
+
+```python
+reg = hub.outside("register", base="https://grants.example.org", public=True, forms=("/search",))
+status, headers, raw = reg.submit_form("/search", fields={"q": "solar"}, button=("op", "Download"))   # raw is the CSV
+```
+
+It GETs the page, reads the HTML form that posts to that page (or the page's only form), keeps the form's hidden inputs as
+they are (a build id, a form id: such sites need them back), adds `fields` (a field with a hidden input's name replaces it)
+and the `button` (a `(name, value)` pair), and POSTs them urlencoded to the form's action. Cookies the page set go back on
+that one POST only, held in memory, never kept or logged. It is refused in words, before anything is posted, when: the
+service is not public, or the page is not one named in `forms`; the form has a password or a file input, or does not post;
+the form's action is on another host, is not https, or is not the address of a declared form; the answer is a redirect (never
+followed) or is larger than `max_bytes` (at most 50 MB). `post()` on a public service is still refused, and a public
+service without `forms` is exactly as before. Each submission is `outside.called` as a POST to the page's path, with its
+status: never a field's value, a hidden input or a cookie.
 
 **`OUTSIDE` and `UNREAD` are literal tables.** Write each out as a dict in pack.py (a table built in code is refused):
 

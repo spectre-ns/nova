@@ -47,7 +47,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
 | Access classes | `/settings/data-classes` | the kinds of information kept apart, and who may use each. Make a new one; a record type's form picks from them |
 | Roles | `/settings/roles` | what each role may read, change and do (an access class at a time, and whether it approves changes, manages members or opens withheld files), and whether only people may hold it |
-| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (and whether it may be given files on them), and the addresses agents with internet access may read |
+| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Your overlay's own settings | `/settings/declared/<key>` | the groups of settings the overlay declares (openteams: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
 
@@ -318,7 +318,10 @@ It takes two keys, as for a model off the premises:
    that names the web waits for a person. A web agent's model is told that web access is off on this server
    (or, with no `internet.search` service set up, that it can read a page it is given but not search), so it says so
    rather than guess.
-2. The overlay, which is pinned with its other settings and changes only by a reviewed upgrade (an overlay may set it):
+2. The overlay, which is pinned with its other settings. It says which agents have internet access, with which tools
+   (`only`) and which may answer a mention (`comments`); a policy owner changes each of these agent by agent under Settings, Where
+   data goes, and a second approves it (an agent that holds a role that writes is refused). The organization's own version stands
+   over an overlay upgrade, which arrives as a proposal with the difference:
 
 ```json
 {

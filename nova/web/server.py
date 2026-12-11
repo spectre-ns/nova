@@ -5929,6 +5929,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, mid, out = self.hub, m["id"], []
         admin = hub.can(me, "member_admin", "organization:main")
         prof = {"max_risk": "low", "skills": [], **m["profile"]}
+        gone = hub.model_unlisted(m)
+        if gone:   # its model was stopped under Settings (or an upgrade took it away): said where the profile is shown
+            out.append(f'<div class="error" role="status" id="model-unlisted">{e(gone)}</div>')
         prop = hub.agent_profile_proposal(mid)
         if prop:
             new = prop["profile"]
