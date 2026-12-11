@@ -6,6 +6,8 @@ NAME=${NOVA_TEST_MONGO:-nova-test-mongo}
 PORT=${NOVA_TEST_MONGO_PORT:-27118}   # "auto": a free port docker picks (printed last)
 # Data lives on disk (an anonymous volume, removed with the container), not on a tmpfs: tmpfs pages can only be
 # swapped, while disk pages are page cache the kernel drops at once when memory is short.
+# NOVA_TEST_MONGO_IMAGE: where the image comes from (CI pulls a mirror of Docker Hub's, which needs no sign-in)
+IMAGE=${NOVA_TEST_MONGO_IMAGE:-mongo:7.0}
 CACHE=${NOVA_TEST_MONGO_CACHE_GB:-0.25}   # a test server holds little: keep its cache small, so many can run at once
 if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -17,7 +19,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   mem=""; [ -n "${NOVA_TEST_MONGO_TMPFS:-}" ] && mem="--tmpfs /data/db"
   # shellcheck disable=SC2086
   docker run -d --name "$NAME" -p "$bind" --ulimit nofile=1048576:1048576 --rm $mem \
-    mongo:7.0 --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" >/dev/null
+    "$IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" >/dev/null
 fi
 PORT=$(docker port "$NAME" 27017/tcp | head -n 1 | sed 's/.*://')
 PY=$(dirname "$0")/../.venv/bin/python
