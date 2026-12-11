@@ -72,10 +72,10 @@
           ],
           "fields": [
             {
-              "name": "note",
-              "label": "What changed",
+              "name": "change_summary",
+              "label": "What changed since the last revision",
               "type": "text",
-              "help": "for the reviewer, optional: sending it for review on its page does this step too"
+              "help": "for the reviewer, starting from why the revision was opened: sending it for review on its page does this step too"
             }
           ]
         }
@@ -88,16 +88,20 @@
       "work": [
         {
           "remark": [
-            "not_by: an author never approves their own document. warn: a document whose fields are still to fill (made from a",
-            "template) says so above the decision; it does not stop it."
+            "not_by: whoever wrote it (record.editors), keeps it (record.keeper), opened its revision (record.revised_by) or sent it",
+            "for review (revise, the step that did it) never approves it. say_why: a return says why. reassign_by: only a document",
+            "controller, or whoever holds it, moves the approval to someone else.",
+            "warn: a document whose fields are still to fill (made from a template) says so above the decision; it does not stop it."
           ],
           "id": "approve",
           "title": "Approve the document for use",
           "kind": "gate",
           "role": "document-controller",
           "signer": "person",
-          "not_by": ["record.editors"],
+          "not_by": ["record.editors", "record.keeper", "record.revised_by", "revise"],
+          "reassign_by": ["document-controller"],
           "meaning": "I approve this document for use",
+          "say_why": ["return"],
           "unsigned": ["return"],
           "context": ["record:documents"],
           "warn": "dms-still-to-fill",
@@ -105,7 +109,8 @@
           "escalate_to": "document-controller",
           "instructions": [
             "Read the document in full: what you sign is the text shown here, at this revision. Approve it for use,",
-            "or return it to its author with what to change (your comment is written on the document as the reason).",
+            "or return it to its author with what to change (your comment is required, is written on the document as the reason",
+            "and is sent to its author as a notice). What the revision changes, and why, is on the document.",
             "A return is not signed: it is kept in the history, with your name and your comment."
           ]
         }
@@ -135,11 +140,13 @@
       "tone": "attention",
       "work": [
         {
+          "remark": "not_by: whoever proposed superseding it (record.proposed_by) does not also decide it",
           "id": "retire",
           "title": "Decide whether to supersede the document",
           "kind": "gate",
           "role": "document-controller",
           "signer": "person",
+          "not_by": ["record.proposed_by"],
           "meaning": "I supersede this document",
           "unsigned": ["keep"],
           "context": ["record:documents"],
@@ -154,9 +161,10 @@
       ]
     },
     {
+      "remark": "tone: waiting, so its badge is muted: nobody follows it any more",
       "id": "superseded",
       "label": "Superseded",
-      "tone": "done"
+      "tone": "waiting"
     },
     {
       "remark": "a draft never released, put aside by hand (Discard draft): no run walks it, and nothing leaves it",
@@ -232,6 +240,16 @@
               "returned_because": "{{approve.comment}}"
             }
           }
+        },
+        {
+          "id": "tell-author",
+          "title": "Tell its author it was returned, and why",
+          "action": "dms.notify",
+          "params": {
+            "to": ["keeper"],
+            "by": "{{approve.by}}",
+            "text": "{{approve.by}} returned “{{record.title}}” to you: {{approve.comment}}"
+          }
         }
       ]
     },
@@ -257,7 +275,8 @@
               "remark": "effective, review_by: the revision in force keeps its dates; the new one has none until it is approved",
               "effective": "",
               "review_by": "",
-              "revise_asked": false
+              "revise_asked": false,
+              "revision_reason": "Its periodic review asked for a revision"
             }
           }
         }
@@ -319,6 +338,31 @@
           "action": "dms.withdraw-training",
           "params": {
             "reason": "the document was superseded"
+          }
+        },
+        {
+          "remark": "it is out of use: its dates say so (no review is due), and whoever read it, or must, is told",
+          "id": "out-of-use",
+          "title": "Write that it is superseded, and when",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "superseded_on": "{{run.today}}",
+              "review_by": "",
+              "review_asked": "",
+              "revise_asked": false
+            }
+          }
+        },
+        {
+          "id": "tell-readers",
+          "title": "Tell its readers it is superseded",
+          "action": "dms.notify",
+          "params": {
+            "to": ["readers"],
+            "by": "{{retire.by}}",
+            "text": "“{{record.title}}” ({{record.number}}) was superseded on {{run.today}}: do not follow it any more."
           }
         }
       ]

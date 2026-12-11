@@ -184,7 +184,7 @@ def test_a_first_issue_is_revision_0_on_the_document_as_on_its_training_records(
     given = f"Document/{d['id']}"
     _approve(hub, given)
     assert hub.records.read(*given.split("/", 1))["revision"] == 3 and _one(hub, given, "noor")["revision"] == 3
-    hub.update_record(rana, ref, {"status": "draft"})   # revised: the next revision is 1
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revised: the next revision is 1
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
 
 
@@ -278,7 +278,7 @@ def test_a_new_revision_withdraws_what_was_not_read_and_asks_everyone_to_read_it
     ref = _in_force(hub, "Autoclave", ["clinic-billing", "noor"])
     first = {who: rows[0] for who, rows in _trainings(hub, ref).items()}
     hub.sign_record(M(hub, "noor"), ref, READ)   # noor read revision 0; sam did not
-    hub.update_record(rana, ref, {"status": "draft"})   # revision 1 is written: revision 0 is still in force
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revision 1 is written: revision 0 is still in force
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
     assert hub.records.read(*first["sam"]["ref"].split("/", 1))["status"] == "assigned"
     _approve(hub, ref)
@@ -421,7 +421,7 @@ def test_the_asking_says_whom_it_asked_to_read_what_never_counting_a_document_th
 
     autoclave = _in_force(hub, "Autoclave", ["clinic-billing", "noor"])
     hub.sign_record(M(hub, "noor"), autoclave, READ)   # noor read revision 0; sam did not
-    hub.update_record(rana, autoclave, {"status": "draft"})
+    hub.update_record(rana, autoclave, {"status": "draft", "revision_reason": "Revised"})
     _approve(hub, autoclave)
     assert approvals(autoclave) == [
         "Asked 2 people to read it.",

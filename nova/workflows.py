@@ -110,6 +110,8 @@ its lifecycle's ``in_use`` state; an author never approves their own revision, a
 order's ``parts``): whoever wrote a part as it now stands does not release it. ``record.<field>`` names whoever a
 member field of the run's record names, one or a list (an engagement's ``team``); a field its type does not have, as
 a member field, keeps everyone off the step until the workflow is mended.
+With ``reassign_by = ["<role>"]`` on a task or decision, only people holding one of those roles (and whoever has the work
+in hand, who gives it back) move it to someone else: not the escalation role and not every policy owner.
 With ``escalate_to = "<role>"``, a notice goes to that role. When an agent's work on a task goes back to people
 (its sponsor rejected it, or the agent gave it up), it goes to ``people_role`` (to whoever started the run, if they
 hold it); with no ``people_role`` and no person holding the step's role, to whoever started the run. ``assign_to = "{{run.record.generalPractitioner}}"``
@@ -312,6 +314,9 @@ class Step:
     block: str | None = None
     due: str | None = None
     escalate_to: str | None = None
+    # a person's step whose work only these roles reassign (besides whoever has it): not the step's escalation role and
+    # not every policy owner. Empty: as before (the escalation roles and policy owners)
+    reassign_by: list[str] = field(default_factory=list)
     priority: str = "normal"         # "urgent" puts the work at the top of every queue, marked as urgent
     assign_to: str | None = None
     people_role: str | None = None   # who gets an agent's work here when it goes back to people (rejected, given up)
@@ -565,6 +570,7 @@ def parse(source: str, catalog=None) -> Workflow:
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
             persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
+            reassign_by=[str(r) for r in raw["reassign_by"]] if isinstance(raw.get("reassign_by"), list) else [],
             people_role=raw.get("people_role") or None, for_each=raw.get("for_each") or None, where=raw.get("where") or None,
             until=raw.get("until") or None, wait_for=raw.get("for") or None, at=raw.get("at") or None,
             timeout=raw.get("timeout") or None, state=raw.get("state") or None,
@@ -708,6 +714,12 @@ def parse(source: str, catalog=None) -> Workflow:
             problems.append(f"{where}: an urgent step is a task or decision with a due time")
         if step.escalate_to and not step.due:
             problems.append(f"{where}: escalate_to needs a due time")
+        if raw.get("reassign_by") is not None:
+            if not (isinstance(raw["reassign_by"], list) and raw["reassign_by"]
+                    and all(isinstance(r, str) and r for r in raw["reassign_by"])):
+                problems.append(f"{where}: reassign_by is the list of roles whose people reassign this step's work")
+            elif kind not in ("task", "gate"):
+                problems.append(f"{where}: reassign_by is for tasks and decisions")
         if step.risk not in RISKS:
             problems.append(f"{where}: risk is one of {', '.join(RISKS)}")
         if kind in ("task", "gate") and not step.role and not (kind == "task" and step.assign_to):

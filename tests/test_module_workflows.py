@@ -79,7 +79,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
         hub.update_record(rana, ref, {"status": "review"})
     # revised: this revision's run ends, numbering the new revision, and the next one walks it, knowing who did what
     before = hub.records.read("Document", d["id"]).get("revision") or 0
-    hub.update_record(rana, ref, {"status": "draft"})
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})
     assert hub.engine.run(run["id"])["status"] == "completed"
     assert hub.records.read("Document", d["id"])["revision"] == before + 1
     nxt = open_run(hub, "dms-document", ref)
@@ -150,7 +150,7 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
     _approve()
     approved = hub.records.read("Document", d["id"])
     assert approved["effective"] == hub.engine.now().date().isoformat()   # the day its approval put it in force
-    hub.update_record(rana, ref, {"status": "draft"})   # Revise: the workflow numbers the new revision
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # Revise: the workflow numbers the new revision
     draft = hub.records.read("Document", d["id"])
     assert draft["revision"] == int(approved.get("revision") or 0) + 1
     edit = str(app.page_record({"me": rana, "query": {"edit": "1"}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
@@ -276,7 +276,7 @@ def _three_passes(hub):
     i = item_for(hub, first, "approve")
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "approve")
-    hub.update_record(rana, ref, {"status": "draft"})  # Revise
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})  # Revise
     hub.update_record(rana, ref, {"body": "Use the yellow bin."})
     hub.update_record(rana, ref, {"status": "review"})
     second = open_run(hub, "dms-document", ref)
@@ -391,7 +391,7 @@ def test_an_upgrade_hands_documents_over_type_first_and_work_under_way_keeps_its
     assert open_run(hub, "dms-document", ref)["id"] == old["id"] and step_state(hub, old, "in-force") == "waiting"
     assert hub.engine.run(old["id"])["version"] == old["version"]
     # revised: the pass the earlier version walked ends there, and the version in force walks the next one
-    hub.update_record(rana, ref, {"status": "draft"})
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})
     assert hub.engine.run(old["id"])["status"] == "completed"
     nxt = open_run(hub, "dms-document", ref)
     assert nxt["version"] == new and nxt["ctx"]["run"]["previous"] == old["id"]

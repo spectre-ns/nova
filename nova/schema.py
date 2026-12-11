@@ -748,7 +748,7 @@ KEYS = {
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office", "attach"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
-                  "labels", "tones"},
+                  "labels", "tones", "edit_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
@@ -1563,6 +1563,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     problems.append(f"lifecycle.transition to {t['to']!r}: nothing moves a record out of {st!r}, "
                                     f"which is gone (put aside)")
         locked = list(dict.fromkeys([*locked, *gone]))
+        edit_by = _edit_by(lc.get("edit_by"), states, problems)
+        obsolete = _obsolete(lc.get("obsolete"), states, problems)
         # Where a record goes when the work that was moving it is cancelled: a state that only workflows leave
         # would otherwise strand the record for good. It is a move of its own, which the engine makes
         # (``Engine._abandon``): no transition is written for it. A state named as its own target stays where it is.
@@ -1600,7 +1602,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
-              "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels}
+              "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,
+              "edit_by": edit_by, "obsolete": obsolete}
     flag_tones = _flag_tones(doc.get("flag_tones"), bool(doc.get("flag")), problems)
     for key in ("date", "flag", "version"):
         p = doc.get(key)
@@ -1798,6 +1801,16 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         for name in (t.get("only_by") or {}).get("fields", []):
             _, why = _one_field(rt, name, "a member field of one value", ("member",),
                                 f"lifecycle.transition to {t['to']!r}: only_by")
+            if why:
+                problems.append(why)
+    for name in ((rt.lifecycle or {}).get("edit_by") or {}).get("fields", []):
+        _, why = _one_field(rt, name, "a member field of one value", ("member",), "lifecycle.edit_by")
+        if why:
+            problems.append(why)
+    for key, types in (("on", ("date", "datetime")), ("by", ("reference",))):
+        name = ((rt.lifecycle or {}).get("obsolete") or {}).get(key)
+        if name:
+            _, why = _one_field(rt, name, f"a {'/'.join(types)} field of one value", types, f"lifecycle.obsolete: {key}")
             if why:
                 problems.append(why)
     if sum(1 for f in rt.fields if f.get("rank")) > 1:
@@ -2227,6 +2240,50 @@ def plural_of(label: str) -> str:
     if re.search(r"[^aeiou]y$", label):
         return label[:-1] + "ies"
     return label + ("es" if re.search(r"(s|x|z|ch|sh)$", label) else "s")
+
+
+def _edit_by(v, states: list, problems: list) -> dict | None:
+    """A lifecycle's ``edit_by``: ``{ states, fields, roles, authors }``. While a record is in one of ``states``, a person
+    edits it only if a member field in ``fields`` names them (as it stands), they hold one of ``roles``, or (``authors``)
+    they wrote what it says now. Others comment. None when the lifecycle says nothing."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and set(v) <= {"states", "fields", "roles", "authors"} and _strings(v.get("states") or [])
+          and v.get("states") and _strings(v.get("fields") or []) and _strings(v.get("roles") or [])
+          and isinstance(v.get("authors", False), bool)
+          and (v.get("fields") or v.get("roles") or v.get("authors")))
+    if not ok:
+        problems.append("lifecycle.edit_by: a table of who edits a record in some states: { states = [\"draft\"], "
+                        "fields = [\"keeper\"], roles = [\"editor\"], authors = true } (fields: member fields of the "
+                        "record; roles: role ids; authors: whoever wrote it so far); others comment")
+        return None
+    bad = [st for st in v["states"] if st not in states]
+    for st in bad:
+        problems.append(f"lifecycle.edit_by: {st!r} is not one of its states")
+    if bad:
+        return None
+    return {"states": list(v["states"]), "fields": list(v.get("fields") or []), "roles": list(v.get("roles") or []),
+            "authors": v.get("authors") is True}
+
+
+def _obsolete(v, states: list, problems: list) -> dict | None:
+    """A lifecycle's ``obsolete``: ``{ states, on, by }``. A record in one of ``states`` is out of use: its page says so (when,
+    and by what, from the date field ``on`` and the reference field ``by``), its muted badge shows no review date, and its
+    files are downloaded and printed marked OBSOLETE. None when the lifecycle says nothing."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and set(v) <= {"states", "on", "by"} and _strings(v.get("states") or []) and v.get("states")
+          and all(isinstance(v.get(k, ""), str) for k in ("on", "by")))
+    if not ok:
+        problems.append("lifecycle.obsolete: a table of the states a record is out of use in: { states = [\"superseded\"], "
+                        "on = \"superseded_on\", by = \"replaced_by\" } (on: a date field, by: a reference field; both optional)")
+        return None
+    bad = [st for st in v["states"] if st not in states]
+    for st in bad:
+        problems.append(f"lifecycle.obsolete: {st!r} is not one of its states")
+    if bad:
+        return None
+    return {"states": list(v["states"]), "on": v.get("on") or "", "by": v.get("by") or ""}
 
 
 def _change_by_shape(v) -> bool:

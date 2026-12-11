@@ -211,6 +211,7 @@
                 "people_role": {},
                 "persons_only": {},
                 "priority": {},
+                "reassign_by": {},
                 "requires_links": {},
                 "review_of": {},
                 "risk": {},

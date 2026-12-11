@@ -1,0 +1,306 @@
+"""dms 31, document control keeps its separation of duties and asks why (core 1.32): the approval of a document is not
+given by its keeper, whoever wrote it, opened its revision or sent it for review; superseding it is not decided by whoever
+proposed it; a return needs its reason and tells its author; Revise is the keeper's or a controller's and asks why; a draft
+is edited by its keeper, its authors and a controller; a superseded document reads as superseded (page, badge, downloads,
+readers told, left out of what a template is made of). Everything is invented and built in code (tests/dmstree.py)."""
+import io
+import re
+
+import pytest
+
+from conftest import M, snapshot_onto
+from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, read, ref, release, space, status)
+from nova.hub import Denied, Invalid
+from test_module_workflows import open_run
+from conftest import item_for
+
+
+@pytest.fixture
+def dms(hub):
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    h = hub
+    # a second controller and an author who is no controller: sam writes, rana and dr-liam control, noor only writes
+    h.set_roles(M(h, "rana"), "dr-liam", [*M(h, "dr-liam")["roles"], "document-author", "document-controller"])
+    h.set_roles(M(h, "rana"), "noor", [*M(h, "noor")["roles"], "document-author"])
+    return h
+
+
+def real_pdf() -> bytes:
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    w.add_blank_page(612, 792)
+    b = io.BytesIO()
+    w.write(b)
+    return b.getvalue()
+
+
+def approval(h, d: str) -> dict:
+    """The open approval of a document, as an item."""
+    return h.db.items.get(item_for(h, open_run(h, "dms-document", d), "approve"))
+
+
+def why_not(h, who: str, item: dict) -> str:
+    ok, why = h.engine.eligibility(M(h, who), item)
+    assert not ok
+    return why
+
+
+def released(h, title: str, owner, **more) -> str:
+    """A document sam keeps, sent for review and approved by dr-amara: in force."""
+    d = ref(doc(h, "sam", title, owner, ("Doc.pdf", real_pdf()), keeper="sam", **more))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    decide(h, d, "approve", "dr-amara", workflow="dms-document")
+    assert status(h, d) == "released"
+    return d
+
+
+def page_of(h, who: str, d: str) -> str:
+    from nova.web.server import App
+    return str(App(h, dev=False).page_record({"me": M(h, who), "query": {}, "path": f"/records/{d}"}, *d.split("/", 1)))
+
+
+# ------------------------------------------------------------------------------------------------ the approval gate
+def test_the_keeper_is_kept_off_the_approval_though_they_changed_nothing_and_a_controller_who_wrote_none_of_it_approves(dms):
+    h = dms
+    sp = space(h, "Policies")
+    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="dr-amara"))   # a controller keeps it, sam wrote it
+    h.update_record(M(h, "dr-amara"), d, {"status": "review"})   # its keeper sends it for review, changing nothing
+    item = approval(h, d)
+    assert "keeper" in why_not(h, "dr-amara", item)   # not the keeper: she did not write a field, but she keeps it
+    assert h.engine.eligibility(M(h, "rana"), item)[0] and h.engine.eligibility(M(h, "dr-liam"), item)[0]
+    with pytest.raises(Denied):
+        h.engine.claim(M(h, "dr-amara"), item["id"])
+    decide(h, d, "approve", "dr-liam", workflow="dms-document")
+    assert status(h, d) == "released"
+
+
+def test_whoever_sent_a_document_for_review_does_not_approve_it_and_the_refusal_says_so(dms):
+    h = dms
+    d = ref(doc(h, "sam", "Rota", space(h, "Policies"), ("Rota.pdf", real_pdf())))   # nobody keeps it
+    h.update_record(M(h, "dr-liam"), d, {"status": "review"})   # a controller sends it for review: no field changes
+    item = approval(h, d)
+    assert read(h, d).get("editors") is None and h.revision_authors(d) == {"sam"}   # a plain send is no edit
+    assert "whoever did" in why_not(h, "dr-liam", item) and "send it for review" in why_not(h, "dr-liam", item)
+    assert h.engine.eligibility(M(h, "rana"), item)[0]
+
+
+def test_whoever_opened_a_revision_does_not_approve_it_and_a_controller_does(dms):
+    h = dms
+    d = released(h, "Spills", space(h, "Policies"))
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"})   # a controller opens the revision
+    assert read(h, d)["revised_by"] == "rana"
+    h.update_record(M(h, "sam"), d, {"title": "Spill response"})   # its keeper writes it and sends it
+    h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})
+    item = approval(h, d)
+    assert read(h, d)["revised_by"] == "rana" and why_not(h, "rana", item)   # whoever revised it (and so changed it)
+    assert h.engine.eligibility(M(h, "dr-amara"), item)[0]
+
+
+# ------------------------------------------------------------------------------------------------ a return needs its reason
+def test_a_return_needs_its_reason_stays_unsigned_and_tells_its_author(dms):
+    h = dms
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    item = approval(h, d)
+    amara = M(h, "dr-amara")
+    h.engine.claim(amara, item["id"])
+    with pytest.raises(Invalid, match="needs a comment"):
+        h.engine.decide(amara, item["id"], "return", "  ")
+    h.engine.decide(amara, item["id"], "return", "Say which bin")
+    assert status(h, d) == "draft" and read(h, d)["returned_because"] == "Say which bin"
+    gate = [e for e in h.db.events.find({"action": "gate.decided", "subject": f"item:{item['id']}"})]
+    assert gate and not gate[0].get("signature")   # a return is not signed
+    told = [n for n in h.db.items.find({"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
+    assert told and "Say which bin" in told[0]["title"] and "Sharps" in told[0]["title"]   # sam is told, with the reason
+
+
+def test_the_decision_dialog_shows_a_return_s_comment_as_required_and_not_an_approval_s(dms):
+    from nova.web.server import App
+    h = dms
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    item = approval(h, d)
+    app = App(h, dev=False)
+    req = lambda outcome: {"me": M(h, "dr-amara"), "query": {"outcome": outcome}, "path": f"/items/{item['id']}/decide"}  # noqa: E731
+    sent_back = str(app.page_decide(req("return"), item["id"]))
+    assert re.search(r"<textarea name=\"comment\"[^>]*required", sent_back) and "Required: say why" in sent_back
+    approve = str(app.page_decide(req("approve"), item["id"]))
+    assert not re.search(r"<textarea name=\"comment\"[^>]*required", approve)
+
+
+# ------------------------------------------------------------------------------------------------ Revise asks why
+def test_revise_is_for_the_keeper_or_a_controller_asks_what_changes_and_why_and_the_reviewer_reads_it(dms):
+    h = dms
+    d = released(h, "Hygiene", space(h, "Policies"))
+    with pytest.raises(Denied, match="only the keeper or the document controller"):
+        h.move_record(M(h, "noor"), d, "draft", {"revision_reason": "I would like it shorter"})   # an author, not its keeper
+    with pytest.raises(Invalid, match="What changes, and why"):
+        h.move_record(M(h, "sam"), d, "draft", {})   # its keeper, with no reason
+    assert status(h, d) == "released"
+    h.move_record(M(h, "sam"), d, "draft", {"revision_reason": "Hand gel replaces soap in the clinic"})
+    rec = read(h, d)
+    assert rec["status"] == "draft" and rec["revision_reason"] == "Hand gel replaces soap in the clinic"
+    assert rec["change_summary"] == "Hand gel replaces soap in the clinic"   # Send for review starts from it
+    h.move_record(M(h, "sam"), d, "review", {"change_summary": "Gel at every door; soap kept in the kitchen"})
+    seen = page_of(h, "dr-amara", d)   # its reviewer reads both
+    assert "What changes, and why" in seen and "Hand gel replaces soap in the clinic" in seen
+    assert "What changed since the last revision" in seen and "Gel at every door" in seen
+    assert h.engine.eligibility(M(h, "dr-amara"), approval(h, d))[0]
+
+
+def test_a_revision_a_periodic_review_asked_for_is_opened_by_its_workflow_with_its_reason(dms):
+    from datetime import datetime, timedelta
+    h = dms
+    d = released(h, "Sharps", space(h, "Policies"))
+    run = open_run(h, "dms-document", d)
+    rec = {k: v for k, v in read(h, d).items() if k != "meta"}
+    today = h.engine.now().date()
+    h.records.update("Document", d.split("/", 1)[1], {**rec, "review_by": (today - timedelta(days=2)).isoformat()})
+    h.engine.tick(datetime.fromisoformat((today - timedelta(days=1)).isoformat()) + timedelta(days=2, hours=8))
+    review = open_run(h, "dms-periodic-review", d)
+    i = item_for(h, review, "review")
+    h.engine.claim(M(h, "sam"), i)
+    h.engine.decide(M(h, "sam"), i, "revise", "The bins changed colour")
+    rec = read(h, d)
+    assert rec["status"] == "draft" and rec["revision_reason"] == "Its periodic review asked for a revision"
+    assert not rec.get("revised_by")   # nobody by hand opened it
+    assert open_run(h, "dms-document", d)["ctx"]["run"]["previous"] == run["id"]
+
+
+# ------------------------------------------------------------------------------------------------ superseding
+def test_whoever_proposed_superseding_a_document_does_not_decide_it_and_the_refusal_says_so(dms):
+    h = dms
+    sp = space(h, "Policies")
+    d = released(h, "Old handbook", sp)
+    new = released(h, "New handbook", sp)
+    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "The new handbook replaces it", "replaced_by": link(new)})
+    assert read(h, d)["proposed_by"] == "dr-amara"
+    item = h.db.items.get(item_for(h, open_run(h, "dms-document", d), "retire"))
+    assert "proposed" in why_not(h, "dr-amara", item)
+    assert h.engine.eligibility(M(h, "rana"), item)[0]
+    decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
+    assert status(h, d) == "superseded"
+
+
+def test_a_superseded_document_says_when_and_by_what_its_badge_is_muted_and_it_has_no_review_date(dms):
+    from nova.web.server import App
+    h = dms
+    sp = space(h, "Policies")
+    d = released(h, "Old handbook", sp)
+    new = released(h, "New handbook", sp)
+    assert read(h, d)["review_by"]   # in force: a review is due
+    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "Replaced", "replaced_by": link(new)})
+    decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
+    rec = read(h, d)
+    today = h.engine.now().date().isoformat()
+    assert rec["superseded_on"] == today and not rec.get("review_by")
+    page = page_of(h, "rana", d)
+    assert f"Superseded on {today}" in page and "New handbook" in page and f'href="/records/{new}"' in page
+    assert "OBSOLETE" in page   # the mark that shows when it is printed
+    assert App(h, dev=False)._state_tone("superseded", h.type_for(h.record_type("Document"), rec)) == "default"   # muted
+    assert App(h, dev=False)._state_tone("released", h.type_for(h.record_type("Document"), rec)) == "success"
+    live = page_of(h, "rana", new)
+    assert "obsolete-note" not in live and 'class="obsolete-mark"' not in live
+
+
+def test_a_superseded_document_is_downloaded_marked_obsolete_a_pdf_stamped_and_any_other_file_by_its_name(dms):
+    from pypdf import PdfReader
+    from nova.web.server import App
+    h = dms
+    sp = space(h, "Policies")
+    pdf_doc = released(h, "Old handbook", sp)
+    word = ref(doc(h, "sam", "Old form", sp, ("Form.docx", b"PK-not-a-real-zip"), keeper="sam"))
+    h.move_record(M(h, "dr-amara"), pdf_doc, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, pdf_doc, "supersede", "rana", workflow="dms-document", step="retire")
+    app = App(h, dev=False)
+
+    def got(d: str):
+        a = read(h, d)["file"]
+        headers, data = app.get_file({"me": M(h, "rana")}, *d.split("/", 1), a["blob"])
+        return headers["Content-Disposition"], data
+    named, data = got(pdf_doc)
+    assert "OBSOLETE" in named and "OBSOLETE" in (PdfReader(io.BytesIO(data)).pages[0].extract_text() or "")
+    # a file that cannot be stamped is named OBSOLETE; a document in use is as it was
+    in_use_name, in_use = got(word)
+    assert "OBSOLETE" not in in_use_name and in_use == b"PK-not-a-real-zip"
+    fake = h.mark_obsolete(pdf_doc, b"%PDF-1.4 not really a file", {"name": "Old.pdf", "contentType": "application/pdf"})
+    assert fake[1]["name"] == "OBSOLETE - Old.pdf" and fake[0] == b"%PDF-1.4 not really a file"   # one it cannot stamp: its name says it
+
+
+def test_the_readers_of_a_document_are_told_when_it_is_superseded(dms):
+    h = dms
+    sp = space(h, "Policies")
+    d = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it
+    before = len(list(h.db.items.find({"kind": "notice", "assignee": "noor"})))
+    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "Not used any more"})
+    decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
+    told = [n for n in h.db.items.find({"kind": "notice", "assignee": "noor"}) if "superseded" in (n.get("title") or "")]
+    assert len(told) == 1 and "Eye wash" in told[0]["title"] and "do not follow it" in told[0]["title"]
+    assert len(list(h.db.items.find({"kind": "notice", "assignee": "noor"}))) > before
+
+
+def test_making_a_template_from_a_folder_leaves_out_a_superseded_document(dms):
+    h = dms
+    sp = space(h, "Policies")
+    f = folder(h, "sam", "Volume", sp)
+    keep = ref(doc(h, "sam", "Cover", f, ("Cover.pdf", real_pdf()), keeper="sam"))
+    old = ref(doc(h, "sam", "Old annex", f, ("Annex.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), old, {"status": "review"})
+    decide(h, old, "approve", "dr-amara", workflow="dms-document")
+    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
+    assert status(h, old) == "superseded" and status(h, keep) == "draft"
+    _run, got = from_folder(h, ref(f))
+    assert got["documents"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ people's rules
+def test_an_approval_is_reassigned_only_by_a_controller_or_whoever_holds_it(dms):
+    h = dms
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    item = approval(h, d)
+    h.engine.claim(M(h, "dr-amara"), item["id"])
+    held = h.db.items.get(item["id"])
+    assert not h.engine.may_reassign(M(h, "sam"), held) and not h.engine.may_reassign(M(h, "noor"), held)
+    with pytest.raises(Denied, match="only a document controller moves"):
+        h.engine.take_over(M(h, "sam"), item["id"], "I want someone else", to="rana")   # the author cannot move it off
+    h.engine.take_over(M(h, "rana"), item["id"], "Dr Amara is away", to="dr-liam")   # a controller can
+    assert h.db.items.get(item["id"])["assignee"] == "dr-liam"
+    h.engine.take_over(M(h, "dr-liam"), item["id"], "I cannot today", to="dr-amara")   # and whoever holds it
+    assert h.db.items.get(item["id"])["assignee"] == "dr-amara"
+
+
+def test_a_draft_is_edited_by_its_keeper_its_authors_and_a_controller_and_others_comment(dms):
+    from nova.live import live_of
+    h = dms
+    sp = space(h, "Policies")
+    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
+    with pytest.raises(Denied) as no:
+        h.update_record(M(h, "noor"), d, {"title": "Mine now"})
+    assert "Only its keeper, whoever has written it or a document controller edits" in str(no.value) and "comment" in str(no.value)
+    assert read(h, d)["title"] == "Sharps"
+    h.update_record(M(h, "sam"), d, {"title": "Sharps handling"})   # its keeper
+    h.update_record(M(h, "rana"), d, {"title": "Sharps handling, 2026"})   # a controller
+    live_of(h).comment(M(h, "noor"), d, "Use the new yellow bin")   # others comment
+    # whoever made it and wrote it is an author, though it is kept by another
+    mine = ref(doc(h, "noor", "Noor's form", sp, ("Form.pdf", real_pdf()), keeper="sam"))
+    h.update_record(M(h, "noor"), mine, {"title": "Noor's form v2"})
+    # a document in review is not edited by anyone, as before
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    with pytest.raises(Invalid):
+        h.update_record(M(h, "sam"), d, {"title": "Too late"})
+
+
+def test_the_keeper_starts_as_whoever_makes_the_document_so_its_author_discards_it_or_is_told_why_not(dms):
+    from nova.web.server import App
+    h = dms
+    sp = space(h, "Policies")
+    seed = App(h, dev=False)._seed_defaults(M(h, "sam"), h.record_type("Document"), None, None, {})
+    assert seed["keeper"] == "sam"   # the new document's form starts with its maker as its keeper
+    mine = ref(doc(h, "sam", "Rota", sp, keeper=seed["keeper"]))
+    h.move_record(M(h, "sam"), mine, "discarded", {"discarded_because": "Not needed"})
+    assert status(h, mine) == "discarded"
+    theirs = ref(doc(h, "sam", "Cover", sp, keeper="rana"))   # an author who does not keep it is told why not
+    with pytest.raises(Denied, match="only the keeper or the document controller role may move it to discarded"):
+        h.move_record(M(h, "sam"), theirs, "discarded", {"discarded_because": "Mine"})

@@ -160,7 +160,7 @@ def test_a_controlled_document_is_read_and_signed_and_readers_keep_its_approved_
     assert code == 303
     assert any(s["by"] == "sam" for s in hub.signatures(M(hub, "sam"), ref))
     rana = M(hub, "rana")
-    hub.update_record(rana, ref, {"status": "draft"}, comment="new escalation path")  # Revise
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"}, comment="new escalation path")  # Revise
     hub.update_record(rana, ref, {"body": doc["body"] + " A NEW LINE."})
     used = hub.in_use_version(M(hub, "sam"), ref)
     assert "A NEW LINE" not in used["data"]["body"] and used["data"]["status"] == "released"

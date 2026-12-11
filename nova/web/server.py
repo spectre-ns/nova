@@ -2876,6 +2876,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if item.get("status") not in ("open", "claimed"):
             raise Invalid("this decision has already been made")
         label = self.outcome_word(step, outcome)
+        need = ' <span class="req" aria-hidden="true">*</span>' if outcome in step.say_why else ""  # a comment this decision needs
         meaning = eng.meaning_for(me, run, step, outcome)
         about = self.hub.run_title(me, run)
         follows = eng.follows_said(run, step, outcome)  # steps of the workflow they are deciding in: theirs to see
@@ -2890,8 +2891,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                    if then else '<p class="muted">Nothing else follows from it in this workflow.</p>')
                 + f'<form method="post" action="/items/{e(iid)}/decide" class="card stack">{hidden}'
                 f'<input type="hidden" name="outcome" value="{e(outcome)}"><input type="hidden" name="_dialog" value="1">'
-                f'{self._assign_fields(run, step, outcome, kept, me)}<label>Comment<textarea name="comment" rows="3">{e(str(kept.get("comment", "")))}</textarea>'
-                f'<small>Kept with your decision in the record\'s history.</small></label>'
+                f'{self._assign_fields(run, step, outcome, kept, me)}<label>Comment{need}<textarea name="comment" rows="3"{" required" if need else ""}>{e(str(kept.get("comment", "")))}</textarea>'
+                f'<small>{"Required: say why. " if need else ""}Kept with your decision in the record\'s history.</small></label>'
                 + (f'<p class="sign">Deciding is your electronic signature: <b>“{e(meaning)}”</b>, over exactly what '
                    f'this step shows you. If it changes before you decide, you are asked to read it again.</p>'
                    f'{self._sign_prompt(me)}<input type="hidden" name="seen" value="{e(eng.shown_digest(me, iid))}">'

@@ -1310,7 +1310,7 @@ def test_a_signature_stops_covering_a_record_that_changed(quality):
     hub.sign_record(amara, dref, "I have read and understood this document")
     with pytest.raises(Invalid):  # an approved document is not edited in place
         hub.update_record(amara, dref, {"body": "Changed after signing"})
-    hub.update_record(amara, dref, {"status": "draft"})  # Revise
+    hub.update_record(amara, dref, {"status": "draft", "revision_reason": "Revised"})  # Revise
     hub.update_record(amara, dref, {"body": "Changed after signing"})
     assert not hub.signatures(amara, dref)[0]["current"]
 
@@ -2005,7 +2005,7 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(quali
     assert "everyone" not in M(hub, "dr-liam")["roles"]
     with pytest.raises(Denied):
         hub.update_record(liam, dref, {"status": "draft"})
-    hub.update_record(rana, dref, {"status": "draft"})
+    hub.update_record(rana, dref, {"status": "draft", "revision_reason": "Revised"})
     hub.update_record(rana, dref, {"body": "Call back every critical result within one hour"})
     hub.update_record(rana, dref, {"status": "review"})
     review = hub.engine.runs(record=dref)[0]

@@ -287,7 +287,7 @@ class Pack:
         for s in wf.steps:
             if s.role and s.role not in roles:
                 problems.append(f"step {s.id}: there is no role {s.role!r} (roles: {', '.join(sorted(roles))})")
-            for r in (s.escalate_to, s.people_role):
+            for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
                     problems.append(f"step {s.id}: there is no role {r!r} (roles: {', '.join(sorted(roles))})")
             if s.skill and s.skill not in skills:

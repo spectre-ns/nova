@@ -159,15 +159,24 @@ def _read_folder(hub, actor, folder: str, gaps: list[str]):
 
 def _children(hub, nodes: dict, root: str) -> dict[str, list[str]]:
     """The nodes by the record that owns them, folders first and each by title, as the outline lists them. A record put
-    aside (``Hub.is_gone``: a document discarded) is left out."""
+    aside (``Hub.is_gone``: a document discarded) or out of use (``Hub.obsolete_state``: a document superseded, as it is now,
+    whatever it was when the template was released) is left out."""
     out: dict[str, list[str]] = {}
     for ref, data in nodes.items():
-        if hub.is_gone(data):   # put aside (a draft discarded): never made again, in either mode
+        if hub.is_gone(data) or _superseded(hub, ref, data):   # put aside, or out of use: never made again, in either mode
             continue
         out.setdefault(hub.direct_owner(data) or "", []).append(ref)
     for owner, kids in out.items():
         kids.sort(key=lambda r: (not hub.is_a(r.split("/", 1)[0], "Folder"), natural_key(_title(nodes[r])), r))
     return out
+
+
+def _superseded(hub, ref: str, data: dict) -> bool:
+    """Whether the record is out of use now (a document superseded after the template held it, or before a folder was made one)."""
+    rtype, _, rid = ref.partition("/")
+    rt = hub.record_type_for_reading(rtype)
+    now = hub.records.read(rtype, rid) or data
+    return rt is not None and hub.obsolete_state(rt, now)
 
 
 def _existing(hub, container: str) -> dict[str, str]:
