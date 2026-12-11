@@ -69,10 +69,13 @@ def test_the_status_picker_never_offers_a_workflow_the_scope_s_choice_no_longer_
     assert viewmod.list_states(hub, rt, M(hub, "amara")) == SIMPLE
 
 
-# a workflow with no "doing": a state only the others have, so which workflows a list reads can be told apart
+# a workflow with no "doing": a state only the others have, so which workflows a list reads can be told apart. The whole
+# state goes (with the edge out of it), or the checker refuses a state nothing leads into
+_DOING = ENGAGEMENT_SIMPLE[ENGAGEMENT_SIMPLE.index('[[state]]\nid = "doing"'):ENGAGEMENT_SIMPLE.index('[[state]]\nid = "done"')]
 DIRECT = ENGAGEMENT_SIMPLE.replace('id = "engagement-simple"\ntitle = "Simple engagement"',
-                                   'id = "engagement-direct"\ntitle = "Direct engagement"').replace(
+                                   'id = "engagement-direct"\ntitle = "Direct engagement"').replace(_DOING, "").replace(
     'id = "started"\nfrom = "todo"\nto = "doing"\n', 'id = "started"\nfrom = "todo"\nto = "done"\n')
+assert 'id = "doing"' not in DIRECT and 'to = "done"' in DIRECT
 THREE = '["engagement-simple", "engagement-review", "engagement-direct"]'
 DIRECT_ONLY = ["todo", "done"]
 
