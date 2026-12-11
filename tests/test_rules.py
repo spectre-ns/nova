@@ -8145,7 +8145,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     assert "'Do the work' is assigned to" in why["done"] and "Liam" in why["done"]
     hub.move_record(liam, ref, "done", {"outcome": "Fixed"})
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
-    assert why["approved"] == "its workflow moves it, and is not waiting for it to be moved to “Approved” now"
+    assert why["approved"] == "the workflow makes this move itself, so nobody moves it to “Approved” by hand now"
     hub.engine.complete(liam, item_for(hub, run, "file"), {"filed": True})  # its work is over
     scr = hub.transition_screen(amara, ref)
     assert [(m["to"], m["sign"]) for m in scr["may"]] == [("approved", "Approved"), ("cancelled", None)]

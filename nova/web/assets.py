@@ -6851,7 +6851,7 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 @media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
 .wfs-future>.loz{background:var(--loz-default-bg,var(--sunken));color:var(--subtlest);border:1px solid var(--border)}
 .wfs-waits,.wfs-also{flex-basis:100%;margin:0}.wfs-waits{font-size:var(--fs-2,14px)}
-.wfs-also{color:var(--subtle)}.wfs-also .rs-item+.rs-item{margin-left:12px}
+.wfs-also{color:var(--subtle)}.wfs-sep{margin:0 6px}
 .wfs-more{display:flex;flex-wrap:wrap;gap:4px}
 ol.wfs-stages{margin:12px 0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}

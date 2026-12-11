@@ -7447,8 +7447,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         if run:
             return f"only its own workflow moves the {label}'s {rt.lifecycle.get('field')}, not another workflow"
-        return (f"its workflow moves it, and is not waiting for it to be moved to "
-                f"“{rt.state_label(t['to'])}” now")
+        return (f"the workflow makes this move itself, so nobody moves it to "
+                f"“{rt.state_label(t['to'])}” by hand now")
 
     def move_not_open_yet(self, rt, t: dict, rec: dict, member: dict | None, run_id: str | None) -> str | None:
         """Why a person may not make a move yet, or None: a move with ``opens`` waits for a time the record keeps (a
