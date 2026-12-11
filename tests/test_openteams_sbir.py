@@ -1300,7 +1300,7 @@ def test_an_sme_has_one_row_of_work_for_each_proposal_the_package_gives_its_keep
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
         pkg = schema.ref_of(proposal(firm, number)["package"])
         assert read(firm, pkg)["no_task"] is True
-        assert not firm.db.items.find({"run_id": run_of(firm, pkg, "dms-package")["id"], "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}})   # no task of its own on the package
+        assert not firm.engine.runs(record=pkg, limit=5)       # nothing is asked of anyone on the package, so no run walks it while it drafts
         assert len(rows(sme)) == 1                                                                                   # one row for the proposal
         docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
         assert docs, "the package holds the documents made from the template"

@@ -4,7 +4,7 @@ a failure is a note, never a failed workflow; a retry makes nothing twice. Every
 import pytest
 
 from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, folder, lib, proposal_template, read, ref, release, space, target
+from dmstree import build_dms, decide, doc, folder, lib, proposal_template, read, ref, release, space, status, target
 
 
 @pytest.fixture
@@ -117,3 +117,31 @@ def test_with_no_member_named_the_one_who_started_the_run_holds_it(work):
     h, _, _, rec = work
     out = make(h, rec, {**PARAMS, "keeper": ["{{record.nobody}}", "nobody-here"]}, who="sam")
     assert read(h, out["package"])["keeper"] == "sam"
+
+
+def test_a_package_made_with_no_task_is_walked_from_the_day_it_is_sent_in_one_run_not_two(work):
+    """Re-walk 3: a package that gives its keeper no task (``no_task``) had a run that began and ended as it was made (nothing was
+    asked of anyone while it drafted), and sending it began another: "Release a document package, 2nd time". It has no run
+    while it drafts, and the run that walks it begins at the send, and is its first."""
+    h, t, folders, rec = work
+    pkg = make(h, rec, {**PARAMS, "no_task": True})["package"]
+    assert read(h, pkg)["no_task"] is True and status(h, pkg) == "drafting"
+    assert not h.db.runs.find({"record": pkg})                                       # nothing began, so nothing ended at once
+    h.update_record(M(h, "sam"), pkg, {"status": "review"})
+    (walk,) = h.db.runs.find({"record": pkg})                                          # the one run
+    assert walk["status"] == "running" and not (walk["ctx"].get("run") or {}).get("previous")
+    assert status(h, pkg) == "review"
+    h.update_record(M(h, "sam"), pkg, {"status": "withdrawn", "withdrawn_because": "Wrong month"})
+    assert status(h, pkg) == "withdrawn"
+
+
+def test_a_package_with_no_task_that_is_returned_is_walked_again_by_its_keeper(work):
+    h, t, folders, rec = work
+    pkg = make(h, rec, {**PARAMS, "no_task": True})["package"]
+    h.update_record(M(h, "sam"), pkg, {"status": "review"})
+    decide(h, pkg, "return", workflow="dms-package", note="Fix the dates")
+    assert status(h, pkg) == "drafting" and read(h, pkg)["returned_because"] == "Fix the dates"
+    runs = list(h.db.runs.find({"record": pkg}))
+    assert len(runs) == 2 and any(r["status"] == "running" for r in runs)
+    live = next(r for r in runs if r["status"] == "running")
+    assert any(i["step_id"] == "prepare" for i in h.db.items.find({"run_id": live["id"]}))   # a returned package asks its keeper again

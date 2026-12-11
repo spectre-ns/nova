@@ -281,13 +281,6 @@ class RecordWork:
             elif here and status and rt.lifecycle and (stop := self.stop_loz(run, wf, rt, st)):  # a stop only the run keeps
                 status[0] = stopped = stop
                 stopped_at = run.get("at")
-            n = self._pass_number(run)
-            if n > 1:  # walked again: in words, and how the time before ended
-                ended = self._pass_ending(me, self._pass_runs(run)[-2])
-                how = (f"; the time before ended at {ended['title']}: {self.human(ended['outcome']).lower()}"
-                       if ended else "")
-                status.append(f'<span class="rs-item" title="{e(f"{wf.title}, walked {n} times on this record{how}")}">'
-                              f'{e(wf.title)}, {e(self._ordinal(n))} time</span>')
             old_version = self._older_version(me, run, wf)
             if old_version:
                 stuck.append(old_version.replace("{back}", e(back)))
