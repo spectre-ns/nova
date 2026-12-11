@@ -286,9 +286,13 @@ def test_a_long_list_of_places_is_a_search_box_that_finds_any_place_by_its_path(
     assert target(pkg["owned_by"]) == ref(made["Zulu"])
 
 
-def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_there_are(dms):
+def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_there_are(dms, monkeypatch):
     from nova.web.server import App
     h = dms
+    # Restrictions keeps what it read for 2 s; on a slow runner building the folders outlasts that and the counted call
+    # would read the restriction types again, a read that has nothing to do with how many places there are
+    monkeypatch.setattr("nova.restrictions._TTL", 3600)
+    h.restrictions.any()  # read once now, so neither counted call is the one that loads it
     rana = M(h, "rana")
     top = space(h, "Many")
     app = App(h, dev=False)
