@@ -345,7 +345,7 @@ def test_the_sync_s_work_is_named_in_words_on_the_banner_and_in_history(marina, 
 
 
 def test_a_data_class_is_named_mid_sentence_keeping_a_capital_inside_a_word(marina, web):
-    assert "<dt>Kept with</dt><dd>widgets</dd>" in page_of(marina, web, widget(marina), "lee")
+    assert "<tr><th>Kept with</th><td>widgets</td></tr>" in page_of(marina, web, widget(marina), "lee")
     from nova.web.server import App
     app = App(marina, dev=False)
     for named, said in (("Kit messages", "kit messages"), ("Widgets", "widgets"), ("SMS and Notes", "SMS and notes"),

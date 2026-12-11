@@ -291,6 +291,12 @@ def binder(h, title="Annual file", **more) -> dict:
     return make(h, "Binder", {"title": title, **under(shelf), **more})
 
 
+def shelf_of(h, b: dict) -> dict:
+    """The shelf a binder is kept on: a record stays in the space it is kept in, so what moves in or out of a binder moves
+    to and from this shelf, never to another."""
+    return h.records.read("Shelf", schema.ref_of(h.records.read("Binder", b["id"])["owned_by"]).split("/", 1)[1])
+
+
 def leaf(h, owner, title="Hull plan", who="una") -> dict:
     return make(h, "Leaf", {"title": title, **under(owner)}, who)
 
@@ -479,7 +485,7 @@ def test_locked_refuses_adds_edits_moves_in_and_moves_out_in_words_naming_the_ho
     h = yard
     b = binder(h, keeper=M(h, "finn")["id"])
     a = leaf(h, b)
-    outside = leaf(h, make(h, "Shelf", {"name": "Other"}), "Outside")
+    outside = leaf(h, shelf_of(h, b), "Outside")
     move(h, b, "review")
     said = "Annual file" if not h.key_of(ref(b)) else h.key_of(ref(b))
     with pytest.raises(Invalid) as e:
@@ -488,7 +494,7 @@ def test_locked_refuses_adds_edits_moves_in_and_moves_out_in_words_naming_the_ho
     with pytest.raises(Invalid, match="its leaves are not changed while it is"):
         edit(h, a, {"title": "Changed"})
     with pytest.raises(Invalid, match="its leaves are not moved out while it is"):
-        edit(h, a, under(make(h, "Shelf", {"name": "Else"})))
+        edit(h, a, under(shelf_of(h, b)))
     with pytest.raises(Invalid, match="its leaves are not moved in while it is"):
         edit(h, outside, under(b))
     sec_owner = make(h, "Shelf", {"name": "Else"})
@@ -562,7 +568,7 @@ def test_a_package_state_moves_only_by_its_own_workflow_never_by_hand_while_it_g
 def test_a_leaf_with_work_of_its_own_open_does_not_move_into_a_package(yard):
     h = yard
     b = binder(h)
-    out = leaf(h, make(h, "Shelf", {"name": "Other"}), "Outside")
+    out = leaf(h, shelf_of(h, b), "Outside")
     assert len(runs_of(h, out)) == 1
     with pytest.raises(Invalid, match=r"still in the work “Write a leaf” \(run \S+\): it joins .* when that is done"):
         edit(h, out, under(b))
@@ -600,8 +606,7 @@ def test_a_leaf_moved_out_of_a_package_is_picked_up_by_its_own_workflow(yard):
     b = binder(h)
     a = leaf(h, b)
     assert not runs_of(h, a)
-    shelf = make(h, "Shelf", {"name": "Other"})
-    edit(h, a, under(shelf))
+    edit(h, a, under(shelf_of(h, b)))
     assert len(runs_of(h, a)) == 1 and state(h, a) == "draft"
 
 
@@ -712,7 +717,7 @@ def test_the_manifest_pins_each_record_s_version_and_hash_and_says_in_words_what
 
     edit(h, a, {"title": "Cost volume, rev B"})
     added = leaf(h, b, "Budget")
-    edit(h, gone, under(make(h, "Shelf", {"name": "Else"})))
+    edit(h, gone, under(shelf_of(h, b)))
     sig = h.signatures(una, ref(b))[0]
     assert not sig["current"]
     words = h.signed_covers(una, ref(b), sig)
@@ -870,7 +875,7 @@ def test_the_space_tree_marks_a_locked_package_and_what_it_governs(yard):
         @staticmethod
         def _may_create(me, t): return False
         @staticmethod
-        def open_to_add(rt, rec): return True
+        def open_to_add(rt, rec, **kw): return True
         @staticmethod
         def stop_lozenges(me, recs): return {}
 

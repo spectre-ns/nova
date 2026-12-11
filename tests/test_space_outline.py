@@ -168,14 +168,16 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
     assert 'class="nav on" href="/records"' not in side
 
 
-def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_trees_share_one_indent(dms, server):
+def test_a_folder_in_a_space_lists_its_children_once_in_its_contents_and_the_two_trees_share_one_indent(dms, server):
     from nova.web.assets import COLS_BOOT, COLS_CSS
     from nova.web.outline_assets import OUTLINE_CSS
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     html = _page(server, hub, "rana", f"/records/{ref_of(procedures)}")
     body = re.sub(r'<nav class="subnav".*?</nav>', "", html, flags=re.S)
-    assert "Supplier controls" not in body and "Under this" not in body and "Linked here" not in body   # the column draws them
+    contents = re.search(r"<section class='children contents'.*?</section>", body, re.S).group(0)   # the page's own table of what it holds
+    assert "Supplier controls" in contents and "Supplier controls" not in body.replace(contents, "")   # listed once there, not again
+    assert "Under this" not in body and "Linked here" not in body
     assert f'href="/records/DocumentFolder/new?owned_by={ref_of(procedures)}" data-modal' in html   # and its "+" makes them
     assert "Supplier controls" in re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
     tabs = lambda h: re.search(r'<nav class="tabs".*?</nav>', h, re.S).group(0)
