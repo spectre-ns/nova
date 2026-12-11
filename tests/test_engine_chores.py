@@ -286,10 +286,11 @@ def test_the_note_on_a_decision_goes_with_the_work_it_sends_back_under_the_name_
     hub.engine.claim(amara, check)
     hub.update_record(amara, ref, {"partner": {"reference": _chore(hub, "Other")}})   # what the gate asks of it
     hub.engine.decide(amara, check, "fail", "Wipe it again, the corners too")
-    # sent back, the chore is where its workflow starts: the next pass begins, and its first work has the note
+    # sent back, the chore is in "working", a state with work of its own: the next pass takes it up there, and its
+    # first work (Do it, not Take it up) has the note
     again = _run(hub, ref)
     assert again["id"] != run["id"] and again["ctx"]["run"]["previous"] == run["id"]
-    (first,) = [i for i in hub.db.items.find({"run_id": again["id"], "step_id": "take"})]
+    (first,) = [i for i in hub.db.items.find({"run_id": again["id"], "step_id": "do"})]
     assert first["note"] == "Note from Amara Okafor: Wipe it again, the corners too"
     seq = hub.db.events.find_one({"action": "gate.decided", "subject": f"item:{check}"})["seq"]
     assert hub.engine.hand_note(seq) == "Note from Amara Okafor: Wipe it again, the corners too"
