@@ -10259,7 +10259,7 @@ def test_a_type_keeps_its_key_and_no_other_type_takes_it_even_once_retired(hub):
     hub.create_record(amara, "Widget", {"x": "1"})
     with pytest.raises(Invalid) as e:
         hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"'))
-    assert any('its records are keyed WID' in p and 'key = "WID"' in p for p in e.value.problems)
+    assert any('its records are keyed WID' in p and 'set the key to "WID"' in p for p in e.value.problems)
     p = hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"\nkey = "WID"'))
     hub.approve(amara, "type", "Widget", p["version"])
     with pytest.raises(Invalid):

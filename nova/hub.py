@@ -8102,16 +8102,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _only_own_office_saves(self, member: dict, rtype: str, rid: str, expected_version) -> bool:
         """Whether every version of the record after ``expected_version`` is a save of its open office document made by
-        ``member`` alone (the page saves the document before a move, so the form's version is one behind). A version
-        made by anyone else, or by anyone else with them, or any other change, is a change they did not see."""
+        ``member`` (the page saves the document before a move, so the form's version is one behind). A version made by
+        anyone else, or any other change, is a change they did not see. A save may also credit people whose own saves
+        of the document the form already holds (a sitting that has not ended carries them as authors): their words
+        were seen. Anyone else it credits wrote something the form did not show."""
         from .integrations.wopi import EDITED_BY
         try:
             seen = int(str(expected_version))
         except ValueError:
             return False
         later = list(self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": seen}}))
-        return bool(later) and all(
-            v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) == {member["id"]}
+        if not later:
+            return False
+        held = {member["id"]}  # whose words the form shows: its own person, and each who saved the document before it
+        for v in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$lte": seen}},
+                                              fields=["actor", "authors", "comment"]):
+            if str(v.get("comment") or "").startswith(EDITED_BY):
+                held |= {v.get("actor"), *(v.get("authors") or [])}
+        return all(
+            v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
             and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
 
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
