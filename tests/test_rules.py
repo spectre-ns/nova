@@ -1437,11 +1437,12 @@ def test_a_module_install_that_fails_leaves_the_organization_as_it_was(hub, monk
         running.append(_dms_code_runs(hub))
         raise Invalid("broken definition")
     monkeypatch.setattr(hub, "_install_definitions", boom)
+    lists = set(hub.authz.read(obj="scheme:documents"))
     with pytest.raises(Invalid):
         install(hub, "dms")
     assert running == [True] and not _dms_code_runs(hub)  # its code ran while it installed, and was taken out again
     assert [m.id for m in hub.pack.modules if m.id not in ROOT_MODULES] == []
-    assert not hub.db.roles.exists({"_id": "document-controller"})
+    assert set(hub.authz.read(obj="scheme:documents")) == lists   # the organization's lists for dms's scheme are as they were
     assert all("dms" not in d for d in (hub.db.get_setting("modules") or []))
 
 
@@ -1545,8 +1546,10 @@ def _organization_bundling_dms_site(mods, tmp_path):
         '[[widget]]\nkind = "chart"\ntitle = "By site"\ntype = "Document"\ngroup_by = "site"\n')
     d = tmp_path / "overlays" / "northside"
     d.mkdir(parents=True)
-    (d / "pack.toml").write_text('base = "base"\nrequires = []\nmodules = ["dms-site", "dms"]\n'
-                                 '[organization]\nname = "Northside"\ntimezone = "America/Halifax"\n')
+    pack = {"base": "base", "requires": [], "modules": ["dms-site", "dms"],
+            "organization": {"name": "Northside", "timezone": "America/Halifax"}}
+    _give_dms_lists(pack)
+    defs.write(d / "pack", pack)
     return d
 
 
@@ -1745,13 +1748,15 @@ def test_new_is_never_a_definition_id_because_it_names_the_page_for_a_new_one(hu
         parse_skill('id = "new"\ntitle = "New"\ninstructions = "x"\n')
 
 
-def test_a_removed_module_installs_again_with_its_scheme_lists_and_its_definitions_back(hub, mods):
+def test_a_removed_module_installs_again_with_its_definitions_back_and_the_organizations_lists_kept(hub, mods):
+    """Document control names no group: the lists of its scheme are the organization's own, so taking the module out
+    takes its definitions and leaves those lists, and installing it again puts the definitions back under them."""
     rana = M(hub, "rana")
     install(hub, "dms")
     assert hub.authz.check("group:document-controller#member", "editor", "scheme:documents")
     remove_module(hub, rana, "dms", "trying it again later")
     assert hub.view("dms-documents") is None
-    assert not hub.authz.check("group:document-controller#member", "editor", "scheme:documents")  # taken back
+    assert hub.authz.check("group:document-controller#member", "editor", "scheme:documents")  # the organization's own list
     install(hub, "dms")
     assert hub.view("dms-documents") is not None and hub.record_type("Document")
     assert hub.authz.check("group:document-controller#member", "editor", "scheme:documents")
@@ -2364,11 +2369,26 @@ def _office_alone(dest: Path) -> Path:
     return copy
 
 
+def _give_dms_lists(d):
+    """Document control names no group (dms ships none): an organization of a test's own that installs dms says document
+    control's two groups and the lists of its two schemes and its workflows, as the workshop (tests/packs/workshop) does."""
+    mine = defs.meaning(Path(__file__).parent / "packs" / "workshop" / "pack")
+    have = {g["id"] for g in d.get("groups", [])}
+    d.setdefault("groups", []).extend(g for g in mine["groups"]
+                                      if g["id"] in ("document-controller", "document-author") and g["id"] not in have)
+    access = d.setdefault("access", {})
+    access.setdefault("schemes", {}).update({k: v for k, v in mine["access"]["schemes"].items()
+                                             if k in ("documents", "document-spaces")})
+    access.setdefault("workflows", {}).update({k: v for k, v in mine["access"]["workflows"].items() if k.startswith("dms-")})
+    access.setdefault("organization", {})
+
+
 def _building_on(tmp_path, monkeypatch, requires: str, code: str = ""):
     """A copy of the small office overlay whose own work is written on modules: ``[organization] requires``."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = _office_alone(tmp_path / "overlays")
     defs.edit(copy / "pack", lambda d: d["organization"].update(requires=json.loads(requires)))
+    defs.edit(copy / "pack", _give_dms_lists)
     if code:
         (copy / "scripts" / "demo.py").write_text(code + "\n")
     return copy
@@ -2464,11 +2484,10 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_schemes_it_brings(tmp_
     wf.write_text('id = "audit-note-2"\ntitle = "Broken"\nrecord = "Customer"\n\n[start]\nto = "looking"\n'
                   '[[edge]]\nid = "looked"\nfrom = "looking"\nto = "looked"\n[[state]]\nid = "looked"\n'
                   '[[state]]\nid = "looking"\n[[state.work]]\nid = "look"\nkind = "task"\n'
-                  'title = "Look"\n')
+                  'title = "Look"\ncontext = ["record:no-such-scheme"]\n')   # a scheme nothing declares
     (copy / "workflows" / "audit-note-2.toml").write_text(wf.read_text())
     def bring_more_notes(d):
         d["schemes"].append({"id": "more-notes", "name": "More", "description": "More", "record_types": []})
-        d["access"]["workflows"]["audit-note-2"] = {"exits": {"looked": ["no-such-group"]}}   # a group nothing defines
     defs.edit(copy / "pack", bring_more_notes)
     hub = Hub(state)
     before = {d["id"] for d in hub.pack.all_data_classes()}
@@ -3132,6 +3151,7 @@ def test_a_rebuilt_unsealed_chain_is_never_sealed_on_start(tmp_path, monkeypatch
         raw.events.update({"seq": row["seq"]}, {"$set": {"data": d, "prev": prev, "hash": h, "mac": None}})
         prev = h
     (state / "track.anchors").unlink(missing_ok=True)
+    raw.records.delete({"type": "UserGroup"})   # the records of the groups (the organization's own) are made again on start
     hub = Hub(state)
     assert hub.pack_problem and not marker.exists()
     assert not hub.track.verify()["ok"]
@@ -5619,6 +5639,10 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
                 todo += more
             flow_src = [f.read_text() for f in definitions.files(part / "workflows")]
         beside = {wf.id: wf for wf in map(parse, flow_src)}
+        if not is_unit:   # who takes an overlay's work is the groups its own access lists give the exits out of the state
+            for wf in beside.values():
+                for st in wf.steps:
+                    st._resolve = p.step_takers
         declared = (web_access.read_tables(packmod._code(part))[0]["OUTSIDE"] if (part / "pack.py").exists() else {}) if is_unit \
             else p.outside_read   # an overlay's: read from its scripts
         packs.update({wid: SimpleNamespace(outside_read=declared, outside={}) for wid in beside})
@@ -9074,6 +9098,7 @@ def test_a_journey_names_who_made_the_record_and_another_workflow_s_stop_is_not_
     _jobs(hub, walked=False)
     rana, amara, liam = M(hub, "rana"), M(hub, "amara"), M(hub, "liam")
     hub.approve_workflow(amara, "job-sheet", hub.propose_workflow(rana, JOB_SHEET, "sheets")["version"])
+    set_lists(hub, "job-sheet", start=["workshop-technician"])
     importer = {"id": "import:jobs", "kind": "automation", "name": "Import", "status": "active"}
     ref = f"Job/{hub.create_record(importer, 'Job', {'title': 'Fix the autoclave'})['id']}"  # no person, no run
     hub.engine.start(liam, "job-sheet", record=ref)  # a week on, say: Liam was not who made it
@@ -9741,6 +9766,14 @@ id = "sorted"
 """
 
 
+def _sort_step(hub, source=NAMED_WORK):
+    """The step ``sort`` of ``source`` (a workflow ``_named`` has put in force), who takes its work as the hub's lists say."""
+    from nova.workflows import parse
+    step = parse(source).step("sort")
+    step._resolve = hub.work_takers
+    return step
+
+
 def _named(hub, who, source=NAMED_WORK, group="workshop-service-assistant"):
     """The run of ``source`` (made and approved the first time, its work waiting for ``group``) started to give its
     first step to ``who`` by ``assign_to``, and that step's item."""
@@ -9765,7 +9798,7 @@ def test_an_agent_named_by_assign_to_takes_the_work_when_it_holds_the_role(hub):
     assert [i["id"] for i in hub.engine.inbox(agent) if i["run_id"] == run["id"]] == [item["id"]]
     for other in ("intake-agent", "noor", "jo"):
         assert hub.engine.eligibility(M(hub, other), item) == (False, "it is assigned to someone else")
-    assert hub.engine.agents_could(parse(NAMED_WORK).step("sort"))   # and the work's pages say agents may do it
+    assert hub.engine.agents_could(_sort_step(hub))   # and the work's pages say agents may do it
     AgentRunner(LocalClient(hub, "service-admin-agent"), hub.models, quiet).work_once()
     done = hub.engine.run(run["id"])
     assert done["steps"]["sort"]["by"] == "service-admin-agent" and done["status"] == "completed"
@@ -9788,7 +9821,7 @@ def test_an_agent_named_by_assign_to_that_could_not_do_the_work_is_refused_in_wo
     assert item["assignee"] is None
     assert hub.engine.eligibility(M(hub, "service-admin-agent"), item) == (
         False, "workshop-reading-triage is not one of Service admin agent's skills")
-    assert hub.engine.agents_could(parse(NAMED_WORK).step("sort")) is False
+    assert hub.engine.agents_could(_sort_step(hub)) is False
 
 
 def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
@@ -9797,8 +9830,8 @@ def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
     from nova.workflows import parse
     only = NAMED_WORK.replace('id = "named-sort"', 'id = "named-people"').replace(
         'context = ["input"]', 'context = ["input"]\npersons_only = true')
-    assert not hub.engine.agents_could(parse(only).step("sort"))
     run, item = _named(hub, "service-admin-agent", only)
+    assert not hub.engine.agents_could(_sort_step(hub, only))
     assert item["assignee"] is None and item["persons_only"]
     assert hub.engine.eligibility(M(hub, "service-admin-agent"), item) == (False, "this item is for people")
     assert not [i for i in hub.engine.inbox(M(hub, "service-admin-agent")) if i["run_id"] == run["id"]]
@@ -9807,8 +9840,8 @@ def test_a_persons_only_step_refuses_the_agent_assign_to_names(hub):
         'kind = "task"\n', 'kind = "gate"\nsigner = "person"\nmeaning = "I sorted it"\n').replace(
         'skill = "workshop-reading-triage"\n', "").replace('[[state]]\nid = "sorted"', '[[edge]]\nid = "back"\nfrom = "asked"\nto = "asked"\n'
                                               '[[state]]\nid = "sorted"')
-    assert not hub.engine.agents_could(parse(signed).step("sort"))
     run, item = _named(hub, "service-admin-agent", signed)
+    assert not hub.engine.agents_could(_sort_step(hub, signed))
     assert item["assignee"] is None
     assert hub.engine.eligibility(M(hub, "service-admin-agent"), item)[1] == "only a person may sign this"
 
@@ -9821,7 +9854,7 @@ def test_a_person_named_by_assign_to_still_has_the_work(hub):
     assert item["assignee"] == "amara" and item["role"] == "workshop-technician"
     assert hub.engine.eligibility(M(hub, "amara"), item)[0]
     assert hub.engine.eligibility(M(hub, "liam"), item) == (False, "it is assigned to someone else")
-    assert not hub.engine.agents_could(__import__('nova.workflows', fromlist=['parse']).parse(src).step('sort'))
+    assert not hub.engine.agents_could(_sort_step(hub, src))
 
 
 def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgent_band_only(hub):
@@ -12322,12 +12355,12 @@ def test_any_record_of_a_family_may_sit_under_any_other_and_none_under_itself_or
     """Under one abstract type whose parent field targets the whole family, every type under it may sit under any other
     (an Oak under an Oak, a Leaf under a Twig, to any depth), and a write that would put a record under itself or under
     anything below it, across the types, is refused in words (``Hub._check_record``)."""
-    top = ('id = "Growth"\nabstract = true\nscheme = "workshop-service"\ntitle = "{name}"\nparent = "up"\n'
+    top = ('id = "Foliage"\nabstract = true\nscheme = "workshop-service"\ntitle = "{name}"\nparent = "up"\n'
            '[[field]]\nname = "name"\nrequired = true\n[[field]]\nname = "up"\ntype = "reference"\n'
-           'target = ["Growth"]\nrel = "up"\n')
+           'target = ["Foliage"]\nrel = "up"\n')
     _in_force(hub, top)
     for tid in ("Branch", "Leaf", "Twig"):
-        _in_force(hub, f'id = "{tid}"\nextends = "Growth"\n')
+        _in_force(hub, f'id = "{tid}"\nextends = "Foliage"\n')
     assert set(hub.tree_types("Leaf")) == {"Branch", "Leaf", "Twig"}
     amara = M(hub, "amara")
     ref = lambda r: f"{r['resourceType']}/{r['id']}"  # noqa: E731
@@ -12348,13 +12381,14 @@ def test_any_record_of_a_family_may_sit_under_any_other_and_none_under_itself_or
 
 
 def test_a_subtype_never_changes_what_is_its_parent_s(hub):
-    """What a type under another says that would change its parent's is refused: a key the parent fixes (its data
-    class, lifecycle, number...), a field's type, a requirement dropped, a choice the parent has not, a looser bound,
-    a reference to a type not under the parent's target."""
+    """What a type under another says that would change its parent's is refused: a key the parent fixes (its
+    lifecycle, number...), a field's type, a requirement dropped, a choice the parent has not, a looser bound, a
+    reference to a type not under the parent's target. Its access scheme is not one of them: a kind may name its own."""
     _in_force(hub, PARTY)
     head = 'id = "Person"\nextends = "Party"\n'
-    for bad, says in ((head + 'scheme = "workshop-demographics"\n', "data_class is Party's"),
-                      (head + '[[field]]\nname = "email"\ntype = "number"\n', "its type is Party's"),
+    row = hub.propose("type", M(hub, "rana"), head + 'scheme = "workshop-demographics"\n')   # its own scheme: taken
+    assert row["version"]
+    for bad, says in ((head + '[[field]]\nname = "email"\ntype = "number"\n', "its type is Party's"),
                       (head + '[[field]]\nname = "name"\nrequired = false\n', "Party requires it"),
                       (head + '[[field]]\nname = "tier"\nchoices = ["gold", "platinum"]\n', "'platinum'"),
                       (head + '[[field]]\nname = "score"\nmax = 200\n', "max is 100 at Party"),
