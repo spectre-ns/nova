@@ -34,7 +34,7 @@ from . import pack as packmod
 from . import overlay_diff
 from . import overlay_scripts
 from . import workflows as wfmod
-from .authz import Authorizer, LocalAuthorizer
+from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
 from .db import Database, open_database, utcnow
 from .store import ASC, DESC, RUNS_NEWEST
 from .catalog import CatalogMixin, lifecycle_fit
@@ -121,7 +121,16 @@ class Duplicate(Conflict):
         self.allowed = allowed
 
 
-EVERYONE = "everyone"  # a role every person holds, and nobody assigns: [grants.everyone] gives it read access only
+EVERYONE = "everyone"  # a group every person holds, and nobody assigns: it may be named in a type's or a workflow's lists, never the organization's
+
+
+def _group_of(subject: str) -> str | None:
+    """The group a tuple's subject names (``group:ethan-s#member``: ``ethan-s``), or None for any other subject."""
+    return subject[6:-7] if subject.startswith("group:") and subject.endswith("#member") else None
+
+
+def _group_set(gid: str) -> str:
+    return f"group:{gid}#member"
 
 
 def initials(name: str) -> str:
@@ -383,9 +392,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rename = getattr(self.authz, "rename_object_type", None)
             if rename:  # an OpenFGA store is moved by ``nova openfga init`` (docs/customizing.md), not here
                 rename("practice", "organization")
+                # what a role and a data class were (``role:x#assignee``, ``data_class:x#writer``) is written again as
+                # the group and the scheme they became: the same ids, before anything reads a tuple
+                for old, (new, relations) in OLDER_NAMES.items():
+                    rename(old, new, relations)
 
     # ------------------------------------------------------------------ the organization pack, under change control
-    PACK_CONFIG = ("organization", "subjects", "calendar", "events", "record_labels", "roles", "data_classes", "grants",
+    PACK_CONFIG = ("organization", "subjects", "calendar", "events", "record_labels", "roles", "data_classes", "grants", "access",
                    "portal", "models", "internet", "connector_settings", "role_words", "type_numbers", "left_out")
 
     # A setting an older hub pinned under another name or shape, carried over when the new one is first pinned: the
@@ -621,17 +634,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
         # a role the organization changed here keeps its grants: what the pack says of it now is proposed, not put in force
-        mine = {f"role:{r['id']}#assignee" for r in self.db.roles.find({"changed_by": {"$ne": None}}, fields=["id"])}
+        mine = {_group_set(r["id"]) for r in self.db.roles.find({"changed_by": {"$ne": None}}, fields=["id"])}
         new_grants = {tuple(t) for t in self._grant_tuples(p) if t[2] not in mine}
         # what access the organization's roles hold now, not what a pack object in memory (or on disk) says they should:
         # a grant the reviewed pack no longer gives is taken away whatever put it there. A role the pack grants to is
         # one of them too, whoever defines it: a root over a module gives (and later drops) grants on its module's roles
-        roles = {f"role:{r}#assignee" for r in [EVERYONE, *(x["id"] for x in p.roles), *p.grants,
-                                                 *(x["id"] for x in (self.pack.roles if self.pack else [])),
-                                                 *(self.pack.grants if self.pack else [])]}
-        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and t[2] not in mine and (
-            (t[0].startswith("data_class:") and t[1] in ("reader", "writer")) or
-            (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass")))}
+        roles = {_group_set(r) for r in [EVERYONE, *(x["id"] for x in p.roles), *p.grants, *packmod.access_groups(p.access),
+                                         *(x["id"] for x in (self.pack.roles if self.pack else [])),
+                                         *(self.pack.grants if self.pack else []),
+                                         *packmod.access_groups(self.pack.access if self.pack else {})]}
+        old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and t[2] not in mine and self._is_grant_tuple(t)}
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
         new_classes = [d for d in p.data_classes if not self.db.data_classes.exists({"_id": d["id"]})]
         # the definitions below are checked against the roles and data classes this pack brings, not the ones in
@@ -690,6 +702,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                              "description": d.get("description", ""), "module": "", "made_by": None})
             self._sync_people_only(actor, p.roles)
             added = sorted(new_grants - old_grants)
+            self._defs.pop(("exit takers",), None)
             if added:
                 self.authz.write(added)
             removed = old_grants - new_grants
@@ -697,6 +710,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             drop = sorted(t for t in removed if t not in others)
             if drop:
                 self.authz.delete(drop)
+                self._defs.pop(("exit takers",), None)
+            for wid in sorted(set(((before.get("access") or {}).get("workflows") or {}))
+                              | set(((cfg.get("access") or {}).get("workflows") or {}))):
+                try:   # who may start a workflow is its own starters and the organization's Start list: written again
+                    self._sync_starters(self.workflow(wid)[0])
+                except NotFound:
+                    pass
             # only a pack writes this setting (install, here): what a policy owner changes on the settings page is kept
             # apart (organization_local) and stays on top, so the table is replaced, and a key the pack dropped is dropped
             self.db.set_setting("organization", p.organization)
@@ -1371,7 +1391,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rows = offered if offered is not None else self.db.roles.find({"module": mid}, sort=[("id", ASC)])
         out = []
         for r in rows:
-            holders = [s.split(":", 1)[1] for (_, _, s) in self.authz.read(obj=f"role:{r['id']}", relation="assignee")
+            holders = [s.split(":", 1)[1] for (_, _, s) in self.authz.read(obj=f"group:{r['id']}", relation="member")
                        if s.startswith("member:")]
             if not any((self.db.members.get(h) or {}).get("status") == "active" for h in holders):
                 out.append({"id": r["id"], "name": r.get("name") or r["id"]})
@@ -1790,11 +1810,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         their reach under scopes (without ``ref``: of the type's records at large, as a name's start asks)."""
         if member is None:
             return True
-        if not self.can(member, "reader", f"data_class:{self.class_of(rtype)}"):
+        if not self.allowed(member, "view", ("type", rtype)):
             return False
         if ref is not None and (reach if reach is not None else self.reach(member)).keeps_from(ref):
             return False
-        return not (field or {}).get("data_class") or self.can(member, "reader", f"data_class:{field['data_class']}")
+        return not (field or {}).get("data_class") or self.allowed(member, "view", ("scheme", field['data_class']))
 
     SEARCH_INDEX = "w1"  # bump when the words a record is found by are built differently: every record is redone
 
@@ -2563,22 +2583,50 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     @staticmethod
     def _grant_tuples(p: packmod.Pack) -> list[tuple]:
+        """The tuples a pack's access keys come to: its ``grants`` (the older form: a role reads and writes data
+        classes) and its ``access`` lists (``schemes``: who views, creates, edits, deletes and moves; ``workflows``:
+        who takes each exit; ``organization``: who holds each of its powers), each as groups of the scheme, the exit or
+        the organization. A workflow's Start list is written with the workflow's own (``_sync_starters``)."""
         tuples = []
         for role, g in p.grants.items():
             if role == EVERYONE:  # every person may read these (controlled documents everyone must follow)
-                tuples += [(f"data_class:{dc}", "reader", f"role:{EVERYONE}#assignee") for dc in g.get("read", [])]
+                tuples += [(f"scheme:{dc}", "viewer", _group_set(EVERYONE)) for dc in g.get("read", [])]
                 continue
             for dc in g.get("write", []):
-                tuples.append((f"data_class:{dc}", "writer", f"role:{role}#assignee"))
+                tuples += [(f"scheme:{dc}", rel, _group_set(role)) for rel in ("editor", "creator", "mover", "deleter")]
             for dc in g.get("read", []):
-                tuples.append((f"data_class:{dc}", "reader", f"role:{role}#assignee"))
+                tuples.append((f"scheme:{dc}", "viewer", _group_set(role)))
             if g.get("policy_owner"):
-                tuples.append(("organization:main", "policy_owner", f"role:{role}#assignee"))
+                tuples.append(("organization:main", "policy_owner", _group_set(role)))
             if g.get("member_admin"):
-                tuples.append(("organization:main", "member_admin", f"role:{role}#assignee"))
+                tuples.append(("organization:main", "member_admin", _group_set(role)))
             if g.get("break_glass"):  # may open what a subject's restriction withholds, with a reason (restrictions.py)
-                tuples.append(("organization:main", "break_glass", f"role:{role}#assignee"))
+                tuples.append(("organization:main", "break_glass", _group_set(role)))
+        access = getattr(p, "access", None) or {}
+        for sid, lists in sorted((access.get("schemes") or {}).items()):
+            for action, relation in SCHEME_RELATIONS.items():
+                tuples += [(f"scheme:{sid}", relation, _group_set(g)) for g in lists.get(action) or []]
+        for wid, spec in sorted((access.get("workflows") or {}).items()):
+            for edge, groups in sorted((spec.get("exits") or {}).items()):
+                tuples += [(f"exit:{wid}/{edge}", "taker", _group_set(g)) for g in groups or []]
+        for power, groups in sorted((access.get("organization") or {}).items()):
+            tuples += [("organization:main", power, _group_set(g)) for g in groups or []]
         return tuples
+
+    @staticmethod
+    def _is_grant_tuple(t) -> bool:
+        """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
+        starter: a scheme's or an organization's power, or an exit's taker, given to a group."""
+        return bool(_group_of(t[2]) is not None and (
+            (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
+            or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
+            or (t[0].startswith("exit:") and t[1] == "taker")))
+
+    def _access_start(self, wid: str) -> list[str]:
+        """The groups the organization's ``access`` lets start a workflow (its Start list), besides the workflow's own
+        ``starters``."""
+        access = (getattr(self.pack, "access", None) or {}) if getattr(self, "pack", None) else {}
+        return list(((access.get("workflows") or {}).get(wid) or {}).get("start") or [])
 
     def _module_grants(self, mid: str) -> list[list]:
         """The grants a module holds now, from the track: what it installed, less what was taken back."""
@@ -2586,7 +2634,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for r in self.db.events.find({"subject": f"module:{mid}",
                                       "action": {"$in": ["grants.installed", "grants.revoked"]}},
                                      sort=[("seq", ASC)]):
-            ts = {tuple(t) for t in r["data"].get("tuples", [])}
+            ts = {n for t in r["data"].get("tuples", []) for n in newer(tuple(t))}   # recorded under the older names, too
             held = held | ts if r["action"] == "grants.installed" else held - ts
         return sorted(map(list, held))
 
@@ -2597,6 +2645,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         drop = [tuple(t) for t in tuples if tuple(t) not in others]
         if drop:
             self.authz.delete(drop)
+            self._defs.pop(("exit takers",), None)
         if tuples:
             self.track.append(actor, "grants.revoked", f"module:{mid}", cause=root,
                               data={"tuples": [list(t) for t in tuples]})
@@ -2696,6 +2745,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                         if d["id"] in plan["data_classes"]]})
                 part.grants = {}
                 self._install_part(actor, part, new.id, root)
+                self._defs.pop(("exit takers",), None)
                 if plan["grants_added"]:
                     self.authz.write([tuple(t) for t in plan["grants_added"]])
                     self.track.append(actor, "grants.installed", f"module:{new.id}", cause=root,
@@ -3022,6 +3072,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._sync_people_only(installer, p.roles)
         tuples = self._grant_tuples(p)
         self.authz.write(tuples)
+        self._defs.pop(("exit takers",), None)
         if tuples:
             self.track.append(installer, "grants.installed", f"module:{module}" if module else "organization:main",
                               cause=root, data={"tuples": [list(t) for t in tuples]})
@@ -3380,7 +3431,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         nothing offers any more is not shown, and gives nothing new."""
         gone = self.undefined_role_ids()
         return sorted(o.split(":", 1)[1] for (o, r, _) in self.authz.read(subject=member_ref(mid)) if
-                      o.startswith("role:") and r == "assignee" and o != f"role:{EVERYONE}"
+                      o.startswith("group:") and r == "member" and o != f"group:{EVERYONE}"
                       and o.split(":", 1)[1] not in gone)
 
     def retire_undefined_role_assignments(self, actor: dict | None = None, why: str = "") -> dict[str, list[str]]:
@@ -3402,13 +3453,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         actor = actor or {"id": "hub", "kind": "automation", "name": "Nova"}
         held: dict[str, list[str]] = {}
         for rid in sorted(gone):
-            for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee"):
+            for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member"):
                 if s.startswith("member:"):
                     held.setdefault(s.split(":", 1)[1], []).append(rid)
         if held:
             with self.db:
                 for mid, rids in sorted(held.items()):
-                    self.authz.delete([(f"role:{r}", "assignee", member_ref(mid)) for r in rids])
+                    self.authz.delete([(f"group:{r}", "member", member_ref(mid)) for r in rids])
                     self.track.append(actor, "member.roles_changed", member_ref(mid),
                                       data={"added": [], "removed": rids,
                                             "why": "the role is no longer defined" + (f" ({why})" if why else "")})
@@ -3418,7 +3469,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         row = self.db.roles.get(rid)
         if not row:
             raise NotFound(f"there is no role {rid!r}")
-        holders = [s.split(":", 1)[1] for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee")]
+        holders = [s.split(":", 1)[1] for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member")]
         row["holders"] = [self.member(h) for h in holders]
         return row
 
@@ -3449,7 +3500,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return base
         rtype, _, rid = ref.partition("/")
         dc = self.class_or_none(rtype)
-        if dc and not self.can(member, "reader", f"data_class:{dc}"):
+        if dc and not self.allowed(member, "view", ("scheme", dc)):
             return base
         if visibility.kept_by_reach(self, member, ref, reach):  # a record out of their reach is not named to them
             return base
@@ -3472,7 +3523,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if rt is None:
             return ""
         dc = self.class_or_none(rtype)
-        if dc and not self.can(member, "reader", f"data_class:{dc}") \
+        if dc and not self.allowed(member, "view", ("scheme", dc)) \
                 or visibility.kept_by_reach(self, member, ref, reach):
             return rt.label
         try:
@@ -3520,12 +3571,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _drop_non_people(self, actor: dict, rid: str, why: str) -> list[str]:
         """Take the role from every agent and service that holds it (never a person). Returns who lost it."""
         gone = []
-        for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee"):
+        for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member"):
             if not s.startswith("member:"):
                 continue
             row = self.db.members.get(s.split(":", 1)[1])
             if row and row["kind"] != "person":
-                self.authz.delete([(f"role:{rid}", "assignee", s)])
+                self.authz.delete([(f"group:{rid}", "member", s)])
                 self.track.append(actor, "member.roles_changed", member_ref(row["id"]),
                                   data={"added": [], "removed": [rid], "why": why})
                 gone.append(row["id"])
@@ -3537,7 +3588,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``web_access.work_barred``). A role that is for people only has no other holder."""
         persons_only = persons_only or self.role_people_only(rid)
         out = []
-        for (_, _, s) in self.authz.read(obj=f"role:{rid}", relation="assignee"):
+        for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member"):
             try:
                 m = self.member(s.split(":", 1)[1])
             except NotFound:
@@ -3565,9 +3616,163 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return False  # an agent that only answers holds no write relation, whatever its roles say
         # a role no definition offers any more (a removed module's, say) grants nothing, whoever gave it the grant: the people
         # who hold it keep it, and a reinstall gives all of it back
-        gone = {f"role:{r}" for r in self.undefined_role_ids()}
+        gone = {f"group:{r}" for r in self.undefined_role_ids()}
         return self.authz.check(member_ref(member["id"]), relation, obj, frozenset(gone)) if gone \
             else self.authz.check(member_ref(member["id"]), relation, obj)
+
+    # ------------------------------------------------------------------ the one checker: an action on a target
+    def _tuple_of(self, action: str, target: tuple) -> tuple[str, str]:
+        """The relation and the object an action on a target is, in the tuples. Targets: ``("type", rtype)`` and
+        ``("scheme", scheme id)`` (view, create, edit, delete, move), ``("workflow", wid)`` (start), ``("exit", wid,
+        edge)`` (take) and ``("org",)`` (policy_owner, member_admin, break_glass)."""
+        kind = target[0]
+        if kind in ("type", "scheme"):
+            if action not in SCHEME_RELATIONS:
+                raise ValueError(f"{action!r} is not an action on records (view, create, edit, delete, move)")
+            return SCHEME_RELATIONS[action], f"scheme:{self.class_of(target[1]) if kind == 'type' else target[1]}"
+        if kind == "workflow" and action == "start":
+            return "starter", f"workflow:{target[1]}"
+        if kind == "exit" and action == "take":
+            return "taker", f"exit:{target[1]}/{target[2]}"
+        if kind == "org" and action in ("policy_owner", "member_admin", "break_glass"):
+            return action, "organization:main"
+        raise ValueError(f"{action!r} is not an action on {kind}")
+
+    def allowed(self, member: dict, action: str, target: tuple) -> bool:
+        """Whether the member may take an action on a target: the one place access to records, workflows and the
+        organization is decided (``may_read``, ``may_write``, ``may_create`` and ``require_writer`` ask it). The lists are
+        groups: a record type's scheme lists who views, creates, edits, deletes and moves its records; a workflow's who
+        starts it; an exit's who takes it; the organization's who holds each of its powers. An exit with no list of its
+        own is taken by the work of the state it leaves (``may_take_exit``)."""
+        if target[0] == "exit":
+            return self.may_take_exit(member, target[1], target[2])
+        relation, obj = self._tuple_of(action, target)
+        return self.can(member, relation, obj)
+
+    def require_allowed(self, member: dict, action: str, target: tuple, what: str) -> None:
+        relation, obj = self._tuple_of(action, target)
+        self.require(member, relation, obj, what)
+
+    def exit_groups(self, wid: str, edge: str) -> list[str]:
+        """The groups an exit lists as taking it (``access``), in order; empty when it lists none of its own."""
+        key = ("exit takers",)
+        if key not in self._defs:   # every exit's list, read once until a definition or a grant changes
+            held: dict[str, list[str]] = {}
+            for obj, _, sub in self.authz.read(relation="taker"):
+                if obj.startswith("exit:") and _group_of(sub):
+                    held.setdefault(obj[5:], []).append(_group_of(sub))
+            self._defs[key] = {k: sorted(v) for k, v in held.items()}
+        return list(self._defs[key].get(f"{wid}/{edge}", []))
+
+    ACCESS_VERBS = {"view": "view", "create": "create", "edit": "edit", "delete": "delete", "move": "move"}
+
+    def access_warnings(self) -> list[str]:
+        """Warnings, in plain words, about the lists the organization's ``access`` spells out: an action on a scheme's
+        records that no group may take, everyone allowed to edit or delete, and a workflow or exit it names that is not
+        in force. Not problems: the organization runs. (A scheme the organization says nothing of in ``access`` is
+        read as its access class always was: a class only some read has no writers by design.)"""
+        p = getattr(self, "pack", None)
+        access = (getattr(p, "access", None) or {}) if p is not None else {}
+        out: list[str] = []
+        for sid in sorted(access.get("schemes") or {}):
+            name = self._class_label(sid)
+            for action, relation in SCHEME_RELATIONS.items():
+                groups = [_group_of(t[2]) for t in self.authz.read(obj=f"scheme:{sid}", relation=relation) if _group_of(t[2])]
+                if not groups:
+                    out.append(f"Nobody may {self.ACCESS_VERBS[action]} {name} records: its {action} list names no group.")
+                elif EVERYONE in groups and action in ("edit", "delete"):
+                    out.append(f"Everyone may {self.ACCESS_VERBS[action]} {name} records: its {action} list names "
+                               f"everyone, every person in the organization.")
+        for wid, spec in sorted((access.get("workflows") or {}).items()):
+            try:
+                wf, _ = self.workflow(wid)
+            except NotFound:
+                out.append(f"The access lists name the workflow {wid}, which is not in force.")
+                continue
+            out += self.workflow_access_warnings(wf)
+        return out
+
+    def workflow_access_warnings(self, wf: wfmod.Workflow) -> list[str]:
+        """Warnings for one workflow's lists (``access.workflows``): an exit named that it has no edge for, and a start
+        list that, with the workflow's own starters, lets nobody start a workflow nothing else starts."""
+        access = (getattr(getattr(self, "pack", None), "access", None) or {}).get("workflows") or {}
+        spec = access.get(wf.id)
+        if spec is None:
+            return []
+        out = []
+        edges = {e["id"] for e in (wf.shape or {}).get("edges", [])}
+        for edge in sorted(set(spec.get("exits") or {}) - edges):
+            out.append(f"The access lists name the exit {edge} of {wf.title}, which it has no edge for.")
+        manual = not (wf.event or wf.schedule or wf.for_each)
+        if "start" in spec and manual and not (wf.starters or spec.get("start")):
+            out.append(f"Nobody may start {wf.title}: its start list names no group, and no event or schedule starts it.")
+        return out
+
+    def exit_lists_exist(self) -> bool:
+        """Whether any exit lists who takes it (a cheap question before the lists are read for each piece of work)."""
+        self.exit_groups("", "")   # reads and keeps them
+        return bool(self._defs[("exit takers",)])
+
+    def work_takers(self, step) -> list[str] | None:
+        """The groups that take a step's work when the exits out of its state list who takes them: those lists
+        together, and the work's own role as well while some exit lists none. None when no exit out of the state lists
+        any (the work's own role takes it, as it always did)."""
+        exits = getattr(step, "exits", None) or []
+        if not exits or not getattr(step, "workflow", "") or not self.exit_lists_exist():
+            return None
+        lists = {e: self.exit_groups(step.workflow, e) for e in exits}
+        if not any(lists.values()):
+            return None
+        groups = [g for e in exits for g in lists[e]]
+        if step.role and not all(lists.values()):
+            groups.append(step.role)
+        return list(dict.fromkeys(groups))
+
+    def takes_work(self, member: dict, step, role: str | None = None) -> bool:
+        """Whether the member holds what takes a step's work: the groups of the exits out of its state (``work_takers``),
+        else the work's role. ``role``: the role the item was given when it is not the step's (a role that took it over)."""
+        role = step.role if role is None else role
+        groups = self.work_takers(step) if role == step.role else None
+        if groups is None:
+            return role in (member.get("roles") or [])
+        return bool(set(groups) & set(member.get("roles") or [])) or (EVERYONE in groups and member.get("kind") == "person")
+
+    def takes_exit(self, member: dict, step, role: str | None, edge: str) -> bool:
+        """Whether the member takes one exit out of a step's state: the groups it lists, else the work's role (as an
+        exit with no list is taken by the work's role)."""
+        role = step.role if role is None else role
+        groups = self.exit_groups(step.workflow, edge) if role == step.role and getattr(step, "workflow", "") else []
+        if not groups:
+            return role in (member.get("roles") or [])
+        return bool(set(groups) & set(member.get("roles") or [])) or (EVERYONE in groups and member.get("kind") == "person")
+
+    def step_holders(self, step, role: str | None = None, *, persons_only: bool = False) -> list[dict]:
+        """The active members who take a step's work (``takes_work``): those holding the role, or the groups that take
+        the exits out of its state."""
+        role = step.role if role is None else role
+        groups = self.work_takers(step) if role == step.role else None
+        if groups is None:
+            return self.active_holders(role, persons_only=persons_only) if role else []
+        out: dict[str, dict] = {}
+        for g in groups:
+            for m in self.active_holders(g, persons_only=persons_only):
+                out.setdefault(m["id"], m)
+        return list(out.values())
+
+    def may_take_exit(self, member: dict, wid: str, edge: str) -> bool:
+        """Whether the member may take the exit ``edge`` of workflow ``wid``: it lists groups, and they are (or one is
+        everyone, for a person); else the work of the state it leaves is theirs (its role), as before exits had lists."""
+        if self.exit_groups(wid, edge):
+            return self.can(member, "taker", f"exit:{wid}/{edge}")
+        try:
+            wf, _ = self.workflow(wid)
+        except NotFound:
+            return False
+        e = next((x for x in (wf.shape or {}).get("edges", []) if x["id"] == edge), None)
+        roles = {s.role for s in wf.steps if e and s.at_state == e["from"] and s.role}
+        if roles:
+            return bool(roles & set(member.get("roles") or []))
+        return bool(wf.record) and self.allowed(member, "move", ("type", wf.record))
 
     def require(self, member: dict, relation: str, obj: str, what: str) -> None:
         if not self.can(member, relation, obj):
@@ -3739,8 +3944,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ("someone who holds the Director role") and the people it is given to by name, as the grants say, never a
         title another organization uses."""
         tuples = self.authz.read(obj="organization:main", relation="policy_owner")
-        roles = sorted({self._role_name(t[2].removeprefix("role:").removesuffix("#assignee")) for t in tuples
-                        if t[2].startswith("role:") and self._role_known(t[2].removeprefix("role:").removesuffix("#assignee"))})
+        roles = sorted({self._role_name(_group_of(t[2])) for t in tuples
+                        if _group_of(t[2]) and self._role_known(_group_of(t[2]))})
         people = sorted({m["name"] for t in tuples if t[2].startswith("member:")
                          for m in [self.db.members.get(t[2].removeprefix("member:"))] if m and m.get("status") == "active"})
         who = []
@@ -3803,9 +4008,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     "title": m.get("title", ""), "email": m.get("email", ""), "sponsor": sponsor,
                                     "status": "active", "profile": profile, "created_at": utcnow(),
                                     **({"external_id": str(m["external_id"])} if m.get("external_id") else {})})
-            tuples = [(f"role:{r}", "assignee", member_ref(m["id"])) for r in roles]
+            tuples = [(f"group:{r}", "member", member_ref(m["id"])) for r in roles]
             if kind == "person":
-                tuples.append((f"role:{EVERYONE}", "assignee", member_ref(m["id"])))
+                tuples.append((f"group:{EVERYONE}", "member", member_ref(m["id"])))
             if sponsor:
                 tuples.append((member_ref(m["id"]), "sponsor", member_ref(sponsor)))
             self.authz.write(tuples)
@@ -3946,9 +4151,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def privileged_roles(self) -> set[str]:
         """Roles whose holders approve changes or manage members."""
-        return {t[2].removeprefix("role:").removesuffix("#assignee")
+        return {_group_of(t[2])
                 for rel in ("policy_owner", "member_admin")
-                for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("role:")}
+                for t in self.authz.read(obj="organization:main", relation=rel) if _group_of(t[2])}
 
     def role_request(self, mid: str) -> dict | None:
         return self.db.get_setting(f"role_request:{mid}")
@@ -3962,9 +4167,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def data_roles(self) -> set[str]:
         """Roles that read or write a restricted data class. Giving one to an agent or a service is approved by a
         second policy owner, so that a member admin cannot give a puppet access they would not get themselves."""
-        return {t[2].removeprefix("role:").removesuffix("#assignee")
-                for dc in self.restricted_classes() for rel in ("reader", "writer")
-                for t in self.authz.read(obj=f"data_class:{dc}", relation=rel) if t[2].startswith("role:")}
+        return {_group_of(t[2])
+                for dc in self.restricted_classes() for rel in SCHEME_RELATIONS.values()
+                for t in self.authz.read(obj=f"scheme:{dc}", relation=rel) if _group_of(t[2])}
 
     _reach_local = threading.local()  # per thread: a page served in another thread never reads this one's
 
@@ -3996,11 +4201,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if memo is not None and "grants" in memo:
             return memo["grants"]
         out: dict[tuple, set] = {}
-        objs = [(rel, f"data_class:{dc}") for dc in sorted(self.restricted_classes()) for rel in ("reader", "writer")]
+        objs = [(rel, f"scheme:{dc}") for dc in sorted(self.restricted_classes()) for rel in SCHEME_RELATIONS.values()]
         for rel, obj in [*objs, ("break_glass", "organization:main")]:
             for _, _, sub in self.authz.read(obj=obj, relation=rel):
-                if sub.startswith("role:") and sub.endswith("#assignee"):
-                    out.setdefault((rel, obj), set()).add(sub.removeprefix("role:").removesuffix("#assignee"))
+                if _group_of(sub):
+                    out.setdefault((rel, obj), set()).add(_group_of(sub))
         if memo is not None:
             memo["grants"] = out
         return out
@@ -4063,9 +4268,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out = [self.role(r)["name"] if self._role_known(r) else r for r in sorted(held & self.beyond_roles(actor))]
         rclasses = self.restricted_classes()
         for obj, rel, _ in self.authz.read(subject=member_ref(mid)):
-            if (rel in ("reader", "writer") and obj.startswith("data_class:")
-                    and obj.removeprefix("data_class:") in rclasses and not self.can(actor, rel, obj)):
-                out.append(f"{rel} of {obj.removeprefix('data_class:')}")
+            if (rel in SCHEME_RELATIONS.values() and obj.startswith("scheme:")
+                    and obj.removeprefix("scheme:") in rclasses and not self.can(actor, rel, obj)):
+                out.append(f"{'reader' if rel == 'viewer' else 'writer'} of {obj.removeprefix('scheme:')}")
         # and a directive that lets the member see what it keeps from the actor: acting as the member would open
         # the file the subject kept from them
         if self.restrictions.allows_beyond(target, actor):
@@ -4242,8 +4447,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._keep_a_member_admin(admins, now=admins - (1 if lose("member_admin") else 0))
             if after - before and target["kind"] != "person":
                 self._sponsor_reaches(target, after - before)
-            self.authz.delete([(f"role:{r}", "assignee", member_ref(mid)) for r in before - after])
-            self.authz.write([(f"role:{r}", "assignee", member_ref(mid)) for r in after - before])
+            self.authz.delete([(f"group:{r}", "member", member_ref(mid)) for r in before - after])
+            self.authz.write([(f"group:{r}", "member", member_ref(mid)) for r in after - before])
             self._keep_a_policy_owner(owners)
             self._keep_a_member_admin(admins)
             if after - before:
@@ -4257,7 +4462,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _held_through(self, mid: str, rel: str, roles: set) -> bool:
         """Whether the member would still hold ``rel`` on the organization holding exactly ``roles``: granted to them
         directly, or through one of those roles (``owner`` implies both organization relations)."""
-        sets = {member_ref(mid), *(f"role:{r}#assignee" for r in roles)}
+        sets = {member_ref(mid), *(_group_set(r) for r in roles)}
         return any(t[2] in sets for r in (rel, "owner") for t in self.authz.read(obj="organization:main", relation=r))
 
     def _sponsor_reaches(self, target: dict, added: set) -> None:
@@ -4321,15 +4526,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("the organization has two active policy owners: a member admin asks and a second policy owner "
                          "approves (nova member roles / approve-roles)")
         def granted(rel):
-            return {t[2].removeprefix("role:").removesuffix("#assignee")
-                    for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("role:")}
+            return {_group_of(t[2])
+                    for t in self.authz.read(obj="organization:main", relation=rel) if _group_of(t[2])}
         owner_roles = granted("policy_owner")
         # the role that approves changes and does not also manage members, if the organization has one
         role = (sorted(owner_roles - granted("member_admin")) or sorted(owner_roles) or [None])[0]
         holder = {"id": "server-holder", "kind": "installer"}
         with self.db:
             if role:
-                self.authz.write([(f"role:{role}", "assignee", member_ref(mid))])
+                self.authz.write([(f"group:{role}", "member", member_ref(mid))])
             else:
                 self.authz.write([("organization:main", "policy_owner", member_ref(mid))])
             self.db.del_setting(f"role_request:{mid}")
@@ -5183,20 +5388,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return rt.data_class if rt else None
 
     def may_read(self, member: dict, rtype: str) -> bool:
-        return self.can(member, "reader", f"data_class:{self.class_of(rtype)}")
+        return self.allowed(member, "view", ("type", rtype))
 
     def may_write(self, member: dict, rtype: str) -> bool:
-        return self.can(member, "writer", f"data_class:{self.class_of(rtype)}") and self.writes_directly(member)
+        return self.allowed(member, "edit", ("type", rtype)) and self.writes_directly(member)
 
     def may_create(self, member: dict, rtype: str) -> bool:
         """Whether the member may make a record of the type by hand, so a page offers New for it and MCP a create
         tool: they may write it, and it (or, for an abstract type, one of the types under it) is not one only a
         workflow makes (``schema.made_only_by_workflow``: its check refuses every record a person could give)."""
-        if not self.may_write(member, rtype):
+        if not (self.allowed(member, "create", ("type", rtype)) and self.writes_directly(member)):
             return False
         rt = self._type(rtype)
         kinds = (self.concrete([rtype]) if rt.abstract else []) or [rtype]
         return any(not schema.made_only_by_workflow(self.record_type(t) or rt) for t in kinds)
+
+    def may_move(self, member: dict, rtype: str) -> bool:
+        """Whether the member may move records of the type between states by hand: the scheme's Move list."""
+        return self.allowed(member, "move", ("type", rtype)) and self.writes_directly(member)
+
+    def may_delete(self, member: dict, rtype: str) -> bool:
+        """Whether the member may put records of the type aside (a move into a ``gone`` state): the Delete list."""
+        return self.allowed(member, "delete", ("type", rtype)) and self.writes_directly(member)
 
     @staticmethod
     def writes_directly(member: dict) -> bool:
@@ -5207,12 +5420,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         An agent's answer to a step is written by the workflow."""
         return member.get("kind") != "agent" or bool((member.get("profile") or {}).get("direct_writes"))
 
-    def require_writer(self, member: dict, rt, what: str, *, run_id: str | None = None) -> None:
-        """The write grant on the type's data class and, for a write outside any run, ``writes_directly``."""
-        self.require(member, "writer", f"data_class:{rt.data_class}", what)
+    def require_writer(self, member: dict, rt, what: str, *, run_id: str | None = None, action: str = "edit") -> None:
+        """The scheme's Edit list (``action``: Move, for a move of the record between states) and, for a write outside
+        any run, ``writes_directly``."""
+        self.require_allowed(member, action, ("scheme", rt.data_class), what)
         if run_id is None and not self.writes_directly(member):
-            self.db.surviving(lambda: self.track.append(member, "access.denied", f"data_class:{rt.data_class}",
-                                                        data={"relation": "writer", "what": what,
+            self.db.surviving(lambda: self.track.append(member, "access.denied", f"scheme:{rt.data_class}",
+                                                        data={"relation": "editor", "what": what,
                                                               "why": "an agent without direct writes"}))
             raise Denied(f"{member['name']} may not {what}: an agent changes records through the work it is given, "
                          f"not directly (its profile does not allow direct writes)")
@@ -5225,7 +5439,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (the page that draws the draft beside the revision in force, a move, a signature) and shows the draft's
         words to no one who may not see them."""
         rtype, rid = ref.split("/", 1)
-        self.require(member, "reader", f"data_class:{self.class_of(rtype)}", f"read {self.records_words(rtype)}")
+        self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
         rec = self.records.read(rtype, rid)
         if not rec:
             raise NotFound(f"there is no {ref}")
@@ -5457,7 +5671,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if checked and rtype:
             dc = self.class_or_none(rtype)
             if dc:
-                self.require(member, "reader", f"data_class:{dc}", f"read {self.records_words(rtype)}")
+                self.require_allowed(member, "view", ("scheme", dc), f"read {self.records_words(rtype)}")
         if field and rtype and visibility.hides_path(self, member, rtype, field):
             raise Denied(f"{member.get('name', '')} may not search {self.records_words(rtype)} by {field}")
         kin = self.family(rtype) if rtype else None
@@ -5494,12 +5708,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return [r for r in recs if not visibility.withheld(r) or all(w in search_text(r) for w in words)]
 
     def _readable_kin(self, member: dict, rtype: str, kin: list[str]) -> list[str]:
-        """The types a search or count on ``rtype`` takes in for the member. A family shares one data class, so it is
-        all of it or (for a member who may not read it) refused; but a core base type (Page) takes in types of
-        several classes, and the member is given only the kinds they may read."""
-        if rtype not in schema.bases():
-            return kin
+        """The types a search or count on ``rtype`` takes in for the member: the kinds they may read. A kind may name a
+        scheme of its own (a type under another may say ``scheme``), and a core base type (Page) takes in types of
+        several, so each kind is asked for itself: a record is read by its own kind's scheme, never its parent's."""
         return [t for t in kin if self.may_read(member, t)]
+
+    def readable_family(self, member: dict | None, rtype: str) -> list[str]:
+        """A type and the types under it that the member may read (each by its own scheme). The type itself where none is:
+        its callers have asked about it already."""
+        kin = self.family(rtype)
+        if member is None or visibility._sees_all(member):
+            return kin
+        return [t for t in kin if self.may_read(member, t)] or [rtype]
 
     def reach_filter(self, member: dict | None, types=None) -> dict | None:
         """The database condition that leaves out of a query on ``records`` what the member may not reach under
@@ -5555,7 +5775,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             t = r.get("resourceType") or ""
             if t not in seen:
                 dc = self.class_or_none(t)
-                seen[t] = not dc or self.can(member, "reader", f"data_class:{dc}")
+                seen[t] = not dc or self.allowed(member, "view", ("scheme", dc))
             return seen[t]
         return [r for r in recs if ok(r)]
 
@@ -5567,7 +5787,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if guarded and hasattr(self.records, "reindex"):
             self._search_ready(guarded)
             classes = {f["data_class"] for rt in types.values() if rt is not None for f in rt.classed_fields}
-            visible = {dc for dc in classes if member and self.can(member, "reader", f"data_class:{dc}")}
+            visible = {dc for dc in classes if member and self.allowed(member, "view", ("scheme", dc))}
             plain = [t for t, rt in types.items() if rt is None or not rt.classed_fields]
             recs = self.records.search(kin, subject=subject, limit=limit, text=text, field=field, since=since,
                                        until=until, offset=offset, visible=visible, plain=plain, **(listed or {}))
@@ -5667,7 +5887,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         is a view of the record, on the track like opening it. An agent answered off the premises reads no file
         unless the organization's pack lets it (:meth:`kept_from_files`)."""
         rtype, _, rid = ref.partition("/")
-        self.require(member, "reader", f"data_class:{self.class_of(rtype)}", f"read {self.records_words(rtype)}")
+        self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
         self.require_reach(member, ref)  # before the file is looked up: out of reach is refused as the record is
         if self.kept_from_files(member):
             self.track.append(member, "access.denied", ref, data={
@@ -5704,7 +5924,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         file from them."""
         rtype, _, rid = ref.partition("/")
         dc = self.class_or_none(rtype)
-        if not rid or dc is None or not self.can(member, "reader", f"data_class:{dc}") \
+        if not rid or dc is None or not self.allowed(member, "view", ("scheme", dc)) \
                 or (not but_model and self.kept_from_files(member)) or self.reach(member).keeps_from(ref):
             return False
         cur = self.records.read(rtype, rid)
@@ -5830,7 +6050,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def record_history(self, member: dict, ref: str) -> list[dict]:
         rtype, rid = ref.split("/", 1)
-        self.require(member, "reader", f"data_class:{self.class_of(rtype)}", f"read {self.records_words(rtype)}")
+        self.require_allowed(member, "view", ("type", rtype), f"read {self.records_words(rtype)}")
         self.require_reach(member, ref)
         self.note_view(member, ref, how="history")
         rows = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)])
@@ -6117,7 +6337,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out: dict[str, list[str]] = {}
         for r in self.db.links.find({"from_ref": ref, "hand": True}, sort=[("rel", ASC), ("to_ref", ASC)]):
             rt = self.record_type(r["to_ref"].split("/")[0])
-            if rt and self.can(member, "reader", f"data_class:{rt.data_class}"):
+            if rt and self.allowed(member, "view", ("scheme", rt.data_class)):
                 out.setdefault(r["rel"], []).append(r["to_ref"])
         return out
 
@@ -6159,7 +6379,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not rec:
                 raise NotFound(f"there is no {ref}")
             if make:
-                self.require(member, "reader", f"data_class:{trt.data_class}", f"read {ttype} records") \
+                self.require_allowed(member, "view", ("scheme", trt.data_class), f"read {ttype} records") \
                     if member.get("kind") != "automation" else None
                 target = self.records.read(ttype, tid)
                 if not target:
@@ -6237,7 +6457,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for r in self.db.links.find({"to_ref": ref}, sort=[("from_ref", ASC), ("rel", ASC)]):
             t = r["from_ref"].split("/")[0]
             rt = self.record_type(t)
-            if rt and self.can(member, "reader", f"data_class:{rt.data_class}") and not reach.keeps_from(r["from_ref"]):
+            if rt and self.allowed(member, "view", ("scheme", rt.data_class)) and not reach.keeps_from(r["from_ref"]):
                 out.append({"rel": r["rel"], "ref": r["from_ref"], "hand": bool(r.get("hand"))})
         return out
 
@@ -8175,7 +8395,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       authors: list[str] | None = None, overbook: str | None = None,
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
-                      placed: bool = False) -> dict:
+                      placed: bool = False, _moved: bool = False) -> dict:
         """``comment``: why, kept on the version (and on the move, if the record moves). ``authors``: who wrote the
         change, when several people did (each must be a member who may write the record). ``_files``: files the hub
         itself vouches for in this change (``_check_files_named``).
@@ -8199,7 +8419,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{rt.label} is abstract: its records are kept as they are, and change only by moving each "
                           f"to a type under it")
         if member.get("kind") != "automation" and _signature is None:
-            self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
+            self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
+                                action="move" if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if self.office_commit is not None and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
@@ -8418,7 +8639,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         gone = [r for r in reachmod._words(before, m.roles_path) if r not in reachmod._words(after, m.roles_path)] if m.roles_path else []
         # a role taken off the scope record leaves its holders with the work they had on it, as taking a person off does
         # (``release_scope_work`` leaves them what they still reach another way)
-        holders = [s.split(":", 1)[1] for r in gone for (_, _, s) in self.authz.read(obj=f"role:{r}", relation="assignee")
+        holders = [s.split(":", 1)[1] for r in gone for (_, _, s) in self.authz.read(obj=f"group:{r}", relation="member")
                    if s.startswith("member:")]
         return list(dict.fromkeys([*(x for x in was if x not in now), *holders]))
 
@@ -9382,7 +9603,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}", "why": why})
                 raise Denied(f"signing {meaning!r}: {why}")
         else:
-            self.require(member, "writer", f"data_class:{rt.data_class}", f"sign {self.records_words(rtype)}")
+            self.require_allowed(member, "edit", ("scheme", rt.data_class), f"sign {self.records_words(rtype)}")
         if any(s["by"] == member["id"] and s["meaning"] == meaning and s["current"]
                for s in self.signatures(member, ref)):
             raise Invalid(f"you have already signed this version as {meaning!r}")
@@ -9615,7 +9836,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if rt is None:
                 continue
             dc = rt.data_class
-            if self.can(member, "reader", f"data_class:{dc}"):
+            if self.allowed(member, "view", ("scheme", dc)):
                 shown = self.redact(member, rec)
                 gone = visibility.withheld(shown)
                 if gone and gone.get("scope"):
@@ -10525,7 +10746,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _sync_starters(self, wf: wfmod.Workflow) -> None:
         obj = f"workflow:{wf.id}"
         self.authz.delete(self.authz.read(obj=obj, relation="starter"))
-        self.authz.write([(obj, "starter", f"role:{r}#assignee") for r in wf.starters])
+        self.authz.write([(obj, "starter", _group_set(r)) for r in [*wf.starters, *self._access_start(wf.id)]])
 
     def agent_impact(self, wid: str, version: int) -> list[str]:
         """What a proposed version changes about what agents may do, for the approver to read."""
@@ -10578,6 +10799,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             notes.append(f"Who may start it: {', '.join(new.starters) or 'nobody by hand'} "
                          f"(was {', '.join(old.starters) or 'nobody by hand'}).")
         notes += self._unnamed_by_type(new)
+        notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
         return notes
 
     def _unnamed_by_type(self, wf: wfmod.Workflow) -> list[str]:

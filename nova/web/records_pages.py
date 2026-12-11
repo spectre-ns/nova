@@ -243,7 +243,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or rtype in hub.member_types():
             raise NotFound(f"there is no {ref}")
-        hub.require(me, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
+        hub.require_allowed(me, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
         base = f"/records/{rtype}/{urllib.parse.quote(rid)}/export?format="
         hints = {"json": "Its fields as JSON, for another system",
@@ -271,7 +271,7 @@ class RecordPages:
         rt = hub.record_type(rtype)
         if not rt or rt.abstract or rtype in hub.member_types():
             raise NotFound(f"there is no record type {rtype}")
-        hub.require(me, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
+        hub.require_allowed(me, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
         n = len(hub.search_records(me, rtype, limit=SHOWN, text=text))
         qs = f"q={urllib.parse.quote(text)}&" if text else ""
         fmts = exportmod.offered(hub, rtype, "list")
@@ -742,15 +742,18 @@ class RecordPages:
                 f'</table></div>')
 
     def _grant_line(self, t) -> str:
-        """A grant tuple (``["data_class:clinical", "reader", "role:partner#assignee"]``) as a sentence: "The partner role
-        reads Clinical information", never the tuple."""
+        """A grant tuple (``["scheme:clinical", "viewer", "group:partner#member"]``, or one recorded under the older names:
+        ``["data_class:clinical", "reader", "role:partner#assignee"]``) as a sentence: "The partner role reads Clinical
+        information", never the tuple."""
         obj, rel, who = (list(t) + ["", "", ""])[:3]
-        rid = who.removeprefix("role:").removesuffix("#assignee")
+        rid = who.removeprefix("group:").removeprefix("role:").removesuffix("#member").removesuffix("#assignee")
         by = "Everyone" if rid == "everyone" else self.hub.role_name(rid).capitalize()
         kind, _, name = obj.partition(":")
-        if kind == "data_class":
+        if kind in ("scheme", "data_class"):
             what = self.hub._class_label(name)
-            return f"{by} {'reads and changes' if rel == 'writer' else 'reads'} {what}"
+            words = {"viewer": "reads", "reader": "reads", "writer": "reads and changes", "editor": "reads and changes",
+                     "creator": "reads and changes", "mover": "reads and changes", "deleter": "reads and changes"}
+            return f"{by} {words.get(rel, rel)} {what}"
         says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
                 "break_glass": "may open what a subject's restriction withholds"}
         return f"{by} {says[rel]}" if rel in says else " ".join(str(x) for x in t)
@@ -5344,8 +5347,9 @@ class RecordPages:
                 shown = [r for r in rows if r[0] in ("unread", "clashes", "roles", "data_classes", "grants_added")]
             for key, label in shown:
                 if plan[key]:
-                    items = "".join(f"<li>{e(self._grant_line(x) if key.startswith('grants_') else
-                                              ' '.join(x) if isinstance(x, list) else x)}</li>" for x in plan[key])
+                    lines = [self._grant_line(x) if key.startswith('grants_') else ' '.join(x) if isinstance(x, list) else x
+                             for x in plan[key]]
+                    items = "".join(f"<li>{e(x)}</li>" for x in dict.fromkeys(lines))   # a writer's four tuples read as one
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             if me["id"] not in reviewers:

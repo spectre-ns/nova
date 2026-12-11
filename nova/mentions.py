@@ -112,7 +112,7 @@ class Mentions:
     def may_see(self, member: dict, ref: str) -> bool:
         """Whether ``member`` may read ``ref`` here: its class, and no directive of its subject's keeping it from them
         (a thread's quotes and words are copies of the record)."""
-        return (self.hub.can(member, "reader", f"data_class:{self._class(ref)}")
+        return (self.hub.allowed(member, "view", ("scheme", self._class(ref)))
                 and not self.hub.kept_from(member, ref, reaching=True))
 
     def candidates(self, member: dict, ref: str, q: str = "") -> list[dict]:
@@ -121,7 +121,7 @@ class Mentions:
         in, and a ref of a scoped type that is no record is refused in the same ones: the answer never says whether
         a record is there. Those whose name or id starts with ``q`` come first (:func:`match_rank`): ``@han`` and
         Enter picks Hannah, not Ethan; then people before agents, those who may read it, and by name."""
-        self.hub.require(member, "reader", f"data_class:{self._class(ref)}", "read this record")
+        self.hub.require_allowed(member, "view", ("scheme", self._class(ref)), "read this record")
         reach = self.hub.reach(member)
         t = ref.partition("/")[0]
         if not reach.sees_all and t in reach.plan.scoped and not reach._all_of(t):

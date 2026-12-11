@@ -338,7 +338,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     drawn = (min(last, today) - first).days + 1         # those with a count: up to today
     # the instant each day begins, in the organization's zone, as the track writes it: a version is on the day it falls in
     bounds = [clock.stamp(datetime.combine(first + timedelta(days=i), time.min), zone) for i in range(drawn + 1)]
-    kin = hub.family(rt.id)
+    kin = hub.readable_family(member, rt.id)
     about = (ctx or {}).get("about")
     try:
         found = _versions(hub, kin, bounds, about, member)

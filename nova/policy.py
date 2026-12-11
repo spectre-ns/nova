@@ -25,6 +25,7 @@ import re
 import types
 from urllib.parse import urlsplit
 
+from .authz import SCHEME_RELATIONS
 from .db import utcnow
 from .store import ASC, DESC
 
@@ -468,9 +469,9 @@ class PolicyMixin:
     def role_grants(self, rid: str) -> dict:
         """What a role is given, as ``propose_role`` takes it: ``{read, write, policy_owner, member_admin, break_glass}``."""
         g = {"read": [], "write": [], "policy_owner": False, "member_admin": False, "break_glass": False}
-        for (o, r, _) in self.authz.read(subject=f"role:{rid}#assignee"):
-            if o.startswith("data_class:") and r in ("reader", "writer"):
-                g["read" if r == "reader" else "write"].append(o[11:])
+        for (o, r, _) in self.authz.read(subject=f"group:{rid}#member"):
+            if o.startswith("scheme:") and r in ("viewer", "editor"):   # a writer is every action on its records but viewing them
+                g["read" if r == "viewer" else "write"].append(o[7:])
             elif o == "organization:main" and r in g:
                 g[r] = True
         g["read"] = sorted(c for c in g["read"] if c not in g["write"])
@@ -504,8 +505,10 @@ class PolicyMixin:
             self.db.roles.set(rid, {**words, **self._changed_marks(row, have, self._pack_role_text(self.pack, rid), mine)})
         grants = {"read": p["read"], "write": p["write"], **{k: p[k] for k in ("policy_owner", "member_admin", "break_glass")}}
         want = {tuple(t) for t in self._grant_tuples(types.SimpleNamespace(grants={rid: grants}))}
-        held = {tuple(t) for t in self.authz.read(subject=f"role:{rid}#assignee")
-                if (t[0].startswith("data_class:") and t[1] in ("reader", "writer"))
+        before = self.role_grants(rid)   # the classes this form speaks of: what the role is given on others is not its to change
+        spoken = {f"scheme:{c}" for c in (*before["read"], *before["write"], *p["read"], *p["write"])}
+        held = {tuple(t) for t in self.authz.read(subject=f"group:{rid}#member")
+                if (t[0] in spoken and t[1] in SCHEME_RELATIONS.values())
                 or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))}
         if want - held:
             self.authz.write(sorted(want - held))

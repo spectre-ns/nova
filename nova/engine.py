@@ -3028,7 +3028,7 @@ class Engine:
             if w.when and w.id != step.id and not self._holds_quietly(w.when, live):
                 return False
             return not (w.agents_may and w.role
-                        and any(m["kind"] != "person" for m in self.hub.active_holders(w.role)))
+                        and any(m["kind"] != "person" for m in self.hub.step_holders(w)))
 
         first = next((w for w in works if held_by_a_person(w)), None)
         if first is None:  # no person holds any of it: the one finishing the work the edge follows asks, as with one
@@ -3098,7 +3098,7 @@ class Engine:
         a move: a decision judges what others wrote)."""
         if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
             return None
-        holders = self.hub.active_holders(s.role)
+        holders = self.hub.step_holders(s)
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
             return None
         people, barred, unreached = [m for m in holders if m["kind"] == "person"], [], []
@@ -3154,7 +3154,7 @@ class Engine:
             m = self.hub.member(who)
         except Exception:  # noqa: BLE001
             return False
-        return bool(m and m["status"] == "active" and m["kind"] == "person" and (not step.role or step.role in m["roles"]))
+        return bool(m and m["status"] == "active" and m["kind"] == "person" and (not step.role or self._takes(m, step)))
 
     def last_doer(self, about: str | None, wid: str, step_id: str) -> str | None:
         """The person who last did step ``step_id`` of workflow ``wid`` in a run about the record ``about`` (the newest
@@ -3684,7 +3684,7 @@ class Engine:
             # with a role goes to the member it names if they hold it, an agent only if it could take this work (a
             # step for people only, or a decision a person signs, is never given to one): else it waits for the role
             if m and m["status"] == "active" and (
-                    m["kind"] == "person" and (not step.role or step.role in m["roles"])
+                    m["kind"] == "person" and (not step.role or self._takes(m, step))
                     or (step.role and m["kind"] == "agent"
                         and self._agent_fits(m, step, self._agent_capability(step) or "", run=run))):
                 assignee = m["id"]
@@ -3745,8 +3745,8 @@ class Engine:
             history=[self._entry(step, route, item_id)], note=self.hand_note(cause), **route))
         self.hub.db.items.update({"_id": parent["id"]}, {"$push": {"children": item_id, "wave": item_id},
                                                          "$set": {"updated_at": utcnow()}})
-        if not route["assignee"] and (not route["role"] or not self.hub.active_holders(
-                route["role"], persons_only=bool(route["persons_only"]))):
+        if not route["assignee"] and (not route["role"] or not self.hub.step_holders(
+                step, route["role"], persons_only=bool(route["persons_only"]))):
             self._nobody_holds(run, step, item_id, cause)
         else:
             self._nobody_may_take(run, step, item_id, cause)
@@ -3767,8 +3767,8 @@ class Engine:
             "asked_again": None, "step_started_at": utcnow(),
             "waiting": "", "wave": kids, "history": (parent.get("history") or []) + [self._entry(step, route, parent["id"])],
             "updated_at": utcnow(), **route})
-        if not route["assignee"] and (not route["role"] or not hub.active_holders(
-                route["role"], persons_only=bool(route["persons_only"]))):
+        if not route["assignee"] and (not route["role"] or not hub.step_holders(
+                step, route["role"], persons_only=bool(route["persons_only"]))):
             self._nobody_holds(run, step, parent["id"], cause)
         else:
             self._nobody_may_take(run, step, parent["id"], cause)
@@ -4007,7 +4007,7 @@ class Engine:
         the role is held by nobody: ``_nobody_holds`` raises that)."""
         if item.get("kind") not in ("task", "gate") or not item.get("role") or item.get("status") not in OPEN_WORK:
             return None
-        holders = self.hub.active_holders(item["role"], persons_only=bool(item.get("persons_only")))
+        holders = self._item_holders(item, persons_only=bool(item.get("persons_only")))
         free = {**item, "status": "open", "claimed_by": None, "assignee": None}
         out = []
         for m in holders:
@@ -4276,13 +4276,14 @@ class Engine:
         taken_over = not is_agent and item["kind"] == "task" and self.people_now(step) in member["roles"]
         if is_agent and item["role"] and hub.role_people_only(item["role"]):
             yield f"the {hub.role_name(item['role'])} is for people only"  # an agent that was given it before it was marked
-        if not item["assignee"] and item["role"] not in member["roles"] and not escalated_to_them and not taken_over:
-            yield f"it needs the {hub.role_name(item['role'])}"
+        if not item["assignee"] and not self._takes(member, step, item["role"]) and not escalated_to_them and not taken_over:
+            groups = hub.work_takers(step) if item["role"] == step.role else None   # the exits' groups, or its role
+            yield f"it needs the {hub.role_name(groups or item['role'])}"
         why = self.not_by_bar(run, step, member, you=you)
         if why:
             yield why
         for c in step.context:
-            if c.startswith("record:") and not hub.can(member, "reader", f"data_class:{c[7:]}"):
+            if c.startswith("record:") and not hub.allowed(member, "view", ("scheme", c[7:])):
                 yield f"it needs to read {c[7:]} records"
         # an earlier step's whole output carries the data classes that step read (a draft note is restricted); naming
         # one field of it (``edit.diagnosis_codes``) is a deliberate disclosure, written in the approved workflow
@@ -4291,7 +4292,7 @@ class Engine:
         for ref in [c for c in step.context if c in ids] + ([step.review_of] if step.review_of else []):
             if ref in ids and ref != step.id:
                 for dc in sorted(step_classes(wf, wf.step(ref))):
-                    if not hub.can(member, "reader", f"data_class:{dc}"):
+                    if not hub.allowed(member, "view", ("scheme", dc)):
                         yield f"it reads '{wf.step(ref).title}', which holds {dc} data"
         out_of_reach = bool(run["record"]) and kept_by_reach(hub, member, run["record"], reach)
         if out_of_reach:
@@ -4355,7 +4356,7 @@ class Engine:
         capability = self._agent_capability(step)
         if not capability:
             return []
-        return [m for m in self.hub.active_holders(step.role) if self._agent_fits(m, step, capability)]
+        return [m for m in self.hub.step_holders(step) if self._agent_fits(m, step, capability)]
 
     def answer_agents(self, run: dict, step, f: dict) -> set[str] | None:
         """The agents a member field of ``step``'s answer with ``agents = true`` may offer: those that could take the
@@ -4395,7 +4396,10 @@ class Engine:
         records the work reads. An agent that reads outside words (the web, or text a stranger wrote) is given only a
         low-risk task, and, where ``run`` says which workflow, one the workflow leads to a person
         (``web_access.work_barred``)."""
-        if m["kind"] != "agent" or m.get("status") != "active" or step.role not in m["roles"]:
+        if m["kind"] != "agent" or m.get("status") != "active":
+            return False
+        takes = getattr(self.hub, "takes_work", None) if step.exits else None   # the exits' groups, or the role
+        if not (takes(m, step) if takes else step.role in m["roles"]):
             return False
         if self.hub.is_web_agent(m):
             if step.kind != "task" or step.risk != "low" or (step.internet and not web_access.server_allows()):
@@ -4408,11 +4412,36 @@ class Engine:
             return False
         sponsor = self.hub.db.members.get(m["sponsor"]) if m.get("sponsor") else None
         return bool(sponsor and sponsor.get("status") == "active" and capability in m["profile"].get("skills", [])
-                    and all(self.hub.can(m, "reader", f"data_class:{c[7:]}") for c in step.context
+                    and all(self.hub.allowed(m, "view", ("scheme", c[7:])) for c in step.context
                             if c.startswith("record:")))  # and it may read the records the work reads
 
+    def _item_holders(self, item: dict, *, persons_only: bool = False) -> list[dict]:
+        """The active members who take an item's work: its role's holders, or the groups of the exits out of its state."""
+        if self.hub.exit_lists_exist():
+            try:
+                return self.hub.step_holders(self.step_of(item)[2], item["role"], persons_only=persons_only)
+            except Exception:  # noqa: BLE001 - a step no longer there: its role
+                pass
+        return self.hub.active_holders(item["role"], persons_only=persons_only)
+
+    def _takes(self, member: dict, step, role: str | None = None) -> bool:
+        """Whether the member holds what takes the step's work (``Hub.takes_work``): the groups of the exits out of its
+        state when they list some, else the work's role."""
+        if getattr(step, "exits", None):
+            return self.hub.takes_work(member, step, role)
+        return (step.role if role is None else role) in (member.get("roles") or [])
+
+    def _takes_by_exit(self, member: dict, item: dict) -> bool:
+        """Whether a member who does not hold an item's role takes it through the exits out of its state (``access``)."""
+        if not self.hub.exit_lists_exist():
+            return False
+        try:
+            return self._takes(member, self.step_of(item)[2], item["role"])
+        except Exception:  # noqa: BLE001 - what cannot be read is not theirs
+            return False
+
     def _holders(self, role: str) -> list[str]:
-        return [s.split(":", 1)[1] for (_, _, s) in self.hub.authz.read(obj=f"role:{role}", relation="assignee")]
+        return [s.split(":", 1)[1] for (_, _, s) in self.hub.authz.read(obj=f"group:{role}", relation="member")]
 
     @_as_reader
     def inbox(self, member: dict, *, include_ineligible: bool = False, titles: bool = True) -> list[dict]:
@@ -4444,7 +4473,7 @@ class Engine:
         for r in rows:
             item = self._item_row(r)
             if item["kind"] != "notice" and self.holder(item) != member["id"] and item["role"] not in member["roles"] \
-                    and not taken_over(item):
+                    and not self._takes_by_exit(member, item) and not taken_over(item):
                 continue
             run = self.run(item["run_id"])
             if run["record"] and kept_by_reach(self.hub, member, run["record"], reach) and not (
@@ -4482,6 +4511,18 @@ class Engine:
         run = self.run(item["run_id"])
         if run["record"] and kept_by_reach(self.hub, member, run["record"]):
             raise Denied("this item is not yours to open")
+
+    def _require_exit(self, member: dict, item: dict, step, outcome) -> None:
+        """A member who may take the work takes the way out it chose only if the exit that lists groups lists them
+        (``access``): an exit with no list is the work's, whoever may take it. Whoever the work is assigned to is not
+        held off by it."""
+        from .hub import Denied
+        if not outcome or outcome not in (step.exits or []) or item.get("assignee") == member["id"]:
+            return
+        groups = self.hub.exit_groups(step.workflow, outcome) if item["role"] == step.role else []
+        if groups and not self.hub.takes_exit(member, step, item["role"], outcome):
+            raise Denied(f"{member['name']} may not take {self.outcome_label(step, outcome)!r}: it is for the "
+                         f"{self.hub.role_name(groups)}")
 
     def _require_eligible(self, member: dict, item: dict) -> None:
         from .hub import Denied
@@ -4580,7 +4621,7 @@ class Engine:
             return Invalid, f"'{step.title}' is for people only now: no agent may be given it"
         if route["assignee"] and (self.hub.db.members.get(route["assignee"]) or {}).get("kind") != "agent":
             return Invalid, f"'{step.title}' names a person for it, not an agent"
-        if not any(self._agent_fits(m, step, capability, run=run) for m in self.hub.active_holders(step.role)):
+        if not any(self._agent_fits(m, step, capability, run=run) for m in self.hub.step_holders(step)):
             return Invalid, (f"no agent that can do '{step.title}' holds the {self.hub.role_name(step.role)} now: "
                              f"ask someone to turn one on, or do it yourself")
         return None
@@ -4924,13 +4965,13 @@ class Engine:
         rec = run["record"]
         role, persons_only = step.role, bool(step.persons_only)
         if not persons_only and any(m["kind"] != "person" and hub.kept_from(m, rec, reaching=True)
-                                    for m in hub.active_holders(step.role)):
+                                    for m in hub.step_holders(step)):
             persons_only = True
             people_role = getattr(step, "people_role", None)
             if people_role and hub.active_holders(people_role, persons_only=True):
                 role = people_role
         if not assignee:
-            people = hub.active_holders(role, persons_only=True)
+            people = hub.step_holders(step, role, persons_only=True)
             allowed = [m for m in people if not hub.kept_from(m, rec, reaching=True)]
             if len(allowed) == 1 and len(allowed) < len(people):
                 assignee = allowed[0]["id"]
@@ -5630,7 +5671,7 @@ class Engine:
             run = self.hub.db.runs.get(item["run_id"])
             wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
             step = wf.step(item["step_id"])
-            if item["status"] == "open" and item.get("assignee") != member["id"] and step.role not in (me.get("roles") or []):
+            if item["status"] == "open" and item.get("assignee") != member["id"] and not self._takes(me, step):
                 return False
             return web_access.work_barred(self.hub, me, item, wf, step, taking=False) is None
         except Exception:  # noqa: BLE001 - what cannot be read is not allowed
@@ -5830,6 +5871,7 @@ class Engine:
                                  **taken(guard, hub=hub)) or []
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
+            self._require_exit(member, item, step, values.get("outcome"))
             refused = self._refused_move(run, step, values, member)
             if refused:  # finished, its move would fail after it: the record would stay where it is
                 raise Invalid(self.cant(step, refused))
@@ -5930,6 +5972,7 @@ class Engine:
             if outcome not in self.open_outcomes(run, step):
                 said = [self.outcome_label(step, o) for o in self.open_outcomes(run, step)]
                 raise Invalid(f"the decision is one of: {', '.join(said)}")
+            self._require_exit(member, item, step, outcome)
             self._require_links(run, step, outcome)
             if outcome in step.say_why and not str(comment or "").strip():
                 raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: {step.why_words.get(outcome) or 'say why'}.")

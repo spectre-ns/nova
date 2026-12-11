@@ -448,7 +448,7 @@ def test_a_role_nothing_defines_any_more_grants_nothing_but_its_holders_keep_it(
     assert "old-clerk" in hub.undefined_role_ids() and hub.roles_of("mel") == ["dock-office"]
     assert not hub.can(mel, "policy_owner", "organization:main") and not hub.is_policy_owner(mel)
     assert hub.can(mel, "writer", "data_class:berths")   # by dock-office's own grant: what the other role gave is not needed
-    assert ("role:old-clerk", "assignee", "member:mel") in hub.authz.read(subject="member:mel")   # the assignment is kept
+    assert ("group:old-clerk", "member", "member:mel") in hub.authz.read(subject="member:mel")   # the assignment is kept
     hub.db.roles.set("old-clerk", {"made_by": "una"})   # defined again (a reinstall): all of it is back
     hub._defs_reset()
     assert hub.can(M(hub, "mel"), "policy_owner", "organization:main")

@@ -341,6 +341,8 @@ class Step:
     on_edge: str | None = None
     edge_label: str | None = None    # the words of the one edge a task with one way on does: its button says them
     at_state: str | None = None
+    exits: list = field(default_factory=list)   # the edges out of its state (``access`` may list who takes each one)
+    workflow: str = ""               # the id of the workflow it is a step of, set when the workflow is read
     outcome_when: dict = field(default_factory=dict)
     outcome_labels: dict = field(default_factory=dict)
     route: list = field(default_factory=list)  # an automated state's choice of edge: [[edge, when]], the first that holds
@@ -590,6 +592,7 @@ def parse(source: str, catalog=None) -> Workflow:
             timeout=raw.get("timeout") or None, state=raw.get("state") or None,
             moves=list(raw.get("moves") or []) if isinstance(raw.get("moves") or [], list) else [None],
             needs=raw.get("needs"), on_edge=raw.get("on_edge"), edge_label=raw.get("edge_label") or None, at_state=raw.get("at_state"),
+            exits=[str(x) for x in raw.get("exits") or []] if isinstance(raw.get("exits") or [], list) else [],
             outcome_when=dict(raw.get("outcome_when") or {}), outcome_labels=dict(raw.get("outcome_labels") or {}),
             route=[list(r) for r in raw.get("route") or []] if isinstance(raw.get("route") or [], list) else [],
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
@@ -903,6 +906,8 @@ def parse(source: str, catalog=None) -> Workflow:
                   one_open_while=while_ or None, new_record=dict(new_record),
                   one_open_within=str(within) if within else None, one_open_same=list(same),
                   on_cancel=on_cancel, cancel_by=list(cancel_by), shape=shape)
+    for s in steps:
+        s.workflow = wid
     if catalog is not None:  # report every problem at once, so an author fixes them in one go
         try:
             problems += [p for p in catalog.check_workflow(wf) if p not in problems]

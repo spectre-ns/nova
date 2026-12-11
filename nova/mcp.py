@@ -861,7 +861,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         return {"item": it, "_text": "given back"}
     if what == "search":
         rt = hub.record_type(target)
-        hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {target} records")
+        hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {target} records")
         limit = min(int(a.get("limit") or 25), MAX_LIMIT)
         about = None
         if a.get("about"):  # the record they are about, as the hub keeps it (a ref may name a type above its own)
@@ -878,7 +878,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         return {"records": found, "_text": f"{len(found)} {schema.mid_sentence(rt.plural)}"}
     if what == "read":
         rt = hub.record_type(target)
-        hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {target} records")
+        hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {target} records")
         ref = hub.resolve_ref(f"{target}/{a['id']}")  # a type takes in those under it: the record's own type
         if ref:
             hub.require_reach(member, ref)  # out of their reach is refused as opening the record is
@@ -897,7 +897,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
     if what == "change_kind":
         rt = hub.record_type(target)
         ref = f"{target}/{a['id']}"
-        hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {target} records")
+        hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {target} records")
         hub.require_reach(member, ref)
         before = hub.records.read(target, a["id"])
         if not before:
@@ -916,7 +916,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
     if what in ("update", "move"):
         rt = hub.record_type(target)
         ref = f"{target}/{a['id']}"
-        hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {target} records")
+        hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {target} records")
         hub.require_reach(member, ref)
         before = hub.records.read(target, a["id"])
         if not before:

@@ -261,7 +261,7 @@ class OutboxMixin:
     def may_read_message(self, member: dict, row: dict) -> bool:
         """A message's words are read by a member who reads every data class they come from, and from whom no
         directive on the file it is about withholds it."""
-        return (all(self.can(member, "reader", f"data_class:{c}") for c in self.message_classes_of(row))
+        return (all(self.allowed(member, "view", ("scheme", c)) for c in self.message_classes_of(row))
                 and not self.message_restricted(member, row))
 
     def _message(self, oid) -> dict:
@@ -327,7 +327,7 @@ class OutboxMixin:
                 out["files"] = [{k: f.get(k) for k in ("blob", "name", "contentType", "size")} for f in r["files"]]
         else:
             out["body"] = None
-            out["withheld"] = sorted(c for c in out["classes"] if not self.can(member, "reader", f"data_class:{c}"))
+            out["withheld"] = sorted(c for c in out["classes"] if not self.allowed(member, "view", ("scheme", c)))
             if self.message_restricted(member, r):  # its subject line may quote the file too
                 out["subject"], out["restricted"] = self.message_kept_note(r, member), True
         return out
@@ -341,7 +341,7 @@ class OutboxMixin:
         row = self._message(oid)
         self._require_channel(member, row, f"deliver {row['channel']} messages")
         if not self.may_read_message(member, row):
-            missing = sorted(c for c in self.message_classes_of(row) if not self.can(member, "reader", f"data_class:{c}"))
+            missing = sorted(c for c in self.message_classes_of(row) if not self.allowed(member, "view", ("scheme", c)))
             self.track.append(member, "access.denied", f"outbox:{row['id']}",
                               data={"what": "claim a message it may not read", "classes": missing})
             raise Denied(f"{member['name']} may not deliver this message: it holds {', '.join(missing)} information "

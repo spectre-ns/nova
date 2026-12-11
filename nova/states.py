@@ -179,7 +179,7 @@ def came_along(shape: dict, stop: str) -> str | None:
 
 
 # what the workflow works out from its states and edges, and no author writes on work or on an automation
-WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "outcome_when", "outcome_labels")
+WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "exits", "outcome_when", "outcome_labels")
 # what a workflow says, and where: a key that is none of these is a slip of the pen, refused rather than ignored
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
@@ -581,6 +581,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                     and not _may_divert(outs[0]):
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
             w["at_state"] = sid
+            w["exits"] = [e["id"] for e in outs]   # the edges out of its state: who takes them is the organization's ``access``
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
                     and not _may_divert(outs[0]):
                 # one way on: the task is that move, so moving the record along it on its page does the task

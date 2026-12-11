@@ -350,7 +350,7 @@ class Restrictions:
         hub = self.hub
         classes = set(d["classes"]) | {hub.class_of(t) for t in d["types"]} | {
             hub.class_of(r.split("/", 1)[0]) for r in d["records"] if "/" in r}
-        return any(hub.can(m, "reader", f"data_class:{c}") for c in classes - {None, ""})
+        return any(hub.allowed(m, "view", ("scheme", c)) for c in classes - {None, ""})
 
     def excluded_by(self, m: dict, ds: list[dict]) -> bool:
         """Whether a directive keeps from the member something they would otherwise read."""
@@ -366,7 +366,7 @@ class Restrictions:
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
         classes = {hub.class_of(t) for t in (hub.of_base(BASE) if BASE in schema.bases() else [])} - {None, ""}
         everyone = self.of_subject(ds[0]["subject"]) if ds else []
-        pools = ([m for m in people if any(hub.can(m, "writer", f"data_class:{c}") for c in classes)],
+        pools = ([m for m in people if any(hub.allowed(m, "edit", ("scheme", c)) for c in classes)],
                  [m for m in people if hub.is_policy_owner(m)],
                  [m for m in people if hub.can(m, "member_admin", "organization:main")])
         for pool in pools:
@@ -381,7 +381,7 @@ class Restrictions:
         hub = self.hub
         people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != member["id"]]
         classes = {hub.class_of(t) for t in (hub.of_base(BASE) if BASE in schema.bases() else [])} - {None, ""}
-        for pool in ([m for m in people if any(hub.can(m, "writer", f"data_class:{c}") for c in classes)],
+        for pool in ([m for m in people if any(hub.allowed(m, "edit", ("scheme", c)) for c in classes)],
                      [m for m in people if hub.is_policy_owner(m)],
                      [m for m in people if hub.can(m, "member_admin", "organization:main")]):
             if pool:
@@ -396,7 +396,7 @@ class Restrictions:
         rtype, _, rid = (ref or "").partition("/")
         if not rid:
             raise Invalid("name the record as Type/id")
-        hub.require(member, "reader", f"data_class:{hub.class_of(rtype)}", f"read {hub.records_words(rtype)}")
+        hub.require_allowed(member, "view", ("type", rtype), f"read {hub.records_words(rtype)}")
         if not self.may_override(member):
             hub.track.append(member, "access.denied", ref, data={"relation": "break_glass",
                                                                  "what": "open restricted information"})

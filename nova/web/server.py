@@ -45,6 +45,7 @@ from ..backends import engines
 from ..engine import handed_at
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import tapas
+from ..authz import SCHEME_RELATIONS
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
 from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
@@ -1035,7 +1036,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                   ("/access", "Access report", "who may read and write what", "access"),
                   ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
                  if owner else [])
-        if me and (owner or self.hub.can(me, "reader", f"data_class:{self.hub.message_class}")):
+        if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
         # listed apart, marked view only, so each page does not have to say so; the team stays readable to all
@@ -5468,14 +5469,14 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, rclasses = self.hub, self.hub.restricted_classes()
         found: dict[str, dict[str, list[str]]] = {}
         for obj, rel, sub in hub.authz.read():
-            if not (sub.startswith("role:") and sub.endswith("#assignee")):
+            if not (sub.startswith("group:") and sub.endswith("#member")):
                 continue
-            role = sub.removeprefix("role:").removesuffix("#assignee")
+            role = sub.removeprefix("group:").removesuffix("#member")
             if role not in roles or (actor is not None and hub.can(actor, rel, obj)):
                 continue
-            if rel in ("reader", "writer") and obj.startswith("data_class:") and obj[11:] in rclasses:
-                found.setdefault(role, {}).setdefault(self._class_name(obj[11:]), []).append(
-                    "reads" if rel == "reader" else "writes")
+            if rel in SCHEME_RELATIONS.values() and obj.startswith("scheme:") and obj[7:] in rclasses:
+                found.setdefault(role, {}).setdefault(self._class_name(obj[7:]), []).append(
+                    "reads" if rel == "viewer" else "writes")
             elif rel == "break_glass" and obj == "organization:main":
                 found.setdefault(role, {}).setdefault("withheld files in an emergency", []).append("opens")
         labels = reachmod.plan_of(hub).labels
@@ -5803,9 +5804,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, rclasses = self.hub, self.hub.restricted_classes()
         needs: dict[tuple[str, str], set[str]] = {}
         for obj, rel, sub in hub.authz.read():
-            if (sub.startswith("role:") and sub.endswith("#assignee") and rel in ("reader", "writer")
-                    and obj.startswith("data_class:") and obj[11:] in rclasses):
-                needs.setdefault((rel, obj[11:]), set()).add(sub.removeprefix("role:").removesuffix("#assignee"))
+            if (sub.startswith("group:") and sub.endswith("#member") and rel in SCHEME_RELATIONS.values()
+                    and obj.startswith("scheme:") and obj[7:] in rclasses):
+                needs.setdefault(("reader" if rel == "viewer" else "writer", obj[7:]), set()).add(
+                    sub.removeprefix("group:").removesuffix("#member"))
         mine = set(d.get("roles") or [])
         out = []
         for (rel, dc), roles in sorted(needs.items(), key=lambda kv: kv[0][1]):
@@ -6424,7 +6426,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return next((d.get("name") or cid for d in dcs if d["id"] == cid), cid)
 
     def _may_open_outbox(self, me) -> bool:
-        return self.hub.is_policy_owner(me) or self.hub.can(me, "reader", f"data_class:{self.hub.message_class}")
+        return self.hub.is_policy_owner(me) or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))
 
     def _message_about(self, r) -> str | None:
         """Whose message it is (a client's record), for the record of who saw their information."""
@@ -6551,7 +6553,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                      if readable else
                      f'<div>Not shown. {kept}</div>' if kept else
                      f'<b>{e(r["subject"])}</b><div class="muted">Not shown: it holds '
-                     f'{e(", ".join(self._class_name(c) for c in classes if not self.hub.can(me, "reader", f"data_class:{c}")))} '
+                     f'{e(", ".join(self._class_name(c) for c in classes if not self.hub.allowed(me, "view", ("scheme", c))))} '
                      f'information you do not read.</div>')
             note = (f'<div class="muted">{"Why" if r["status"] in ("failed", "refused") else "Note"}: {e(r["note"])}</div>'
                     if r.get("note") and readable else "")

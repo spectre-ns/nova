@@ -100,13 +100,13 @@ class PolicyPages:
         """The roles that read and the roles that change a data class, by name."""
         hub = self.hub
         names = {r["id"]: r["name"] for r in hub.roles()}
-        out = {"reader": [], "writer": []}
+        out = {"viewer": [], "editor": []}
         for rel in out:
-            for (_, _, s) in hub.authz.read(obj=f"data_class:{cid}", relation=rel):
-                if s.startswith("role:") and s.endswith("#assignee"):
-                    rid = s[5:-9]
+            for (_, _, s) in hub.authz.read(obj=f"scheme:{cid}", relation=rel):
+                if s.startswith("group:") and s.endswith("#member"):
+                    rid = s[6:-7]
                     out[rel].append("everyone" if rid == "everyone" else names.get(rid, rid))
-        return sorted(set(out["reader"]) - set(out["writer"])), sorted(set(out["writer"]))
+        return sorted(set(out["viewer"]) - set(out["editor"])), sorted(set(out["editor"]))
 
     def page_data_classes(self, req, error: str = "", done: str = "", kept: dict | None = None):
         me, hub = req["me"], self.hub

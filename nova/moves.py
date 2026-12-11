@@ -87,8 +87,12 @@ class MovesMixin:
             why = self.not_by_refusal(kind.get("not_by"), actor, ref, rec) if kind else None
             if why:
                 return f"signing {t['sign']!r}: {why}"
-        elif not self.may_write(actor, rt.id):
+        elif not self.may_move(actor, rt.id):
             return f"moving {schema.with_article(label)} needs writing {rt.data_class} records"
+        elif to in ((rt.lifecycle or {}).get("gone") or ()) and not self.may_delete(actor, rt.id):
+            # putting a record aside is a move into a ``gone`` state: besides the Move list, the Delete list (and, below,
+            # the move's own ``only_by``)
+            return f"putting {schema.with_article(label)} aside needs deleting {rt.data_class} records"
         why = self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None
         if why:
             return why
@@ -113,8 +117,8 @@ class MovesMixin:
                 held_by = item.get("claimed_by") if item.get("status") == "claimed" else item.get("assignee")
                 if holder and held_by != actor.get("id"):
                     return f"'{step.title}' is assigned to {holder}"
-                if not held_by and item.get("role") and item["role"] not in (actor.get("roles") or []):
-                    return f"'{step.title}' is for the {self.role_name(item['role'])}"
+                if not held_by and item.get("role") and not self.takes_move(actor, step, item, to):
+                    return f"'{step.title}' is for the {self.role_name(self._move_groups(step, item, to))}"
                 if self.step_makes_move(step, to):
                     ok, why = self.engine.eligibility(actor, item)
                     if not ok:
@@ -127,6 +131,20 @@ class MovesMixin:
             if why:
                 return why
         return self.state_move_refusal(rt, ref, t, rec, None)
+
+    def takes_move(self, actor: dict, step, item: dict, to: str) -> bool:
+        """Whether the actor holds what takes the open step's move to ``to``: the groups of its exit when that exit lists
+        some, else the work's role (the groups of the exits out of its state, with it)."""
+        edge = step.on_edge if self.step_makes_move(step, to) else None
+        if edge and item["role"] == step.role and self.exit_groups(step.workflow, edge):
+            return self.takes_exit(actor, step, item["role"], edge)
+        return self.takes_work(actor, step, item["role"])
+
+    def _move_groups(self, step, item: dict, to: str) -> list[str] | str:
+        edge = step.on_edge if self.step_makes_move(step, to) else None
+        if edge and item["role"] == step.role and self.exit_groups(step.workflow, edge):
+            return self.exit_groups(step.workflow, edge)
+        return self.work_takers(step) if item["role"] == step.role and self.work_takers(step) else item["role"]
 
     def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None, *, bare: bool = False) -> str | None:
         """Why the move's checks refuse it for the record as it is (``rec``: moved there), said before anyone tries,
@@ -338,7 +356,7 @@ class MovesMixin:
         rt = self._type(rtype)
         if not rt.lifecycle:
             raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} has no states to move through")
-        self.require(actor, "reader", f"data_class:{rt.data_class}", f"read {self.records_words(rtype)}")
+        self.require_allowed(actor, "view", ("scheme", rt.data_class), f"read {self.records_words(rtype)}")
         values = dict(values or {})
         with self.db:
             rec = self.records.read(rtype, rid)
@@ -384,7 +402,7 @@ class MovesMixin:
             elif sig:
                 raise Invalid(f"moving it to {rt.state_label(to).lower()} is not signed")
             return self.update_record(actor, ref, after, _signature=seq, comment=comment,
-                                      expected_version=expected_version, _stamp_at=at if seq else None)
+                                      expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
 
     def _step_by_move(self, rt, ref: str, rec: dict, member: dict, t: dict, cause: int) -> bool:
         """The record moved to the state its open step makes (``state``): that move is the step, done by whoever
@@ -693,7 +711,7 @@ class MovesMixin:
         tells the same history nested by stage (``Hub.record_journey``)."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        self.require(viewer, "reader", f"data_class:{self.class_of(rtype)}", f"read {self.records_words(rtype)}")
+        self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
         view = visibility.Viewer(self, viewer)
         names: dict = {}
         who = lambda mid: self._who(names, mid)

@@ -5,8 +5,15 @@ The authorization model (``AUTHZ_MODEL_DSL``) is the one the hub writes to OpenF
 behaves identically and the two can be swapped without changing a single tuple.
 
 People and agents are both ``member:<id>`` principals. Nothing in the model distinguishes them: an agent gets exactly
-the authority its roles give it, and the rules that do treat agents differently (who may sign, risk tiers) are guards
+the authority its groups give it, and the rules that do treat agents differently (who may sign, risk tiers) are guards
 in the engine, written down where a reviewer can read them.
+
+Access is lists of groups: a ``group`` holds members; a ``scheme`` (what an access class was) lists the groups that may
+view, create, edit, delete and move the records of the types that name it; a ``workflow`` lists who may start it and
+each ``exit`` (an edge out of a state, ``exit:<workflow>/<edge>``) who may take it; the ``organization`` lists who holds
+each of its powers. What an older Nova stored as ``role:<id>#assignee`` and ``data_class:<id>`` is the same tuple under
+the new names (``OLDER_NAMES``): a hub renames what it holds when it opens, and what still writes or asks under the old
+names (a module's demo, an overlay's script) is read as the new.
 """
 
 from __future__ import annotations
@@ -26,25 +33,32 @@ type member
   relations
     define sponsor: [member]
 
-type role
+type group
   relations
-    define assignee: [member]
+    define member: [member]
 
 type organization
   relations
     define owner: [member]
-    define policy_owner: [member, role#assignee] or owner
-    define member_admin: [member, role#assignee] or owner
-    define break_glass: [member, role#assignee]
+    define policy_owner: [member, group#member] or owner
+    define member_admin: [member, group#member] or owner
+    define break_glass: [member, group#member]
 
-type data_class
+type scheme
   relations
-    define writer: [member, role#assignee]
-    define reader: [member, role#assignee] or writer
+    define creator: [member, group#member]
+    define editor: [member, group#member]
+    define deleter: [member, group#member]
+    define mover: [member, group#member]
+    define viewer: [member, group#member] or creator or editor or deleter or mover
 
 type workflow
   relations
-    define starter: [member, role#assignee]
+    define starter: [member, group#member]
+
+type exit
+  relations
+    define taker: [member, group#member]
 
 type channel
   relations
@@ -55,8 +69,64 @@ type channel
 IMPLIED = {
     ("organization", "policy_owner"): ["owner"],
     ("organization", "member_admin"): ["owner"],
-    ("data_class", "reader"): ["writer"],
+    ("scheme", "viewer"): ["creator", "editor", "deleter", "mover"],
 }
+
+# what a scheme's relations are, by the action on a record type that each one allows
+SCHEME_RELATIONS = {"view": "viewer", "create": "creator", "edit": "editor", "delete": "deleter", "move": "mover"}
+# what an older Nova stored: object type -> (its new name, {relation -> the relations it is written again as}). A
+# ``data_class``'s writer was every action on its records but viewing them; a reader only views
+OLDER_NAMES = {"role": ("group", {"assignee": ["member"]}),
+               "data_class": ("scheme", {"reader": ["viewer"], "writer": ["editor", "creator", "mover", "deleter"]})}
+
+
+def newer(t: tuple[str, str, str]) -> list[tuple[str, str, str]]:
+    """A tuple as the model now has it: one written under an older name (``role:x#assignee``, ``data_class:x``) is the
+    tuple or tuples it became (a writer of a data class edits, creates, moves and deletes); any other is itself."""
+    obj, rel, sub = t
+    sub_type = sub.split(":", 1)[0]
+    if sub_type in OLDER_NAMES and "#" in sub:   # a userset: role:x#assignee
+        new_type, rels = OLDER_NAMES[sub_type]
+        set_obj, set_rel = sub.split("#", 1)
+        sub = f"{new_type}{set_obj[len(sub_type):]}#{rels.get(set_rel, [set_rel])[0]}"
+    obj_type = obj.split(":", 1)[0]
+    if obj_type in OLDER_NAMES:
+        new_type, rels = OLDER_NAMES[obj_type]
+        return [(f"{new_type}{obj[len(obj_type):]}", r, sub) for r in rels.get(rel, [rel])]
+    return [(obj, rel, sub)]
+
+
+def newer_query(obj: str | None, relation: str | None, subject: str | None, *, check: bool = False):
+    """The same for what is asked of the tuples: ``(obj, relation, subject)`` as the model now names them."""
+    new_relation = relation
+    if obj is not None and obj.split(":", 1)[0] in OLDER_NAMES:
+        new_type, rels = OLDER_NAMES[obj.split(":", 1)[0]]
+        if relation is not None:
+            new_relation = rels.get(relation, [relation])[0]
+        obj = f"{new_type}{obj[obj.index(':'):]}"
+    if subject is not None and "#" in subject and subject.split(":", 1)[0] in OLDER_NAMES:
+        new_type, rels = OLDER_NAMES[subject.split(":", 1)[0]]
+        set_obj, set_rel = subject.split("#", 1)
+        subject = f"{new_type}{set_obj[set_obj.index(':'):]}#{rels.get(set_rel, [set_rel])[0]}"
+    return obj, new_relation, subject
+
+
+def _newer_user(user: str) -> str:
+    """A user as the model now names it (the userset ``role:x#assignee`` is ``group:x#member``)."""
+    return newer_query(None, None, user)[2]
+
+
+def _newer_skip(skip) -> frozenset:
+    return frozenset(f"group{o[4:]}" if o.startswith("role:") else o for o in skip)
+
+
+def _newer_all(tuples) -> list[tuple[str, str, str]]:
+    out = []
+    for t in tuples:
+        for n in newer(tuple(t)):
+            if n not in out:
+                out.append(n)
+    return out
 
 
 class Authorizer(Protocol):
@@ -68,13 +138,13 @@ class Authorizer(Protocol):
 
 def _walk(read, user: str, relation: str, obj: str, skip: frozenset, _depth: int = 0) -> bool:
     """Whether ``user`` has ``relation`` on ``obj`` by the tuples ``read`` gives, not counting any userset of an object in ``skip``
-    (``{"role:old"}``: a role nothing defines any more grants nothing, though the people who hold it still do)."""
+    (``{"group:old"}``: a group nothing defines any more grants nothing, though the people who hold it still do)."""
     if _depth > 8:
         return False
     for (_, _, sub) in read(obj=obj, relation=relation):
         if sub == user:
             return True
-        if "#" in sub:  # userset, e.g. role:physician#assignee
+        if "#" in sub:  # userset, e.g. group:physician#member
             set_obj, set_rel = sub.split("#", 1)
             if set_obj not in skip and _walk(read, user, set_rel, set_obj, skip, _depth + 1):
                 return True
@@ -91,39 +161,52 @@ class LocalAuthorizer:
 
     def write(self, tuples):
         with self.db:
-            for obj, rel, sub in tuples:
+            for obj, rel, sub in _newer_all(tuples):
                 self.db.tuples.update({"_id": f"{obj}#{rel}@{sub}"},
                                       {"$setOnInsert": {"object": obj, "relation": rel, "subject": sub}}, upsert=True)
 
     def delete(self, tuples):
         with self.db:
-            for obj, rel, sub in tuples:
+            for obj, rel, sub in _newer_all(tuples):
                 self.db.tuples.delete({"_id": f"{obj}#{rel}@{sub}"})
 
     def read(self, *, obj=None, relation=None, subject=None):
+        obj, relation, subject = newer_query(obj, relation, subject)
         flt = {col: val for col, val in (("object", obj), ("relation", relation), ("subject", subject))
                if val is not None}
         return [(r["object"], r["relation"], r["subject"])
                 for r in self.db.tuples.find(flt, sort=["object", "relation", "subject"],
                                              fields=["object", "relation", "subject"])]
 
-    def rename_object_type(self, old: str, new: str) -> int:
+    def rename_object_type(self, old: str, new: str, relations: dict[str, list[str]] | None = None) -> int:
         """Tuples written under an object type's older name (``practice:main``, now ``organization:main``) are
         written again under the new one and the old ones removed: the same tuple, only its object's type named
-        anew. Idempotent; returns how many it moved."""
+        anew. ``relations`` renames a relation too (``{"assignee": ["member"]}``; ``{"writer": ["editor", "creator"]}``
+        is one tuple written as several), and a tuple whose subject is a userset of the old type
+        (``role:x#assignee``) has its subject written anew in the same way. Idempotent; returns how many it moved."""
         import re
-        rows = self.db.tuples.find({"object": {"$regex": f"^{re.escape(old)}:"}})
+        relations = relations or {}
+        rows = self.db.tuples.find({"$or": [{"object": {"$regex": f"^{re.escape(old)}:"}},
+                                            {"subject": {"$regex": f"^{re.escape(old)}:"}}]})
         if not rows:
             return 0
         with self.db:
             for r in rows:
-                obj = new + r["object"][len(old):]
-                self.write([(obj, r["relation"], r["subject"])])
+                obj, sub = r["object"], r["subject"]
+                if sub.startswith(old + ":") and "#" in sub:
+                    set_obj, set_rel = sub.split("#", 1)
+                    sub = f"{new}{set_obj[len(old):]}#{relations.get(set_rel, [set_rel])[0]}"
+                if obj.startswith(old + ":"):
+                    for rel in relations.get(r["relation"], [r["relation"]]):
+                        self.write([(new + obj[len(old):], rel, sub)])
+                else:
+                    self.write([(obj, r["relation"], sub)])
                 self.db.tuples.delete({"_id": r["_id"]})
         return len(rows)
 
     def check(self, user: str, relation: str, obj: str, skip: frozenset = frozenset()) -> bool:
-        return _walk(self.read, user, relation, obj, frozenset(skip))
+        obj, relation, _ = newer_query(obj, relation, None)
+        return _walk(self.read, _newer_user(user), relation, obj, _newer_skip(skip))
 
 
 class OpenFGAAuthorizer:
@@ -147,6 +230,7 @@ class OpenFGAAuthorizer:
         return {"object": t[0], "relation": t[1], "user": t[2]}
 
     def write(self, tuples):
+        tuples = _newer_all(tuples)
         for i in range(0, len(tuples), 100):  # OpenFGA takes up to 100 writes per call
             chunk = [t for t in tuples[i:i + 100] if not self._exists(t)]
             if chunk:
@@ -158,14 +242,15 @@ class OpenFGAAuthorizer:
         return bool(self.read(obj=t[0], relation=t[1], subject=t[2]))
 
     def delete(self, tuples):
-        for t in tuples:
+        for t in _newer_all(tuples):
             if self._exists(t):
                 self._call("POST", f"/stores/{self.store_id}/write",
                            {"authorization_model_id": self.model_id, "deletes": {"tuple_keys": [self._key(t)]}})
 
     def read(self, *, obj=None, relation=None, subject=None):
         # OpenFGA's read filters by object (optionally relation and user); without an object it returns every tuple,
-        # which we filter here. The hub's tuple count is small (roles, data classes, workflows).
+        # which we filter here. The hub's tuple count is small (groups, schemes, workflows).
+        obj, relation, subject = newer_query(obj, relation, subject)
         key = {}
         if obj is not None:
             key = {"object": obj, **({"relation": relation} if relation else {}), **({"user": subject} if subject else {})}
@@ -183,8 +268,10 @@ class OpenFGAAuthorizer:
                 return sorted(out)
 
     def check(self, user, relation, obj, skip=frozenset()):
-        if skip:  # roles to leave out are not a thing the server can be asked: walk the tuples here
-            return _walk(self.read, user, relation, obj, frozenset(skip))
+        obj, relation, _ = newer_query(obj, relation, None)
+        user = _newer_user(user)
+        if skip:  # groups to leave out are not a thing the server can be asked: walk the tuples here
+            return _walk(self.read, user, relation, obj, _newer_skip(skip))
         res = self._call("POST", f"/stores/{self.store_id}/check",
                          {"authorization_model_id": self.model_id,
                           "tuple_key": {"user": user, "relation": relation, "object": obj}})
@@ -216,19 +303,23 @@ def model_json() -> dict:
         "schema_version": "1.1",
         "type_definitions": [
             {"type": "member", "relations": {"sponsor": this()}, "metadata": {"relations": {"sponsor": direct("member")}}},
-            {"type": "role", "relations": {"assignee": this()}, "metadata": {"relations": {"assignee": direct("member")}}},
+            {"type": "group", "relations": {"member": this()}, "metadata": {"relations": {"member": direct("member")}}},
             {"type": "organization",
              "relations": {"owner": this(), "policy_owner": union(this(), computed("owner")),
                            "member_admin": union(this(), computed("owner")), "break_glass": this()},
-             "metadata": {"relations": {"owner": direct("member"), "policy_owner": direct("member", "role#assignee"),
-                                        "member_admin": direct("member", "role#assignee"),
-                                        "break_glass": direct("member", "role#assignee")}}},
-            {"type": "data_class",
-             "relations": {"writer": this(), "reader": union(this(), computed("writer"))},
-             "metadata": {"relations": {"writer": direct("member", "role#assignee"),
-                                        "reader": direct("member", "role#assignee")}}},
+             "metadata": {"relations": {"owner": direct("member"), "policy_owner": direct("member", "group#member"),
+                                        "member_admin": direct("member", "group#member"),
+                                        "break_glass": direct("member", "group#member")}}},
+            {"type": "scheme",
+             "relations": {"creator": this(), "editor": this(), "deleter": this(), "mover": this(),
+                           "viewer": union(this(), computed("creator"), computed("editor"), computed("deleter"),
+                                           computed("mover"))},
+             "metadata": {"relations": {r: direct("member", "group#member")
+                                        for r in ("viewer", "creator", "editor", "deleter", "mover")}}},
             {"type": "workflow", "relations": {"starter": this()},
-             "metadata": {"relations": {"starter": direct("member", "role#assignee")}}},
+             "metadata": {"relations": {"starter": direct("member", "group#member")}}},
+            {"type": "exit", "relations": {"taker": this()},
+             "metadata": {"relations": {"taker": direct("member", "group#member")}}},
             {"type": "channel", "relations": {"sender": this()},
              "metadata": {"relations": {"sender": direct("member")}}},
         ],

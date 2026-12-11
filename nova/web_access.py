@@ -96,7 +96,8 @@ WORK_ACTIONS = frozenset({"item.claimed", "item.completed", "item.released", "it
 MENTION_ACTIONS = frozenset({"comment.added", "comment.replied", "mention.answered", "follow.told"})
 MAX_COMMENT = 5000     # characters of one answer in a thread (the comment cap)
 # the relations that let a member change something in Nova: a web agent holds none of them
-WRITE_RELATIONS = frozenset({"writer", "policy_owner", "member_admin", "break_glass", "owner", "starter", "sender"})
+WRITE_RELATIONS = frozenset({"writer", "editor", "creator", "deleter", "mover", "policy_owner", "member_admin", "break_glass",
+                             "owner", "starter", "sender"})
 # the MCP tool calls that only read (``nova/mcp.py``: ``_call``)
 READ_CALLS = frozenset({"search", "read", "view", "key"})
 
@@ -331,11 +332,19 @@ def powers(part_list, role: str, workflows: dict) -> list[str]:
     out = []
     for p in part_list:
         g = p.grants.get(role) or {}
-        if g.get("write"):
-            out.append(f"writes {', '.join(g['write'])}")
+        access = getattr(p, "access", None) or {}
+        writes = list(g.get("write") or [])
+        writes += [sid for sid, lists in sorted((access.get("schemes") or {}).items()) if sid not in writes
+                   and any(role in (lists.get(a) or []) for a in ("create", "edit", "delete", "move"))]
+        if writes:
+            out.append(f"writes {', '.join(writes)}")
         out += [name for key, name in (("policy_owner", "is a policy owner"), ("member_admin", "manages members"),
-                                       ("break_glass", "may break the glass")) if g.get(key)]
+                                       ("break_glass", "may break the glass"))
+                if g.get(key) or role in ((access.get("organization") or {}).get(key) or [])]
     out += [f"starts {wid}" for wid, wf in workflows.items() if role in (getattr(wf, "starters", None) or [])]
+    for p in part_list:
+        out += [f"starts {wid}" for wid, spec in sorted(((getattr(p, "access", None) or {}).get("workflows") or {}).items())
+                if role in (spec.get("start") or []) and f"starts {wid}" not in out]
     return out
 
 

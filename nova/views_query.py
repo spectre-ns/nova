@@ -758,7 +758,7 @@ class Pipeline:
         self.hub, self.member, self.rt, self.today, self.tz, self.rows = hub, member, rt, today, tz, rows
         self.fixed = fixed or {}
         self.coll = hub.db.records.c.name
-        kin = hub.family(rt.id)
+        kin = hub.readable_family(member, rt.id)   # each kind by its own scheme
         first: dict = {"type": kin[0] if len(kin) == 1 else {"$in": kin}}
         # what the member may reach under scopes: in the first match, so a record out of reach is never counted, and
         # (below) in each reference followed, so one out of reach reads as a value they need access to

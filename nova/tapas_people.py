@@ -78,8 +78,8 @@ class TapasMixin:
         installer = {"id": f"tapas:{viewer.id}", "kind": "installer"}
 
         def granted(rel):
-            return {t[2].removeprefix("role:").removesuffix("#assignee")
-                    for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("role:")}
+            return {t[2].removeprefix("group:").removesuffix("#member")
+                    for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("group:")}
         owners, admins = granted("policy_owner"), granted("member_admin")
         roles = sorted(owners & admins) or sorted(owners | admins)  # one role that does both, else the roles that do
         name = viewer.name or viewer.user or viewer.id

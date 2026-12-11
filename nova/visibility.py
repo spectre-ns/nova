@@ -36,13 +36,13 @@ def hidden_fields(hub, member: dict | None, rt, *, write: bool = False) -> list[
     """The fields of ``rt`` whose own data class the member may not read (or, with ``write``, write)."""
     if rt is None or not rt.classed_fields or _sees_all(member):
         return []
-    rel = "writer" if write else "reader"
+    action = "edit" if write else "view"
     ok: dict[str, bool] = {}
     out = []
     for f in rt.classed_fields:
         dc = f["data_class"]
         if dc not in ok:
-            ok[dc] = bool(member) and hub.can(member, rel, f"data_class:{dc}")
+            ok[dc] = bool(member) and hub.allowed(member, action, ("scheme", dc))
         if not ok[dc]:
             out.append(f)
     return out
@@ -52,8 +52,8 @@ def may_field(hub, member: dict | None, f: dict, *, write: bool = False) -> bool
     """Whether the member may read (``write``: write) this field, by its own data class (a field with none is the
     record's: that is asked of the record as a whole)."""
     dc = f.get("data_class")
-    return not dc or _sees_all(member) or (bool(member) and hub.can(member, "writer" if write else "reader",
-                                                                    f"data_class:{dc}"))
+    return not dc or _sees_all(member) or (bool(member) and hub.allowed(member, "edit" if write else "view",
+                                                                       ("scheme", dc)))
 
 
 def _drop(value, parts: list[str]):
@@ -436,7 +436,7 @@ class Viewer:
 
     def reads(self, dc: str) -> bool:
         if dc not in self._reads:
-            self._reads[dc] = bool(self.hub.can(self.me, "reader", f"data_class:{dc}"))
+            self._reads[dc] = bool(self.hub.allowed(self.me, "view", ("scheme", dc)))
         return self._reads[dc]
 
     def may_read_classes(self, classes: set[str]) -> bool:

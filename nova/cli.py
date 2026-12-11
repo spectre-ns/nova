@@ -108,6 +108,8 @@ def build_hub(args, pack: str | None = None) -> Hub:
         print(f"warning: {what} is not running: {why}", file=sys.stderr)
     for why in hub.pack_warnings:
         print(f"warning: the organization pack: {why}", file=sys.stderr)
+    for why in hub.access_warnings():
+        print(f"warning: access: {why}", file=sys.stderr)
     return hub
 
 
