@@ -263,6 +263,51 @@ def test_a_module_page_escapes_every_word_it_is_given(marina, web, monkeypatch):
     assert "<l>" not in text and 'value="&quot;v"' in text
 
 
+def _page_showing(marina, web, monkeypatch, shown: dict) -> str:
+    """The beacon's page, drawn from ``shown`` instead of what its module shows."""
+    stand_in(marina)
+    pages = {**marina.pack.pages, "beacon.stand-in": {**marina.pack.pages["beacon.stand-in"], "show": lambda *a: shown}}
+    monkeypatch.setattr(marina.pack, "pages", pages)
+    code, text = call(web, "GET", PAGE, token(marina, "lee"))
+    assert code == 200
+    return text
+
+
+def _form_of(*fields) -> dict:
+    return {"sections": [{"rows": [{"text": "A row", "forms": [{"label": "Edit", "verb": "x", "fields": list(fields)}]}]}]}
+
+
+def test_a_row_of_a_module_page_that_names_a_record_is_a_link_to_it_and_any_other_is_words_only(marina, web, monkeypatch):
+    ref = widget(marina)
+    text = _page_showing(marina, web, monkeypatch, {"sections": [{"title": "Things", "rows": [
+        {"text": "The buoy", "ref": ref}, {"text": "Not a record", "ref": "no-slash-here"}, {"text": "Not a ref either"}]}]})
+    assert f'<b><a href="/widgets/{ref.split("/")[1]}">The buoy</a></b>' in text
+    assert "<b>Not a record</b>" in text and "<b>Not a ref either</b>" in text
+
+
+def test_a_select_field_of_a_module_page_offers_its_options_with_the_one_it_holds_chosen(marina, web, monkeypatch):
+    text = _page_showing(marina, web, monkeypatch, _form_of(
+        {"name": "size", "label": "Size", "kind": "select", "value": "m", "required": True,
+         "options": [["s", "Small"], ["m", "Medium <b>"], [3, "Three"]]}))
+    assert ('<select name="size" required><option value="s">Small</option>'
+            '<option value="m" selected>Medium &lt;b&gt;</option><option value="3">Three</option></select>') in text
+
+
+def test_a_textarea_field_of_a_module_page_holds_what_it_is_given_as_written(marina, web, monkeypatch):
+    text = _page_showing(marina, web, monkeypatch, _form_of(
+        {"name": "about", "label": "About", "kind": "textarea", "value": "line one\nline <two>", "required": True}))
+    assert '<textarea name="about" rows="6" required>line one\nline &lt;two&gt;</textarea>' in text
+
+
+def test_a_text_field_of_a_module_page_lists_its_suggestions_only_when_it_has_some(marina, web, monkeypatch):
+    text = _page_showing(marina, web, monkeypatch, _form_of(
+        {"name": "port", "label": "Port", "suggest": ["Halifax", "Sydney"], "value": "Halifax"},
+        {"name": "plain", "label": "Plain"}))
+    assert ('<input name="port" value="Halifax" list="mp-port"><datalist id="mp-port"><option value="Halifax">'
+            '<option value="Sydney"></datalist>') in text
+    assert '<input name="plain" value="">' in text and 'list="mp-plain"' not in text
+
+
 def test_the_words_a_page_shows_as_done_are_nova_s_own_and_shown_once_never_taken_from_the_address(marina, web):
     stand_in(marina)
     lee = token(marina, "lee")

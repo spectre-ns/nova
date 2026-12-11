@@ -137,6 +137,35 @@ def test_a_step_that_reads_a_provider_whose_module_changed_says_why(shelf, tmp_p
     assert "reviews and upgrades it" in words
 
 
+def test_the_record_page_of_a_step_whose_module_changed_opens_and_says_why(shelf, tmp_path):
+    """The step cannot be shown (its module is not running), but the page of the record it is about still opens: the step
+    says which module and what to do, in a notice where its form would be."""
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from nova.hub import Hub
+    from nova.web.server import App, make_handler
+    from test_web import call, token
+    code, overlay = shelf
+    state = tmp_path / "state"
+    Hub(state, pack=str(overlay)).install(str(overlay), demo=True)
+    _, iid = _look(Hub(state))
+    (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
+    hub = Hub(state)
+    assert "shelf-levels" not in hub.pack.providers
+    run = hub.engine.run(hub.engine.item(iid)["run_id"])
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        got, page = call(f"http://127.0.0.1:{httpd.server_port}", "GET", f"/records/{run['record']}", token(hub, "amara"))
+    finally:
+        httpd.shutdown()
+    notice = page.split('<div class="flash error" role="alert"><p>This step cannot be shown: ', 1)[1].split("</p>", 1)[0]
+    assert got == 200 and "data provider &#x27;shelf-levels&#x27; is not loaded" in notice
+    assert "the shelf module is not running" in notice and "reviews and upgrades it" in notice
+    assert 'name="note"' not in page                                                      # its form is not drawn
+
+
 def test_a_provider_no_part_has_is_named_as_missing(shelf, tmp_path):
     """Nothing is wrong with any module; the step names a provider none has: the words say so and list what there is."""
     from nova.hub import Hub
