@@ -546,9 +546,9 @@ def test_the_run_page_and_the_visit_show_the_one_item_and_where_it_is(hub):
     assert went.value.to == f"{app.record_href(ref)}?tab=work#work-{run['item']}"
     step = hub.workflow("workshop-appointment-request")[0].step(hub.engine.item(run["item"])["step_id"])
     visit = app.page_record(req(f"/records/{ref}"), *ref.split("/", 1))
-    head = visit.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
-    assert "Requested" in head and f"<b>{step.title}</b>" in head  # where it is now, in words, beside the title
-    assert "waiting for someone in" in head or "with " in head or "Waiting for" in head  # who holds it
+    strip = visit.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert "Requested" in strip and f"<b>{step.title}</b>" in strip  # where it is now, in words, under the title in the strip
+    assert "waiting for someone in" in strip or "with " in strip or "Waiting for" in strip  # who holds it
     assert 'href="/runs/' not in visit
     board = app.page_board(req("/board"))
     assert f'#work-{run["item"]}' in board

@@ -5125,6 +5125,9 @@ class RecordPages:
         first = w["value"](r, cols[0]["path"])
         more = cols[1:]
         title = self.hub.title(r) if w["source"] == "records" else ""
+        rtype = self.hub.record_type_for_reading(r.get("resourceType") or "") if title else None
+        if rtype is not None and title in (rtype.label, rtype.id) and not rtype.title:
+            title = ""  # a type nothing titles is named by its kind: that tells the cards apart no better than a column does
         if title:  # the card is headed by the record's title, whatever column comes first (a status leads none)
             if cols[0]["path"] != "title" and str(self._cell_words(first) or "") != title:
                 more = cols
@@ -5250,7 +5253,8 @@ class RecordPages:
         again = (not installed) and bool(hub.track.trusted({"action": "module.removed", "subject": f"module:{mid}"}, limit=1))
         heading = (f"Install version {e(plan['version'])}" + (" again" if again else "") if not installed else
                    f"Version {e(plan['version'])} has changed since it was put in force" if plan["needs_review"] and same_version else
-                   f"Upgrade from version {e(have)} to version {e(plan['version'])}" if plan["needs_review"] else
+                   (f"Upgrade from version {e(have)} to version {e(plan['version'])}" if have else
+                    f"Upgrade to version {e(plan['version'])}") if plan["needs_review"] else
                    f"Version {e(plan['version'])} is running" if st["running"] else
                    f"Version {e(plan['version'])} is installed, not running")
         out.append(f"<div class='section'><h2>{heading}</h2>")

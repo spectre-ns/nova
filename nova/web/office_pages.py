@@ -278,9 +278,9 @@ class OfficePages:
             raise NotFound("office documents are not set up here")
         ref = f"{rtype}/{rid}"
         self.wopi.settle(ref)
-        # an address from before the editor saved, followed to the record's file as it is now, by an editing session only: not
-        # a view, and not the revision in force beside a draft, whose file the draft's session once began from
-        now = None if req["query"].get("view") or self.wopi.in_force_attachment(me, ref, field, blob) \
+        # an address from before the editor saved, followed to the record's file as it is now (a view too), but not the
+        # revision in force beside a draft, whose file the draft's session once began from
+        now = None if self.wopi.in_force_attachment(me, ref, field, blob) \
             else self.wopi.successor(hub.read_record(me, ref), field, blob)
         if now:
             ask = urllib.parse.urlencode({k: v for k, v in req["query"].items()})

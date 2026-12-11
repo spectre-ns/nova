@@ -242,7 +242,7 @@ def test_the_target_names_a_link_in_its_own_words_includes_its_state_and_unlinks
     h.link(una, ids["defect"], "fixed-by", ids["open"])
     try:
         code, page = get(app, f"{page_of(ids['open'])}?tab=links")
-        assert "Records that point here" in page and "defects it fixes" in page and "Play in the rudder" in page
+        assert "Linked records" in page and "defects it fixes" in page and "Play in the rudder" in page
         assert f'{page_of(ids["defect"])}/unlink' in page and "data-confirm" in page and "loz" in page
         here = page_of(ids["open"]) + "#links"
         code, head, _ = post(app, f"{page_of(ids['defect'])}/unlink", rel="fixed-by", to=ids["open"], _back=here)
@@ -258,7 +258,7 @@ def test_this_record_points_at_lists_its_own_hand_links_in_the_links_words(boat)
     h.link(una, ids["defect"], "fixed-by", ids["open"])
     try:
         code, page = get(app, f"{page_of(ids['defect'])}?tab=links")
-        pointing = page.split("This record points at", 1)[1].split("</ul>", 1)[0]
+        pointing = page.split("Linked records", 1)[1].split("</ul>", 1)[0]
         assert "Fixed by" in pointing and "Refit the bearing" in pointing
     finally:
         h.unlink(una, ids["defect"], "fixed-by", ids["open"])
@@ -347,7 +347,7 @@ def test_unlink_from_the_target_is_offered_only_where_the_hub_would_do_it_and_a_
     code, page = get(app, here)
     assert code == 200 and "Loose cleat" in page and f"{page_of(sref)}/unlink" not in page
     code, head, body = post(app, f"{page_of(sref)}/unlink", rel="fixed-by", to=ids["open"], _back=page_of(ids["open"]) + "#links")
-    assert code == 422 and "nothing links or unlinks it" in body and "Records that point here" in body
+    assert code == 422 and "nothing links or unlinks it" in body and "Linked records" in body
     assert h.hand_links(una, sref) == {"fixed-by": [ids["open"]]}   # and nothing was undone
 
 
