@@ -620,8 +620,9 @@ def act_record_advance(engine, run, step, params, actor):
                           f"not running ({why})", "not-running")
         else:
             from .hub import ProviderMissing
-            try:  # what the answerer is shown, built for the automation actor without asking who may take the work
-                view = engine._step_view(actor, item, wrun, wf, wstep)
+            try:  # what the answerer is shown, built for the automation actor without asking who may take the work;
+                # for no reader in particular: a guard compares values, and a title is worded for whoever reads it
+                view = engine._build_step_view(actor, item, wrun, wf, wstep)
             except ProviderMissing as exc:
                 return no(f"'{wstep.title}' cannot be checked now, so it is not taken: {exc}", "not-running")
             problems = guard(values, {**view, "by": {"id": actor["id"], "kind": "automation"}},
@@ -2599,7 +2600,7 @@ class Engine:
                                 if step.for_each:
                                     output, params = self._for_each(run, step, fn, actor, live)
                                 else:
-                                    output = fn(self, run, step, params, actor) or {}
+                                    output = self._act(fn, run, step, params, actor)
                             if step.state:
                                 self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
@@ -3181,6 +3182,15 @@ class Engine:
                              f"in {fname}; a step goes through {wfmod.MAX_EACH} records at most, so narrow them first")
         return [f"{x['record']['resourceType']}/{x['record']['id']}" for x in found]
 
+    def _act(self, fn, run, step, params, actor) -> dict:
+        """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores
+        (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
+        step was not done for, so its titles are worded for no one in particular, who is told only what is open to
+        every reader, not for whoever's move happened to run the automation. A notice made for one person words its
+        titles for them (``Mentions._send``, ``reading_as`` there), as before."""
+        with self.hub.reading_as(None):
+            return fn(self, run, step, params, actor) or {}
+
     def _for_each(self, run, step, fn, actor, live):
         items = self._each_of(step, live)
         if items is None or items == "":
@@ -3203,7 +3213,7 @@ class Engine:
                 continue
             params = self._render(step.params, ctx)
             rendered.append(params)
-            outputs.append(fn(self, run, step, params, actor) or {})
+            outputs.append(self._act(fn, run, step, params, actor))
         return {"each": outputs, "passed_over": passed_over}, rendered
 
     def cancel(self, actor: dict, run_id: str, reason: str) -> None:
@@ -3277,7 +3287,7 @@ class Engine:
             try:
                 if fn is None:
                     raise ValueError(f"there is no action {step.action!r}")
-                output = fn(self, run, step, params, me) or {}
+                output = self._act(fn, run, step, params, me)
             except Exception as exc:  # noqa: BLE001 - said in words, and nothing of the cancel is kept
                 raise Invalid(f"it cannot be cancelled now: '{step.title}' did not go through ({exc})") from None
             hub.track.append(me, "action.ran", f"step:{step.id}", run_id=run["id"], cause=cause,
@@ -4951,6 +4961,9 @@ class Engine:
 
     @_as_reader
     def _step_view(self, member: dict, item: dict, run: dict, wf, step) -> dict:
+        return self._build_step_view(member, item, run, wf, step)
+
+    def _build_step_view(self, member: dict, item: dict, run: dict, wf, step) -> dict:
         """What ``member`` is shown of ``item``'s step (``context`` after its checks of who may open it): the data the
         step reads, its fields and their schema. Nothing here asks whether the member may take the work, so the
         workflow itself (``record.advance``, as its automation actor, which is not limited by reach or data class)
