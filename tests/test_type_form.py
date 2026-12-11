@@ -173,6 +173,23 @@ def test_a_type_under_another_sends_back_only_its_own_part(hub, server):
     assert 'href="#b-lc"' in last and "abandoned" in html.unescape(last) and "Not offered: Propose superseding it" in last
 
 
+def test_a_narrowed_field_reads_as_the_field_it_narrows_and_saves_without_a_type_of_its_own(hub, server):
+    """Memo narrows Document's link to its folder (required, one target) and says no type. Its line reads the inherited kind
+    (a link, not "Short text"), plainly says whose field it narrows, and names the target by its label; the kind picker shows
+    the link, and saving the form unchanged writes no type into the narrowing."""
+    rana = _modules(hub, server)
+    _in_force(hub, {"id": "Memo", "extends": "Document", "label": "Memo", "plural": "Memos", "key": "MEMO",
+                    "field": [{"name": "parent", "required": True, "target": ["DocumentFolder"]}]})
+    page = call(server, "GET", "/define/types/Memo/edit", rana)[1]
+    line = html.unescape(re.search(r"<b>1\. Parent</b>.*?<span class=\"muted\">(.*?)</span></summary>", page, re.S).group(1))
+    assert line == "A link to a record · required · narrows the field from controlled document · → Document folder", line
+    assert re.search(r'<option value="reference" selected', page.split('name="f.0.type"')[1].split("</select>")[0])
+    assert 'name="f.0.type_inherited" value="reference"' in page
+    out = _own(call(server, "POST", "/define/types/build", rana,
+                    form=[(k, v) for k, v in _BuilderForm(page).pairs] + [("op", "json")])[1])
+    assert out["field"] == [{"name": "parent", "required": True, "target": ["DocumentFolder"]}], out["field"]
+
+
 def test_a_missing_choices_is_one_clear_problem_and_not_a_cascade():
     """A choice with no choices, the lifecycle's field and everything that names it: one problem, the first."""
     doc = {"id": "Box", "data_class": "documents", "key": "BOX",

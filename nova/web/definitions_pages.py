@@ -749,7 +749,8 @@ def _written_defaults(s, p: str, fd: dict) -> None:
     ``"type": "string"`` or a ``"required": false`` the writer set out is only what the default says, but it was
     written, so it stays (a hidden ``type_kept`` or ``required_kept`` rides along with it, ``_kept_defaults``)."""
     typ = s(p + "type")
-    if typ and (typ != "string" or s(p + "type_kept")):
+    inherited = s(p + "type_inherited")  # a narrowing that gave no type shows its parent's: left alone, it stays unsaid
+    if typ and (typ != inherited if inherited else typ != "string" or s(p + "type_kept")):
         fd["type"] = typ
     if s(p + "required"):
         fd["required"] = True
@@ -1236,7 +1237,11 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())
     for i, fd in enumerate(fields):
         p, a = f"f.{i}.", f"b-f{i}"
-        name, typ = str(fd.get("name", "")), str(fd.get("type", "string"))
+        name = str(fd.get("name", ""))
+        under = parent.field(name) if parent is not None and name else None  # the parent's field this one narrows
+        said = fd.get("type")  # a narrowing that gives no type of its own is the field it narrows: its kind
+        typ = str(said or (under or {}).get("type") or "string")
+        kind = {**{k: under[k] for k in ("list",) if under and k in under}, **fd, "type": typ}
         title = str(fd.get("label") or (schema.default_label(name) if name else "New field"))
         tg = fd.get("target")
         tg = [tg] if isinstance(tg, str) else [str(x) for x in tg or []]
@@ -1252,10 +1257,10 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         dis = lambda on: "" if on else " hidden"  # noqa: E731
         opened = " open" if (not name or any(k == a or k.startswith(a + "-") for k in errs)
                              or focus.startswith(a + "-")) else ""
-        gist = " · ".join([schema.field_type_words({**fd, "type": typ})] + (["required"] if fd.get("required") else [])
-                          + ([f"narrows {parent_words}'s"] if parent is not None and parent.field(name) else [])
+        gist = " · ".join([schema.field_type_words(kind)] + (["required"] if fd.get("required") else [])
+                          + ([f"narrows the field from {schema.mid_sentence(parent_words)}"] if under else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
-                          + (["→ " + ", ".join(tg)] if tg else []))
+                          + (["→ " + ", ".join(dict(_type_options(tg, labels)).get(t, t) for t in tg)] if tg else []))
         dflt = fd.get("default")
         cols = [c for c in fd.get("column") or [] if isinstance(c, dict)]
         extras = (
@@ -1295,7 +1300,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + text(f"{a}-max_rows", p + "max_rows", "Most rows", fd.get("max_rows", ""), extra=' inputmode="numeric"')
             + '</div></div>')
         form.append(
-            f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}<details{opened}><summary><b>{i + 1}. {e(title)}</b>'
+            f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}'
+            + (f'<input type="hidden" name="{p}type_inherited" value="{e(typ)}">' if under and not said else "")
+            + f'<details{opened}><summary><b>{i + 1}. {e(title)}</b>'
             + (f' <code>{e(name)}</code>' if name else "") + f' <span class="muted">{e(gist)}</span></summary>'
             f'<div class="fb-body" role="group" aria-label="{e(title)}">{err(a)}<div class="fb-grid">'
             + text(f"{a}-name", p + "name", "Name", name, req=False, help_="The key in the record: letters, digits, _.")
