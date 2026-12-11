@@ -16,13 +16,13 @@ def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # no
     hears when work is stuck and the subject's data class, and it is a workflow the hub accepts as written."""
     boatyard, _ = yard
     source = _app(boatyard)._new_workflow(boatyard.member("mel"))
-    for said in ('record = "Holder"', 'starters = ["dock-office"]', 'role = "dock-office"', 'role = "yard-lead"',
+    for said in ('"record": "Holder"', '"starters": ["dock-office"]', '"role": "dock-office"', '"role": "yard-lead"',
                  '"record:berths"'):
         assert said in source, said
     wf = boatyard.check_workflow(source)
     assert wf.record == "Holder" and {s.role for s in wf.steps if s.role} == {"dock-office", "yard-lead"}
     clinic = _app(hub)._new_workflow(hub.member("jo"))
-    assert 'record = "Patient"' in clinic and hub.check_workflow(clinic).record == "Patient"
+    assert '"record": "Patient"' in clinic and hub.check_workflow(clinic).record == "Patient"
     for other in ("clinic-front-desk", "clinic-practice-manager", "clinic-demographics"):   # the clinic's words stay in the clinic
         assert other not in source
 
