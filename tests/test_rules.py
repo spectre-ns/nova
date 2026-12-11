@@ -14941,7 +14941,7 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     gw.allow_external = False
     n = len(asked)
     item, _ = look()
-    assert len(asked) == n and "NOVA_ALLOW_EXTERNAL_MODELS" in item["note"] and len(used()) == 1
+    assert len(asked) == n and "does not allow models hosted outside" in item["note"] and len(used()) == 1
     # the pack no longer lists it for this agent: nothing is sent either
     gw.allow_external = True
     monkeypatch.setattr(hub.pack, "models", {"hosted": [{**HOSTED["hosted"][0], "agents": ["intake-agent"]}]})
@@ -15021,7 +15021,7 @@ def test_a_hosted_model_is_used_only_when_the_server_allows_it_and_the_pack_or_a
     with pytest.raises(ModelError, match="does not list it for intake-agent"):
         gw.backend(spec, M(hub, "intake-agent"))
     gw.allow_external = False  # the server says no, whoever approved it
-    with pytest.raises(ModelError, match="NOVA_ALLOW_EXTERNAL_MODELS"):
+    with pytest.raises(ModelError, match="does not allow models hosted outside"):
         gw.backend(spec, M(hub, agent))
 
 

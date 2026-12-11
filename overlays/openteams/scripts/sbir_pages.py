@@ -99,7 +99,9 @@ def month_folders(hub, actor, space: str, period: str, run_id=None) -> dict:
     if not _kept_in(hub, have.get("month", ""), space):
         made = hub.create_record(actor, "DocumentFolder", {"title": words, "owned_by": {"reference": space}}, run_id=run_id)
         have = {"month": f"DocumentFolder/{made['id']}"}
+    names = _lb().config.settings(hub)["folders"]  # the organization's words for them (Settings)
     for key, title in MONTH_PARTS:
+        title = names.get(key) or title
         if not _kept_in(hub, have.get(key, ""), have["month"]):
             made = hub.create_record(actor, "DocumentFolder", {"title": title, "parent": {"reference": have["month"]}},
                                      run_id=run_id)

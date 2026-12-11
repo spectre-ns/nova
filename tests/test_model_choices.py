@@ -25,7 +25,7 @@ KEY = "dummy-key-set-by-the-test"
 OPUS, HAIKU = "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5"
 API = {"data": [{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "type": "model"},
                 {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5", "type": "model"}]}
-OFF = "Hosted models are turned off on this server (NOVA_ALLOW_EXTERNAL_MODELS)"
+OFF = "Hosted models are not allowed on this server: whoever looks after the server switches them on"
 NO_KEY = "No API key for Anthropic on this server (ANTHROPIC_API_KEY)"
 GROUP = "Anthropic (hosted, outside the organization)"
 ASKS = "This sends the agent&#x27;s work to Anthropic, outside the organization. A second policy owner must approve it."
@@ -147,7 +147,7 @@ def test_a_model_the_pack_lists_needs_no_listing_and_one_the_server_cannot_use_i
     the premises whose provider the gateway does not know is listed by the pack alone."""
     rana, amara, agent = M(hub, "rana"), M(hub, "dr-amara"), "scheduling-agent"
     gw = hub.models = gateway(hub, allow=False)
-    with pytest.raises(Invalid, match=r"does not list it for scheduling-agent.*NOVA_ALLOW_EXTERNAL_MODELS"):
+    with pytest.raises(Invalid, match=r"does not list it for scheduling-agent.*not allowed on this server"):
         hub.propose_agent_profile(rana, agent, {"model": OPUS})
     gw.allow_external, gw.backends["anthropic"].api_key = True, ""
     with pytest.raises(Invalid, match=r"does not list it for scheduling-agent.*ANTHROPIC_API_KEY"):
@@ -155,7 +155,7 @@ def test_a_model_the_pack_lists_needs_no_listing_and_one_the_server_cannot_use_i
     gw.backends["anthropic"].api_key = KEY
     out = hub.propose_agent_profile(rana, agent, {"model": OPUS})
     gw.allow_external = False  # turned off while it waited
-    with pytest.raises(Invalid, match="no longer checks.*NOVA_ALLOW_EXTERNAL_MODELS"):
+    with pytest.raises(Invalid, match="no longer checks.*not allowed on this server"):
         hub.approve_agent_profile(amara, agent, out["version"])
     gw.allow_external = True
     monkeypatch.setattr(hub.pack, "models", {"hosted": [{"provider": "Anthropic", "region": "outside Canada",

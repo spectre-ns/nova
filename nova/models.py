@@ -1270,7 +1270,7 @@ class ModelGateway:
         not set. None when it can (the provider may still not answer)."""
         b = self.backends.get(name)
         if not self.allow_external:
-            return "Hosted models are turned off on this server (NOVA_ALLOW_EXTERNAL_MODELS)"
+            return "Hosted models are not allowed on this server: whoever looks after the server switches them on"
         key = getattr(b, "key_var", None)
         if key and not getattr(b, "api_key", ""):
             return f"No API key for {getattr(b, 'provider', name.capitalize())} on this server ({key})"
@@ -1369,8 +1369,9 @@ class ModelGateway:
         b = self.backends[name]
         if self.external(spec):
             if not self.allow_external:
-                raise NotAllowed(f"{spec} sends organization data off the premises; set "
-                                 "NOVA_ALLOW_EXTERNAL_MODELS=1 if the organization has decided that is allowed")
+                raise NotAllowed(f"{spec} sends organization data off the premises, and this server does not allow models "
+                                 "hosted outside: whoever looks after the server switches them on, if the organization "
+                                 "has decided that is allowed")
             if spec not in self.hosted(agent):
                 raise NotAllowed(f"{spec} sends organization data off the premises, and the organization's pack does not "
                                  f"list it for {(agent or {}).get('id') or 'this agent'} ([[models.hosted]]); nor has "

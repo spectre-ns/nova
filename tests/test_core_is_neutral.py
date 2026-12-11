@@ -239,6 +239,7 @@ SKIP = {  # GET routes the walk does not ask for, and why
     r"/modules/(?P<mid>[a-z][a-z0-9-]*)": "the neutral organization installs no module",
     r"/pages/(?P<mod>[a-z0-9-]+)/(?P<name>[a-z0-9-]+)": "the neutral organization installs no module, so brings no page",
     r"/api/mentions/(?P<mid>mn-[0-9a-f]+)": "nobody was mentioned",
+    r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)": "the neutral organization's overlay declares no settings of its own",
     r"/blocks/(?P<bid>[\w-]+)": "the neutral organization has no block",
     r"/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",
     r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})": "the neutral organization sends no message with a file",

@@ -100,6 +100,12 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 ```
 
 - `name` begins each batch's title; `space` is the private document space (name or key) each month's batch goes in, made when it is not there.
+- **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
+  `name`, `lead`, `space` and the names of a month's three folders (`topics_folder`, `proposals_folder`, `submissions_folder`; Topics,
+  Proposals and Submissions when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
+  keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
+  used for the folders of the months that follow.
+- The roles `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them.
 - The batch has no document package. Each proposal's package is made by the start edge of `openteams-sbir-proposal`, which runs
   `openteams.sbir-make-package`: the document control module's `dms.make-package` into the month's `Submissions` folder from the template
   "SBIR proposal template", held by its SME (with none, whoever started the run), with every field required and the fields Nova knows

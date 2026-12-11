@@ -12,6 +12,9 @@ The organization's table, as an overlay sets it::
     max_topics = 30                                   # the most a batch holds
     lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
     space = "SBIR documents"                          # the document space (name or key) each month's batch goes in, and its packages are kept in; made when not there
+    topics_folder = "Topics"                          # the names of a month's three folders (Topics, Proposals and Submissions when none is set)
+    proposals_folder = "Proposals"
+    submissions_folder = "Submissions"
 
 Nothing here reads the network or the database beyond ``hub.organization``."""
 
@@ -25,6 +28,7 @@ DEFAULT_TOPICS = 30
 SBIR_ROLES = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]   # the roles the SBIR documents space lists as reaching it (and only it)
 NAME = "SBIR"               # begins each batch's title, when the setting names none
 SPACE = "{name} documents"   # the document space the batches sit in, when the organization names none
+FOLDERS = {"topics": "Topics", "proposals": "Proposals", "submissions": "Submissions"}   # the names of a month's three folders, when none is set
 PAGE_ROWS = 25              # solicitations asked for at a time (the API allows up to 50)
 MIN_ROWS = 5
 MAX_PAGES = 40              # pages read for one agency: a loop that never ends is no month's work
@@ -89,7 +93,8 @@ def settings(hub) -> dict:
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
     return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": _words(raw, "agencies"),
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
-            "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split())}
+            "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split()),
+            "folders": {k: plain(raw.get(f"{k}_folder") or default, 60) or default for k, default in FOLDERS.items()}}
 
 
 def month_of(hub) -> str:

@@ -148,6 +148,12 @@ What an overlay says:
   first, in dependency order, and are not removed while the organization runs. An overlay does not carry a module's content
   itself; it requires the module.
 - **Settings and people**: `organization`, `subjects` (one or more, or none), roles, data classes, grants, members and agents, the calendar.
+- **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
+  (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
+  `number` with `min` and `max`, `yes_no`, `words`, `person` or `choice` with its `choices`), a `help` and `required`. Settings
+  shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
+  (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
+  top of the overlay's table (`organization_local`). A role may say `"people_only": true`: an agent or a service is refused it.
 - **Words for a module**: `types.<TypeId>`, `role_words.<role id>` (below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).

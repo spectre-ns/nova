@@ -44,7 +44,18 @@ Everything an organization manager changes day to day is under **Settings**. Not
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |
 | Skills | `/define/skills` | what agents know how to do: instructions, and the shape of the answer |
+| Data classes | `/settings/data-classes` | the kinds of information kept apart, and who may use each. Make a new one; a record type's form picks from them |
+| Roles | `/settings/roles` | what each role may read, change and do (a data class at a time, and whether it approves changes, manages members or opens withheld files), and whether only people may hold it |
+| Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (and whether it may be given files on them), and the addresses agents with internet access may read |
+| Your overlay's own settings | `/settings/declared/<key>` | the groups of settings the overlay declares (openteams: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
+
+Data classes, roles, the law, the overlay's own settings, listed models and internet addresses are **proposed by one policy
+owner and approved, signed, by another**, as a record type is: the page says in words what approving does, and a second
+policy owner approves it there or in Your work. A role or data class a pack or module brought changes only when that is
+upgraded; the pages show them, and the ones made here can be changed. A role marked **people only** (in a pack's role, or on
+the page) is refused to an agent or a service, and an agent that held it before loses it. That a model off the premises can be
+used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
 
 To try it on the demo: sign in as Rana, open **Workflows**, choose a workflow and **Edit workflow**. Change a step's
 role or add a task, and save. Then sign in as Dr. Amara and approve it. Runs that had already started finish on the
@@ -243,7 +254,7 @@ On the agent's page under **Team**, the model is picked from the models Nova can
 - **On this server**: Ollama's installed models, and LiteLLM's when its proxy is configured.
 - **Anthropic (hosted, outside the organization)**: every model Anthropic's own models list names for the server's key
   (`ANTHROPIC_API_KEY`), each by its name and id. It is there even when none can be picked, with one grey line saying
-  why: hosted models are turned off on this server (`NOVA_ALLOW_EXTERNAL_MODELS`), there is no key on this server, or
+  why: hosted models are not allowed on this server (the server's `NOVA_ALLOW_EXTERNAL_MODELS`, which pages call switching them on), there is no key on this server, or
   Anthropic did not answer. Nova asks Anthropic at most once a minute.
 - **No model**: `standin`, the fixed answers a module or overlay ships (`STANDINS`).
 
