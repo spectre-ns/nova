@@ -104,8 +104,8 @@ if Collabora is not set up: the start is refused in a sentence.
    (the run says so).
 2. **The values are supplied.** A document author, or an agent that holds `document-author` and the skill
    `dms-template-values`, gives the words for each field, each asked on its own (version 22): one box for each fill-in
-   field, labelled by its Title in Word (its tag when it has none), with its tag, what it shows now and the words it takes
-   below it (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
+   field, labelled by its Title in Word (its tag written as words when it has none), with what the template shows in it and the words it takes
+   below it, never its tag (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
    the template has it, and at least one must have words. The answer is held to the template: a value that is not text is
    named back and nothing is filled. (A workflow that asks the skill's own answer instead gives one JSON object keyed by each
    field's tag, a value for every one of them.)
@@ -135,8 +135,8 @@ set up: the start is refused in a sentence.
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file.
 2. **The values are supplied**: a document author, or an agent that holds `document-author` and the skill
-   `dms-document-values`, gives the words for each field, each asked on its own by its Title with its tag below it, as for
-   a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
+   `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
+   from: "Filled from SBIR-12"), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
    filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears

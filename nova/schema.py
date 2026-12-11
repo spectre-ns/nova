@@ -752,7 +752,7 @@ KEYS = {
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
-    "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by"},
+    "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by", "drop"},
     "link": {"rel", "label", "to", "many", "help", "back", "same_owner", "refuse_states"},
     "screen": {"id", "on", "tab", "fields", "label"},
     "tab": {"label", "fields"},
@@ -1622,6 +1622,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _unknown(f"signature {meaning or len(sigs) + 1!r}", g, "signature")
         if not meaning:
             problems.append("signature: say what signing means, e.g. 'Approved for release'")
+            continue
+        if "drop" in g:  # a type under another drops its parent's signature (``_merge``): none is left to drop here
+            problems.append(f"signature {meaning!r}: drop is for a type under another, which has none of that meaning")
             continue
         states = g.get("states", []) or []
         states = [states] if isinstance(states, str) else states
@@ -3314,7 +3317,9 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             i = at.get(x.get(name)) if name and isinstance(x, dict) else None
             if k == "unique" and x in merged:
                 continue
-            if i is None:
+            if i is None and k == "signature" and isinstance(x, dict) and x.get("drop"):
+                problems.append(f"signature {x.get(name)!r}: {parent.id} has no signature of that meaning to drop")
+            elif i is None:
                 merged.append(x)
             elif k == "field":  # a field it narrows: its parent's, with what it changes
                 old, new = merged[i], {**merged[i], **x}
@@ -3325,6 +3330,11 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 merged[i] = new
             elif k == "screen":  # a screen of the same id is its own
                 merged[i] = x
+            elif k == "signature" and isinstance(x, dict) and x.get("drop") is True:  # a meaning its kind never signs
+                if set(x) - {"meaning", "drop"}:
+                    problems.append(f"signature {x.get(name)!r}: a type under {parent.id} drops a signature by its meaning "
+                                    f"alone ({{\"meaning\": \"...\", \"drop\": true}})")
+                merged[i] = None
             elif k == "link" and isinstance(x, dict) and isinstance(merged[i], dict):  # a link it narrows
                 old, new = merged[i], {**merged[i], **x}
                 problems += _link_narrowing(parent, own, old, x, catalog)
@@ -3332,7 +3342,7 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             else:
                 what = {"signature": "signatures", "link": "links"}[k]
                 problems.append(f"{k} {x.get(name)!r} is {parent.id}'s: a type under it adds {what}, never changes one")
-        out[k] = merged
+        out[k] = [m for m in merged if m is not None]
     added = [x["name"] for x in own.get("field") or [] if isinstance(x, dict) and isinstance(x.get("name"), str)
              and parent.field(x["name"]) is None and not x.get("advanced")]
     if added and isinstance(out.get("screen"), list):  # a screen it takes from its parent shows its own fields too

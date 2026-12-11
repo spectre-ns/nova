@@ -47,7 +47,7 @@
           "kind": "task",
           "role": "document-author",
           "assign_to": "{{record.keeper}}",
-          "when": "record.status == 'drafting'",
+          "when": "record.status == 'drafting' and (not record.no_task or (record.returned_because != null and record.returned_because != ''))",
           "moves": ["review", "withdrawn"],
           "due": "14d",
           "escalate_to": "document-controller",
@@ -76,12 +76,14 @@
           "remark": [
             "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too).",
             "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it.",
+            "assign_to: the document controller the work that sent it for review picked (approver), else anyone who holds the role.",
             "moves: a package in review may still be withdrawn (by a person, or by work that no longer needs it: dms.withdraw-package)."
           ],
           "id": "approve",
           "title": "Approve the documents for release",
           "kind": "gate",
           "role": "document-controller",
+          "assign_to": "{{record.approver}}",
           "signer": "person",
           "not_by": ["record.editors"],
           "moves": ["withdrawn"],

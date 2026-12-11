@@ -198,17 +198,24 @@
       "tone": "active",
       "work": [
         {
+          "remark": [
+            "warn: the checklist of the one task an SME has on a proposal: the package's documents and the fields left in them. Each document's",
+            "fill-in stays on that document's page; the package gives its keeper no task of its own (no_task), so this is the one row."
+          ],
           "id": "sme",
-          "title": "Improve the application, then send it to management",
+          "title": "Write the proposal's package, then send it to management",
           "kind": "task",
           "role": "sbir-sme",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
+          "warn": "openteams-sbir-package-left",
           "instructions": [
-            "Improve the application in the proposal's Word document until you would put your name to it, then send it to management: you pick the",
-            "manager. If management sent it back, their note is at the top of this task and in the comments on the proposal (the latest is the last). Or withdraw the proposal, with a reason."
+            "Write the proposal's package: improve the application in the proposal's Word document until you would put your name to it, and fill the",
+            "fields of the documents in its package (each document's page has Fill in its fields; the list above says what is left), then send it to",
+            "management: you pick the manager. If management sent it back, their note is at the top of this task and in the comments on the proposal",
+            "(the latest is the last). Or withdraw the proposal, with a reason."
           ],
           "fields": [
             {
@@ -235,15 +242,23 @@
       "tone": "attention",
       "work": [
         {
+          "remark": [
+            "skill and checked: the skill's guard looks at the decision before it is signed: submitting needs the portal's confirmation in the",
+            "comment, and is refused while the package has a field to fill (sbir_guards.manage_decision). warn: says the same first, on the page."
+          ],
           "id": "manage",
           "title": "Review the proposal for management, then submit it or send it back",
           "kind": "gate",
           "role": "sbir-manager",
+          "skill": "openteams-sbir-application",
+          "checked": true,
+          "warn": "openteams-sbir-package-left",
           "due": "{{record.close_date}} - 3d",
           "escalate_to": "sbir-lead",
           "instructions": [
-            "Read the application in the proposal's Word document. Submit it to the agency and say the confirmation the agency's portal gave in your comment: your decision",
-            "signs it, and the proposal is released (the day you decide is the day it is submitted). Or send it back to the SME and say what to change in",
+            "Read the application in the proposal's Word document. Submit it to the agency, say the confirmation the agency's portal gave in your",
+            "comment (needed), and pick the document controller who approves its package of documents: your decision signs it. The proposal is",
+            "marked Submitted once its package has been released. Or send it back to the SME and say what to change in",
             "your comment (shown on the SME's task, and added as a comment on the proposal): sending it back is not signed, and is kept in the",
             "proposal's history with your name and your comment. Or withdraw the proposal and say why in your comment: your decision signs the withdrawal."
           ],
@@ -254,6 +269,51 @@
             "withdraw-mgmt": "I withdraw this proposal"
           },
           "say_why": ["send-back", "withdraw-mgmt"]
+        }
+      ]
+    },
+    {
+      "id": "to-controller",
+      "label": "With document control",
+      "tone": "attention",
+      "help": "Management submitted it: a document controller, picked by name when it was submitted, takes its package for review. Inside the proposal's review status.",
+      "work": [
+        {
+          "id": "take",
+          "title": "Take the proposal's package of documents for review",
+          "kind": "task",
+          "role": "document-controller",
+          "persons_only": true,
+          "due": "3d",
+          "escalate_to": "document-controller",
+          "fields": [
+            {
+              "name": "note",
+              "label": "Note for the package's review (optional)",
+              "type": "text",
+              "required": false
+            }
+          ],
+          "instructions": [
+            "Management submitted this proposal to the agency. Its package of documents goes to you for approval: open the package, then send it for",
+            "review here. You approve it there with your signature, which releases every document in it, and the proposal is then marked Submitted."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "package-review",
+      "label": "Package in review",
+      "tone": "waiting",
+      "help": "The document controller approves the package: the proposal is marked Submitted when its package is released.",
+      "work": [
+        {
+          "id": "package-released",
+          "title": "Wait until the proposal's package of documents is released",
+          "kind": "wait",
+          "role": "sbir-manager",
+          "for_each": "{{record.package}}",
+          "until": "each_record.status == 'released'"
         }
       ]
     },
@@ -600,32 +660,85 @@
       "id": "submitted",
       "label": "Submit it to the agency",
       "from": "review",
-      "to": "released",
+      "to": "to-controller",
       "do": [
         {
           "id": "submitted-said",
-          "title": "Write down the submission",
+          "title": "Write down the portal's confirmation and who submitted it",
           "action": "record.update",
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "submitted_on": "{{run.today}}",
               "confirmation": "{{manage.comment}}",
               "manager": "{{manage.by}}"
             }
           }
         },
         {
-          "id": "release-package",
-          "title": "Send the proposal's package of documents for review, to be released with it",
-          "action": "openteams.sbir-release-package",
+          "id": "no-package",
+          "title": "Say that a proposal with no package of documents sends none for release",
+          "action": "openteams.sbir-package-missing",
+          "when": "record.package == null or record.package == ''",
           "params": {
-            "package": "{{record.package}}",
             "by": "{{manage.by}}"
+          }
+        },
+        {
+          "id": "submitted-at-once",
+          "title": "Mark it Submitted at once: it has no package to wait for",
+          "when": "record.package == null or record.package == ''",
+          "to": "released"
+        },
+        {
+          "id": "submitted-on-today",
+          "title": "Write down the day it was submitted",
+          "when": "record.package == null or record.package == ''",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "submitted_on": "{{run.today}}"
+            }
           }
         }
       ],
-      "help": "Releases the proposal, signed by the manager, and sends its package of documents for review, so the package's own release lets them go with it"
+      "help": "Signed by the manager, with the portal's confirmation and the document controller who approves the package of documents; the proposal is marked Submitted once its package is released"
+    },
+    {
+      "id": "taken",
+      "label": "Send the package for review",
+      "from": "to-controller",
+      "to": "package-review",
+      "do": [
+        {
+          "id": "release-package",
+          "title": "Send the proposal's package of documents for review, to the controller who took it",
+          "action": "openteams.sbir-release-package",
+          "params": {
+            "package": "{{record.package}}",
+            "by": "{{take.by}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "package-done",
+      "label": "Its package was released",
+      "from": "package-review",
+      "to": "released",
+      "do": [
+        {
+          "id": "submitted-on-release",
+          "title": "Write down the day it was submitted: the day its package was released",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "submitted_on": "{{run.today}}"
+            }
+          }
+        }
+      ]
     },
     {
       "id": "send-back",

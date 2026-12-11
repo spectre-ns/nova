@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.32"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.33"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -79,6 +79,7 @@ CORE_CONTRACT = "1.32"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.30: a scope type's ``[members] roles``: a field of each scope record listing the roles that reach that record alone (the override of one record, where ``override`` is the override of every record of the type)
 # 1.31: an overlay's ``settings`` (groups of its own organization settings with a schema: key, label, fields; Settings shows and proposes them), and a role's ``people_only`` (an agent or a service is refused it, enforced)
 # 1.32: a lifecycle's ``edit_by`` (in some states only the people a field names, a role and, with ``authors``, whoever wrote the record so far edit it; others comment), its ``obsolete`` (states a record is out of use in: its page says since when and by what, its files are marked OBSOLETE as they are downloaded and printed), and a person's step's ``reassign_by`` (the roles that move its work to someone else)
+# 1.33: a type under another may drop a signature meaning of its parent's ({"meaning": "...", "drop": true}): a kind that is never signed that way
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

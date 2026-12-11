@@ -179,8 +179,19 @@ def fill_file(data: bytes, ext: str, values: dict, mark: bool = False) -> tuple[
     return data, [], []
 
 
+def prefilled_of(doc: dict) -> dict[str, str]:
+    """The fields Nova filled when the document was made, by key, each with where its words came from (``prefilled``: a line
+    ``key<TAB>source`` for each)."""
+    out = {}
+    for line in str((doc or {}).get("prefilled") or "").splitlines():
+        key, _, src = line.partition("\t")
+        if key.strip():
+            out[key.strip()] = src.strip()
+    return out
+
+
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark: bool = False, run_id=None,
-                  said: str = "Filled") -> dict | None:
+                  said: str = "Filled", source: str = "") -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. ``to_fill`` says whether any field is still unfilled. None when the document
     is not a draft, has no Word document or workbook, or nothing changed."""
@@ -206,18 +217,23 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark: boo
         words.append(f"{said}: {titles(filled)}.")
     if marked:
         words.append(f"Marked {MARK} in red, for a person to write: {titles(marked)}.")
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left)}, run_id=run_id, comment=" ".join(words))
+    more = {}
+    if source and filled:   # where the words Nova wrote came from, for the form that asks for the rest
+        held = prefilled_of(doc)
+        held.update({k: source for k in filled})
+        more = {"prefilled": "\n".join(f"{k}\t{v}" for k, v in held.items())}
+    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=" ".join(words))
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left)}
 
 
 def fill_package(hub, actor: dict, pkg: str, values: dict, mark: bool = False, run_id=None,
-                 said: str = "Filled") -> dict:
+                 said: str = "Filled", source: str = "") -> dict:
     """Fill every draft document in the package from ``values`` (one map for all of them, by tag or ``fill_`` name), each as
     :func:`fill_document`. ``{documents: [what each said], filled: n, marked: n}``."""
     done = []
     for ref, doc in package_documents(hub, pkg):
-        got = fill_document(hub, actor, ref, doc, values, mark=mark, run_id=run_id, said=said)
+        got = fill_document(hub, actor, ref, doc, values, mark=mark, run_id=run_id, said=said, source=source)
         if got:
             done.append({**got, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc)})
     return {"documents": done, "filled": sum(len(d["filled"]) for d in done),

@@ -273,7 +273,7 @@ def collect(hub, now) -> dict:
     batch = waiting[0]
     if cfg["stand_in"]:
         today = hub.engine.now().date()
-        built = build(hub, cfg, batch, _lb().standin.solicitations(today), by_agency=False)
+        built = build(hub, cfg, batch, _lb().standin.solicitations(today), by_agency=True)   # the stand-in honours the agencies chosen
         return {"batch": f"SbirBatch/{batch['id']}", **write(hub, ACTOR, f"SbirBatch/{batch['id']}", built)}
     return _step(hub, cfg, batch, now)
 
