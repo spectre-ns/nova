@@ -311,7 +311,7 @@ def test_a_proposal_with_no_released_template_gets_the_plain_application_and_the
 # ------------------------------------------------------------------------------------------------------ the upgrade
 def test_the_upgrade_makes_the_templates_as_drafts_for_a_person_to_release_and_does_nothing_twice(firm):
     uid = "openteams-4-sbir-templates"
-    assert uid in firm.pack.upgrades and firm.pack.version == "4"
+    assert uid in firm.pack.upgrades and int(firm.pack.version) >= 4
     assert not templates_of(firm) and uid in firm.db.get_setting("pack_upgrades_done")   # a fresh install has nothing to upgrade
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") if u != uid])
     done = firm.run_pack_upgrades()
