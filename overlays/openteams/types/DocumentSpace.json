@@ -2,11 +2,11 @@
   "remark": [
     "The organization's own DocumentSpace: the document control module's type with one addition, a space may be private.",
     "A private space is seen only by the people it lists and by whoever holds a role the space itself lists (reach_roles): every folder,",
-    "document and package kept in it, and every SBIR batch and proposal, falls under it. The SBIR documents space lists the four SBIR roles",
+    "document and package kept in it, and every SBIR batch and proposal, falls under it. The SBIR spaces (Proposals and Templates) list the four SBIR roles",
     "(sbir-lead, sbir-manager, sbir-analyst, sbir-sme), so the SBIR work is as private as it was before it became controlled documents, and the",
     "analyst agent reaches it too (below); a private space made for anything else (a quality space kept to two people) lists none and stays private.",
-    "Another space is open to everyone who reads documents, as the module's is. The SBIR document space is made private, with its roles",
-    "(organization.sbir.space), by the overlay's scripts (decision D5, 2026-12-10: the override is the space's, not every space's).",
+    "Another space is open to everyone who reads documents, as the module's is. The SBIR document spaces are made private, with their roles",
+    "(organization.sbir.space and templates_space), by the overlay's scripts (decision D5, 2026-12-10: the override is the space's, not every space's).",
     "Kept in step with the module's DocumentSpace by hand: the module's later upgrades leave this one alone (nova overlay status",
     "says it is overridden).",
     "A document space: a home for controlled documents (a quality manual's procedures, a department's forms). Every controlled",
@@ -65,7 +65,7 @@
       "type": "string",
       "list": true,
       "people": true,
-      "help": "roles whose holders may see a private space and what is in it (the SBIR documents space lists the SBIR roles)"
+      "help": "roles whose holders may see a private space and what is in it (the SBIR spaces list the SBIR roles)"
     }
   ]
 }

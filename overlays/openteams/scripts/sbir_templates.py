@@ -1,7 +1,7 @@
 """The two Word templates the words of a batch's and a proposal's own Word file come from, and the use of them.
 
-A template is a controlled document (document control's ``Document``, marked as a template, kept in a ``Templates`` folder of the
-SBIR document space) whose file is a Word file with fill-in fields (content controls), reviewed and released like any other, so
+A template is a controlled document (document control's ``Document``, marked as a template, kept directly in the SBIR templates space,
+the private space ``templates_space`` names) whose file is a Word file with fill-in fields (content controls), reviewed and released like any other, so
 what the organization's documents look like is owned by document control and not by this code. Their titles are the settings
 ``summary_template`` and ``proposal_template`` of ``[organization.sbir]`` (``sbir_config``):
 
@@ -21,7 +21,6 @@ here raises for a template that is missing or cannot be used."""
 
 import re
 
-FOLDER = "Templates"
 DOTX = "dotx"
 
 # (tag, name Word shows, what to write in it, kind)
@@ -340,41 +339,33 @@ def proposal_values(hub, ref: str, prop: dict, answers: dict | None = None) -> d
 
 # -------------------------------------------------------------------------------------------- making the two templates
 def space_of(hub, cfg: dict) -> dict | None:
-    return _lb().pages.space_of(hub, cfg)
-
-
-def folder_in(hub, space: dict) -> dict | None:
-    """The space's Templates folder (directly in it), or None."""
-    want = f"DocumentSpace/{space['id']}"
-    for f in sorted(hub.records.search("DocumentFolder", limit=None), key=lambda r: str(r["id"])):
-        if _same(f.get("title"), FOLDER) and _ref(f.get("owned_by")) == want and not _ref(f.get("parent")) and f.get("status") != "discarded":
-            return f
-    return None
+    """The space the SBIR templates are kept in (``templates_space``), or None when it is not there."""
+    return _lb().pages.templates_space_of(hub, cfg)
 
 
 def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> list[dict]:
-    """The two templates made as drafts in the SBIR space's Templates folder (made when it is not there), for a person to send for
-    review and release: each one only when no document marked as a template carries its title (found again, never made twice).
-    ``keepers``: ``{"summary": member, "proposal": member}``, who writes and keeps each; one not named is kept by the lead the
-    settings name (when they are an active person) and written by ``actor``. Returns what was made, ``[{"kind", "ref",
-    "title"}]``: [] when the space is not there or both are."""
-    space = space_of(hub, cfg)
-    if space is None or hub.record_type("Document") is None or hub.record_type("DocumentFolder") is None:
+    """The two templates made as drafts directly in the SBIR templates space (a private space like the SBIR work's, made when it is not
+    there), for a person to send for review and release: each one only when no document marked as a template carries its title,
+    wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member, "proposal": member}``, who writes and
+    keeps each; one not named is kept by the lead the settings name (when they are an active person) and written by ``actor``.
+    Returns what was made, ``[{"kind", "ref", "title"}]``: [] when both are there already, or the space cannot be made."""
+    if hub.record_type("Document") is None or hub.record_type("DocumentSpace") is None:
         return []
     todo = [(kind, cfg[kind[1]]) for kind in KINDS if not candidates(hub, cfg[kind[1]])]
     if not todo:
         return []
+    try:
+        space = _lb().pages.ensure_space(hub, actor, cfg, which="templates_space")
+    except ValueError:
+        return []
     lead = next((m for m in hub.members("person") if m["id"] == cfg.get("lead") and m.get("status") == "active"), None)
-    folder = folder_in(hub, space)
+    where = {"reference": f"DocumentSpace/{space['id']}"}   # directly in the space: owned by it, with no parent
     made = []
     for kind, title in todo:
         keeper = (keepers or {}).get(kind[0]) or lead
         by = (keepers or {}).get(kind[0]) or actor
-        if folder is None:
-            folder = hub.create_record(by, "DocumentFolder", {"title": FOLDER, "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
-        where = {"reference": f"DocumentFolder/{folder['id']}"}
         att = hub.add_file(by, "Document", build(hub, kind[2], kind[3], kind[4], kind[5]), f"{title}.docx", _lib(hub).word_write.DOCX)
-        doc = hub.create_record(by, "Document", {"title": title, "owned_by": where, "parent": where, "template": True, "file": att,
+        doc = hub.create_record(by, "Document", {"title": title, "owned_by": where, "template": True, "file": att,
                                                  **({"keeper": keeper["id"]} if keeper else {})})
         made.append({"kind": kind[0], "ref": f"Document/{doc['id']}", "title": title})
     return made

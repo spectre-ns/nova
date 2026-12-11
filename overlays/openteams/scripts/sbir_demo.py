@@ -1,7 +1,7 @@
-"""The SBIR demo: the agencies, the SBIR document space with the two invented Word templates a batch's and a proposal's own file are made from (released by two different
-people), and the roles in a demo that holds none. It makes no company material: the
+"""The SBIR demo: the agencies, the two private SBIR document spaces (SBIR Submissions for each month's work, SBIR Templates with the two invented Word templates a batch's and a proposal's own file
+are made from, released by two different people), and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The private document space the settings name ("SBIR documents" by default; each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
+The private document space the settings name ("SBIR Submissions" by default; each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
 when the month's batch is opened: the batch in Topics, the proposals picked from it in Proposals, each proposal's package in
 Submissions). No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
@@ -34,22 +34,20 @@ def _grant(hub, role: str, people: list[dict]) -> None:
         hub.authz.write([(f"role:{role}", "assignee", member_ref(m["id"])) for m in people])
 
 
-def ensure_document_space(hub, maker: dict) -> str:
-    """The organization's SBIR document space (the one its settings name: "SBIR documents" when they name none), found or made by
-    ``maker`` (a document controller): each month's folders are made in it when the month's batch is opened
-    (``sbir_pages.month_folders``). Returns the space's ref. The space is private."""
+def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
+    """One of the organization's SBIR document spaces, found or made by ``maker`` (a document controller): ``"space"`` is the one its
+    settings name for the work ("SBIR Submissions" when they name none; each month's folders are made in it when the month's batch is
+    opened, ``sbir_pages.month_folders``), ``"templates_space"`` the one the SBIR templates are kept in ("SBIR Templates"). Returns
+    the space's ref. Both are private and list the SBIR roles."""
     cfg = scripts.sbir_config.settings(hub)   # noqa: F821
-    found = scripts.sbir_pages.space_of(hub, cfg)   # noqa: F821
-    space = f"DocumentSpace/{found['id']}" if found else None
-    if space is None:
-        made = hub.create_record(maker, "DocumentSpace", {
-            "name": cfg["space"][:100], "private": True, "reach_roles": list(scripts.sbir_config.SBIR_ROLES),   # noqa: F821
-            "description": "A folder for each month: its SBIR batch (Topics), the proposals picked from it (Proposals) and each one's package of documents (Submissions). Private: only the SBIR roles see it."})
-        space = f"DocumentSpace/{made['id']}"
+    pages = scripts.sbir_pages   # noqa: F821
+    found = (pages.templates_space_of if which == "templates_space" else pages.space_of)(hub, cfg)
+    if found is None:
+        found = pages.ensure_space(hub, maker, cfg, which=which)
     else:
         # SBIR work is private, whatever space it was kept in before; the roles it lists are filled in only when it lists none
-        scripts.sbir_pages.fill_roles(hub, maker, hub.records.read(*space.split("/", 1)))   # noqa: F821
-    return space
+        pages.fill_roles(hub, maker, found)
+    return f"DocumentSpace/{found['id']}"
 
 
 def make(hub) -> None:
@@ -72,5 +70,7 @@ def make(hub) -> None:
     maker = next(iter(_holders(hub, "document-controller")), None)
     if maker is not None:   # the document space each batch and its package are kept in (a document controller makes a space)
         ensure_document_space(hub, maker)
+        ensure_document_space(hub, maker, "templates_space")   # the private space the SBIR templates are kept in
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
+    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"], "templates_space")   # likewise the templates' space
     lb.sbir_templates.make_demo(hub, cfg)   # the two Word templates a batch's and a proposal's file are made from, released by two people
