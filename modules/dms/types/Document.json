@@ -362,6 +362,14 @@
       "authors": true,
       "work": ["revise"]
     },
+    "comment_by": {
+      "remark": [
+        "in review the document is locked, but whoever the approval was given to opens its file with editing to comment in it:",
+        "a save is kept only when the words are unchanged (comments only), and it makes no one an author of the revision"
+      ],
+      "states": ["review"],
+      "work": ["approve"]
+    },
     "obsolete": {
       "remark": "a superseded document says since when and by what, is shown muted with no review date, and its downloads and prints are marked OBSOLETE",
       "states": ["superseded"],

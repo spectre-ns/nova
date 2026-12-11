@@ -3615,7 +3615,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         "hold.decided": "decided on the held work", "notice.acknowledged": "read a notice",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
-        "file.added": "added a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
+        "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
     }
 
     def _activity(self, events, me) -> str:

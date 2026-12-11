@@ -129,7 +129,7 @@ SHAPES = {
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix"),
-    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment authors"),
+    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
@@ -139,7 +139,7 @@ SHAPES = {
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined was refused updated_at in_force saves save_result conflict"),
+                                                        "editors lock joined was refused updated_at in_force saves save_result conflict words"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),

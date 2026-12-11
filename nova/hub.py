@@ -5858,13 +5858,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
-    def add_file(self, member: dict, rtype: str, data: bytes, name: str = "", content_type: str = "") -> dict:
+    def add_file(self, member: dict, rtype: str, data: bytes, name: str = "", content_type: str = "", *,
+                 _commenting: bool = False) -> dict:
         """Keep a file for a record of ``rtype`` and return the attachment that names it, for the record's
         attachment field: ``{blob: <sha256>, name, contentType, size}``. Whoever may write that type's records
         may add one, and so may a workflow step (an automation), as it may make the record. Files are
-        content-addressed: the same bytes added twice are one file."""
+        content-addressed: the same bytes added twice are one file. ``_commenting``: the file is a save of a document
+        its reader may comment in (``may_comment``, checked by the office host), kept only as comments are."""
         rt = self._type(rtype)
-        if member.get("kind") != "automation":
+        if member.get("kind") != "automation" and not _commenting:
             self.require_writer(member, rt, f"attach files to {self.records_words(rtype)}")
         if not data:
             raise Invalid("the file is empty")
@@ -7127,6 +7129,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
                 f"{rt.state_label(state).lower()}: you can comment on it instead")
 
+    def comment_state(self, rt: schema.RecordType, rec: dict) -> bool:
+        """Whether the record is in a state its lifecycle's ``comment_by`` names (a document in review): its file is
+        opened by those the review is given to with editing, and what is saved is kept only as comments."""
+        lc = rt.lifecycle or {}
+        by = lc.get("comment_by")
+        return bool(by) and schema.first(rec, lc["path"]) in by["states"]
+
+    def may_comment(self, member: dict, rt: schema.RecordType, ref: str, rec: dict) -> bool:
+        """Whether ``member`` may comment in the record's file as it stands: it is in a ``comment_by`` state and open work of
+        one of its steps on it is theirs (given to them or taken by them). Someone who may only read it comments on the
+        record's page."""
+        if member.get("status") != "active" or member.get("kind") != "person" or not self.comment_state(rt, rec):
+            return False
+        return self._holds_step_on(member, ref, rt.lifecycle["comment_by"]["work"])
+
     def only_by_refusal(self, member: dict, rt: schema.RecordType, t: dict, before: dict) -> str | None:
         """Why ``member`` may not make the move ``t`` of a record as it stands (``before``), when the move says
         ``only_by``: only a member named in one of its fields, or one holding one of its roles, makes it. The words name
@@ -7969,9 +7986,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return member.get("kind") == "automation" or run_id is not None
 
     def _write_version(self, rt: schema.RecordType, rec: dict, member: dict, run_id: str | None, *,
-                       comment: str | None = None, authors: list[str] | None = None) -> None:
+                       comment: str | None = None, authors: list[str] | None = None, commented: bool = False) -> None:
         """A version of the record. ``comment``: what the change was, in words; ``authors``: everyone who wrote it,
-        when several people wrote it together (a live editing session), besides the member who saved it."""
+        when several people wrote it together (a live editing session), besides the member who saved it.
+        ``commented``: the save only added comments in its file (``may_comment``): its member wrote none of the
+        record (``Owners.writers_of``), so a review that is "not by the record's editors" still lets them approve it."""
         ref = f"{rt.id}/{rec['id']}"
         version = (self.db.record_versions.max("version", {"type": rt.id, "id": rec["id"]}) or 0) + 1
         row = {"_id": f"{ref}@{version}", "type": rt.id, "id": rec["id"], "version": version, "data": rec,
@@ -7980,6 +7999,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             row["comment"] = comment.strip()[:500]
         if authors:
             row["authors"] = list(dict.fromkeys(authors))
+        if commented:
+            row["commented"] = True
         via = getattr(getattr(self, "engine", None), "_via", None) if run_id else None
         if via and via[0] == run_id and via[1] is not None:
             row["via"] = via[1]  # the event that set this automation going: ``writers_of`` finds whose action it was
@@ -8395,7 +8416,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       authors: list[str] | None = None, overbook: str | None = None,
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
-                      placed: bool = False, _moved: bool = False) -> dict:
+                      placed: bool = False, _moved: bool = False, _commented: str | None = None) -> dict:
         """``comment``: why, kept on the version (and on the move, if the record moves). ``authors``: who wrote the
         change, when several people did (each must be a member who may write the record). ``_files``: files the hub
         itself vouches for in this change (``_check_files_named``).
@@ -8412,13 +8433,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         A record in a final state changes for no one: a write that would change it is refused, one that changes
         nothing writes nothing (``schema.sealed``). A record in a locked state is changed by a person only by a move:
-        an edit is refused, and a write that changes nothing writes nothing, so its signatures still cover it."""
+        an edit is refused, and a write that changes nothing writes nothing, so its signatures still cover it.
+
+        ``_commented``: the top-level key of an attachment: the one change is that file, a save that only added comments
+        (the office host checked that the words are as they were, and that its saver was a member the record's
+        ``comment_by`` names, ``may_comment``) while the record is in one of its states. It is made in a locked state, by someone who need not write the record, and the version it
+        makes is marked so (``_write_version``: ``commented``): it makes its member no author of the revision."""
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
         if rt.abstract:  # records from before it was: kept as they are, each moved to a type under it (convert)
             raise Invalid(f"{rt.label} is abstract: its records are kept as they are, and change only by moving each "
                           f"to a type under it")
-        if member.get("kind") != "automation" and _signature is None:
+        if member.get("kind") != "automation" and _signature is None and _commented is None:
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
                                 action="move" if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
@@ -8434,6 +8460,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise NotFound(f"there is no {ref}")
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
             self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
+            if _commented is not None:
+                # (that its saver held the review's work was checked when they saved: it may be done by now, a decision
+                # that moves the record first makes their save a version)
+                if set(data) != {_commented} or not self.comment_state(rt, before):
+                    raise Denied("only the file changes in a save that adds comments, and only while the record is in review")
             now = str((before.get("meta") or {}).get("versionId", ""))
             if expected_version is not None and str(expected_version) != now and rt.lifecycle \
                     and schema.first(data, rt.lifecycle["path"]) not in (None, schema.first(before, rt.lifecycle["path"])) \
@@ -8471,7 +8502,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if schema.sealed(rt, old):  # for everyone: a person, a workflow, a signature, an upgrade
                     if self._sealed_write(rt, old, new, before, after):
                         return self.redact(member, before)
-                if old in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id) and _signature is None:
+                if old in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id) and _signature is None \
+                        and _commented is None:
                     # a locked record is not edited, but a person still moves it on: the move writes what its dialog
                     # asks for (why it is made obsolete, the date the client authorised it) and nothing else
                     locked = True
@@ -8585,7 +8617,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for blob in named:
                 self.db.note_file(blob, records=ref)
             note = comment.strip()[:500] if comment and comment.strip() else None
-            self._write_version(rt, rec, member, run_id, comment=comment, authors=authors)
+            self._write_version(rt, rec, member, run_id, comment=comment, authors=authors, commented=_commented is not None)
             changed = sorted(k for k in set(before) | set(rec) if k != "meta" and before.get(k) != rec.get(k))
             ev = self.track.append(member, "record.updated", ref, cause=cause, run_id=run_id,
                                    data={"changed": changed, **({"comment": note} if note and not moved else {}),

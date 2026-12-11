@@ -4,7 +4,7 @@ person picks from it, taken through SME and management review to the agency's an
 leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
 
 What it holds: ``ACTIONS`` (open the month's batch, read an export, write the analyst's draft review or application into the record's own
-Word document, keep it or drop it, accept a batch (one proposal for each topic the lead assigned in its topics workbook), write the closed
+Word document, keep it or drop it, accept a batch (one proposal for each topic the lead assigned in the table of its Word document), write the closed
 batch's summary into its Word document, send a submitted proposal's package for release and see how it left review, tell the lead and the managers of a withdrawal
 or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, a proposal's kept review, and the fields of its

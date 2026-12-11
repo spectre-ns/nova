@@ -6,6 +6,7 @@ what the organization's documents look like is owned by document control and not
 ``summary_template`` and ``proposal_template`` of ``[organization.sbir]`` (``sbir_config``):
 
 * the monthly summary template: a title, the fields ``month``, ``topic_count``, ``programs``, ``lead`` and ``date``, a place
+  ``topics`` for the table of the month's topics (document control's ``dms.write-table``, called by the batch's workflow), a place
   ``summary`` for the sentences about what people decided, and a place ``review`` for the analyst's review once kept;
 * the proposal document template: the fields ``proposal_key``, ``topic_number``, ``topic_title``, ``agency``, ``program_phase``,
   ``sme``, ``lead`` and ``month``, a place ``application`` for the application and a place ``gaps`` for what could not be
@@ -32,6 +33,7 @@ SUMMARY_FIELDS = (
     ("date", "Date", "Pick the date", "date"),
 )
 SUMMARY_PLACES = (
+    ("topics", "Topics", "The month's topics as a table, with a drop-down to choose who each one goes to. Written when the lead keeps or drops the review."),
     ("summary", "Summary", "Two or three sentences about what people decided. Written when the batch closes."),
     ("review", "Review", "The analyst's review, once it is kept: its text, why each topic, and what it could not establish."),
 )
@@ -46,6 +48,10 @@ SUMMARY_MARKDOWN = """# SBIR monthly summary
 **Lead:** ⟦lead⟧
 
 **Date:** ⟦date⟧
+
+## Topics
+
+⟦⟦topics⟧⟧
 
 ## Summary
 
@@ -97,7 +103,7 @@ PROPOSAL_MARKDOWN = """# SBIR proposal
 """
 KINDS = (
     ("summary", "summary_template", "SBIR monthly summary", SUMMARY_MARKDOWN, SUMMARY_FIELDS, SUMMARY_PLACES,
-     "The month's summary of new SBIR topics: the month, how many topics there are, their programs, what people decided and, once "
+     "The month's summary of new SBIR topics: the month, how many topics there are, their programs, a table of the topics, what people decided and, once "
      "it is kept, the analyst's review. A batch's own Word file is made from the latest released revision of this template. "
      "The words are invented."),
     ("proposal", "proposal_template", "SBIR proposal", PROPOSAL_MARKDOWN, PROPOSAL_FIELDS, PROPOSAL_PLACES,

@@ -34,6 +34,14 @@ is a link to the member's page. When Nova keeps a save, each member the file's c
 (``_tell_mentioned``, ``filecomments.py``), by whoever saved, as a comment on the record would; a comment written and
 left, or never saved, sends nothing, and a mention already in the file before is not sent again.
 
+**Comments only.** While a record is in a state its lifecycle's ``comment_by`` names (a document in review), whoever holds the
+open work it names (the approval) opens the file with editing, so that they can comment in it (this Collabora has no
+comment-only mode), and every save of it is comments only: it is kept only when the document's words are as they were
+(``filetext.document_words``: body, tables, headers, footers, footnotes, endnotes, never a comment), as the file the
+session started from says; else it is refused in words (``COMMENTS_ONLY``, which the editor page shows: ``/saves``).
+A kept save is a version made by ``Hub.update_record(..., _commented=...)``: it makes its saver no author of the
+revision, so they may still approve it, and the track says ``file.commented``.
+
 A signature covers a record's contents, the attachment's blob included, so a new version is not signed by a
 signature on the old one; the record page says so.
 
@@ -70,12 +78,22 @@ from ..hub import Conflict, Denied, HubError, Invalid, NotFound
 from . import collabora as cool
 from .. import decimals
 from .. import filecomments
+from .. import filetext
 
 TOKEN_TTL = 10 * 3600  # seconds
 LOCK_TTL = 30 * 60
 IDLE_COMMIT = 3600  # a working copy idle this long becomes a version (the session ended without saying so)
 DRAFTS = "office_drafts"
 EDITED_BY = "Edited in Collabora Online while open to edit by "
+COMMENTED_BY = "Comments added in Collabora Online by "
+COMMENTS_ONLY = ("In review, only comments are kept. Undo the change to the text, or return the document to its author "
+                 "to change it.")
+COMMENTS_UNREAD = ("In review, only comments are kept, and the words of this file could not be read to check that none "
+                   "changed. Return the document to its author to change it.")
+
+
+class CommentsOnly(Denied):
+    """A save the record refused because the document is in review (``comment_by``) and the save changed its words."""
 
 
 def _b64(b: bytes) -> str:
@@ -177,12 +195,40 @@ class Wopi:
         lc = rt.lifecycle if rt else None
         if lc and schema.first(rec, lc["path"]) in lc.get("locked", []):
             return True
+        return self._package_held(rec)
+
+    def _package_held(self, rec: dict) -> bool:
+        rt = self.hub.record_type(rec["resourceType"])
         pkg = self.hub.package_of(rec, rt) if rt else None
         return pkg is not None and pkg.hold in ("locked", "frozen")
 
-    def may_edit(self, member: dict, rec: dict, field: str) -> bool:
+    def comment_state(self, rec: dict) -> bool:
+        """Whether every save of the record's file is comments only now: it is in a state its lifecycle's ``comment_by``
+        names (a document in review). The state's, not the person's: whoever saves, the words must be as they were."""
+        rt = self.hub.record_type(rec["resourceType"])
+        if rt is None or not (rt.lifecycle or {}).get("comment_by"):
+            return False
+        raw = self.hub.records.read(rec["resourceType"], rec["id"]) or rec
+        return self.hub.comment_state(self.hub.type_for(rt, raw), raw)
+
+    def may_comment(self, member: dict, rec: dict, field: str, *, name: str = "", ctype: str = "") -> bool:
+        """Whether this member opens the file with editing only to comment in it: the record is in a ``comment_by`` state,
+        open work it names is theirs (``Hub.may_comment``), the field is an office one, its package does not hold it, and
+        the kind of file is one whose words can be compared (``filetext.words_comparable``: else it stays read only)."""
+        rtype = rec["resourceType"]
+        if not (self.comment_state(rec) and bool(self._field(rtype, field).get("office"))
+                and filetext.words_comparable(name, ctype) and not self._package_held(rec)):
+            return False
+        raw = self.hub.records.read(rtype, rec["id"]) or rec
+        return self.hub.may_comment(member, self.hub.type_for(self.hub.record_type(rtype), raw), f"{rtype}/{rec['id']}", raw)
+
+    def may_edit(self, member: dict, rec: dict, field: str, *, name: str = "", ctype: str = "") -> bool:
         """The hub's own write check for the record, and its lifecycle: a released document opens read-only. Only a
-        field that says ``office = true`` is edited in the office suite; any other attachment opens to read only."""
+        field that says ``office = true`` is edited in the office suite; any other attachment opens to read only. A
+        document in review is opened with editing by whoever the review is given to, to comment (``may_comment``; the
+        file's ``name`` and ``ctype`` say whether its kind can be compared): what they save is kept as comments only."""
+        if self.may_comment(member, rec, field, name=name, ctype=ctype):
+            return True
         return (member.get("status") == "active" and self.hub.may_write(member, rec["resourceType"])
                 and bool(self._field(rec["resourceType"], field).get("office")) and not self.locked(rec)
                 and not self.edit_by_refusal(member, rec))
@@ -271,16 +317,47 @@ class Wopi:
             value = new
         # Whoever's save this is, it carries the changes of everyone in the document: each person who had it open to
         # edit in this sitting is an author of the version (and so does not approve it), as far as they may still write
-        authors = [a for a in dict.fromkeys([*(sess.get("joined") or []), *(sess.get("editors") or []), member["id"]])
-                   if a == member["id"] or self._may_still_write(a, rtype)]
-        names = [self._name(m) for m in authors]
-        rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
-                                _files=(work,), expected_version=str((rec.get("meta") or {}).get("versionId", "")) or None)
+        expected = str((rec.get("meta") or {}).get("versionId", "")) or None
+        if self.comment_state(rec):  # in review: a version of comments, whose saver wrote none of the revision
+            self._check_words(sess, work)
+            rec = hub.update_record(member, ref, {path: value}, comment=COMMENTED_BY + self._name(member["id"]),
+                                    _files=(work,), expected_version=expected, _commented=path)
+            hub.track.append(member, "file.commented", ref, data={"field": sess["field"], "blob": work, "was": sess["base"]})
+        else:
+            authors = [a for a in dict.fromkeys([*(sess.get("joined") or []), *(sess.get("editors") or []), member["id"]])
+                       if a == member["id"] or self._may_still_write(a, rtype)]
+            names = [self._name(m) for m in authors]
+            rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
+                                    _files=(work,), expected_version=expected)
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
                                                         "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
         self._tell_mentioned(member, sess, was, new)
         return rec
+
+    def _words(self, blob: str, sess: dict) -> str | None:
+        got = self.hub.db.get_file(blob)
+        return filetext.document_words(got[0], sess["name"], sess.get("contentType") or got[1].get("contentType") or ""
+                                       ) if got else None
+
+    def _check_words(self, sess: dict, new: "str | bytes") -> None:
+        """In review, a save is kept only when the words of the file are those of the file the session started from
+        (``sess['base']``); else ``CommentsOnly``. ``new``: the new file's blob, or its bytes."""
+        sha = lambda w: hashlib.sha256(w.encode()).hexdigest()  # noqa: E731
+        kept = sess.get("words") or {}
+        if kept.get("blob") == sess["base"]:
+            was = kept["sha"]
+        else:
+            w = self._words(sess["base"], sess)
+            was = sha(w) if w is not None else None
+            if was is not None:
+                self.db.update({"_id": sess["_id"]}, {"$set": {"words": {"blob": sess["base"], "sha": was}}})
+        ctype = sess.get("contentType") or cool.mime_of(cool.extension(sess["name"]))
+        now = filetext.document_words(new, sess["name"], ctype) if isinstance(new, bytes) else self._words(new, sess)
+        if was is None or now is None:
+            raise CommentsOnly(COMMENTS_UNREAD)
+        if sha(now) != was:
+            raise CommentsOnly(COMMENTS_ONLY)
 
     def _tell_mentioned(self, member: dict, sess: dict, was: dict, new: dict) -> None:
         """A save Nova keeps: each member the file's comments now link to (``filecomments``: Collabora writes a mention as a
@@ -452,7 +529,8 @@ class Wopi:
         self.refuse_draft(member, sess)
         blob = self.current_blob(sess)
         meta = self.hub.db.file_meta(blob) or {}
-        write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"]) and not sess.get("in_force")
+        write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"], name=sess["name"],
+                                                         ctype=sess.get("contentType") or "") and not sess.get("in_force")
         rtype, rid = sess["ref"].split("/", 1)
         first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
         self.hub.note_view(member, sess["ref"], how="office")
@@ -503,6 +581,12 @@ class Wopi:
             self._answered(sess["_id"], out[0] == 200, why)
         return out
 
+    def forget_refusal(self, sess: dict) -> None:
+        """A document opened afresh (nobody has it open: no lock) says nothing of a save refused in an earlier sitting; the
+        words of a refusal belong to the changes still open in the editor."""
+        if not self._lock_of(sess) and (sess.get("save_result") or {}).get("ok") is False:
+            self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
+
     def _answered(self, sid: str, ok: bool, why: str = "") -> None:
         self.db.update({"_id": sid}, {"$inc": {"saves": 1}, "$set": {"save_result": {"ok": ok, "why": why}}})
 
@@ -544,7 +628,8 @@ class Wopi:
         if held and headers.get("x-wopi-lock", "") != held:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(member, sess["ref"])
-        if not claims.get("w") or sess.get("in_force") or not self.may_edit(member, rec, sess["field"]):
+        if not claims.get("w") or sess.get("in_force") or not self.may_edit(member, rec, sess["field"], name=sess["name"],
+                                                                            ctype=sess.get("contentType") or ""):
             if self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) and not self.edit_by_refusal(member, rec) \
                     and len(body) <= self.hub.MAX_FILE:
                 try:  # the record locked while they were typing: the text they sent is kept, and the track says so
@@ -577,9 +662,16 @@ class Wopi:
         if len(body) > self.hub.MAX_FILE:
             return self._json(413, {"error": "the file is too large"})
         rtype = sess["ref"].split("/", 1)[0]
+        comments = self.comment_state(rec)  # in review: the state's, so whoever saves, only comments are kept
+        if comments:
+            try:
+                self._check_words(sess, body)
+            except CommentsOnly as exc:
+                self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": False, "why": str(exc)}}})
+                raise
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
-            cool.extension(sess["name"])))
-        if att["blob"] != sess["base"]:  # their save changed the file: only then are they an author of what it becomes
+            cool.extension(sess["name"])), _commenting=comments)
+        if att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
             self._join(sess, member["id"])
         modified = _iso(_now())
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
@@ -596,6 +688,8 @@ class Wopi:
                 except HubError as exc:  # it locked, moved on or replaced the file meanwhile: said, never left as a copy
                     self._set_aside(member, sess, str(exc))
                     raise
+        elif comments:  # a kept autosave: the words once said refused are no longer
+            self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
 
     def override(self, member: dict, claims: dict, sess: dict, headers: dict):
@@ -628,7 +722,7 @@ class Wopi:
                     by = member
                 rec = self.hub.read_record(by, sess["ref"])
                 try:
-                    if not self.may_edit(by, rec, sess["field"]):
+                    if not self.may_edit(by, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or ""):
                         raise Denied("the record could not be edited when the document was closed")
                     self.commit(by, sess, reason="closed")
                 except HubError as exc:  # the editor's text is said not kept, never left as a copy (closing still succeeds)

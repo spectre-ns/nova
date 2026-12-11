@@ -3,7 +3,8 @@ documents, and the WOPI endpoints Collabora calls (``integrations/wopi.py`` does
 
 Nothing here shows unless ``NOVA_COLLABORA_URL`` is set and Collabora's discovery answers.
 
-Comments may be written in the file itself, in Collabora, by whoever opens it to edit; the record's own comments section
+Comments may be written in the file itself, in Collabora, by whoever opens it to edit (and, while a document is in review,
+by whoever the review is given to: their saves are kept as comments only, ``Wopi.may_comment``); the record's own comments section
 (``LivePages.comments_section``) stays beside them. An ``@`` in a Collabora comment asks the page for names (``UI_Mention``
 and ``Action_Mention`` in ``EDITOR_JS``), and a mention the saved file keeps is sent as a notice (``Wopi._tell_mentioned``).
 """
@@ -59,6 +60,26 @@ EDITOR_JS = r"""(() => {
     post('Action_Mention', {list: (got.members || []).filter(m => m.may_read).map(m => (
       {username: m.id, label: m.name, profile: location.origin + pfx.url('/team/' + encodeURIComponent(m.id))}))});
   };
+  // A document in review is opened to comment in: only comments are kept (``Wopi`` ``comment_by``). Collabora answers a save
+  // as soon as it has saved on its side, before its PutFile reaches Nova, and shows its own generic failure to one Nova
+  // refuses, so the page asks Nova how its last save went (``/saves``, as the record's page does) and says it in words.
+  const refused = document.getElementById('office-refused');
+  const watchRefusals = () => {
+    const url = location.pathname.replace(/\/$/, '') + '/saves';
+    const ask = async () => {
+      try {
+        const res = await fetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+        if (res.ok) {
+          const s = await res.json();
+          refused.textContent = s.ok ? '' : String(s.why || 'Nova did not keep the last save.');
+          refused.hidden = !!s.ok;
+        }
+      } catch (_) { /* the next ask */ }
+      setTimeout(ask, 3000);
+    };
+    ask();
+  };
+  if (refused && document.body.dataset.comments) watchRefusals();
   const draw = () => {
     if (!users) return;
     // each person once, though they have it open twice (editing here, reading in another tab): reading only when
@@ -116,6 +137,8 @@ EDITOR_JS = r"""(() => {
 })();
 """
 
+COMMENTS_HINT = "In review: your comments are kept; changes to the text are not."
+
 EDITOR_CSS = """
 html,body{height:100%;overscroll-behavior:none}body.office{display:flex;flex-direction:column;margin:0;overflow:hidden}
 .office-bar{display:flex;align-items:center;gap:12px;padding:6px 12px;border-bottom:1px solid var(--border);
@@ -123,6 +146,7 @@ background:var(--surface);min-height:44px;flex-wrap:wrap}
 .office-bar .title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 200px}
 .office-bar .muted{color:var(--subtle)}#office-users{color:var(--subtle);font-size:12px}
 .office-note{font-size:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--warning-bg)}
+.office-bar-slim{min-height:0;padding:2px 12px;font-size:12px}
 #office-frame{flex:1;border:0;width:100%;min-width:0;background:var(--bg)}
 .office-main{flex:1;display:flex;min-height:0}
 
@@ -191,7 +215,7 @@ class OfficePages:
         self.wopi.settle(ref)
         base = f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office/{f['name']}/{a['blob']}"
         out = [f'<a class="btn secondary" href="{e(base)}?view=1">Open</a>']
-        if edit and self.wopi.may_edit(me, rec, f["name"]):
+        if edit and self.wopi.may_edit(me, rec, f["name"], name=str(a.get("name") or ""), ctype=str(a.get("contentType") or "")):
             out.append(f'<a class="btn primary" href="{e(base)}">Edit together</a>')
         note = self._unsigned_note(me, ref, f, a["blob"])
         return (' <span class="office-actions" style="display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle">'
@@ -213,7 +237,8 @@ class OfficePages:
         f = self._office_field_of(rt, rec, a["blob"]) if rt else None
         if not f:
             return ""
-        edits = bool(self.collabora.action(ext, "edit")) and self.wopi.may_edit(me, rec, f["name"])
+        edits = bool(self.collabora.action(ext, "edit")) and self.wopi.may_edit(
+            me, rec, f["name"], name=str(a.get("name") or ""), ctype=str(a.get("contentType") or ""))
         return (f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}"
                 f"/office/{f['name']}/{a['blob']}?{'' if edits else 'view=1&'}embed=1")
 
@@ -335,8 +360,11 @@ class OfficePages:
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         embed = bool(req["query"].get("embed"))  # only the document, for a record's page to frame
         want_view = bool(req["query"].get("view"))  # (an embedded one edits where the person may, else it reads)
-        write = not want_view and self.wopi.may_edit(me, rec, field) \
+        write = not want_view and self.wopi.may_edit(me, rec, field, name=sess["name"], ctype=sess.get("contentType") or "") \
             and self.wopi.attachment(rec, field, blob) is not None  # the revision in force beside a draft is read only
+        commenting = write and self.wopi.comment_state(rec)  # in review: opened to comment, only comments are kept
+        if commenting:
+            self.wopi.forget_refusal(sess)
         action = self.collabora.action(ext, "edit" if write else "view") if ext else None
         if not action:
             raise Invalid("Collabora does not open this kind of file")
@@ -355,13 +383,17 @@ class OfficePages:
             notes.append("This version is signed. Saving a change makes a new version, which is not signed.")
         theme = f' data-theme="{e(prefs["theme"])}"' if prefs.get("theme") in ("light", "dark") else ""
         title = hub.short_title(rec)
+        said = (f'<span class="muted" data-office-comments-hint>{e(COMMENTS_HINT)}</span>'
+                '<span class="office-note" id="office-refused" role="alert" hidden></span>') if commenting else ""
+        mark = ' data-comments="1"' if commenting else ""
         if embed:
             page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
                     f'<title>{e(sess["name"])} · {e(title)}</title><link rel="stylesheet" href="/static/app.css">'
                     f'<style>{EDITOR_CSS}</style><script src="/static/office.js" defer></script></head>'
-                    f'<body class="office embed" data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
-                    f'<div class="office-main">'
+                    f'<body class="office embed"{mark} data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
+                    + (f'<div class="office-bar office-bar-slim">{said}</div>' if said else "")
+                    + f'<div class="office-main">'
                     f'<form id="office-form" method="post" target="office-frame" action="{e(action_url)}">'
                     f'<input type="hidden" name="access_token" value="{e(token)}">'
                     f'<input type="hidden" name="access_token_ttl" value="{ttl}"></form>'
@@ -374,12 +406,12 @@ class OfficePages:
                 f'<link rel="stylesheet" href="/static/app.css">'
                 f'<style>{EDITOR_CSS}</style><script src="/static/app.js" defer></script>'
                 f'<script src="/static/office.js" defer></script></head>'
-                f'<body class="office" data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
+                f'<body class="office"{mark} data-ref="{e(ref)}" data-origin="{e(self.collabora.origin)}" data-back="{e(prefixmod.put(back, pfx))}">'
                 f'<header class="office-bar"><a class="btn secondary" href="{e(back)}">&larr; Back to the record</a>'
                 f'<span class="title">{e(title)} <span class="muted">· {e(sess["name"])}</span></span>'
-                f'<span class="lozenge">{"Editing together" if write else "Reading"}</span>'
+                f'<span class="lozenge">{"Commenting" if commenting else "Editing together" if write else "Reading"}</span>'
                 + "".join(f'<span class="office-note" role="status">{e(n)}</span>' for n in notes)
-                + ('' if write else '<span class="muted" data-office-reader-hint>To comment, use the comments on this record.</span>')
+                + said + ('' if write else '<span class="muted" data-office-reader-hint>To comment, use the comments on this record.</span>')
                 + '<span id="office-users" aria-live="polite"></span>'
                 f'<a class="btn secondary" href="{e(back)}#comments">Comments on the record</a></header>'
                 f'<div class="office-main">'

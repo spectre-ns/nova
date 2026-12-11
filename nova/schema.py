@@ -781,7 +781,7 @@ KEYS = {
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
               "back", "row_key", "office", "attach", "accept"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
-                  "labels", "tones", "edit_by", "obsolete"},
+                  "labels", "tones", "edit_by", "comment_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
@@ -1635,6 +1635,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                     f"which is gone (put aside)")
         locked = list(dict.fromkeys([*locked, *gone]))
         edit_by = _edit_by(lc.get("edit_by"), states, problems)
+        comment_by = _comment_by(lc.get("comment_by"), states, edit_by, problems)
         obsolete = _obsolete(lc.get("obsolete"), states, problems)
         # Where a record goes when the work that was moving it is cancelled: a state that only workflows leave
         # would otherwise strand the record for good. It is a move of its own, which the engine makes
@@ -1674,7 +1675,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
               "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,
-              "edit_by": edit_by, "obsolete": obsolete}
+              "edit_by": edit_by, "comment_by": comment_by, "obsolete": obsolete}
     flag_tones = _flag_tones(doc.get("flag_tones"), bool(doc.get("flag")), problems)
     for key in ("date", "flag", "version"):
         p = doc.get(key)
@@ -2343,6 +2344,32 @@ def _edit_by(v, states: list, problems: list) -> dict | None:
         return None
     return {"states": list(v["states"]), "fields": list(v.get("fields") or []), "roles": list(v.get("roles") or []),
             "authors": v.get("authors") is True, "work": list(v.get("work") or [])}
+
+
+def _comment_by(v, states: list, edit_by: dict | None, problems: list) -> dict | None:
+    """A lifecycle's ``comment_by``: ``{ states, work }``. While a record is in one of ``states`` (locked ones: nobody edits
+    its words there), a member who holds open work of one of ``work`` (step ids of the record's workflow: given to them or
+    taken by them) may open its office file with editing to comment in it; a save is kept only when the file's words
+    are unchanged (``Wopi.comments_only``). None when the lifecycle says nothing."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and set(v) <= {"states", "work"} and _strings(v.get("states") or [])
+          and v.get("states") and _strings(v.get("work") or []) and v.get("work"))
+    if not ok:
+        problems.append("lifecycle.comment_by: an object of who comments in a record's file while it is locked: "
+                        "{ \"states\": [\"review\"], \"work\": [\"approve\"] } (states: lifecycle states; work: step ids "
+                        "whose open work on the record makes its holder one)")
+        return None
+    bad = [st for st in v["states"] if st not in states]
+    for st in bad:
+        problems.append(f"lifecycle.comment_by: {st!r} is not one of its states")
+    both = [st for st in v["states"] if st in ((edit_by or {}).get("states") or [])]
+    for st in both:
+        problems.append(f"lifecycle.comment_by: {st!r} is a state its edit_by names: there the words are edited, not only "
+                        f"commented on")
+    if bad or both:
+        return None
+    return {"states": list(v["states"]), "work": list(v["work"])}
 
 
 def _obsolete(v, states: list, problems: list) -> dict | None:
