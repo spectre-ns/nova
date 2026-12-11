@@ -62,9 +62,9 @@ def _tiny(mods, name, version="1", requires=()):
     (mods / name / "module.json").write_text(json.dumps({
         "module": {"requires_core": "1.1", "id": name, "name": name, "version": version, "changes": [f"Version {version}."],
                    "summary": "A tiny module.", "requires": list(requires)},
-        "data_classes": [{"id": name, "name": name, "description": "Tiny.", "record_types": [type_id]}]}))
+        "schemes": [{"id": name, "name": name, "description": "Tiny.", "record_types": [type_id]}]}))
     (mods / name / "types" / f"{type_id}.json").write_text(json.dumps({
-        "id": type_id, "key": "TY" + type_id[-1].upper(), "label": type_id, "plural": type_id + "s", "data_class": name,
+        "id": type_id, "key": "TY" + type_id[-1].upper(), "label": type_id, "plural": type_id + "s", "scheme": name,
         "title": "{name}", "field": [{"name": "name", "required": True}]}))
     (mods / name / "pack.py").write_text("def demo(hub) -> None:\n    return None\n")
     return type_id

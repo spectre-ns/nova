@@ -23,12 +23,12 @@ WARNING = "It read pages on the web, so check what it says before you rely on it
 def notes(hub):
     snapshot_onto(hub, "mentions:notes", notes_build, modules=["dms"])
     hub._live = Live(hub)
-    hub.authz.write([("role:document-author", "assignee", member_ref(AGENT))])   # the agent a comment mentions may read
+    hub.authz.write([("group:document-author", "member", member_ref(AGENT))])   # the agent a comment mentions may read
     return hub
 
 
 # ------------------------------------------------------------------------------------------------- the declaration
-HEAD = 'id = "Note"\ndata_class = "x"\n'
+HEAD = 'id = "Note"\nscheme = "x"\n'
 FIELDS = ('[[field]]\nname = "title"\ntype = "string"\n[[field]]\nname = "body"\ntype = "markdown"\n'
           '[[field]]\nname = "owner"\ntype = "member"\n')
 NOTE = HEAD + FIELDS
@@ -171,9 +171,9 @@ def test_a_page_with_no_keep_is_framed_by_the_body_of_the_core_s_page_for_an_age
     """A type under the core's ``Page`` that has no ``[keep]`` (a workflow keeps its words, not a chat's answer) has
     its body framed for an agent when its record is marked as an agent's words written after outside ones were read.
     A person, an agent when nothing outside was read, and a type that is no page are given the record as it is."""
-    page_type = schema.parse('id = "Chart"\nextends = "Page"\ndata_class = "x"\n[base]\nbody = "words"\n'
+    page_type = schema.parse('id = "Chart"\nextends = "Page"\nscheme = "x"\n[base]\nbody = "words"\n'
                              '[[field]]\nname = "words"\ntype = "markdown"\n')
-    plain = schema.parse('id = "Slip"\ndata_class = "x"\n[[field]]\nname = "words"\ntype = "markdown"\n')
+    plain = schema.parse('id = "Slip"\nscheme = "x"\n[[field]]\nname = "words"\ntype = "markdown"\n')
 
     class Hub:
         def record_type_for_reading(self, tid):

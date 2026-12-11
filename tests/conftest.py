@@ -743,6 +743,16 @@ def M(hub, mid):
     return hub.member(mid)
 
 
+def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amara"):
+    """Say who may start workflow ``wid`` (``start``: a list of group ids) and who takes each exit (``exits``: an edge id to
+    its list of group ids), as the organization does: ``by`` proposes the lists, another policy owner approves them. For a
+    workflow a test proposes itself (a workflow of the overlay says its lists in the overlay's ``access``)."""
+    lists = {**({"start": list(start)} if start is not None else {}),
+             **({"exits": {k: list(v) for k, v in exits.items()}} if exits else {})}
+    row = hub.propose_access(M(hub, by), ("workflow", wid), lists)
+    return hub.approve_policy(M(hub, approved_by), "access", f"workflow:{wid}", row["version"])
+
+
 def remove_module(hub, actor, name, reason=""):
     """Take a module out as the organization does: ``actor`` asks, another active policy owner approves it."""
     hub.uninstall_module(actor, name, reason)
