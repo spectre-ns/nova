@@ -259,6 +259,53 @@
       },
       "dms-use-template": {
         "start": ["document-author"]
+      },
+      "openteams-sbir-batch": {
+        "exits": {
+          "loaded": ["sbir-lead"],
+          "close": ["sbir-lead"],
+          "drafted": ["sbir-analyst"],
+          "keep": ["sbir-lead"],
+          "redraft": ["sbir-lead"],
+          "drop": ["sbir-lead"],
+          "redrafted": ["sbir-analyst"],
+          "keep-again": ["sbir-lead"],
+          "drop-again": ["sbir-lead"],
+          "accept": ["sbir-lead"],
+          "reject-all": ["sbir-lead"]
+        }
+      },
+      "openteams-sbir-monthly": {
+        "start": ["sbir-lead"]
+      },
+      "openteams-sbir-proposal": {
+        "exits": {
+          "drafted": ["sbir-analyst"],
+          "keep": ["sbir-sme"],
+          "redraft": ["sbir-sme"],
+          "drop": ["sbir-sme"],
+          "withdraw-draft": ["sbir-sme"],
+          "redrafted": ["sbir-analyst"],
+          "keep-again": ["sbir-sme"],
+          "drop-again": ["sbir-sme"],
+          "withdraw-again": ["sbir-sme"],
+          "to-management": ["sbir-sme"],
+          "withdraw-sme": ["sbir-sme"],
+          "submitted": ["sbir-manager"],
+          "taken": ["document-controller"],
+          "withdraw-controller": ["document-controller"],
+          "package-left": ["sbir-manager"],
+          "resend": ["sbir-sme"],
+          "withdraw-fix": ["sbir-sme"],
+          "send-back": ["sbir-manager"],
+          "withdraw-mgmt": ["sbir-manager"],
+          "accept": ["sbir-sme"],
+          "reject": ["sbir-sme"],
+          "withdraw-submitted": ["sbir-sme"]
+        }
+      },
+      "openteams-sbir-withdraw-late": {
+        "start": ["sbir-manager", "sbir-lead"]
       }
     },
     "organization": {

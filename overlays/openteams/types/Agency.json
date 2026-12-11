@@ -11,7 +11,7 @@
   "key": "AGY",
   "label": "Agency",
   "plural": "Agencies",
-  "data_class": "sbir",
+  "scheme": "sbir",
   "title": "{name}",
   "summary": "The agency a solicitation comes from.",
   "field": [
