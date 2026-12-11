@@ -3925,7 +3925,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
                 f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
-                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>')
+                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
+                f'{self.not_used_list(req, "workflow")}')
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
@@ -5928,6 +5929,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, mid, out = self.hub, m["id"], []
         admin = hub.can(me, "member_admin", "organization:main")
         prof = {"max_risk": "low", "skills": [], **m["profile"]}
+        gone = hub.model_unlisted(m)
+        if gone:   # its model was stopped under Settings (or an upgrade took it away): said where the profile is shown
+            out.append(f'<div class="error" role="status" id="model-unlisted">{e(gone)}</div>')
         prop = hub.agent_profile_proposal(mid)
         if prop:
             new = prop["profile"]
