@@ -10,7 +10,7 @@ from bson import json_util
 
 import defs
 
-from conftest import M, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, snapshot_onto, visit_run, a_document_space, remove_module
+from conftest import M, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, snapshot_onto, visit_run, a_document_space, remove_module
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -868,22 +868,19 @@ def tables(node):
 
 
 def set_lists(hub, wid, *, start=None, exits=None, work=None):
-    """Change who may start a workflow by hand and who takes its exits (the organization's ``access``): one policy owner
-    (rana) proposes it, another (amara) approves it. ``exits`` is each edge's id with the groups that take it; ``work`` is
-    a state's id with the group (or groups) that take the work in it: they take every exit out of that state."""
+    """``set_access`` for a workflow a test proposes itself, with ``work``: a state's id with the group (or groups) that take
+    the work in it, so they take every exit out of that state (what a step's ``role`` once said). The lists as they are
+    already are left alone."""
     exits = dict(exits or {})
     for edge in hub.workflow_lists(wid)["exits"]:
         if work and edge["from"] in work:
             groups = work[edge["from"]]
             exits.setdefault(edge["id"], [groups] if isinstance(groups, str) else list(groups))
-    lists = {k: v for k, v in (("start", start), ("exits", exits or None)) if v is not None}
     try:
-        row = hub.propose_access(M(hub, "rana"), ("workflow", wid), lists)
+        set_access(hub, wid, start=start, exits=exits or None)
     except Invalid as exc:
-        if "nothing to propose" in str(exc):   # the lists are as they were
-            return
-        raise
-    hub.approve_policy(M(hub, "amara"), "access", f"workflow:{wid}", row["version"])
+        if "nothing to propose" not in str(exc):   # the lists are as they were
+            raise
 
 
 def edited(source, change):
