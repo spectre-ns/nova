@@ -207,8 +207,8 @@ def test_a_link_is_shown_only_to_a_reader_of_its_target_in_the_text_and_the_link
     assert app.api_link_suggest({"me": portal, "query": {"type": "Bulletin", "q": "handbook"}})["records"] == []
     # and the bulletin is offered, by its title, to a notice's text
     got = app.api_link_suggest({"me": bo, "query": {"type": "Notice", "q": "haul-out"}})["records"]
-    # a group's page is a page too (everyone may read it): Dock office's own words say haul-outs, so it is offered as well
-    assert [(r["target"], r["words"]) for r in got] == [("Haul-out schedule", "Haul-out schedule"), ("GRO-1", "Dock office")]
+    assert [(r["target"], r["words"]) for r in got] == [("Haul-out schedule", "Haul-out schedule"),
+                                                        ("GRP-1", "Dock office")]   # and the group whose words say haul-outs
     got = app.api_link_suggest({"me": portal, "query": {"type": "Notice", "q": "haul-out"}})["records"]
     assert [r["target"] for r in got] == ["Haul-out schedule"]
 

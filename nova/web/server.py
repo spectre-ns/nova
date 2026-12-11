@@ -93,6 +93,7 @@ from .structure_pages import StructurePages
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
+from ..groups import GROUP_TYPE
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
@@ -1037,7 +1038,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                  if owner else [])
         if self._may_review_access(me):   # the policy owners and the people who manage members
             audit.insert(2 if owner else 0, ("/settings/access", "Who may do what",
-                                             "what each person and group may do, by person and by group", "access"))
+                                             "what each person and group may do, by person and by group", "rights"))
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
@@ -2268,7 +2269,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if not (hub.is_policy_owner(me) or hub.can(me, "member_admin", "organization:main")):
             return ""
         if (len([m for m in hub.members("person") if m["status"] == "active"]) > 1 or hub.db.runs.count({})
-                or hub.db.events.count({"action": "record.created"})):
+                or hub.db.events.count({"action": "record.created",
+                                        "subject": {"$not": {"$regex": f"^{GROUP_TYPE}/"}}})):   # Nova's own group records are no use
             return ""
         return ('<section class="card get-set-up" aria-labelledby="set-up-h"><h2 id="set-up-h">Get set up</h2>'
                 '<p>This organization is new. Start here:</p><ul class="plain">'

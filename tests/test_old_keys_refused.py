@@ -107,3 +107,17 @@ def test_a_workflow_that_says_starters_or_a_works_role_is_refused_and_told_where
     with pytest.raises(DefinitionError, match=r'"role" is no longer read: who takes a state\'s work is the groups that may take '
                                               r'the exits out of it: access.workflows.<workflow id>.exits.<edge id>'):
         workflows.parse(json.dumps(role))
+
+
+def test_a_field_of_a_type_under_another_keeps_its_parents_scheme_and_a_kind_may_name_its_own():
+    """A kind may name its own scheme for its records (docs/plans/groups-and-access.md), but a field it narrows keeps the
+    scheme its parent's field has: the scheme says who sees that field."""
+    parent_doc = {**TYPE, "id": "Parent", "field": [{"name": "note", "label": "Note", "scheme": "secret"}]}
+    parent = schema.parse(json.dumps(parent_doc))
+    kind = {"id": "Kid", "extends": "Parent", "label": "Kid", "plural": "Kids"}
+    assert schema.parse(json.dumps({**kind, "scheme": "other"}), parent=parent).data_class == "other"
+    same = schema.parse(json.dumps({**kind, "field": [{"name": "note", "scheme": "secret"}]}), parent=parent)
+    assert same.field("note")["data_class"] == "secret"
+    assert schema.parse(json.dumps({**kind, "field": [{"name": "note"}]}), parent=parent).field("note")["data_class"] == "secret"   # inherited
+    with pytest.raises(schema.DefinitionError, match="field note: its scheme is Parent's: a type under it narrows a field, never changes it"):
+        schema.parse(json.dumps({**kind, "field": [{"name": "note", "scheme": "other"}]}), parent=parent)

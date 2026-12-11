@@ -576,7 +576,7 @@ def test_a_type_under_another_names_a_workflow_of_its_own_and_its_siblings_keep_
 
 
 @pytest.mark.parametrize("src, want", [
-    ('scheme = "workshop-demographics"\n', "scheme is Kit's: a type under it adds to it, never changes it"),
+    ('[[field]]\nname = "code"\nscheme = "workshop-demographics"\n', "field code: its scheme is Kit's"),
     ('[lifecycle]\nfield = "status"\ninitial = "shut"\n', "lifecycle is Kit's"),
     ('[[field]]\nname = "code"\ntype = "number"\n', "field code: its type is Kit's"),
     ('[[field]]\nname = "tags"\nlist = false\n', "field tags: its list is Kit's"),
@@ -593,6 +593,12 @@ def test_a_type_under_another_names_a_workflow_of_its_own_and_its_siblings_keep_
 ])
 def test_a_type_under_another_narrows_and_never_changes_it(src, want):
     assert any(want in p for p in under_problems(src)), under_problems(src)
+
+
+def test_a_type_under_another_may_name_a_scheme_of_its_own():
+    """A type's scheme is inherited and a kind may change it (it is not one of the keys a kind never changes)."""
+    assert under("").data_class == "workshop-service"
+    assert under('scheme = "workshop-demographics"\n').data_class == "workshop-demographics"
 
 
 def test_a_type_under_another_may_drop_a_signature_of_its_parent_by_its_meaning_and_no_other_change():
