@@ -2,7 +2,6 @@
 prepares them (editable while it is drafting), a document controller who wrote none of them approves the lot with one
 signature, and approving releases every document in it (dms.release-package, through the same publish a document's own
 release makes). There is no ``issued`` status. Made from a template, it says which revision it was made from."""
-from datetime import date
 
 import pytest
 
@@ -70,7 +69,7 @@ def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_w
     assert open_run(h, "dms-package", p["package"]) and step_state(h, open_run(h, "dms-package", p["package"]), "prepare") == "active"
 
 
-def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_approves_and_releases_the_lot(dms):
+def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_approves_and_releases_the_lot(dms, frozen_clock):
     h = dms
     p = a_package(h)
     h.create_record(M(h, "rana"), "Document", {"title": "Rana's page", "owned_by": link(p["package"]), "parent": link(p["package"])})
@@ -85,7 +84,6 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     h.engine.claim(M(h, "amara"), item)
     h.engine.decide(M(h, "amara"), item, "approve")
     assert status(h, p["package"]) == "released" and h.engine.run(run["id"])["status"] == "completed"
-    today = date.today()
     for r in (p["one"], p["two"]):
         d = read(h, r)
         assert d["status"] == "released" and d["revision"] == 0 and d["effective"] and d["review_by"]
@@ -97,7 +95,6 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     # let go: a released document is now revised by its own workflow, not the package's
     h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "Revised"})
     assert read(h, p["two"])["revision"] == 1
-    assert today
 
 
 def test_a_package_release_makes_the_same_writes_as_a_document_s_own_release(dms):

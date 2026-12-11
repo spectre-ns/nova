@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
+from nova import clock
 from nova.agents.runner import AgentRunner, HttpClient, Refused
 from nova import decimals, remarks, schema
 from nova.hub import Denied, Invalid
@@ -1114,9 +1115,9 @@ def test_a_message_to_an_outside_party_shows_its_address_and_its_files_go_to_who
 
 
 def test_the_outbox_page_shows_status_and_a_reader_marks_a_message_delivered_by_hand(hub, server):
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
     run, msg = _page_message(hub)
-    hub.outbox_tick(datetime.now(timezone.utc) + timedelta(minutes=10))
+    hub.outbox_tick(clock.real() + timedelta(minutes=10))
     noor, jo = token(hub, "noor"), token(hub, "jo")
     page = call(server, "GET", "/outbox", noor)[1]
     assert "Waiting for the connector" in page and "Late" in page and f'/outbox/{msg["id"]}/delivered' in page
@@ -1806,7 +1807,7 @@ def _book(server, hub, who="amara", at=f"{DAY}T09:00", member="amara", subject=N
                       **({"reason": reason} if reason else {})})
 
 
-def test_every_member_opens_the_calendar(hub, server):
+def test_every_member_opens_the_calendar(hub, server, frozen_clock):
     """Day and week, one column per technician, for everyone; and only their own column when they ask for theirs."""
     for mid in ("rana", "amara", "jo", "noor", "sam"):
         status, page = call(server, "GET", f"/schedule?date={DAY}", token(hub, mid))

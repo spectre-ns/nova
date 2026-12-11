@@ -7,13 +7,14 @@ import ast
 import json
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from conftest import openteams_demo
+from nova import clock
 from nova import internet, mcp_client, outside
 from nova.hub import Denied
 
@@ -77,7 +78,7 @@ class Fake:
                     return self.reply(403, json.dumps({"message": "secondary rate limit"}).encode(),
                                       extra=[("Retry-After", "30")])
                 if path == "/api/spent":
-                    reset = int(time.time()) + 120
+                    reset = int(clock.real().timestamp()) + 120
                     return self.reply(403, b"{}", extra=[("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset", str(reset))])
                 if path == "/api/forbidden":
                     return self.reply(403, json.dumps({"message": "Resource not accessible"}).encode(),
@@ -287,7 +288,7 @@ def test_a_refusal_is_refused_with_its_status_and_the_services_words(reach):
 
 
 def test_the_rate_limit_headers_say_when_to_try_again(reach):
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     with pytest.raises(outside.RateLimited) as e:
         svc(reach).get("/wait")  # Retry-After: 30
     assert now + timedelta(seconds=20) < e.value.until < now + timedelta(seconds=45) and e.value.until.tzinfo

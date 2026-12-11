@@ -73,7 +73,7 @@ def _notices(hub, to, words):
 
 
 # -------------------------------------------------------------------------------------------------- asked to read it
-def test_a_revision_coming_into_force_asks_each_person_it_names_and_never_an_agent_or_a_service(dms):
+def test_a_revision_coming_into_force_asks_each_person_it_names_and_never_an_agent_or_a_service(dms, frozen_clock):
     hub = dms
     ref = _in_force(hub, "Cold chain", ["workshop-billing", "noor", "workshop-meter-interface", "intake-agent", "no-such-one"])
     got = _trainings(hub, ref)
@@ -121,7 +121,7 @@ def test_the_documents_page_says_who_was_asked_in_the_modules_words_and_links_ea
     assert said == "Asked 2 people to read it."
 
 
-def test_a_document_says_how_long_its_readers_have(dms):
+def test_a_document_says_how_long_its_readers_have(dms, frozen_clock):
     hub = dms
     ref = _in_force(hub, "Spill kit", ["noor"], training_days=7)
     assert _one(hub, ref, "noor")["due_on"] == (hub.engine.now().date() + timedelta(days=7)).isoformat()
@@ -215,7 +215,7 @@ def test_no_page_offers_new_training_record_since_document_control_makes_them(dm
 
 
 # ----------------------------------------------------------------------------------------- done by their signature
-def test_only_the_trainee_completes_their_training_and_only_by_their_own_signature(dms):
+def test_only_the_trainee_completes_their_training_and_only_by_their_own_signature(dms, frozen_clock):
     hub = dms
     ref = _in_force(hub, "Needle stick", ["workshop-billing"])
     rec = _one(hub, ref, "sam")

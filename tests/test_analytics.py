@@ -2,11 +2,12 @@
 never a word about who the work is about."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 
 import pytest
 
 from conftest import M
+from nova import clock
 from nova import analytics
 from nova.engine import _item_doc
 from nova.hub import Denied
@@ -87,7 +88,7 @@ def _seed(hub, now):
 
 @pytest.fixture
 def seeded(hub):
-    now = datetime.now(timezone.utc)
+    now = clock.real()
     return hub, _seed(hub, now), now
 
 

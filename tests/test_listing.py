@@ -143,7 +143,7 @@ def test_a_date_for_a_time_field_is_the_whole_of_that_day(chores):
     assert found(chores, {"f.seen": "2026-02-02.."}) == []
 
 
-def test_today_is_the_organization_s_date_and_me_is_the_reader(chores):
+def test_today_is_the_organization_s_date_and_me_is_the_reader(chores, frozen_clock):
     today = chores.engine.now().date().isoformat()
     chores.create_record(M(chores, "amara"), "Chore", {"title": "G", "due": today, "assignee": "liam"})
     assert found(chores, {"f.due": f"{today}..{today}"}) == ["G"]

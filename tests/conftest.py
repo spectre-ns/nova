@@ -2,6 +2,8 @@ import copy
 import os
 import re
 import sys
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pymongo
@@ -17,9 +19,69 @@ os.environ["NOVA_DEFAULT_MODEL"] = "standin"
 os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"
 os.environ.pop("LITELLM_URL", None)
 
-from nova import remarks, sandbox  # noqa: E402
+from nova import clock, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
+
+# ------------------------------------------------------------------------------------------ the clock the tests read
+# No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
+# UTC for the test organization in Halifax) would compare two dates, a demo dated at build time would be a day old.
+# So every test reads one clock, ``clock.real`` (nova/clock.py, which every date and time the hub reads comes from): it
+# starts at ``CLOCK_AT``, a Tuesday morning in the test organization, and goes on at the real speed, so a sleep, an
+# expiry or the order of two writes still works. It is one clock per process, never started again by a test, and a
+# demo's setup reads it too, so a hub built by one process and read by another is dated the same.
+#   NOVA_TEST_CLOCK        the instant it starts at (ISO, with a zone), to run the suite as of any day or time
+#   NOVA_TEST_CLOCK_SPEED  how many times faster than real it goes (default 1): 3600 reaches a midnight in seconds
+# A test that must not see any time pass (two dates it compares, a day's end) asks for ``frozen_clock``.
+CLOCK_AT = datetime.fromisoformat(os.environ.get("NOVA_TEST_CLOCK") or "2026-12-08T14:00:00+00:00")  # 10:00 in Halifax
+CLOCK_SPEED = float(os.environ.get("NOVA_TEST_CLOCK_SPEED") or 1)
+FROZEN_AT = datetime(2026, 12, 8, 17, 0, tzinfo=timezone.utc)  # what ``frozen_clock`` stops at: 13:00 in Halifax, mid-day
+
+
+class _ProcessClock:
+    """The process's clock: ``CLOCK_AT`` plus the time that has passed since it started, and what ``catch_up`` added."""
+
+    def __init__(self):
+        self.began, self.added = time.monotonic(), timedelta(0)
+
+    def read(self) -> datetime:
+        return CLOCK_AT + self.added + timedelta(seconds=(time.monotonic() - self.began) * CLOCK_SPEED)
+
+    def catch_up(self, then: datetime) -> None:
+        """Move on past ``then``, the time a hub another process built was kept at: what it wrote is never ahead of now."""
+        late = then - self.read()
+        if late > timedelta(0):
+            self.added += late + timedelta(seconds=1)
+
+
+_CLOCK = _ProcessClock()
+
+
+@pytest.fixture(autouse=True)
+def _the_clock(monkeypatch):
+    monkeypatch.setattr(clock, "real", _CLOCK.read)
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """The clock stopped at a mid-day instant (13:00 in the test organization, ``FROZEN_AT``): no time passes while the
+    test runs, so two dates it reads cannot fall either side of the organization's midnight. Returns the instant. Ask
+    for it after the hub (a fixture that makes one), as the last argument."""
+    monkeypatch.setattr(clock, "real", lambda: FROZEN_AT)
+    return FROZEN_AT
+
+
+@pytest.fixture
+def server_zone(monkeypatch):
+    """A function that sets the server's own time zone (``TZ``, and the C library told), for a test of what the hub reads
+    when it is not the organization's. Put back, and the library told again, when the test ends."""
+    def set_zone(name: str) -> None:
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+    yield set_zone
+    monkeypatch.undo()  # TZ as it was; the library still has the zone the test set until it is told
+    time.tzset()
+
 
 # A block's wall clock is longer here: the parallel suite on every core can take more than the hub's few seconds just
 # to start the block's interpreter, and a block that overran fails closed (a workshop request then goes to an
@@ -213,8 +275,8 @@ def store():
 # NOVA_SNAPSHOTS_FRESH=1 it is a directory for that run alone, deleted when it ends (as CI's jobs do, which always
 # build fresh). The fingerprint in the file name is what keeps a stale hub from being used: a hash of what building a
 # hub reads (see ``_fingerprint``), so any change to the code, the packs, the helpers or the test that builds the hub,
-# and each new day (demo data may be written relative to today, in UTC, the machine's zone or a pack's own) makes
-# the old file unreachable, and the hub is built again. Only the files that define a hub count, not the ones that
+# and the clock the tests run on (below) makes the old file unreachable, and the hub is built again. No day makes
+# one: every test reads the same fixed clock, so demo data written relative to today is the same on every day. Only the files that define a hub count, not the ones that
 # ask for it. Old files are never edited, only left to expire.
 _SNAPSHOTS: dict = {}
 _ROOT = Path(__file__).resolve().parent.parent
@@ -237,27 +299,9 @@ def _hash_files(h, paths) -> None:
         h.update(p.relative_to(_ROOT).as_posix().encode() + b"\0" + _digest(p))
 
 
-def _zones(files) -> dict:
-    """The zones whose today a demo may date things in: UTC, the machine's, and every ``"timezone"`` a pack.json under
-    the hashed directories names (each as its tzinfo, so the date is the zone's own)."""
-    import datetime
-    import zoneinfo
-    zones = [datetime.timezone.utc, datetime.datetime.now().astimezone().tzinfo,
-             zoneinfo.ZoneInfo("America/Halifax")]  # the default of nova/clock.py
-    for p in files:
-        if p.name == "pack.json":
-            for name in re.findall(r'"timezone"\s*:\s*"([^"]+)"', p.read_text()):
-                try:
-                    zones.append(zoneinfo.ZoneInfo(name))
-                except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-                    pass
-    return {str(z): z for z in zones}
-
-
 def _common_hash() -> bytes:
-    """What every hub's build reads: the code, the packs, the test helpers, the dependencies, the Python, today."""
+    """What every hub's build reads: the code, the packs, the test helpers, the dependencies, the Python, the clock the tests start from."""
     if not _SHARED_HASH:
-        import datetime
         import hashlib
         h = hashlib.sha256()
         files = []
@@ -276,8 +320,7 @@ def _common_hash() -> bytes:
                                 if q.is_file() and "__pycache__" not in q.parts and q.suffix != ".pyc"):
                     h.update(p.relative_to(Path(where).resolve()).as_posix().encode() + b"\0" + _digest(p))
         h.update(sys.version.encode() + b"\0")
-        for name, zone in sorted(_zones(files).items()):  # a demo dates things in its organization's zone, not UTC
-            h.update(f"{name}={datetime.datetime.now(zone).strftime('%Y-%m-%d')}\0".encode())
+        h.update(f"clock={CLOCK_AT.isoformat()}\0".encode())  # what a demo dates its history from
         _SHARED_HASH.append(h.digest())
     return _SHARED_HASH[0]
 
@@ -361,14 +404,15 @@ def _shared(key: str, make):
     with open(path.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
-            snap, out = pickle.loads(path.read_bytes())
+            snap, out, built = pickle.loads(path.read_bytes())
             got = ({n: ([RawBSONDocument(d) for d in docs], idx) for n, (docs, idx) in snap.items()}, out)
             made = False
+            _CLOCK.catch_up(built)  # what it wrote is dated by the clock of the process that built it
         else:
             got, made = make(), True
             snap = {n: ([bytes(d.raw) for d in docs], idx) for n, (docs, idx) in got[0].items()}
             tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(pickle.dumps((snap, got[1])))
+            tmp.write_bytes(pickle.dumps((snap, got[1], _CLOCK.read())))
             tmp.replace(path)
     _SNAPSHOTS[key] = got
     return got, made
