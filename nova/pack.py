@@ -730,7 +730,7 @@ def read_members(doc: dict) -> list[dict]:
 
 def _id_list(value, where: str, problems: list[str]) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
-        problems.append(f"{where}: a list of group ids, e.g. [\"document-author\"]")
+        problems.append(f"{where}: a list of group ids, e.g. [\"editors\"]")
         return []
     if len(set(value)) != len(value):
         problems.append(f"{where}: {next(x for x in value if value.count(x) > 1)} is listed twice")
@@ -823,16 +823,17 @@ def access_groups(access: dict | None) -> set[str]:
 
 
 def shipped_schemes() -> set[str]:
-    """The ids of the schemes (access classes) the modules in the modules directory declare, installed or not: an
-    organization's ``access`` may list the groups of a scheme whose module it installs later."""
+    """The ids of the schemes (access classes) the modules Nova ships, and those in the modules directory in use, declare,
+    installed or not: an organization's ``access`` may list the groups of a scheme whose module it installs later."""
     out: set[str] = set()
-    if MODULES_DIR.is_dir():
-        for path in sorted(MODULES_DIR.glob("*/module.json")):
-            try:
-                doc = json.loads(path.read_text())
-            except (OSError, ValueError):
-                continue
-            out |= {d["id"] for d in read_schemes(doc) if isinstance(d, dict) and isinstance(d.get("id"), str)}
+    for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"}:
+        if root.is_dir():
+            for path in sorted(root.glob("*/module.json")):
+                try:
+                    doc = json.loads(path.read_text())
+                except (OSError, ValueError):
+                    continue
+                out |= {d["id"] for d in read_schemes(doc) if isinstance(d, dict) and isinstance(d.get("id"), str)}
     return out
 
 

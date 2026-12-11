@@ -35,7 +35,7 @@
       "registered_event": ""
     }
   ],
-  "groups": [
+  "roles": [
     {
       "id": "yard-lead",
       "name": "Yard lead",
@@ -57,7 +57,7 @@
       "description": "The berth holders' portal: it files what they ask for. A service."
     }
   ],
-  "schemes": [
+  "data_classes": [
     {
       "id": "berths",
       "name": "Berth holders and haul-outs",
@@ -69,25 +69,21 @@
       "record_types": ["Job"]
     }
   ],
-  "access": {
-    "schemes": {
-      "berths": {
-        "view": ["shipwright"],
-        "create": ["yard-lead", "dock-office"],
-        "edit": ["yard-lead", "dock-office"],
-        "delete": ["yard-lead", "dock-office"],
-        "move": ["yard-lead", "dock-office"]
-      },
-      "yardwork": {
-        "create": ["yard-lead", "shipwright", "dock-office", "online-desk"],
-        "edit": ["yard-lead", "shipwright", "dock-office", "online-desk"],
-        "delete": ["yard-lead", "shipwright", "dock-office", "online-desk"],
-        "move": ["yard-lead", "shipwright", "dock-office", "online-desk"]
-      }
+  "grants": {
+    "yard-lead": {
+      "write": ["berths", "yardwork"],
+      "policy_owner": true,
+      "member_admin": true
     },
-    "organization": {
-      "policy_owner": ["yard-lead"],
-      "member_admin": ["yard-lead"]
+    "shipwright": {
+      "read": ["berths"],
+      "write": ["yardwork"]
+    },
+    "dock-office": {
+      "write": ["berths", "yardwork"]
+    },
+    "online-desk": {
+      "write": ["yardwork"]
     }
   },
   "portal": {
@@ -146,31 +142,31 @@
     {
       "id": "una",
       "name": "Una Falk",
-      "groups": ["yard-lead"],
+      "roles": ["yard-lead"],
       "owner": true
     },
     {
       "id": "finn",
       "name": "Finn Corkum",
-      "groups": ["yard-lead"],
+      "roles": ["yard-lead"],
       "owner": true
     },
     {
       "id": "bo",
       "name": "Bo Zwicker",
-      "groups": ["shipwright"]
+      "roles": ["shipwright"]
     },
     {
       "id": "mel",
       "name": "Mel Tanner",
-      "groups": ["dock-office"]
+      "roles": ["dock-office"]
     },
     {
       "id": "yard-agent",
       "kind": "agent",
       "name": "Estimating agent",
       "sponsor": "una",
-      "groups": ["shipwright"],
+      "roles": ["shipwright"],
       "profile": {
         "model": "standin",
         "max_risk": "low",
@@ -182,7 +178,7 @@
       "kind": "service",
       "name": "Berth holders' portal",
       "sponsor": "una",
-      "groups": ["online-desk"]
+      "roles": ["online-desk"]
     }
   ]
 }
