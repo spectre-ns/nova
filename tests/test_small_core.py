@@ -240,3 +240,54 @@ def test_the_title_index_keeps_the_whole_title_whoever_is_reading_when_it_is_wri
         with hub.reading_as(who):
             hub._retitle(rt, rec)
         assert hub.db.titles.get(ref)["key"].endswith(SECRET.lower()), who  # a key to match by, never shown
+
+
+ERRAND = json.dumps({
+    "id": "Errand", "label": "Errand", "data_class": "berths", "title": "Errand about {plan}", "access": {"scope": "berthing"},
+    "workflow": {"id": "errand", "when": "record.stage == 'open'"},
+    "field": [{"name": "plan", "type": "reference", "target": ["Plan"]},
+              {"name": "berthing", "type": "reference", "target": ["Berthing"], "required": True},
+              {"name": "stage", "type": "choice", "choices": ["open", "done"], "required": True}],
+    "lifecycle": {"field": "stage", "initial": "open", "abandoned": {"open": "done"}}})
+ERRAND_WORKFLOW = json.dumps({
+    "id": "errand", "title": "Errand", "record": "Errand", "start": {"to": "open"},
+    "state": [{"id": "open", "label": "Open", "tone": "active",
+               "work": [{"id": "look", "title": "Look at it", "kind": "task", "role": "yard-lead",
+                         "fields": [{"name": "note", "type": "text"}]}]},
+              {"id": "done", "label": "Done", "tone": "done"}],
+    "edge": [{"id": "looked", "from": "open", "to": "done",
+              "do": [{"id": "say", "title": "Say what it was", "action": "yard.say",
+                      "params": {"by": "una", "who": "finn"}}]}]})
+
+
+def _say_what_it_was(engine, run, step, params, actor):
+    """A shop's action (the kind an overlay writes): it stores the record's title in a comment, in the track's summary
+    and mentions the person who did the step."""
+    from nova.live import live_of
+    hub, ref = engine.hub, run["record"]
+    words = hub.title(hub.records.read(*ref.split("/", 1)))
+    live_of(hub).comment(hub.member(params["by"]), ref, f"Looked at: {words} @{params['who']}")
+    return {"summary": f"Looked at {words}"}
+
+
+def test_what_an_action_stores_for_others_names_a_closed_record_to_no_one_but_a_notice_to_one_person_still_does(yard, monkeypatch):  # noqa: F811
+    hub, _ = yard
+    plan, visit = _spaces(hub, inside=("una", "finn"))
+    una, finn = hub.member("una"), hub.member("finn")
+    monkeypatch.setitem(hub.pack.actions, "yard.say", _say_what_it_was)
+    hub.approve(finn, "type", "Errand", hub.propose("type", una, ERRAND)["version"])
+    hub.approve_workflow(finn, "errand", hub.propose_workflow(una, ERRAND_WORKFLOW)["version"])
+    dock = hub.records.read("Visit", visit["id"])["berthing"]
+    errand = hub.create_record(una, "Errand", {"plan": {"reference": f"Plan/{plan['id']}"}, "berthing": dock, "stage": "open"})
+    ref = f"Errand/{errand['id']}"
+    item = hub.db.items.find_one({"run_id": hub.db.runs.find_one({"record": ref})["id"], "kind": "task"})
+    with hub.reading_as(finn):
+        assert hub.title(hub.records.read("Errand", errand["id"])) == f"Errand about {SECRET}"  # Finn may read the plan
+    hub.engine.complete(finn, item["id"], {})  # Finn's move runs the automation that stores the words
+    said = [c["body"] for c in hub.db.live_comments.find({"ref": ref})]
+    assert said and all("Errand about a record you may not read" in b and SECRET not in b for b in said), said
+    ran = [e for e in hub.db.events.find({"action": "action.ran"}) if (e.get("data") or {}).get("action") == "yard.say"]
+    assert [e["data"]["output"]["summary"] for e in ran] == ["Looked at Errand about a record you may not read"]
+    told = hub.db.items.find({"assignee": "finn", "kind": "notice"})
+    mentioned = [i["title"] for i in told if "mentioned" in i["title"]]
+    assert mentioned and all(t.endswith(f"“Errand about {SECRET}”") for t in mentioned), mentioned  # for Finn, in his words
