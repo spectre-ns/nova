@@ -133,7 +133,7 @@ def test_a_workflow_strip_that_scrolls_shows_it_and_is_scrolled_to_a_whole_stage
 
 def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
     """F5: the title was the stage's heading, then the sentence ("Waiting for ...: title") and then the label of the buttons that lead to no
-    stage. The sentence has it; the group says "Or" (and its title for a screen reader)."""
+    stage. The sentence has it; the group says "Or" and is named for the step by its aria-label (not by text)."""
     from tests.workshop_shapes import LAB, _pat
     from conftest import follow_up_run, item_for
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub),
@@ -146,7 +146,8 @@ def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert "wfs-step" not in strip and strip.count("<b>Call the customer</b>") == 1
     group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]
-    assert re.search(r'class="wfs-k"><span class="visually-hidden">Call the customer: </span><span aria-hidden="true">Or</span>', group)
+    assert re.search(r'class="wfs-k"><span aria-hidden="true">Or</span>', group) and "visually-hidden" not in group
+    assert 'class="wfs-act" role="group" aria-label="Call the customer"' in strip  # the name is an attribute, not text
     # with no button beside a stage the group is not an "Or" to anything: no word over it
     app, ref = App(hub), run["record"]
     rt, rec = hub.record_type(ref.split("/", 1)[0]), hub.records.read(*ref.split("/", 1))
