@@ -10,7 +10,7 @@
   "key": "REF",
   "label": "Referral",
   "plural": "Referrals",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "authoredOn",
   "active": "record.status in ['draft', 'active', 'on-hold']",

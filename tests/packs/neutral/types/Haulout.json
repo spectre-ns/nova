@@ -3,7 +3,7 @@
   "id": "Haulout",
   "label": "Haul-out",
   "plural": "Haul-outs",
-  "data_class": "berths",
+  "scheme": "berths",
   "extends": "Booking",
   "strict": true,
   "base": {

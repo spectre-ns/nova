@@ -16,7 +16,7 @@
   "key": "RDG",
   "label": "Reading",
   "plural": "Readings",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "effectiveDateTime",
   "flag": "interpretation.0.text",

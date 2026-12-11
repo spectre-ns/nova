@@ -4,9 +4,6 @@
   "title": "Book a lesson",
   "record": "Lesson",
   "summary": "A sailor asks for a lesson; a coach books it.",
-  "trigger": {
-    "starters": ["sail-desk", "sail-lead", "sail-online"]
-  },
   "input": [
     {
       "name": "crew",
@@ -36,7 +33,6 @@
           "id": "book",
           "title": "Book the lesson",
           "kind": "task",
-          "role": "sail-coach",
           "persons_only": true,
           "fields": [
             {

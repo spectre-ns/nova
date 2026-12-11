@@ -85,6 +85,17 @@
     "organization": {
       "policy_owner": ["partner"],
       "member_admin": ["partner"]
+    },
+    "workflows": {
+      "client-report": {
+        "start": ["partner", "reception"],
+        "exits": {
+          "prepared": ["analyst"],
+          "reviewed": ["partner"],
+          "issue": ["partner"],
+          "return-to-analyst": ["partner"]
+        }
+      }
     }
   },
   "members": [

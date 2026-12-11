@@ -394,6 +394,147 @@
       },
       "dms-use-template": {
         "start": ["document-author"]
+      },
+      "workshop-appointment-request": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-scheduler",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-customer-portal"
+        ],
+        "exits": {
+          "book-a-slot": ["workshop-assistant"],
+          "book-it-soon": ["workshop-assistant"],
+          "i-will-call-and-book": ["workshop-assistant"],
+          "book-a-visit": ["workshop-assistant"],
+          "customer-reached": ["workshop-assistant"],
+          "could-not-reach": ["workshop-assistant"],
+          "reached-the-customer": ["workshop-technician"],
+          "called-emergency-contact": ["workshop-technician"],
+          "welfare-check": ["workshop-technician"],
+          "no-further-action": ["workshop-technician"],
+          "booked": ["workshop-scheduler", "workshop-assistant"],
+          "ended": ["workshop-technician"],
+          "drafted": ["workshop-documentation-assistant"],
+          "edited": ["workshop-technician"],
+          "sign": ["workshop-technician"],
+          "discard": ["workshop-technician"],
+          "i-wrote-it-on-the-visit": ["workshop-technician"],
+          "no-note-needed": ["workshop-technician"]
+        }
+      },
+      "workshop-customer-follow-up": {
+        "start": ["workshop-technician", "workshop-assistant"],
+        "exits": {
+          "call-the-customer": ["workshop-technician"],
+          "book-again": ["workshop-technician"],
+          "spoke-to-the-customer": ["workshop-technician"],
+          "wrote-to-the-customer": ["workshop-technician"],
+          "nothing-more-needed": ["workshop-technician"],
+          "customer-reached": ["workshop-assistant"],
+          "could-not-reach": ["workshop-assistant"],
+          "reached-the-customer": ["workshop-technician"],
+          "letter-sent": ["workshop-technician"],
+          "called-emergency-contact": ["workshop-technician"],
+          "book-a-visit": ["workshop-technician"],
+          "no-further-action": ["workshop-technician"]
+        }
+      },
+      "workshop-customer-question": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-customer-portal"
+        ],
+        "exits": {
+          "sent-to-emergency": ["workshop-assistant"],
+          "booked-today": ["workshop-assistant"],
+          "advised": ["workshop-assistant"],
+          "could-not-reach": ["workshop-assistant"],
+          "reached-the-customer": ["workshop-technician"],
+          "called-emergency-contact": ["workshop-technician"],
+          "welfare-check": ["workshop-technician"],
+          "no-further-action": ["workshop-technician"],
+          "drafted": ["workshop-service-assistant"],
+          "send": ["workshop-front-desk"],
+          "needs-a-technician": ["workshop-front-desk"],
+          "answer": ["workshop-assistant"]
+        }
+      },
+      "workshop-new-customer-intake": {
+        "start": ["workshop-front-desk", "workshop-intake-coordinator", "workshop-customer-portal"],
+        "exits": {
+          "checked": ["workshop-intake-coordinator"],
+          "accept": ["workshop-front-desk"],
+          "waitlist": ["workshop-front-desk"],
+          "decline": ["workshop-front-desk"]
+        }
+      },
+      "workshop-parts-reorder": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-service-assistant",
+          "workshop-customer-portal"
+        ],
+        "exits": {
+          "prepared": ["workshop-service-assistant"],
+          "reorder": ["workshop-technician"],
+          "book-visit": ["workshop-technician"],
+          "decline": ["workshop-technician"],
+          "write-it": ["workshop-technician"],
+          "not-writing": ["workshop-technician"],
+          "written": ["workshop-technician"],
+          "order": ["workshop-technician"],
+          "not-written": ["workshop-technician"]
+        }
+      },
+      "workshop-privacy-request": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-manager",
+          "workshop-director"
+        ],
+        "exits": {
+          "put-in-force": ["workshop-manager"],
+          "refuse": ["workshop-manager"]
+        }
+      },
+      "workshop-reading-review": {
+        "start": ["workshop-meter-interface", "workshop-assistant", "workshop-technician"],
+        "exits": {
+          "sorted": ["workshop-service-assistant"],
+          "file-normal": ["workshop-technician"],
+          "no-action-needed": ["workshop-technician"],
+          "call-customer": ["workshop-technician"],
+          "book-visit": ["workshop-technician"]
+        }
+      },
+      "workshop-referral": {
+        "start": ["workshop-technician"],
+        "exits": {
+          "drafted": ["workshop-service-assistant"],
+          "finalized": ["workshop-technician"],
+          "send": ["workshop-technician"],
+          "cancel": ["workshop-technician"],
+          "booked": ["workshop-front-desk"],
+          "declined": ["workshop-front-desk"],
+          "report-filed": ["workshop-assistant"],
+          "close": ["workshop-technician"]
+        }
+      },
+      "workshop-visit-claim": {
+        "start": ["workshop-billing"],
+        "exits": {
+          "coded": ["workshop-billing"],
+          "submit": ["workshop-billing"],
+          "hold": ["workshop-billing"]
+        }
       }
     },
     "organization": {

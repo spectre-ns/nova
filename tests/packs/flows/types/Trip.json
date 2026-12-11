@@ -8,7 +8,7 @@
   "key": "TRIP",
   "label": "Trip",
   "plural": "Trips",
-  "data_class": "trips",
+  "scheme": "trips",
   "title": "{title}",
   "summary": "A guided trip: its legs are drafted, reviewed and then walked.",
   "workflow": {

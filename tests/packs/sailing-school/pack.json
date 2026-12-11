@@ -98,6 +98,28 @@
     "organization": {
       "policy_owner": ["sail-lead"],
       "member_admin": ["sail-lead"]
+    },
+    "workflows": {
+      "sail-certificate": {
+        "exits": {
+          "filed": ["sail-coach"]
+        }
+      },
+      "sail-lesson": {
+        "start": ["sail-desk", "sail-lead", "sail-online"],
+        "exits": {
+          "booked": ["sail-coach"]
+        }
+      },
+      "sail-request": {
+        "exits": {
+          "read": ["sail-coach"],
+          "send": ["sail-coach"],
+          "another-way": ["sail-coach"],
+          "answered": ["sail-coach"],
+          "won": ["sail-coach"]
+        }
+      }
     }
   },
   "portal": {

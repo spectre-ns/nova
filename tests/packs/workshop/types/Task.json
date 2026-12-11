@@ -10,7 +10,7 @@
   "key": "FU",
   "label": "Follow-up",
   "plural": "Follow-ups",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "authoredOn",
   "active": "record.stage != 'done'",

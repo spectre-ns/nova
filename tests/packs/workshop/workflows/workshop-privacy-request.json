@@ -15,15 +15,6 @@
     "care. To lift or change it later, the privacy officer edits the directive on the customer's page.",
     ""
   ],
-  "trigger": {
-    "starters": [
-      "workshop-front-desk",
-      "workshop-assistant",
-      "workshop-technician",
-      "workshop-manager",
-      "workshop-director"
-    ]
-  },
   "new_record": {
     "remark": "Started on the customer, the run files the request, in their words: a directive asked for, not yet in force.",
     "status": "requested",
@@ -57,7 +48,6 @@
           "id": "directive",
           "title": "Record the customer's consent directive",
           "kind": "task",
-          "role": "workshop-manager",
           "persons_only": true,
           "due": "2d",
           "escalate_to": "workshop-director",

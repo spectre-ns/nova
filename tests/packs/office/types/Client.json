@@ -3,7 +3,7 @@
   "id": "Client",
   "label": "Client",
   "plural": "Clients",
-  "data_class": "profile",
+  "scheme": "profile",
   "extends": "Subject",
   "strict": true,
   "title": "{name}[ · {email}]",

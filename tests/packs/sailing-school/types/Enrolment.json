@@ -4,7 +4,7 @@
   "key": "ENR",
   "label": "Enrolment",
   "plural": "Enrolments",
-  "data_class": "sailors",
+  "scheme": "sailors",
   "part_of": "sailor",
   "title": "{season} enrolment",
   "field": [

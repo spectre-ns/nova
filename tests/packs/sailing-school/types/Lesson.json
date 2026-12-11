@@ -4,7 +4,7 @@
   "key": "LSN",
   "label": "Lesson",
   "plural": "Lessons",
-  "data_class": "sail-requests",
+  "scheme": "sail-requests",
   "date": "asked",
   "part_of": "sailor",
   "title": "Lesson for {sailor}",

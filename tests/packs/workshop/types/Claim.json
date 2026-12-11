@@ -4,7 +4,7 @@
   "key": "CLM",
   "label": "Claim",
   "plural": "Claims",
-  "data_class": "workshop-billing",
+  "scheme": "workshop-billing",
   "strict": true,
   "date": "created",
   "active": "record.status == 'active'",

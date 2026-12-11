@@ -12,7 +12,7 @@
   "key": "CONS",
   "label": "Consent directive",
   "plural": "Consent directives",
-  "data_class": "workshop-privacy",
+  "scheme": "workshop-privacy",
   "extends": "Restriction",
   "strict": true,
   "date": "received",

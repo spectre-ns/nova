@@ -4,7 +4,7 @@
   "key": "CAL",
   "label": "Calibration",
   "plural": "Calibrations",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "occurrenceDateTime",
   "active": "record.status == 'completed'",

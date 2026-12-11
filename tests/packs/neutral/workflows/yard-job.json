@@ -3,9 +3,6 @@
   "title": "Yard job",
   "record": "Job",
   "summary": "A job on a boat: the agent drafts an estimate, the dock office agrees it with the berth holder, a shipwright does the work.",
-  "trigger": {
-    "starters": ["dock-office", "yard-lead", "online-desk"]
-  },
   "new_record": {
     "remark": "Started on a berth holder (from the portal, or by the dock office), the run makes the job first.",
     "what": "Asked for online",
@@ -34,7 +31,6 @@
           "id": "estimate",
           "title": "Estimate the job",
           "kind": "task",
-          "role": "shipwright",
           "skill": "job-estimate",
           "risk": "low",
           "context": ["record:yardwork"]
@@ -50,7 +46,6 @@
           "id": "agree",
           "title": "Agree the estimate with the berth holder",
           "kind": "gate",
-          "role": "dock-office",
           "signer": "person",
           "meaning": "The berth holder agreed to this estimate",
           "context": ["estimate"]
@@ -66,7 +61,6 @@
           "id": "work",
           "title": "Do the work",
           "kind": "task",
-          "role": "shipwright",
           "persons_only": true,
           "context": ["estimate"],
           "fields": [

@@ -145,6 +145,30 @@
       },
       "dms-use-template": {
         "start": ["document-author"]
+      },
+      "flows-enquiry-answer": {
+        "start": ["trip-lead"],
+        "exits": {
+          "written": ["enquiry-desk"],
+          "dealt-with": ["trip-lead"]
+        }
+      },
+      "flows-trip-briefing": {
+        "start": ["trip-lead"],
+        "exits": {
+          "written": ["trip-lead"]
+        }
+      },
+      "flows-trip": {
+        "exits": {
+          "drafted": ["planning-assistant"],
+          "approved": ["trip-lead"],
+          "redraft": ["trip-lead"],
+          "dropped": ["trip-lead"],
+          "finished": ["guide"],
+          "more": ["guide"],
+          "abandoned-work": ["guide"]
+        }
       }
     },
     "organization": {

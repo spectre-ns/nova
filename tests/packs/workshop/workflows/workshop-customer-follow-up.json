@@ -15,9 +15,6 @@
     "them, or decides nothing more is needed.",
     ""
   ],
-  "trigger": {
-    "starters": ["workshop-technician", "workshop-assistant"]
-  },
   "new_record": {
     "remark": "Started on the customer (by a review, or a technician), the run makes the follow-up first.",
     "status": "requested",
@@ -124,7 +121,6 @@
           "id": "visit-missed",
           "title": "A visit you asked for was not held",
           "kind": "task",
-          "role": "workshop-technician",
           "assign_to": "{{input.asked_by}}",
           "persons_only": true,
           "due": "1d",
@@ -148,7 +144,6 @@
           "id": "visit-missed-now",
           "title": "An urgent visit you asked for was not held",
           "kind": "task",
-          "role": "workshop-technician",
           "assign_to": "{{input.asked_by}}",
           "persons_only": true,
           "priority": "urgent",
@@ -181,7 +176,6 @@
           "id": "call",
           "title": "Call the customer",
           "kind": "task",
-          "role": "workshop-assistant",
           "due": "1d",
           "escalate_to": "workshop-technician",
           "when": "input.urgency != 'urgent'",
@@ -200,7 +194,6 @@
           "id": "call-now",
           "title": "Call the customer now (urgent)",
           "kind": "task",
-          "role": "workshop-assistant",
           "priority": "urgent",
           "due": "1h",
           "escalate_to": "workshop-technician",
@@ -227,7 +220,6 @@
           "id": "not-reached",
           "title": "The customer could not be reached",
           "kind": "task",
-          "role": "workshop-technician",
           "persons_only": true,
           "priority": "urgent",
           "due": "1h",

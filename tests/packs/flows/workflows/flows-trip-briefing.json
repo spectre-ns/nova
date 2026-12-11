@@ -9,7 +9,6 @@
       "where: a trip not in progress is offered no briefing",
       "one_open_per: not written twice at once: while one is open, a second is refused and not offered"
     ],
-    "starters": ["trip-lead"],
     "where": "record.status == 'in-progress'",
     "one_open_per": "record"
   },
@@ -27,7 +26,6 @@
           "id": "write",
           "title": "Write the trip's briefing",
           "kind": "task",
-          "role": "trip-lead",
           "persons_only": true,
           "due": "2d",
           "fields": [

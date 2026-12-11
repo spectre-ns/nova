@@ -2,8 +2,7 @@
   "remark": [
     "A boatyard, to show the core assumes no business: not a clinic, not a firm, not a factory. Fictional.",
     "tests/test_core_is_neutral.py renders every page of the core for this organization and reads what the pages say:",
-    "a word of another organization (a patient, a tax slip, a visit) on any of them is a leak in the core.",
-    "It still says its roles, access classes and grants in the older keys (roles, data_classes, grants, members[].roles), on purpose: tests/test_pack_policy_edits.py and tests/test_settings_policy.py test the proposals for them, which the older keys still have. The older keys are read as groups, schemes and access lists, and tests/test_access_unchanged.py holds what it allows to what it always did."
+    "a word of another organization (a patient, a tax slip, a visit) on any of them is a leak in the core."
   ],
   "base": "base",
   "organization": {
@@ -36,7 +35,7 @@
       "registered_event": ""
     }
   ],
-  "roles": [
+  "groups": [
     {
       "id": "yard-lead",
       "name": "Yard lead",
@@ -58,7 +57,7 @@
       "description": "The berth holders' portal: it files what they ask for. A service."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "berths",
       "name": "Berth holders and haul-outs",
@@ -70,21 +69,36 @@
       "record_types": ["Job"]
     }
   ],
-  "grants": {
-    "yard-lead": {
-      "write": ["berths", "yardwork"],
-      "policy_owner": true,
-      "member_admin": true
+  "access": {
+    "schemes": {
+      "berths": {
+        "view": ["shipwright"],
+        "create": ["yard-lead", "dock-office"],
+        "edit": ["yard-lead", "dock-office"],
+        "delete": ["yard-lead", "dock-office"],
+        "move": ["yard-lead", "dock-office"]
+      },
+      "yardwork": {
+        "create": ["yard-lead", "shipwright", "dock-office", "online-desk"],
+        "edit": ["yard-lead", "shipwright", "dock-office", "online-desk"],
+        "delete": ["yard-lead", "shipwright", "dock-office", "online-desk"],
+        "move": ["yard-lead", "shipwright", "dock-office", "online-desk"]
+      }
     },
-    "shipwright": {
-      "read": ["berths"],
-      "write": ["yardwork"]
+    "organization": {
+      "policy_owner": ["yard-lead"],
+      "member_admin": ["yard-lead"]
     },
-    "dock-office": {
-      "write": ["berths", "yardwork"]
-    },
-    "online-desk": {
-      "write": ["yardwork"]
+    "workflows": {
+      "yard-job": {
+        "start": ["dock-office", "yard-lead", "online-desk"],
+        "exits": {
+          "estimated": ["shipwright"],
+          "go-ahead": ["dock-office"],
+          "drop": ["dock-office"],
+          "finished": ["shipwright"]
+        }
+      }
     }
   },
   "portal": {
@@ -143,31 +157,31 @@
     {
       "id": "una",
       "name": "Una Falk",
-      "roles": ["yard-lead"],
+      "groups": ["yard-lead"],
       "owner": true
     },
     {
       "id": "finn",
       "name": "Finn Corkum",
-      "roles": ["yard-lead"],
+      "groups": ["yard-lead"],
       "owner": true
     },
     {
       "id": "bo",
       "name": "Bo Zwicker",
-      "roles": ["shipwright"]
+      "groups": ["shipwright"]
     },
     {
       "id": "mel",
       "name": "Mel Tanner",
-      "roles": ["dock-office"]
+      "groups": ["dock-office"]
     },
     {
       "id": "yard-agent",
       "kind": "agent",
       "name": "Estimating agent",
       "sponsor": "una",
-      "roles": ["shipwright"],
+      "groups": ["shipwright"],
       "profile": {
         "model": "standin",
         "max_risk": "low",
@@ -179,7 +193,7 @@
       "kind": "service",
       "name": "Berth holders' portal",
       "sponsor": "una",
-      "roles": ["online-desk"]
+      "groups": ["online-desk"]
     }
   ]
 }

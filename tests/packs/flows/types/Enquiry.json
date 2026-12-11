@@ -7,7 +7,7 @@
   "key": "ENQ",
   "label": "Enquiry",
   "plural": "Enquiries",
-  "data_class": "enquiries",
+  "scheme": "enquiries",
   "title": "{title}",
   "summary": "A question someone sent in about a trip.",
   "field": [
