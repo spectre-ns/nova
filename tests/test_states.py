@@ -816,3 +816,10 @@ to = "end"
     assert not passes_through(wf, "wait") and not passes_through(wf, "ask")     # a wait holds it, a person's task holds it
     assert not passes_through(wf, "after")                       # a person's task leads into it: that move is shown beside it
     assert not passes_through(wf, "done")                        # an end
+
+
+def test_a_type_with_no_workflow_has_no_state_it_passes_through():
+    """A record whose type moves by its own moves only (no workflow) draws every state of its lifecycle: nothing to leave out,
+    and nothing to fail on (the strip asked a workflow that is not there)."""
+    from nova.states import passes_through
+    assert passes_through(None, "draft") is False

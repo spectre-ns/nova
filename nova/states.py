@@ -145,7 +145,9 @@ def passes_through(wf, sid: str) -> bool:
     """Whether a record never waits in state ``sid`` of the workflow ``wf``: all its work is automations, which run at once and
     send it on (a wait is not one: that holds it), and it is not where the record starts, an end, or a state a person's own move
     leads into (that move is shown beside its stage). A page that draws the workflow's stages leaves such a state out, unless the
-    record is at it (an automation that stopped)."""
+    record is at it (an automation that stopped). No workflow (a type's own moves only): never."""
+    if wf is None:
+        return False
     shape = wf.shape or {}
     kinds = {x.id: x.kind for x in wf.steps}
     held: dict[str, set] = {}
