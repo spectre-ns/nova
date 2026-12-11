@@ -640,3 +640,23 @@ def test_default_to_is_for_a_step_given_to_a_role_and_names_a_member_or_the_move
         with pytest.raises(Exception) as e:
             workflows.parse(json.dumps({**src, "state": [{**src["state"][0], "work": [bad]}, *src["state"][1:]]}))
         assert says in " ".join([str(e.value), *getattr(e.value, "problems", [])])
+
+
+def test_a_return_does_not_make_the_run_s_starter_an_author_so_the_resent_revision_can_be_approved(dms):
+    """liam made the document (his run); rana revises and sends it; liam returns it with a reason: the return's write of
+    the reason is no one's words, so liam is no author of the revision and may approve it when rana sends it again."""
+    h = dms
+    d = ref(doc(h, "liam", "Hand wash", space(h, "Policies"), ("Wash.pdf", real_pdf()), keeper="liam"))
+    h.update_record(M(h, "liam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The soap changed"})
+    h.update_record(M(h, "rana"), d, {"body": "Use the new soap."})
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "New soap"})
+    item = approval(h, d)
+    h.engine.claim(M(h, "liam"), item["id"])
+    h.engine.decide(M(h, "liam"), item["id"], "return", "Name the soap", assign={"dms-document/revise": "rana"})
+    assert read(h, d)["returned_because"] == "Name the soap"
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "Soap named"})
+    assert h.revision_authors(d) == {"rana"}
+    item = approval(h, d)
+    assert h.engine.eligibility(M(h, "liam"), item)[0] and not h.engine.eligibility(M(h, "rana"), item)[0]
