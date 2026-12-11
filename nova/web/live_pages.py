@@ -407,7 +407,7 @@ class LivePages:
         the server refuses those in words as well)."""
         if me.get("kind") != "person" or x.get("by") != me["id"] or x.get("agent") or x.get("run") or x.get("suggestion"):
             return ""
-        return (f'<form method="post" action="{action}" class="inline c-delete">{nxt}<button class="subtle danger" '
+        return (f'<form method="post" action="{action}" class="inline c-delete">{nxt}<button class="subtle" '
                 f'data-confirm="{e(self.DELETE_ASK)}" data-confirm-label="Delete" data-confirm-danger>Delete</button></form>')
 
     OUTSIDE_NOTE = ("An agent wrote it after reading words written outside the organization: check what it says before "
