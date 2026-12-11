@@ -29,7 +29,7 @@
       "search_hint": "name or sailor number"
     }
   ],
-  "roles": [
+  "groups": [
     {
       "id": "sail-lead",
       "name": "Head of the school",
@@ -56,7 +56,7 @@
       "description": "Files the lesson requests sent without signing in. A service."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "sailors",
       "name": "Sailors",
@@ -73,24 +73,31 @@
       "record_types": ["LessonRequest", "Lesson"]
     }
   ],
-  "grants": {
-    "sail-lead": {
-      "write": ["sailors", "sail-requests", "sail-papers"],
-      "policy_owner": true,
-      "member_admin": true
+  "access": {
+    "schemes": {
+      "sail-papers": {
+        "create": ["sail-lead", "sail-coach", "sail-online"],
+        "edit": ["sail-lead", "sail-coach", "sail-online"],
+        "delete": ["sail-lead", "sail-coach", "sail-online"],
+        "move": ["sail-lead", "sail-coach", "sail-online"]
+      },
+      "sail-requests": {
+        "create": ["sail-lead", "sail-coach", "sail-online", "sail-intake"],
+        "edit": ["sail-lead", "sail-coach", "sail-online", "sail-intake"],
+        "delete": ["sail-lead", "sail-coach", "sail-online", "sail-intake"],
+        "move": ["sail-lead", "sail-coach", "sail-online", "sail-intake"]
+      },
+      "sailors": {
+        "view": ["sail-coach"],
+        "create": ["sail-lead", "sail-desk"],
+        "edit": ["sail-lead", "sail-desk"],
+        "delete": ["sail-lead", "sail-desk"],
+        "move": ["sail-lead", "sail-desk"]
+      }
     },
-    "sail-coach": {
-      "read": ["sailors"],
-      "write": ["sail-requests", "sail-papers"]
-    },
-    "sail-desk": {
-      "write": ["sailors"]
-    },
-    "sail-online": {
-      "write": ["sail-requests", "sail-papers"]
-    },
-    "sail-intake": {
-      "write": ["sail-requests"]
+    "organization": {
+      "policy_owner": ["sail-lead"],
+      "member_admin": ["sail-lead"]
     }
   },
   "portal": {
@@ -217,25 +224,25 @@
     {
       "id": "ruth",
       "name": "Ruth MacLeod",
-      "roles": ["sail-lead"],
+      "groups": ["sail-lead"],
       "owner": true
     },
     {
       "id": "gus",
       "name": "Gus Fraser",
-      "roles": ["sail-coach"]
+      "groups": ["sail-coach"]
     },
     {
       "id": "nell",
       "name": "Nell Landry",
-      "roles": ["sail-desk"]
+      "groups": ["sail-desk"]
     },
     {
       "id": "sail-portal",
       "kind": "service",
       "name": "Sailors' portal",
       "sponsor": "ruth",
-      "roles": ["sail-online", "sail-intake"]
+      "groups": ["sail-online", "sail-intake"]
     }
   ]
 }
