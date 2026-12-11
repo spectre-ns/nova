@@ -5535,6 +5535,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ files (attachments), in GridFS
     MAX_FILE = 25 * 1024 * 1024
+    office_commit = None  # set by the WOPI host: ``(member, ref)`` saves what an editor has kept but not made a version
+
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
     def add_file(self, member: dict, rtype: str, data: bytes, name: str = "", content_type: str = "") -> dict:
@@ -8016,6 +8018,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if member.get("kind") != "automation" and _signature is None:
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id)
         words = self._file_words(rt, data)  # a file's words, read before the transaction
+        if self.office_commit is not None and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
+            was = self.records.read(rtype, rid)
+            if was and schema.first(was, rt.lifecycle["path"]) != schema.first(data, rt.lifecycle["path"]):
+                # a move: what an office editor has saved into a working copy is made a version first, so the record
+                # does not lock on text the editor already holds (refused, in words, when it cannot be)
+                self.office_commit(member, ref)
         with self.db:  # read, check and write as one step: a change made in between is never lost or skipped
             before = self.records.read(rtype, rid)
             if not before:

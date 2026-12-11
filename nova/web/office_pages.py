@@ -81,6 +81,13 @@ EDITOR_JS = r"""(() => {
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
     if (msg.MessageId === 'UI_Close') location.href = back;
+    if (msg.MessageId === 'Action_Save_Resp' && window.parent !== window) window.parent.postMessage({nova: 'saved'}, location.origin);
+  });
+  // the record's page asks for a save before it makes a move (``saveBeforeMove``): Collabora saves and answers
+  window.addEventListener('message', ev => {
+    if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.nova === 'save') {
+      post('Action_Save', {DontTerminateEdit: true, DontSaveIfUnmodified: true});
+    }
   });
   // Collabora opens in Nova's theme. A chosen theme is already in the form's address (the server put it there); with
   // none chosen Nova follows the system, so the frame is told what the system says now.
@@ -267,8 +274,11 @@ class OfficePages:
             raise NotFound("office documents are not set up here")
         ref = f"{rtype}/{rid}"
         self.wopi.settle(ref)
-        now = self.wopi.successor(hub.read_record(me, ref), field, blob)
-        if now:  # an address from before the editor saved: the record's file as it is now
+        # an address from before the editor saved, followed to the record's file as it is now, by an editing session only: not
+        # a view, and not the revision in force beside a draft, whose file the draft's session once began from
+        now = None if req["query"].get("view") or self.wopi.in_force_attachment(me, ref, field, blob) \
+            else self.wopi.successor(hub.read_record(me, ref), field, blob)
+        if now:
             ask = urllib.parse.urlencode({k: v for k, v in req["query"].items()})
             raise self._redirect(f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/office/"
                                  f"{urllib.parse.quote(field)}/{now}" + (f"?{ask}" if ask else ""))

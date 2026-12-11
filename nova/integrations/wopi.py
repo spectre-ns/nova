@@ -47,7 +47,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from .. import schema
-from ..hub import Denied, HubError, NotFound
+from ..hub import Denied, HubError, Invalid, NotFound
 from . import collabora as cool
 from .. import decimals
 
@@ -78,6 +78,7 @@ class Wopi:
     def __init__(self, hub, collabora: cool.Collabora):
         self.hub, self.cool = hub, collabora
         self.key = hmac.new(hub.track.secret.encode(), b"nova wopi v1", hashlib.sha256).digest()
+        hub.office_commit = self.commit_pending  # a move first makes a version of what an editor has saved
 
     @property
     def db(self):
@@ -263,6 +264,33 @@ class Wopi:
         except HubError:
             return mid
 
+    def commit_pending(self, member: dict, ref: str) -> None:
+        """Before a record moves: each working copy an editor saved for it and nobody has made a version becomes one, as
+        the last person who edited it. A copy that cannot be committed stops the move, in words: the move would lock
+        the record on text the editor already holds."""
+        for sess in self.db.find({"ref": ref, "working": {"$ne": None}}):
+            if sess["working"] == sess["base"]:
+                continue
+            try:
+                m = self.hub.member((sess.get("editors") or [member["id"]])[-1])
+                self.commit(m, sess, reason="before a move")
+            except HubError as exc:
+                self._lost(member, sess, str(exc))
+                raise Invalid("the document has saved changes that could not be made a version of it, so it is not moved "
+                              f"now ({exc}): save or discard them in the editor first") from None
+            self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
+
+    def _lost(self, member: dict, sess: dict, why: str, blob: str | None = None) -> None:
+        """A save the record refused (it locked, or moved on, since) is not dropped silently: the session is flagged with
+        the file the editor sent, and the track says so, so the text can be found."""
+        keep = blob or sess.get("working")
+        try:
+            self.db.update({"_id": sess["_id"]}, {"$set": {"refused": {"blob": keep, "by": member["id"], "why": why,
+                                                                       "at": _iso(_now())}}})
+            self.hub.track.append(member, "office.save_refused", sess["ref"], data={"blob": keep, "why": why})
+        except Exception:  # noqa: BLE001 - noting it never fails what was being done
+            pass
+
     def settle(self, ref: str) -> None:
         """Working copies of this record left idle (Collabora went away without its exit save) become versions,
         saved as the last person who edited them."""
@@ -272,13 +300,14 @@ class Wopi:
             if lock and lock.get("exp", "") > _iso(_now()):
                 continue  # still open in Collabora
             editors = sess.get("editors") or []
+            m = None
             try:
                 m = self.hub.member(editors[-1]) if editors else None
                 if m and m["status"] == "active":
                     self.commit(m, sess, reason="idle")
                     self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # that sitting is over
-            except HubError:
-                pass
+            except HubError as exc:
+                self._lost(m or {"id": "hub", "kind": "automation", "name": "Nova"}, sess, str(exc))
 
     # ------------------------------------------------------------------------------------------ WOPI
     def handle(self, method: str, path: str, query: dict, headers: dict, body: bytes, raw_path: str):
@@ -378,6 +407,14 @@ class Wopi:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(member, sess["ref"])
         if not claims.get("w") or not self.may_edit(member, rec, sess["field"]):
+            if self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) and not self.edit_by_refusal(member, rec) \
+                    and len(body) <= self.hub.MAX_FILE:
+                try:  # the record locked while they were typing: the text they sent is kept, and the track says so
+                    kept = self.hub.add_file(member, rec["resourceType"], body, sess["name"],
+                                             sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])))
+                    self._lost(member, sess, "the record was locked when this was saved", kept["blob"])
+                except HubError:
+                    self._lost(member, sess, "the record was locked when this was saved")
             raise Denied(self.edit_by_refusal(member, rec) or "you may read this document but not change it"
                          + (": revise the record first" if self.locked(rec) else ""))
         stamp = hdr("timestamp")
