@@ -125,7 +125,9 @@ def test_a_released_document_revised_again_and_again_still_goes_round_one_run_a_
     next(m for m in hub.pack.modules if m.id == "dms").module.demo(hub)
     hub.set_roles(rana, "amara", [*amara["roles"], "document-controller"])
     amara = M(hub, "amara")
-    doc = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana"})
+    from dmstree import MIME, office
+    file = hub.add_file(rana, "Document", office("docx"), "Hand hygiene.docx", MIME["docx"])
+    doc = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana", "file": file})
     ref = f"Document/{doc['id']}"
     seen = []
     for round_ in range(2):
@@ -136,7 +138,7 @@ def test_a_released_document_revised_again_and_again_still_goes_round_one_run_a_
         hub.engine.claim(amara, i)
         hub.engine.decide(amara, i, "approve")
         assert hub.records.read("Document", doc["id"])["status"] == "released"
-        hub.update_record(rana, ref, {"status": "draft"})                    # revised: the loop's way back
+        hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Wash longer"})   # revised: the loop's way back
         assert hub.engine.run(run["id"])["status"] == "completed"
     (last,) = [r for r in hub.db.runs.find({"workflow_id": "dms-document", "record": ref, "status": "running"})]
     assert last["id"] not in seen and last["ctx"]["run"]["previous"] == seen[-1]

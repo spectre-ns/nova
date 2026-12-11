@@ -251,6 +251,7 @@ def _retired(rt, rec) -> bool:
     if st is None or st in (in_use if isinstance(in_use, (list, tuple, set)) else [in_use]):
         return False
     return (st in (lc.get("gone") or []) or st in (lc.get("final") or [])
+            or st in ((lc.get("obsolete") or {}).get("states") or [])   # superseded: muted (tone waiting), yet nobody follows it
             or (lc.get("tones") or {}).get(st) in ("ended", "done"))
 
 

@@ -253,7 +253,7 @@ def test_a_type_that_says_its_owner_has_a_required_reference_to_it():
     epic = rts["Epic"].owner
     assert epic == {"field": "owned_by", "path": "owned_by", "target": ["Project"], "hidden": False}
     f = rts["Epic"].field("owned_by")
-    assert (f["type"], f["required"], f["target"], f["rel"], f["label"]) == ("reference", True, ["Project"], "owned_by", "Owner")
+    assert (f["type"], f["required"], f["target"], f["rel"], f["label"]) == ("reference", True, ["Project"], "owned_by", "Belongs to")
     assert rts["Epic"].part_of is None  # listed like any record
     page = rts["Entry"].owner  # a tree: its own kind among them
     assert page["target"] == ["Journal", "Entry"] and rts["Entry"].field("owned_by")["target"] == ["Journal", "Entry"]
@@ -363,7 +363,7 @@ def test_a_record_with_no_owner_or_an_owner_of_a_type_not_named_is_refused(owned
                         ("Subtask", {"title": "Under nothing there", "owned_by": {"reference": "Story/nope"}})):
         with pytest.raises(Invalid) as e:
             make(h, rtype, data)
-        assert any("Owner" in p or "owned_by" in p for p in e.value.problems), (rtype, e.value.problems)
+        assert any("Belongs to" in p or "owned_by" in p for p in e.value.problems), (rtype, e.value.problems)
     assert [r["title"] for r in h.records.search("Epic", limit=None)] == ["Epic"]
 
 
