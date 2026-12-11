@@ -61,7 +61,7 @@ match = true
 
 
 def make_module(root: Path, mid: str, *, requires=(), role=None, type=None, version="1") -> Path:
-    """A small module ``mid`` in ``root`` with one role, one data class and one record type."""
+    """A small module ``mid`` in ``root`` with one group, one scheme and one record type."""
     d = root / mid
     (d / "types").mkdir(parents=True)
     tid = type or mid.title().replace("-", "")
@@ -115,7 +115,7 @@ def test_modules_install_after_what_they_require_whatever_the_order_listed(tmp_p
     assert [r["data"]["module"] for r in installed(h, "module.installed")] == ["alpha", "beta", "gamma"]
     # the definitions went in the same order, the organization's own (it has none here) after them
     types = [r["subject"] for r in installed(h, "type.installed")]
-    assert types == ["type:Alpha", "type:Beta", "type:Gamma"]
+    assert types == ["type:Alpha", "type:Beta", "type:Gamma", "type:UserGroup"]   # then the one Nova keeps for each group
 
 
 def test_the_order_is_the_same_each_time(tmp_path, modules_dir):
@@ -137,7 +137,7 @@ def test_the_organization_goes_in_after_every_module(tmp_path, modules_dir):
     root = make_root(tmp_path, ["beta", "alpha"], requires=["beta"])
     (root / "types").mkdir()
     (root / "types" / "Own.toml").write_text(
-        'id = "Own"\nlabel = "Own"\nplural = "Owns"\ndata_class = "alpha-data"\nextends = "Alpha"\n'
+        'id = "Own"\nlabel = "Own"\nplural = "Owns"\nscheme = "alpha-data"\nextends = "Alpha"\n'
         '[[field]]\nname = "mine"\ntype = "string"\n')
     h = Hub(None, pack=str(root))
     h.install(str(root))
@@ -146,9 +146,9 @@ def test_the_organization_goes_in_after_every_module(tmp_path, modules_dir):
     assert h.db.type_versions.find_one({"type_id": "Own"})["module"] == "" and h.db.type_versions.find_one({"type_id": "Beta"})["module"] == "beta"
 
 
-def test_a_module_that_brings_a_role_another_module_has_is_refused_and_the_organization_stays_as_it_was(tmp_path, modules_dir):
+def test_a_module_that_brings_a_group_another_module_has_is_refused_and_the_organization_stays_as_it_was(tmp_path, modules_dir):
     make_module(modules_dir, "alpha")
-    make_module(modules_dir, "beta", role="alpha-lead")  # the role alpha has
+    make_module(modules_dir, "beta", role="alpha-lead")  # the group alpha has
     root = make_root(tmp_path, ["alpha"])
     h = Hub(None, pack=str(root))
     h.install(str(root))
@@ -175,7 +175,7 @@ def test_a_module_that_brings_a_type_another_module_has_is_refused_not_replaced(
     assert h.overlay_overrides() == []
 
 
-def test_two_modules_in_one_organization_with_the_same_role_refuse_the_install(tmp_path, modules_dir):
+def test_two_modules_in_one_organization_with_the_same_group_refuse_the_install(tmp_path, modules_dir):
     make_module(modules_dir, "alpha")
     make_module(modules_dir, "beta", role="alpha-lead")
     root = make_root(tmp_path, ["alpha", "beta"])

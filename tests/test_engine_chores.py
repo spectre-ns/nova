@@ -9,18 +9,22 @@ from conftest import M, item_for
 from nova import engine as enginemod
 from nova.hub import Invalid
 from test_advance import CHORE, CHORE_FLOW, _chore, _go, _run, _status
+from workflow_access import set_lists
 from test_engine_timing import _install as _install_timing, _pat, _walk, _wf, TASK
 
 
 def _install(hub, src):
+    """The workflow in force, started by the front desk, whose work the front desk takes."""
     try:
-        return _install_timing(hub, src)
+        wid = _install_timing(hub, src)
     except Invalid as bad:
         raise AssertionError(bad.problems) from None
+    set_lists(hub, wid, start=["workshop-front-desk"], taken_by={"*": "workshop-front-desk"})
+    return wid
 
 INFO = '[[field]]\nname = "info"\ntype = "object"\n'
 SKIP = '[[edge]]\nid = "skip"\nlabel = "Skip it"\nfrom = "waiting"\nto = "finished"\n'
-CHECK = 'id = "check"\ntitle = "Check it"\nkind = "gate"\nrole = "workshop-technician"\nmeaning = "I checked it"\n'
+CHECK = 'id = "check"\ntitle = "Check it"\nkind = "gate"\nmeaning = "I checked it"\n'
 
 
 def clearing(src):
@@ -40,6 +44,8 @@ def chores(hub):
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\', \'checking\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, chore.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, clearing(CHORE_FLOW), "chores")["version"])
+    set_lists(hub, "chore-flow", start=["workshop-technician"],
+              taken_by={s: "workshop-technician" for s in ("waiting", "working", "checking")})
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, chore.replace("{top}", flow), "walked")["version"])
     hub._closers = 0
     return hub
@@ -163,7 +169,7 @@ def test_the_run_a_move_out_from_under_a_parent_started_reaches_the_places_above
 
 # ------------------------------------------------------------------------ a wait for a list of records to close
 CRATE = '''id = "Crate"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -179,8 +185,7 @@ initial = "open"
 from = ["open"]
 to = "shut"
 '''
-TIDY = _wf("tidy-up", _walk(("all", 'kind = "wait"\nfor_each = "{{input.crates}}"\nuntil = "each_closed"\n'
-                                  'role = "workshop-technician"\n'), ("report", TASK)),
+TIDY = _wf("tidy-up", _walk(("all", 'kind = "wait"\nfor_each = "{{input.crates}}"\nuntil = "each_closed"\n'), ("report", TASK)),
            inputs='[[input]]\nname = "crates"\ntype = "list"\n')
 
 
@@ -235,8 +240,6 @@ def test_a_wait_and_a_step_for_each_over_no_records_at_all_are_over_at_once_and_
 PING = '''id = "chore-ping"
 title = "Ping a chore"
 record = "Chore"
-[trigger]
-starters = ["workshop-technician"]
 [[input]]
 name = "target"
 type = "string"

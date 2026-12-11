@@ -12,9 +12,10 @@ import pytest
 from conftest import M, item_for
 from nova import web_access
 from nova.following import following_of
+from workflow_access import set_lists
 
 CHORE = '''id = "Chore"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 parent = "parent"
 {top}
@@ -61,8 +62,6 @@ requires = ["reason"]
 CHORE_FLOW = '''id = "chore-flow"
 title = "Chore"
 record = "Chore"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "waiting"
 [[state]]
@@ -72,7 +71,6 @@ label = "Waiting"
 id = "take"
 title = "Take it up"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -99,7 +97,6 @@ label = "Working"
 id = "do"
 title = "Do it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -116,7 +113,6 @@ label = "Checking"
 id = "check"
 title = "Check it"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I checked it"
 [[edge]]
 id = "pass"
@@ -135,8 +131,6 @@ tone = "done"
 CLOSER = '''id = "{wid}"
 title = "Close chores"
 record = "{rtype}"
-[trigger]
-starters = ["workshop-technician"]
 [[input]]
 name = "target"
 type = "string"
@@ -159,6 +153,8 @@ def chores(hub):
     flow = 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\', \'checking\']" }'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", ""), "chores")["version"])
     hub.approve_workflow(amara, "chore-flow", hub.propose_workflow(rana, CHORE_FLOW, "chores")["version"])
+    set_lists(hub, "chore-flow", start=["workshop-technician"],
+              taken_by={s: "workshop-technician" for s in ("waiting", "working", "checking")})   # the work was the technicians'
     hub.approve(amara, "type", "Chore", hub.propose("type", rana, CHORE.replace("{top}", flow), "walked")["version"])
     hub._closers = 0
     return hub
@@ -186,6 +182,7 @@ def _go(hub, ref, to, params="", wid=None, about=None):
     src = CLOSER.replace("{wid}", wid).replace("{to}", to).replace("{rtype}", about.split("/")[0]) + params
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, "closer")["version"])
+    set_lists(hub, wid, start=["workshop-technician"])
     return hub.engine.run(hub.engine.start(amara, wid, record=about, inputs={"target": ref})["id"])
 
 
@@ -506,6 +503,7 @@ def test_another_workflow_still_cannot_write_the_status_by_record_update(chores)
     src = CLOSER.replace("{wid}", wid).replace("record.advance", "record.update").replace('record = "{rtype}"\n', "").replace(
         'to = "{to}"\n', '[start.do.params.set]\nstatus = "working"\n')  # about no record: it names ``ref``
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "plain")["version"])
+    set_lists(hub, wid, start=["workshop-technician"])
     run = hub.engine.run(hub.engine.start(M(hub, "amara"), wid, inputs={"target": ref})["id"])
     assert run["steps"]["close"]["state"] == "failed" and "only its own workflow" in run["steps"]["close"]["error"]
     assert _status(hub, ref) == "waiting"
@@ -540,8 +538,7 @@ def test_a_signed_move_has_its_code_too(chores, monkeypatch):
 def barred(chores):
     """The chore flow where ``do`` may not be done by whoever did ``take``. Chores made after this walk the new version."""
     hub = chores
-    src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\nrole = "workshop-technician"\n',
-                             'id = "do"\ntitle = "Do it"\nkind = "task"\nrole = "workshop-technician"\nnot_by = ["take"]\n')
+    src = CHORE_FLOW.replace('id = "do"\ntitle = "Do it"\nkind = "task"\n', 'id = "do"\ntitle = "Do it"\nkind = "task"\nnot_by = ["take"]\n')
     assert src != CHORE_FLOW
     hub.approve_workflow(M(hub, "amara"), "chore-flow", hub.propose_workflow(M(hub, "rana"), src, "barred")["version"])
     return hub

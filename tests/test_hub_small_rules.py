@@ -177,7 +177,7 @@ def test_a_type_keyed_from_a_record_has_no_code_for_a_record_that_names_none(hub
 
 SITE_CALL_T = """id = "SiteCall"
 label = "Site call"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 owner = "Client"
 key = { from = "owner" }
 title = "{title}"

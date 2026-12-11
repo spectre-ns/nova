@@ -14,12 +14,12 @@ from nova.models import Standin
 from nova.web.assets import JS
 from nova.workflows import DefinitionError, parse
 from test_web import call, server, token  # noqa: F401
+from workflow_access import set_lists
 
 CALLBACK = '''id = "callback"
 title = "Call back"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 one_open_per = "input.phone"
 allow_duplicate = true
 [[input]]
@@ -34,7 +34,6 @@ id = "to-call"
 id = "call"
 title = "Call them back"
 kind = "task"
-role = "workshop-front-desk"
 [[state.work.fields]]
 name = "note"
 label = "What was said"
@@ -56,6 +55,7 @@ def _install(hub, src):
     wid = src.split('"')[1]
     p = hub.propose_workflow(M(hub, "jo"), src, "usability review")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
+    set_lists(hub, wid, start=["workshop-front-desk"], taken_by={"*": "workshop-front-desk"})   # the front desk's to start and to do
     return wid
 
 

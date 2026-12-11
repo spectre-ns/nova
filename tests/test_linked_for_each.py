@@ -5,16 +5,17 @@ import pytest
 from nova import workflows as wfmod
 from nova.hub import Invalid
 from tests.conftest import M, item_for
+from workflow_access import set_lists
 
 CRATE = '''id = "Crate"
 key = "CRT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 '''
 PARCEL = '''id = "Parcel"
 key = "PRC"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -28,8 +29,6 @@ name = "mark"
 MARK_ALL = '''id = "mark-parcels"
 title = "Mark the parcels"
 record = "Crate"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "packing"
 [[edge]]
@@ -52,7 +51,6 @@ id = "packing"
 id = "pack"
 title = "Pack"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "ok"
 type = "boolean"
@@ -80,6 +78,7 @@ def _crate(hub, parcels, *, other=0):
 def _walk(hub, crate):
     hub.approve_workflow(M(hub, "amara"), "mark-parcels",
                          hub.propose_workflow(M(hub, "rana"), MARK_ALL, "mark")["version"])
+    set_lists(hub, "mark-parcels", start=["workshop-technician"], taken_by={"packing": "workshop-technician"})
     amara = M(hub, "amara")
     run = hub.engine.start(amara, "mark-parcels", record=crate)
     i = item_for(hub, hub.engine.run(run["id"]), "pack")
@@ -129,8 +128,7 @@ def test_a_workflow_names_a_type_and_a_reference_field_it_has(hub):
         with pytest.raises(Invalid) as exc:
             hub.propose_workflow(rana, MARK_ALL.replace("{{linked.Parcel.crate}}", bad), "bad")
         assert any(says in p for p in exc.value.problems), (bad, exc.value.problems)
-    task = MARK_ALL.replace('kind = "task"\nrole = "workshop-technician"', 'kind = "task"\nrole = "workshop-technician"\n'
-                                                                  'for_each = "{{linked.Parcel.crate}}"')
+    task = MARK_ALL.replace('kind = "task"\n', 'kind = "task"\nfor_each = "{{linked.Parcel.crate}}"\n')
     with pytest.raises(Invalid) as exc:
         hub.propose_workflow(rana, task, "bad")
     assert any("for_each over linked records is for automations and waits" in p for p in exc.value.problems)
@@ -140,8 +138,6 @@ def test_a_workflow_names_a_type_and_a_reference_field_it_has(hub):
 WAIT_ALL = '''id = "wait-parcels"
 title = "Wait for the parcels"
 record = "Crate"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "sealing"
 [[state]]
@@ -164,6 +160,7 @@ id = "sealed"
 def _wait(hub, crate):
     amara = M(hub, "amara")
     hub.approve_workflow(amara, "wait-parcels", hub.propose_workflow(M(hub, "rana"), WAIT_ALL, "wait")["version"])
+    set_lists(hub, "wait-parcels", start=["workshop-technician"])
     return hub.engine.start(amara, "wait-parcels", record=crate)["id"]
 
 
