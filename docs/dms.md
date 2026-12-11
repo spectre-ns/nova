@@ -30,11 +30,13 @@ new version of the document. Once it is sent for review the file opens read-only
 ## Its workflow: `dms-document`
 
 States: **draft**, **review**, **released**, **superseded**, and **retiring** (a proposal to supersede a released
-document or a draft, decided by a document controller who signs; kept, it goes back where it was).
+document or a draft, decided by a document controller: superseding it is signed; kept, it goes back where it was, and
+keeping it, a decline of the proposal, is not signed).
 
 - draft: the keeper writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
 - review: a document controller who did not write it signs the release, or returns it with the reason (written on the
-  document as *Returned because*).
+  document as *Returned because*). A return is a decline: it is not signed, and the history keeps who returned it and
+  why. The same holds for returning a package or a template, and for asking for a revision at a periodic review.
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
 - superseded: no longer in force; nothing walks it.

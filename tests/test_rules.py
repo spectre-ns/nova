@@ -8750,6 +8750,85 @@ def test_an_outcome_with_its_own_meaning_says_it_even_for_the_author(hub):
     assert shown == {"sign": "I wrote this note and it is accurate", "return": "I return this note"}
 
 
+UNSIGNED = 'unsigned = ["return"]\nsay_why = ["return"]\n'
+
+
+def test_a_decline_is_not_signed_and_is_kept_in_the_history_with_who_and_why(hub):
+    """``unsigned``: a gate's own outcomes decided without a signature (a decline: a return, a send-back). Returning
+    asks for no passphrase and no hash of what was shown; who decided it and their comment are in the history, and
+    the record has no signature for it. The comment ``say_why`` asks for is still needed; signing still signs."""
+    wid = "note-decline"
+    hub.approve_workflow(M(hub, "rana"), wid,
+                         hub.propose_workflow(M(hub, "jo"), SIGNED.format(wid=wid, extra=UNSIGNED), "decline")["version"])
+    patient = _patient(hub)
+    run = hub.engine.start(M(hub, "jo"), wid, record=patient)
+    hub.engine.complete(M(hub, "dr-amara"), item_for(hub, run, "write"), {"done": True})
+    me, iid = M(hub, "dr-liam"), item_for(hub, run, "sign")
+    shown = hub.engine.context(me, iid)["step"]
+    assert shown["unsigned"] == ["return"] and set(shown["meanings"]) == {"sign"}
+    assert not hub.engine.decision_signs(iid, "return") and hub.engine.decision_signs(iid, "sign")
+    with pytest.raises(Invalid, match="needs a comment"):
+        hub.engine.decide(me, iid, "return", "  ")                # still says why
+    hub.engine.decide(me, iid, "return", "the dose is missing", seen="-")  # what was shown is not hashed: nothing is signed
+    done = [e for e in hub.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
+    assert [(e["actor"], e["data"]["output"]["outcome"], e["data"]["output"]["comment"]) for e in done] == \
+           [("dr-liam", "return", "the dose is missing")]
+    assert done[0].get("signature") is None and "signed" not in done[0]["data"]
+    assert not [s for s in hub.signatures(me, patient) if s["run"] == run["id"]]
+
+    run = hub.engine.start(M(hub, "jo"), wid, record=patient)     # the approval is signed as before
+    hub.engine.complete(M(hub, "dr-amara"), item_for(hub, run, "write"), {"done": True})
+    iid = item_for(hub, run, "sign")
+    with pytest.raises(Invalid, match="read it again"):
+        hub.engine.decide(me, iid, "sign", "", seen="-")          # a signature is over what was shown
+    hub.engine.decide(me, iid, "sign", "", seen=hub.engine.shown_digest(me, iid))
+    signed = [e for e in hub.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
+    assert signed[0]["data"]["signed"]["meaning"] == "I reviewed this note" and hub.track.verify_signature(signed[0])
+    assert [s["outcome"] for s in hub.signatures(me, patient) if s["run"] == run["id"]] == ["sign"]
+
+
+def test_a_decline_dialog_asks_no_passphrase_and_an_approval_still_does(hub, server):
+    """The move dialog of an unsigned outcome has no sentence to sign and no passphrase, and says it is not signed;
+    deciding it from the dialog goes through without one. The approval's dialog still signs."""
+    from test_web import call, token
+    wid = "note-decline-web"
+    hub.approve_workflow(M(hub, "rana"), wid,
+                         hub.propose_workflow(M(hub, "jo"), SIGNED.format(wid=wid, extra=UNSIGNED), "decline")["version"])
+    run = hub.engine.start(M(hub, "jo"), wid, record=_patient(hub))
+    hub.engine.complete(M(hub, "dr-amara"), item_for(hub, run, "write"), {"done": True})
+    iid = item_for(hub, run, "sign")
+    tok = token(hub, "dr-liam")
+    code, back = call(server, "GET", f"/items/{iid}/decide?outcome=return", tok)
+    assert code == 200 and 'name="passphrase"' not in back and "not signed" in back
+    assert "I reviewed this note" not in back and 'name="seen"' not in back
+    sign = call(server, "GET", f"/items/{iid}/decide?outcome=sign", tok)[1]
+    assert "I reviewed this note" in sign and 'name="seen"' in sign
+    form = {"outcome": "return", "comment": "", "_dialog": "1"}
+    assert call(server, "POST", f"/items/{iid}/decide", tok, form=form)[0] == 422   # still says why
+    code, _ = call(server, "POST", f"/items/{iid}/decide", tok, form={**form, "comment": "no dose"})
+    assert code in (200, 303) and hub.engine.item(iid)["status"] == "done"
+
+
+def test_unsigned_names_only_the_gate_s_own_outcomes_and_never_all_of_them():
+    """An unknown edge id is refused, as are naming every outcome (nobody would sign: that is a task), a meaning for
+    an unsigned outcome (it signs nothing) and ``unsigned`` on work that is not a decision."""
+    from nova import workflows as wfmod
+    wf = wfmod.parse(SIGNED.format(wid="w", extra=UNSIGNED))
+    assert wf.step("sign").unsigned == ["return"] and not wf.step("sign").signs("return") and wf.step("sign").signs("sign")
+    for bad, why in (('unsigned = ["nope"]\n', "not one of its outcomes"),
+                     ('unsigned = ["sign", "return"]\n', "names every outcome"),
+                     ('unsigned = "return"\n', "is the list of"),
+                     ('unsigned = ["return"]\nmeanings = { return = "I return this note" }\n', "which is unsigned")):
+        with pytest.raises(wfmod.DefinitionError) as exc:
+            wfmod.parse(SIGNED.format(wid="w", extra=bad))
+        assert any(why in p for p in exc.value.problems), exc.value.problems
+    task = SIGNED.format(wid="w", extra="").replace('kind = "task"\nrole = "clinic-physician"\n',
+                        'kind = "task"\nrole = "clinic-physician"\nunsigned = ["written"]\n', 1)
+    with pytest.raises(wfmod.DefinitionError) as exc:
+        wfmod.parse(task)
+    assert any("only a decision is signed" in p for p in exc.value.problems), exc.value.problems
+
+
 def test_the_visit_note_says_author_for_its_editor_and_reviewed_for_anyone_else():
     from nova import workflows as wfmod
     from pathlib import Path

@@ -99,9 +99,7 @@
           "signer": "person",
           "not_by": ["record.editors"],
           "meaning": "I approve this change order",
-          "meanings": {
-            "reject": "I reject this change order and return it to its author"
-          },
+          "unsigned": ["reject"],
           "context": ["record:products", "record:inventory", "record:documents", "record:quality"],
           "due": "5d",
           "escalate_to": "change-board",
@@ -149,9 +147,7 @@
           "signer": "person",
           "not_by": ["review", "record.parts.editors", "record.requirements.editors"],
           "meaning": "I release the new revisions this change order makes",
-          "meanings": {
-            "return": "I return this change order without releasing it"
-          },
+          "unsigned": ["return"],
           "context": ["record:products", "record:inventory", "record:documents"],
           "due": "7d",
           "escalate_to": "product-owner",

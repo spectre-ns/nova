@@ -847,7 +847,7 @@ no internet tool, and a step that names no sources gives none.
 ### gate
 
 Someone decides by choosing an edge out of the state. **The decision is an electronic signature** with the work's
-`meaning`.
+`meaning`, unless it is a decline (`unsigned`, below).
 
 ```json
 {
@@ -861,8 +861,10 @@ Someone decides by choosing an edge out of the state. **The decision is an elect
           "role": "manager",
           "meaning": "I have reviewed this renewal and I am responsible for the decision",
           "meanings": {
-            "decline": "I decline this contract renewal"
+            "see-first": "I renew this contract once I have met the client"
           },
+          "unsigned": ["decline"],
+          "say_why": ["decline"],
           "signer": "person",
           "agent_criteria": "code.amount <= 80",
           "not_by": ["code"],
@@ -881,8 +883,19 @@ The gate's choices are its state's edges (`renew`, `decline`, `see-first`), so `
 says that meaning; anyone else signs the work's `meaning` (or the edge's, from `meanings`). The signer sees the
 meaning that applies to them before they sign, and the track keeps the one they signed.
 
+**A decline is not signed; an approval is.** A decline refuses or sends back what someone asked for or prepared: a
+send-back, a return, a decline, "not approved", "ask for changes". `"unsigned": ["decline"]` lists those edges. Deciding
+one asks for no passphrase and makes no signature: there is no signature row on the record, and nothing later reads one.
+It is still recorded, in the history and the track, with who decided it and their comment. Every other edge is signed:
+an approval, a release, and a disposition with its own consequence (rejecting a received lot, scrapping, closing a
+corrective action, a verification that failed, a withdrawal that ends the record). `unsigned` names only the gate's own
+edges (an unknown one is refused), never every one of them (a decision nobody signs is a task), and an unsigned edge
+has no entry in `meanings`. `not_by` still applies to whoever decides, signed or not. A pack that uses `unsigned`
+says `requires_core` 1.24.
+
 A gate takes one thing besides the choice, an optional comment. `"say_why": ["decline"]` lists the choices that need
-one: deciding them without a comment is refused, in words, before anything is signed. `"checked": true` (on a gate that
+one: deciding them without a comment is refused, in words, before anything is signed (an unsigned edge in `say_why`
+still needs its comment). `"checked": true` (on a gate that
 names a `skill`) has the skill's guard look at the decision, as it looks at a task's answer, before it is signed; the
 answer the guard sees is `{ "outcome": ..., "comment": ... }`, and a refusal leaves the gate open and nothing signed.
 

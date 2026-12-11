@@ -4757,7 +4757,10 @@ class Engine:
                      "instructions": instructions, "outcomes": self.open_outcomes(run, step),
                      "outcome_labels": dict(step.outcome_labels),
                      "meaning": self.meaning_for(member, run, step),
-                     "meanings": {o: self.meaning_for(member, run, step, o) for o in step.outcomes},
+                     "meanings": {o: self.meaning_for(member, run, step, o) for o in step.outcomes
+                                  if o not in step.unsigned},
+                     # the gate's outcomes decided without a signature (a decline): no meaning, nothing signed
+                     "unsigned": [o for o in step.outcomes if o in step.unsigned],
                      "signer": step.signer, "skill": skill.id if skill else step.skill, "block": step.block,
                      # the links its record must have before it is done (``requires_links``) that it does not yet:
                      # however it ends, and those only some of a gate's decisions need, by decision
@@ -5069,10 +5072,21 @@ class Engine:
         pages = filetext.scanned_pages(data) if text is None else 0
         return {**facts, "text": text, "picture": filetext.picture_type(data, ctype), **({"pages": pages} if pages else {})}
 
+    def decision_signs(self, item_id: str, outcome: str) -> bool:
+        """Whether deciding this outcome of the item is a signature (its passphrase asked): not for an outcome its gate
+        leaves unsigned (a decline); an approval of held work is signed as before."""
+        item = self.item(item_id)
+        if item.get("kind") != "gate":
+            return True
+        return self.step_of(item)[2].signs(outcome)
+
     def meaning_for(self, member: dict, run: dict, step, outcome: str | None = None) -> str:
         """What signing this gate says for this member: a ``meanings_if_did`` meaning when they did that earlier
         step (by the run's step history, so a reassignment or take-over does not change it), else the outcome's
-        own meaning, else the step's. An outcome with its own meaning (e.g. discard) says that, whoever signs."""
+        own meaning, else the step's. An outcome with its own meaning (e.g. discard) says that, whoever signs. An
+        outcome the gate leaves unsigned (a decline) says nothing: deciding it signs nothing."""
+        if outcome and outcome in (getattr(step, "unsigned", None) or []):
+            return ""
         if outcome and outcome in step.meanings:
             return step.meanings[outcome]
         for sid, text in (getattr(step, "meanings_if_did", None) or {}).items():
@@ -5299,6 +5313,8 @@ class Engine:
                 propose: bool = False) -> dict:
         """Decide a gate. A person's decision is an electronic signature with the step's meaning, by this signer, over
         the hash of what they were shown (``seen``: the hash the page showed them; refused if it no longer matches).
+        An outcome the gate leaves unsigned (``unsigned``: a decline, a send-back) is no signature: it is recorded,
+        by whom and with its comment (still needed when ``say_why`` names it), and nothing is signed or hashed.
 
         Agents never sign, whichever way they call (the API, the agent runner, MCP): the engine itself makes an
         agent's decision one of two things, and neither carries a signature.
@@ -5332,11 +5348,12 @@ class Engine:
                                  **taken(guard, hub=hub)) or []
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
+            signs = step.signs(outcome)
             what = {"run": run["id"], "step": step.id, "outcome": outcome,
                     "meaning": self.meaning_for(member, run, step, outcome),
                     "record": run["record"], "workflow": f"{wf.id}@v{run['version']}",
-                    "shown_sha256": self._check_shown(member, item_id, seen), "comment": comment or ""}
-            if run["record"] and "/" in run["record"]:  # the decision is also a signature on the record it is about
+                    "shown_sha256": self._check_shown(member, item_id, seen) if signs else "", "comment": comment or ""}
+            if signs and run["record"] and "/" in run["record"]:  # the decision is also a signature on the record it is about
                 rec = hub.records.read(*run["record"].split("/", 1))
                 if rec is not None:
                     what.update(version=hub.record_version(run["record"]), record_sha256=hub._record_digest(rec),
@@ -5347,7 +5364,7 @@ class Engine:
                     return self._hold(member, item, run, step, values, action="gate.decided", attested=attested)
                 return self._finish(member, item, run, step, values, action="gate.decided", attested=attested)
             return self._finish(member, item, run, step, values, action="gate.decided",
-                                signed={**what, "signer": member["id"]})
+                                signed={**what, "signer": member["id"]} if signs else None)
 
     # ------------------------------------------------------------------ high risk: held for the sponsor
     def _hold(self, agent, item, run, step, values, *, action, attested=None) -> dict:
@@ -5389,6 +5406,8 @@ class Engine:
                                      f"{attested.get('meaning') or attested.get('outcome')}")
                 signed["decision"] = attested.get("outcome")
                 ref = attested.get("record")
+                if not step.signs(attested.get("outcome")):  # a decline is no signature on the record it is about
+                    ref = None
                 rec = hub.records.read(*ref.split("/", 1)) if ref and "/" in ref else None
                 if rec is not None:
                     signed.update(record=ref, version=hub.record_version(ref), record_sha256=hub._record_digest(rec),

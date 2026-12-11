@@ -302,6 +302,9 @@ class Step:
     meanings_if_did: dict = field(default_factory=dict)  # earlier step -> what signing says when its doer signs
     checked: bool = False            # a gate: its skill's guard checks the decision before it is signed (the answer is {outcome, comment})
     say_why: list = field(default_factory=list)    # the gate's outcomes whose decision needs a comment (a send-back, a withdrawal)
+    # the gate's outcomes decided without a signature (a decline: a send-back, a return): recorded, by whom and with the
+    # comment, in the history, but no passphrase is asked and no signature is made; every other outcome is signed
+    unsigned: list = field(default_factory=list)
     agent_criteria: str | None = None
     action: str | None = None
     params: dict = field(default_factory=dict)
@@ -350,6 +353,11 @@ class Step:
     @property
     def agents_may(self) -> bool:
         return not self.persons_only and not (self.kind == "gate" and self.signer == "person")
+
+    def signs(self, outcome) -> bool:
+        """Whether deciding this outcome is a signature: every outcome of a gate is, but those it lists as unsigned
+        (a decline, recorded in the history with its comment and no signature)."""
+        return self.kind == "gate" and outcome not in self.unsigned
 
 
 @dataclass
@@ -552,6 +560,7 @@ def parse(source: str, catalog=None) -> Workflow:
             if isinstance(raw.get("meanings_if_did"), dict) else {},
             checked=raw.get("checked") is True,
             say_why=[str(o) for o in raw["say_why"]] if isinstance(raw.get("say_why"), list) else [],
+            unsigned=[str(o) for o in raw["unsigned"]] if isinstance(raw.get("unsigned"), list) else [],
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
             persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
             due=raw.get("due"), escalate_to=raw.get("escalate_to"), priority=raw.get("priority", "normal"), assign_to=raw.get("assign_to"),
@@ -718,9 +727,21 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: checked is true, on a decision that names a skill (its guard checks the decision before it is signed)")
             if raw.get("say_why") is not None and not (isinstance(raw.get("say_why"), list) and all(o in step.outcomes for o in step.say_why)):
                 problems.append(f"{where}: say_why is the list of the gate's own outcomes whose decision needs a comment")
+            if raw.get("unsigned") is not None:
+                if not (isinstance(raw.get("unsigned"), list) and all(isinstance(o, str) for o in raw["unsigned"])):
+                    problems.append(f"{where}: unsigned is the list of the gate's own outcomes decided without a "
+                                    f"signature (a decline: a send-back, a return)")
+                else:
+                    for o in step.unsigned:
+                        if o not in step.outcomes:
+                            problems.append(f"{where}: unsigned names {o!r}, which is not one of its outcomes")
+                    if step.outcomes and all(o in step.unsigned for o in step.outcomes):
+                        problems.append(f"{where}: unsigned names every outcome: a decision nobody signs is a task")
             for o, text in step.meanings.items():
                 if o not in step.outcomes:
                     problems.append(f"{where}: meanings names {o!r}, which is not one of its outcomes")
+                elif o in step.unsigned:
+                    problems.append(f"{where}: meanings names {o!r}, which is unsigned: deciding it signs nothing")
                 elif not text:
                     problems.append(f"{where}: the meaning for {o!r} is empty")
             if raw.get("meanings_if_did") is not None and not isinstance(raw.get("meanings_if_did"), dict):
@@ -731,6 +752,8 @@ def parse(source: str, catalog=None) -> Workflow:
                     problems.append(f"{where}: the meaning for whoever did {o!r} is empty")
             if step.agent_criteria and step.signer == "person":
                 problems.append(f"{where}: agent_criteria has no effect when only a person may sign")
+        elif raw.get("unsigned") is not None:
+            problems.append(f"{where}: unsigned is for a decision (a gate): only a decision is signed")
         if step.block:
             if kind == "gate":
                 problems.append(f"{where}: a decision cannot use a block; a block is a task or an automation")

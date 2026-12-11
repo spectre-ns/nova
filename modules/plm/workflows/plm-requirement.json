@@ -61,9 +61,7 @@
           "signer": "person",
           "not_by": ["record.editors"],
           "meaning": "I approve this requirement",
-          "meanings": {
-            "return": "I return this requirement to its author"
-          },
+          "unsigned": ["return"],
           "context": ["record:products", "record:inventory", "record:documents"],
           "due": "5d",
           "escalate_to": "change-board",

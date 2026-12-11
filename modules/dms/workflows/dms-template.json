@@ -91,15 +91,14 @@
           "signer": "person",
           "not_by": ["record.editors"],
           "meaning": "I release this template for use",
-          "meanings": {
-            "return": "I return this template to its keeper unreleased"
-          },
+          "unsigned": ["return"],
           "context": ["record:documents"],
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [
             "Read what the template holds: your signature covers every folder and document below it, each at the version shown here.",
-            "Release it for use, or return it to its keeper with what to change (your comment is written on it as the reason)."
+            "Release it for use, or return it to its keeper with what to change (your comment is written on it as the reason).",
+            "A return is not signed: it is kept in the history, with your name and your comment."
           ]
         }
       ]
@@ -133,15 +132,14 @@
           "role": "document-controller",
           "signer": "person",
           "meaning": "I withdraw this template",
-          "meanings": {
-            "keep": "I keep this template under control"
-          },
+          "unsigned": ["keep"],
           "context": ["record:documents"],
           "due": "5d",
           "escalate_to": "document-controller",
           "instructions": [
-            "Someone proposed withdrawing this template; their reason is on it. Withdrawn, nothing is made from it any more. Kept,",
-            "it goes back to where it was."
+            "Someone proposed withdrawing this template; their reason is on it. Withdrawn, nothing is made from it any more, and",
+            "withdrawing it is signed. Kept, it goes back to where it was, and keeping it is not signed: it is kept in the history,",
+            "with your name and your comment."
           ]
         }
       ]

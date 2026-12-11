@@ -91,17 +91,16 @@
           "when": "policy.signoff == 'second'",
           "not_by": ["record.reported_by"],
           "meaning": "I approve this disposition of the nonconforming stock",
-          "meanings": {
-            "send-back": "I do not approve this disposition: it is investigated again"
-          },
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "5d",
           "escalate_to": "stock-quality",
           "instructions": [
             "Check what was found, the investigation and the disposition proposed (the concession, for use as",
-            "is; the return authorisation, for a return). Approve it and the held stock is released, returned or written off as it",
-            "says (reworked stock stays held until the rework is verified); send it back (say why) and it is investigated again.",
-            "Someone other than whoever reported it signs it."
+            "is; the return authorisation, for a return). Approve it (your signature) and the held stock is released, returned or",
+            "written off as it says (reworked stock stays held until the rework is verified); send it back (say why; a send-back is",
+            "not signed) and it is investigated again.",
+            "Someone other than whoever reported it decides it."
           ]
         },
         {
@@ -112,15 +111,14 @@
           "signer": "person",
           "when": "policy.signoff != 'second'",
           "meaning": "I approve this disposition of the nonconforming stock",
-          "meanings": {
-            "send-back": "I do not approve this disposition: it is investigated again"
-          },
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "5d",
           "instructions": [
             "Check what was found, the investigation and the disposition proposed (the concession, for use as",
-            "is; the return authorisation, for a return). Approve it and the held stock is released, returned or written off as it",
-            "says (reworked stock stays held until the rework is verified); send it back (say why) and it is investigated again."
+            "is; the return authorisation, for a return). Approve it (your signature) and the held stock is released, returned or",
+            "written off as it says (reworked stock stays held until the rework is verified); send it back (say why; a send-back is",
+            "not signed) and it is investigated again."
           ]
         }
       ]

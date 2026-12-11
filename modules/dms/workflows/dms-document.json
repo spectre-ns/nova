@@ -98,16 +98,15 @@
           "signer": "person",
           "not_by": ["record.editors"],
           "meaning": "I approve this document for use",
-          "meanings": {
-            "return": "I return this document to its author unapproved"
-          },
+          "unsigned": ["return"],
           "context": ["record:documents"],
           "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",
           "instructions": [
             "Read the document in full: what you sign is the text shown here, at this revision. Approve it for use,",
-            "or return it to its author with what to change (your comment is written on the document as the reason)."
+            "or return it to its author with what to change (your comment is written on the document as the reason).",
+            "A return is not signed: it is kept in the history, with your name and your comment."
           ]
         }
       ]
@@ -142,15 +141,14 @@
           "role": "document-controller",
           "signer": "person",
           "meaning": "I supersede this document",
-          "meanings": {
-            "keep": "I keep this document under control"
-          },
+          "unsigned": ["keep"],
           "context": ["record:documents"],
           "due": "5d",
           "escalate_to": "document-controller",
           "instructions": [
             "Someone proposed superseding this document; their reason is on it. Superseded, staff no",
-            "longer read or follow it and nothing revises it again. Kept, it goes back to where it was."
+            "longer read or follow it and nothing revises it again; superseding it is signed. Kept, it goes back to where it",
+            "was, and keeping it is not signed: it is kept in the history, with your name and your comment."
           ]
         }
       ]

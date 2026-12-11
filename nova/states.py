@@ -155,7 +155,7 @@ KEYS = {
     "work": {"id", "title", "kind", "role", "when", "risk", "skill", "instructions", "context", "context_note",
              "own_record_only",
              "fields", "review_of",
-             "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "checked", "agent_criteria", "action", "params",
+             "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "unsigned", "checked", "agent_criteria", "action", "params",
              "persons_only", "block", "due", "escalate_to", "priority", "assign_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "sources", "sources_for",
              "fields_from", "warn"},

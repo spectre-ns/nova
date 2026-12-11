@@ -11,17 +11,16 @@
     "git); the pack is now the thin root of one organization."
   ],
   "module": {
-    "requires_core": "1.1",
+    "requires_core": "1.24",
     "id": "clinic",
     "name": "Clinic",
-    "version": "1",
+    "version": "2",
     "changes": [
-      "First version of the module. The clinical content of the general-practice pack: nineteen FHIR types, nine",
-      "workflows, eight skills, five blocks, the roles and data classes they name (every id carries the clinic- prefix), and",
-      "the module's code (actions clinic.*, guards, stand-ins, summaries). The organization's own settings (name, people, hours,",
-      "portal, demo) stay with the organization. A patient's message is the correspondence module's Communication, which the",
-      "clinic gives a status, a handling lifecycle and the clinic-patient-question workflow ([also]), where the pack replaced",
-      "it before."
+      "Declining a new patient, passing a question to a clinician, booking a visit instead of renewing, declining a",
+      "renewal, a prescription not written and a claim held are decided without a signature (core 1.24, a gate's unsigned):",
+      "no passphrase, and each is kept in the history with who decided it and their comment, still asked for where it was.",
+      "Versions approved before keep running as they were. Accepting, sending, renewing, prescribing and submitting stay",
+      "signed, as do the waitlist, cancelling a referral, discarding a note and every lab result review."
     ],
     "summary": "A family medicine organization: patients, visits, results, prescriptions, referrals, messages, claims, and the agents that prepare them.",
     "requires": ["correspondence"]

@@ -73,6 +73,7 @@
           "when": "policy.signoff == 'second'",
           "not_by": ["record.editors"],
           "meaning": "I approve this part for use: what it is, how it is tracked and its shelf life are right",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "5d",
           "instructions": "Someone other than its author approves it."
@@ -85,6 +86,7 @@
           "signer": "person",
           "when": "policy.signoff != 'second'",
           "meaning": "I approve this part for use: what it is, how it is tracked and its shelf life are right",
+          "unsigned": ["send-back"],
           "context": ["record:inventory"],
           "due": "5d"
         }

@@ -624,7 +624,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             return eng.complete(me, iid, b.get("output") or {},
                                 assign=None if self.hub.is_web_agent(me) else b.get("assign") or None)
         if verb == "decide":
-            self._confirm_signer(req, b)
+            if eng.decision_signs(iid, b.get("outcome", "")):  # a decline is not signed: no credential asked for it
+                self._confirm_signer(req, b)
             return eng.decide(me, iid, b.get("outcome", ""), b.get("comment", ""), seen=b.get("seen") or "-",
                               assign=b.get("assign") or None)
         if verb == "release":
@@ -2402,6 +2403,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
             if step.kind == "gate":
                 dl.append(("Decided by", "a person, who signs" if step.signer == "person" else
                            "a person, who signs; or an agent within criteria, whose decision is its attestation, not a signature"))
+                if step.unsigned:  # declines: recorded with who decided and why, never signed
+                    dl.append(("Not signed", e(", ".join(self.outcome_word(step, o) for o in step.unsigned))))
         rec = ""
         sc = self.subject_cfg(run["record"])
         if sc:
@@ -2789,11 +2792,14 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
                 f'<input type="hidden" name="outcome" value="{e(outcome)}"><input type="hidden" name="_dialog" value="1">'
                 f'{self._assign_fields(run, step, outcome, kept, me)}<label>Comment<textarea name="comment" rows="3">{e(str(kept.get("comment", "")))}</textarea>'
                 f'<small>Kept with your decision in the record\'s history.</small></label>'
-                f'<p class="sign">Deciding is your electronic signature: <b>“{e(meaning)}”</b>, over exactly what '
-                f'this step shows you. If it changes before you decide, you are asked to read it again.</p>'
-                f'{self._sign_prompt(me)}<input type="hidden" name="seen" value="{e(eng.shown_digest(me, iid))}">'
-                f'<div class="filters"><button class="primary">{e(label)}: sign and decide</button>'
-                f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')
+                + (f'<p class="sign">Deciding is your electronic signature: <b>“{e(meaning)}”</b>, over exactly what '
+                   f'this step shows you. If it changes before you decide, you are asked to read it again.</p>'
+                   f'{self._sign_prompt(me)}<input type="hidden" name="seen" value="{e(eng.shown_digest(me, iid))}">'
+                   f'<div class="filters"><button class="primary">{e(label)}: sign and decide</button>'
+                   if step.signs(outcome) else  # a decline: recorded, by whom and why, and not signed
+                   f'<p class="muted">This decision is not signed: it is kept in the record\'s history with your name '
+                   f'and your comment.</p><div class="filters"><button class="primary">{e(label)}</button>')
+                + f'<a class="btn secondary" href="{e(cancel)}" data-modal-close>Cancel</a></div></form></div>')
         crumbs = [(cancel, about), (None, label)]
         return self.layout(req, label, body, crumbs=crumbs)
 
@@ -4246,7 +4252,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
         assign = {k[len("assign:"):]: (v[-1] if isinstance(v, list) else v) for k, v in f.items() if k.startswith("assign:")}
         try:
             if verb == "decide":
-                self._confirm_signer(req, f)
+                if eng.decision_signs(iid, f.get("outcome", "")):  # a decline is not signed: no passphrase asked
+                    self._confirm_signer(req, f)
                 eng.decide(me, iid, f.get("outcome", ""), f.get("comment", ""), seen=f.get("seen") or "-",
                            assign=assign, assign_required=True)
             else:

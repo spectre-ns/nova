@@ -108,9 +108,9 @@
           "signer": "person",
           "not_by": ["execute", "record.executed_by"],
           "meaning": "I confirm this verification passed",
+          "unsigned": ["repeat"],
           "meanings": {
-            "fail": "I confirm this verification failed",
-            "repeat": "I return this verification to be run again"
+            "fail": "I confirm this verification failed"
           },
           "context": ["record:verification", "record:products", "record:documents"],
           "due": "5d",

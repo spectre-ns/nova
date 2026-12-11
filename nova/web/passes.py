@@ -423,7 +423,7 @@ class PassPages:
                 ev = self.hub.db.events.find_one({"seq": got.get("event")}, fields=["at", "data"]) \
                     if got.get("event") else None
                 at = (ev or {}).get("at") or ""
-                meaning = (s.meanings or {}).get(got["outcome"]) or s.meaning or ""
+                meaning = ((s.meanings or {}).get(got["outcome"]) or s.meaning or "") if s.signs(got["outcome"]) else ""
                 signed = f' and signed “{e(meaning)}”' if meaning else ""
                 said = f'<p class="muted">“{e(got["comment"])}”</p>' if got.get("comment") else ""
                 rows.append((str(at), f'<tr class="decision"><td><b>{e(s.title)}</b>: '

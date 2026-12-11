@@ -76,6 +76,7 @@
           "skill": "clinic-claim-submit",
           "signer": "any",
           "meaning": "This claim matches the service documented",
+          "unsigned": ["hold"],
           "agent_criteria": "code.amount <= 80 and code.fee_code in ['minor-assessment', 'complete-assessment']",
           "not_by": ["code"],
           "context": ["record:clinic-visits", "code"]

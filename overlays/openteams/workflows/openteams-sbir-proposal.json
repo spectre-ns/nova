@@ -238,12 +238,13 @@
           "instructions": [
             "Read the application in the proposal's Word document. Submit it to the agency and say the confirmation the agency's portal gave in your comment: your decision",
             "signs it, and the proposal is released (the day you decide is the day it is submitted). Or send it back to the SME and say what to change in",
-            "your comment (shown on the SME's task, and added as a comment on the proposal), or withdraw the proposal and say why in your comment."
+            "your comment (shown on the SME's task, and added as a comment on the proposal): sending it back is not signed, and is kept in the",
+            "proposal's history with your name and your comment. Or withdraw the proposal and say why in your comment: your decision signs the withdrawal."
           ],
           "signer": "person",
           "meaning": "I approve this proposal for submission to the agency",
+          "unsigned": ["send-back"],
           "meanings": {
-            "send-back": "I send this proposal back to the SME",
             "withdraw-mgmt": "I withdraw this proposal"
           },
           "say_why": ["send-back", "withdraw-mgmt"]

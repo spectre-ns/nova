@@ -85,13 +85,12 @@
           "escalate_to": "quality-manager",
           "signer": "person",
           "meaning": "I approve the outputs of this management review",
-          "meanings": {
-            "return": "I return this management review for more preparation"
-          },
+          "unsigned": ["return"],
           "context": ["record:quality", "record:documents"],
           "instructions": [
             "Check the inputs, the figures and the outputs as they are written on the review: they are what you",
-            "sign. Approve them, or send the review back, saying why in your comment; it is written on the review."
+            "sign when you approve them. Or send the review back, saying why in your comment; it is written on the review, and",
+            "sending it back is not signed."
           ]
         }
       ]

@@ -79,11 +79,13 @@
           "signer": "person",
           "when": "check.ok and check.self",
           "meaning": "I have checked this build: what went into it and what it made",
+          "unsigned": ["reject"],
           "context": ["record:inventory"],
           "due": "2d",
           "instructions": [
             "The build says why it needs a signature, the bill it was built to, and each lot before and",
-            "after. Check that what went in is what was used: post it, or reject it and it goes back to whoever wrote it."
+            "after. Check that what went in is what was used: post it (your signature), or reject it and it goes back to whoever",
+            "wrote it (a rejection is not signed)."
           ]
         },
         {
@@ -95,13 +97,14 @@
           "when": "check.ok and check.second",
           "not_by": ["record.editors"],
           "meaning": "I have checked this build: what went into it and what it made",
+          "unsigned": ["reject"],
           "context": ["record:inventory"],
           "due": "2d",
           "escalate_to": "inventory-manager",
           "instructions": [
             "The build says why it needs a signature, the bill it was built to, and each lot before and",
-            "after. Check that what went in is what was used: post it, or reject it and it goes back to whoever wrote it. Someone",
-            "other than its author signs it."
+            "after. Check that what went in is what was used: post it (your signature), or reject it and it goes back to whoever",
+            "wrote it (a rejection is not signed). Someone other than its author decides it."
           ]
         }
       ]
