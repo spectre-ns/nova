@@ -1610,6 +1610,13 @@ released (Release)"), and the record's page does not offer the move to them (it 
 why). `fields` are member fields of the record of one value; a role it names must exist. A workflow's own move, Nova's
 automation and an upgrade are not limited. No shipped module uses it now.
 
+Two more lifecycle keys (core contract 1.26), both used by dms. `edit_by = {states, fields, roles, authors}` limits who edits a
+record by hand while it is in one of those states: a member named in one of the member `fields`, a holder of one of the
+`roles`, and (with `authors = true`) anyone who has changed the record before. Anyone else is refused in words that say who may
+and that they can comment instead. Moves, workflows and agents are not limited by it. `obsolete = {states, on, by}` says a
+record in one of those states is out of use: its page says so ("Superseded on <the `on` date> by <the `by` record>"), and a
+download of its file is marked OBSOLETE (a PDF is stamped on every page; any other file has OBSOLETE in its name).
+
 A move can have code work out fields it writes (`writes`): `WRITES` in a module's pack.py or an overlay's script, `fn(record, ...)`,
 given the record as it would be once moved (by its field names, as stored) and `hub`, `ref`, `today` and `record_type`
 when it takes them. It returns `{field: value}`, which the move writes in its own write, so a signature that makes it

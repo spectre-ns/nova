@@ -172,6 +172,9 @@
       "type": "object",
       "properties": {
         "abandoned": {},
+        "edit_by": {
+          "type": "object"
+        },
         "field": {},
         "final": {
           "type": "array",
@@ -191,6 +194,9 @@
           "type": "object"
         },
         "locked": {},
+        "obsolete": {
+          "type": "object"
+        },
         "starts": {},
         "states": {
           "type": "array",

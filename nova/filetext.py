@@ -16,7 +16,8 @@ and the caller says so.
 Nothing here runs or follows what a file says: no entities, no external references (a file declaring a DTD is not
 read), and no more than :data:`MAX_XML` bytes of XML are inflated, so a small archive cannot grow without end. A PDF
 is only read for its text and its pages' pictures: no scripts, forms or attachments in it are opened, and any error
-reading it is "no text" (or "no pages").
+reading it is "no text" (or "no pages"). One thing is written: :func:`stamp_pdf` draws a word (OBSOLETE) across each page
+of a PDF a record that is out of use hands out, and says None for a file it cannot rewrite.
 """
 
 from __future__ import annotations
@@ -661,6 +662,58 @@ def picture_type(data: bytes, content_type: str = "") -> str | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def stamp_pdf(data: bytes, word: str) -> bytes | None:
+    """The PDF with ``word`` (OBSOLETE) written large and red across the middle of every page, drawn over what is there
+    and left in the text layer, or None when it cannot be done (a password, a broken file, not a PDF): the caller
+    then marks the file in its name alone. Nothing in the file is run or followed."""
+    reader = _pdf(data)
+    if reader is None:
+        return None
+    try:
+        from pypdf import PdfWriter
+        from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, NumberObject
+        writer = PdfWriter()
+        for page in reader.pages[:MAX_STAMPED]:
+            width, height = float(page.mediabox.width), float(page.mediabox.height)
+            size = max(24.0, min(width, height) / 5)
+            safe = "".join(c for c in word if c.isalnum() or c == " ")[:30]
+            # 0.7 (cos 45) rotates the word along the page's diagonal; the width of Helvetica-Bold is about 0.72 of its size
+            x, y = width / 2 - len(safe) * size * 0.36 * 0.7071, height / 2 - len(safe) * size * 0.36 * 0.7071
+            ops = (f"q 0.75 0 0 rg 0.75 0 0 RG /GS0 gs BT /F0 {size:.1f} Tf 0.7071 0.7071 -0.7071 0.7071 {x:.1f} {y:.1f} Tm "
+                   f"({safe}) Tj ET Q").encode("latin-1")
+            stream = DecodedStreamObject()
+            stream.set_data(ops)
+            resources = page.get("/Resources")
+            resources = resources.get_object() if resources is not None else DictionaryObject()
+            font = DictionaryObject({NameObject("/F0"): DictionaryObject({
+                NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica-Bold")})})
+            gs = DictionaryObject({NameObject("/GS0"): DictionaryObject({
+                NameObject("/Type"): NameObject("/ExtGState"), NameObject("/ca"): FloatObject(0.35),
+                NameObject("/CA"): FloatObject(0.35)})})
+            fonts = resources.get("/Font")
+            states = resources.get("/ExtGState")
+            resources[NameObject("/Font")] = DictionaryObject({**(fonts.get_object() if fonts is not None else {}),
+                                                               **font})
+            resources[NameObject("/ExtGState")] = DictionaryObject({**(states.get_object() if states is not None else {}),
+                                                                    **gs})
+            page[NameObject("/Resources")] = resources
+            new = writer.add_page(page)
+            added = writer._add_object(stream)
+            kept = new.get("/Contents")
+            kept = kept.get_object() if kept is not None else None
+            parts = list(kept) if isinstance(kept, ArrayObject) else ([new["/Contents"]] if kept is not None else [])
+            new[NameObject("/Contents")] = ArrayObject([*parts, added])
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    except Exception:  # noqa: BLE001 - pypdf raises many kinds for a file it cannot rewrite: the name alone then says it
+        return None
+
+
+MAX_STAMPED = 2000   # pages stamped; a longer file is marked in its name alone
 
 
 def _pdf(data: bytes):

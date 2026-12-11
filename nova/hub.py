@@ -5349,6 +5349,46 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             prev = d
         return authors
 
+    def obsolete_state(self, rt, rec: dict) -> bool:
+        """Whether the record is in a state its lifecycle says is out of use (``lifecycle.obsolete``: superseded)."""
+        lc = (rt.lifecycle if rt else None) or {}
+        return bool(lc.get("obsolete")) and schema.first(rec, lc["path"]) in lc["obsolete"]["states"]
+
+    def obsolete_words(self, member: dict, rt, rec: dict) -> dict | None:
+        """What a page says of a record that is out of use: ``label`` (its state's words, "Superseded"), ``on`` (" on
+        2026-12-10", or empty) and, when it says what replaced it and the member may read that, ``by`` (its reference)
+        and ``by_title`` (its key and title). None for a record in use."""
+        if not self.obsolete_state(rt, rec):
+            return None
+        says = rt.lifecycle["obsolete"]
+        st = schema.first(rec, rt.lifecycle["path"])
+        day = schema.first(rec, rt.field(says["on"])["path"]) if says["on"] and rt.field(says["on"]) else None
+        out = {"label": rt.state_label(st), "on": f" on {str(day)[:10]}" if day else "", "by": "", "by_title": ""}
+        got = schema.ref_of(schema.first(rec, rt.field(says["by"])["path"])) if says["by"] and rt.field(says["by"]) else None
+        if got:
+            try:
+                other = self.read_record(member, got)
+            except (Denied, NotFound):
+                other = None
+            if other:
+                out["by"], out["by_title"] = got, self.labelled(other, short=True)
+        return out
+
+    def mark_obsolete(self, ref: str, data: bytes, meta: dict) -> tuple[bytes, dict]:
+        """A file of a record that is out of use (``obsolete_state``), as it is downloaded: its name says OBSOLETE, and a
+        PDF that can be stamped carries the word on every page (``filetext.stamp_pdf``). A record in use is untouched."""
+        rtype, _, rid = ref.partition("/")
+        rt = self.record_type(rtype)
+        rec = self.records.read(rtype, rid) if rt and rt.lifecycle else None
+        if not rec or not self.obsolete_state(self.type_for(rt, rec), rec):
+            return data, meta
+        name = meta.get("name") or "file"
+        if not name.upper().startswith("OBSOLETE"):
+            name = f"OBSOLETE - {name}"
+        if meta.get("contentType") == "application/pdf":
+            data = filetext.stamp_pdf(data, "OBSOLETE") or data
+        return data, {**meta, "name": name, "size": len(data)}
+
     def in_use_version(self, member: dict, ref: str) -> dict | None:
         """While a record is being revised, the last version of it in its lifecycle's ``in_use`` state (the approved
         document staff keep working from). None when the record is in that state now, or never was, or says just
@@ -6060,6 +6100,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             who = [rt.field(n)["label"].lower() for n in by["fields"]] + [
                 (self.role(r)["name"] if self._role_known(r) else r).lower() for r in by["roles"]]
             raise Denied(f"{f['label']}: only the {' or a '.join(who)} may change it")
+
+    def _check_edit_by(self, member: dict, rt: schema.RecordType, ref: str, before: dict, after: dict,
+                       run_id: str | None) -> None:
+        """A record in a state its lifecycle's ``edit_by`` names (a draft) is edited, by a person, only by someone it
+        names: a member a field of it names, one holding one of its roles, or (``authors``) one who wrote what it says
+        so far. Others comment. A move (the state changes), a workflow's own write, Nova's own automation and a pack
+        upgrade are kept as they are."""
+        lc = rt.lifecycle or {}
+        by = lc.get("edit_by")
+        if not by or member.get("kind") != "person" or getattr(self, "_upgrading", False) or run_id is not None:
+            return
+        state = schema.first(before, lc["path"])
+        if state not in by["states"] or schema.first(after, lc["path"]) != state:
+            return
+        bare = lambda r: {k: v for k, v in r.items() if k != "meta"}  # noqa: E731
+        if bare(before) == bare(after):
+            return
+        named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
+                 for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
+        if member["id"] in named or set(by["roles"]) & set(self.roles_of(member["id"])):
+            return
+        if by["authors"] and member["id"] in self.revision_authors(ref):
+            return
+        who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
+            + (["whoever has written it"] if by["authors"] else []) \
+            + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
+        words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
+        raise Denied(f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
+                     f"{rt.state_label(state).lower()}: you can comment on it instead")
 
     def only_by_refusal(self, member: dict, rt: schema.RecordType, t: dict, before: dict) -> str | None:
         """Why ``member`` may not make the move ``t`` of a record as it stands (``before``), when the move says
@@ -7252,6 +7321,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     out = rt.transition(old, new) if old != new else None
                     asked = ([rt.field(n)["path"] for n in out.get("asks", []) if rt.field(n)]
                              if out and out["by"] != "workflow" and not out.get("entry") else [])
+                    if asked is not None and out and out.get("writes") and out["by"] != "workflow":   # and what its code writes
+                        asked += [rt.field(n)["path"] for n in self.code_move_writes(rt, out, ref, after)]
 
                     def strip(r):
                         for path in (rt.lifecycle["path"], *asked):
@@ -7315,6 +7386,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_refs_readable(member, rt, after, before)
             self._check_people_named(member, rt, after, before, run_id)
             self._check_change_by(member, rt, after, before, run_id)
+            self._check_edit_by(member, rt, ref, before, after, run_id)
             self._check_record(rt, after, before, member)
             named = self._check_files_named(member, after, before, _files)
             self._check_reversal(rt, before, after)

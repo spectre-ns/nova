@@ -1301,6 +1301,9 @@ edges route on it, and a timeout is on the track as `step.timed_out`:
 
 A task or gate may have `"due": "2d"` (or `"4h"`, `"30m"`): when it passes, the item is flagged overdue, and with
 `"escalate_to": "<role>"` a notice goes to that role. `"priority": "urgent"` puts the work at the top of every queue.
+A task or gate may also say who gives it to someone else, `"reassign_by": ["document-controller"]` (core contract 1.26): only
+people holding one of those roles, or whoever it is with, may reassign it; without the key, the escalation role or a policy owner
+does. A refusal says who may.
 Work that is due by a date the record holds says so, written as a wait's `at` is: `"due": "{{record.due}}"` or
 `"due": "{{record.due}} - 2d"`. A date is due at the end of that day in the organization's time zone, a time as it is,
 then moved by the duration; it is worked out as the work opens, so the work says the date its record does (a report

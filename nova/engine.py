@@ -4273,13 +4273,28 @@ class Engine:
         if not item.get("role"):  # one person's own work (assign_to, no role): it is not moved to anyone else
             return False
         held = self.holder(item)
-        if not held or held == member["id"]:
+        if not held:
+            return False
+        _, _, step = self.step_of(item)
+        if getattr(step, "reassign_by", None):  # the step names who reassigns it: those roles alone, and whoever has it
+            return member.get("kind") == "person" and member.get("status") == "active" \
+                and (held == member["id"] or bool(set(step.reassign_by) & set(self.hub.roles_of(member["id"]))))
+        if held == member["id"]:
             return False
         if member.get("kind") != "person" or member.get("status") != "active":
             return False
-        _, _, step = self.step_of(item)
         roles = {r for r in (getattr(step, "escalate_to", None), self.hub.organization.get("escalation_role")) if r}
         return bool(roles & set(member["roles"])) or self.hub.is_policy_owner(member)
+
+    def reassign_refusal(self, member: dict, item: dict) -> str:
+        """Why ``member`` may not move this work to someone else, in words: who does."""
+        _, _, step = self.step_of(item)
+        if getattr(step, "reassign_by", None):
+            who = " or ".join(schema.a_an(schema.mid_sentence((self.hub.db.roles.get(r) or {}).get("name") or r))
+                              for r in step.reassign_by)
+            return (f"{member['name']} may not reassign this: only {who} moves “{self.what(item)}” to someone else"
+                    f" (the person it is with gives it on too)")
+        return f"{member['name']} may not reassign this: the escalation role or a policy owner does"
 
     def may_take_over(self, member: dict, item: dict) -> bool:
         """Overdue work in someone else's hands (claimed by them, or assigned to them and waiting) can be taken back
@@ -4310,7 +4325,7 @@ class Engine:
             self.require_in_reach(member, item)
             if to:
                 if not self.may_reassign(member, item):
-                    raise Denied(f"{member['name']} may not reassign this: the escalation role or a policy owner does")
+                    raise Denied(self.reassign_refusal(member, item))
             elif not self.may_take_over(member, item):
                 raise Denied(f"{member['name']} may not take this over: only overdue work, by the escalation role or a"
                              " policy owner")

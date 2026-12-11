@@ -3118,6 +3118,12 @@ class RecordPages:
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')
+        out_of_use = hub.obsolete_words(me, rt, rec) if lc and not editing else None  # out of use: since when, and by what
+        if out_of_use:
+            replaced = (f' by <a href="{e(self.record_href(out_of_use["by"]))}">{e(out_of_use["by_title"])}</a>'
+                        if out_of_use.get("by") else "")
+            notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
+                         f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
         read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
@@ -3956,6 +3962,7 @@ class RecordPages:
 
     def get_file(self, req, rtype, rid, blob):
         data, meta = self.hub.read_file(req["me"], f"{rtype}/{rid}", blob)
+        data, meta = self.hub.mark_obsolete(f"{rtype}/{rid}", data, meta)   # out of use: marked OBSOLETE, as it is downloaded
         return file_response(data, meta)
 
     def api_add_file(self, req, rtype):

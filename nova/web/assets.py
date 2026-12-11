@@ -360,6 +360,8 @@ radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.35),transparent) right cen
 .card .tablewrap,.chart-section .tablewrap,.dash-cell .tablewrap,.details .tablewrap{--cover:var(--raised)}
 .tablewrap::-webkit-scrollbar{height:8px}.tablewrap::-webkit-scrollbar-thumb{background:var(--control-border);border-radius:var(--radius-sm)}
 @media print{.tablewrap{background:none;overflow:visible}}
+.obsolete-mark{display:none}
+@media print{.obsolete-mark{display:block;position:fixed;top:38%;left:0;right:0;text-align:center;font-size:9rem;font-weight:700;letter-spacing:.2em;color:rgba(190,0,0,.28);transform:rotate(-24deg);pointer-events:none;z-index:9999}}
 .tablewrap>table{margin:0}
 table{width:100%;border-collapse:collapse;border:0;background:transparent;margin:0 0 16px}
 th,td{text-align:left;padding:8px;vertical-align:top}
