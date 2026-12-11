@@ -726,7 +726,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             if s.kind == "gate" and agent_may(s) and any(c.startswith("provider:") and c[9:] in outside
                                                          for c in s.context):
                 problems.append(f"step {s.id}: a decision an agent could take reads words strangers wrote: it is for "
-                                f"a person only (persons_only = true, or signer = \"person\")")
+                                f"a person only (\"persons_only\": true, or \"signer\": \"person\")")
         return problems
     shape = wf.shape or {}
     if out_of and not shape.get("edges") and not shape.get("states"):
@@ -750,7 +750,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     for s in steps:
         if s.kind == "gate" and agent_may(s) and any(c.startswith("provider:") and c[9:] in outside for c in s.context):
             problems.append(f"step {s.id}: a decision an agent could take reads words strangers wrote: it is for a "
-                            f"person only (persons_only = true, or signer = \"person\")")
+                            f"person only (\"persons_only\": true, or \"signer\": \"person\")")
         if s.internet and not agent_may(s):
             problems.append(f"step {s.id}: names internet, but no agent could take the step (it is for people only, "
                             f"or has no skill)")
@@ -806,7 +806,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
             pass   # the record-keeping that follows an unread send reads what that made, never W
         else:
             problems.append(f"{at}: the edge {e['id']} leads to {e['to']}, where not everything is for a person only "
-                            f"(persons_only = true, or a decision with signer = \"person\", or a task assigned to one "
+                            f"(\"persons_only\": true, or a decision with \"signer\": \"person\", or a task assigned to one "
                             f"person): the draft is not decided on by a person before anything else happens")
         for a in marks[:1]:
             unreads.append((w, e, a))

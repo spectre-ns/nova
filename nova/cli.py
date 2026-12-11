@@ -1,14 +1,14 @@
 """nova: set up an organization, serve it, run its agents, check its track.
 
-    nova init --overlay openteams --demo        an overlay by example name or path
+    nova init --overlay <name or path> --demo   an overlay by example name or path
     nova overlay status|review|upgrade           the installed overlay, under change control
     nova serve --dev                             web + API on http://127.0.0.1:8200/
     nova portal serve --dev --token-file portal.token   the booking portal on http://127.0.0.1:8210/,
                                                         a client of the hub on 8200 (docs/portal.md)
     nova serve --dev --agents                    serve, and let the agents work as soon as work appears
     nova agents run                              every active agent works its inbox (in-process)
-    nova agents run --agent sbir-analyst --url http://127.0.0.1:8200 --token-file agent.token
-    nova token sbir-analyst --as sophie          issue an API token (an agent's comes from its sponsor)
+    nova agents run --agent <agent-id> --url http://127.0.0.1:8200 --token-file agent.token
+    nova token <agent-id> --as sophie          issue an API token (an agent's comes from its sponsor)
     nova verify                                  check the hash chain and signatures of the track
     nova member set-passphrase --every-person --as daniel < words.txt  a demo hub only: every person's
                                                         passphrase (or NOVA_PASSPHRASE), to sign with it

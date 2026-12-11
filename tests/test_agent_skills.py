@@ -152,6 +152,9 @@ def test_escalated_work_does_not_go_to_whoever_the_step_keeps_off_it(yard):
     assert got["agent_draft"] == {"by": "yard-agent", "answer": draft}
     page = _app(yard, "una")("GET", f"/items/{item['id']}")[1]
     assert "Its draft" in page and "Probably six hours" in page
+    # the dialog that finishes the step starts from the agent's draft (the person edits it and submits)
+    dialog = _app(yard, "una")("GET", f"/items/{item['id']}/answer")[1]
+    assert "Probably six hours, unsure about the paint" in dialog and 'value="6"' in dialog
 
 
 def test_a_refusal_to_pick_someone_names_them_and_the_role_not_their_ids(yard):

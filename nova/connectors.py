@@ -119,8 +119,8 @@ def _settings(doc, where: str) -> tuple[list[str], dict]:
             if not isinstance(table, dict):
                 raise ValueError(f"{where}: connectors.{cid} is a table of that connector's settings ([connectors.{cid}])")
     else:
-        raise ValueError(f"{where}: connectors is a list of connector ids (connectors = [\"name\"]) or tables of "
-                         f"settings ([connectors.name])")
+        raise ValueError(f"{where}: connectors is a list of connector ids (\"connectors\": [\"name\"]) or objects of "
+                         f"settings ({{\"name\": {{...}}}})")
     if not all(isinstance(i, str) and CONNECTOR_ID.fullmatch(i) for i in ids):
         raise ValueError(f"{where}: connectors names connectors by id (lower-case letters, digits and dashes)")
     if len(set(ids)) != len(ids):

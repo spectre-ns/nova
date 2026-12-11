@@ -111,7 +111,7 @@ class RecordWork:
     def stop_loz(self, run: dict, wf, rt, st=None) -> str | None:
         """The lozenge of the stop a record's own workflow keeps where the record's state field has no value for it
         (a decision stop where a person reads an agent's draft): where the run is, as the record's page says the
-        record is, after the record's status ``st`` when it is given (``Draft · SME review``: the status is never
+        record is, after the record's status ``st`` when it is given (``Draft · Peer review``: the status is never
         hidden by the stop). None when the run is at a state of the record (its own state field says it) or at none."""
         at = run.get("at")
         if not at or rt is None or not rt.lifecycle or wf.id not in self.hub.own_workflows(rt) or at in rt.states():
@@ -126,8 +126,8 @@ class RecordWork:
 
     def ended_loz(self, run: dict, wf, rt, st) -> str | None:
         """The lozenge of the stop a record's own workflow ended at, when that stop is no state of the record (an
-        outcome its work wrote down: Selected for award) and the record is still in the state the edge into it left
-        (``Released · Selected for award``, ``states.resting_stops``), as ``stop_loz`` says a stop. None for work that
+        outcome its work wrote down: Accepted) and the record is still in the state the edge into it left
+        (``Released · Accepted``, ``states.resting_stops``), as ``stop_loz`` says a stop. None for work that
         did not complete there, or a record moved on since."""
         from ..states import resting_stops
         at = run.get("at")
@@ -215,7 +215,7 @@ class RecordWork:
         h = holder(item)
         who = self.holder_html(item)
         agent = bool(h["member"]) and (self.hub.db.members.get(h["member"]) or {}).get("kind") == "agent"
-        lead = (f'<span class="muted">Waiting for{" the" if agent else ""}</span> {who}'   # "the SBIR analyst agent"
+        lead = (f'<span class="muted">Waiting for{" the" if agent else ""}</span> {who}'   # "the review agent"
                 if h["member"] else who)  # a role's already says it
         due = item.get("due_at")
         when = (f' <span class="muted">· due {self._at(due)}</span>'
@@ -227,7 +227,7 @@ class RecordWork:
         """What a record's work says, in the pieces the page places apart: ``head`` (the status line beside the
         title); ``open`` (the open work: what asks something of the member, in a section with the ``work`` anchor);
         ``act`` (on a record with a workflow strip, the open step the member may do: ``{"title", "about",
-        "buttons": [(the state it leads to or None, its button)]}``, which the strip carries); ``screen``
+        "buttons": [(the state it leads to or None, its button)], "leads": the states its ways lead to}``, which the strip carries); ``screen``
         (``Hub.transition_screen``, for the moves the workflow strip draws); ``quiet`` (the moves and cancels the
         member may not make, each with why, as list items); ``starts`` (the work that walks the record
         they may start, as buttons); ``ends`` (cancelling the work, as buttons); ``recap`` (what the latest move ran,
@@ -379,15 +379,21 @@ class RecordWork:
                             form = refused + "".join(w["up"]) + w["head"] + w["tail"]
                             if w["buttons"] is not None:  # the buttons and the step's words go up into the strip
                                 own = wf.id in hub.own_workflows(rt)
-                                # a way on the record's move to it refuses now (a document with no file is not sent
-                                # for review) is not offered: the strip says why, as the list of what may not be done does
-                                no = {m["to"]: m for m in screen["may_not"]} if own else {}
-                                shut = [(b, no[self._outcome_state(wf, step, b["outcome"])]) for b in w["buttons"]
-                                        if self._outcome_state(wf, step, b["outcome"]) in no]
-                                said = " ".join(m["why"] if m["why"].startswith("Can't ") else f"{m['label']}: {m['why']}."
-                                                for _, m in shut)  # plain: the strip escapes it
+                                # a way on whose own move the record's checks refuse now (a document with no file is not
+                                # sent for review) is not offered: the strip says why, as the list of what may not be done
+                                # does. Only this edge's move is asked (``Hub.edge_move_refusals``): a refusal of another move
+                                # to the same state (a person's by hand, or only the workflow's) never hides it
+                                stopped_by = (hub.edge_move_refusals(
+                                    me, rt, ref, {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]})
+                                    if own else {})
+                                shut = [(b, stopped_by[to]) for b in w["buttons"]
+                                        if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
+                                said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}."
+                                                for b, why in shut)  # plain: the strip escapes it
                                 act = {"title": step.title,
                                        "about": " ".join(x for x in (w["about"], said) if x),
+                                       "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
+                                       if own else set(),  # every state a way of the step leads to, offered or refused here
                                        "buttons": [(self._outcome_state(wf, step, b["outcome"]) if own else None,
                                                     self.work_button_html(b)) for b in w["buttons"]
                                                    if all(b is not x for x, _ in shut)]}
@@ -415,7 +421,10 @@ class RecordWork:
             if (ended := self._ended_stop(me, ref, rt, st)):  # its work ended at an outcome the status does not take
                 status[0] = stopped = ended[0]
                 stopped_at = ended[1]
+        reached = ({to for to, _ in act["buttons"] if to} | act.get("leads", set())) if act else set()  # the states the step's ways lead to
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
+            if m["to"] in reached:  # the step's own way makes that move (its button, or its own refusal in the strip): this one would contradict it
+                continue
             quiet.append(f"<li>{e(m['why'])}</li>" if m["why"].startswith("Can't ")
                          else f"<li><b>{e(m['label'])}</b>: {e(m['why'])}</li>")
         moved_err = again.get("error") if not again.get("iid") else None
@@ -853,6 +862,8 @@ class RecordWork:
             here = st if st in words else None
         out = []
         for sid in statesmod.stage_path(shape, here):
+            if sid != here and wf is not None and statesmod.passes_through(wf, sid):  # the run never waits there: it is not a stage
+                continue
             w = words.get(sid) or {}
             if sid in rt.states():  # a status of the record: its own words lead, then the workflow's (In review · Management review)
                 said, status = rt.state_label(sid), rt.status_label(sid)
@@ -903,9 +914,7 @@ class RecordWork:
         at = ids.index(here) if here in ids else None
         for n, stage in enumerate(stages):
             kind = "now" if n == at else "past" if at is not None and n < at else "future"
-            li = self.stage_html(stage, kind)
-            if kind == "now" and act:
-                li += f'<span class="wfs-step">{e(act["title"])}</span>'
+            li = self.stage_html(stage, kind)  # the open step's title is not here: "Waiting for <who>: <title>" under the strip says it once
             do = step_btns.get(stage["id"], []) + offered.get(stage["id"], [])
             if do and kind != "now":
                 li += f'<span class="wfs-do">{"".join(do)}</span>'
@@ -915,8 +924,9 @@ class RecordWork:
         if others:
             extra += f'<div class="wfs-more" role="group" aria-label="Other moves"><span class="wfs-do">{"".join(others)}</span></div>'
         if step_btns.get(None):  # ways to end the step that lead to no stage shown above
-            extra += (f'<div class="wfs-act" role="group" aria-label="{e(act["title"])}"><span class="wfs-k">{e(act["title"])}'
-                      f'</span> <span class="wfs-do">{"".join(step_btns[None])}</span></div>')
+            or_ = '<span aria-hidden="true">Or</span>' if any(k for k in step_btns if k) else ""  # "Or" after the ones beside the stages
+            extra += (f'<div class="wfs-act" role="group" aria-label="{e(act["title"])}"><span class="wfs-k">'
+                      f'{or_}</span> <span class="wfs-do">{"".join(step_btns[None])}</span></div>')
         starts = f'<span class="wfs-starts" role="group" aria-label="Start work on it">{parts["starts"]}</span>' \
             if parts.get("starts") else ""
         view = f'<a class="btn subtle wfs-view" href="{url}/workflow" data-modal>View workflow</a>'

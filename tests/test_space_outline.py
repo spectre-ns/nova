@@ -272,6 +272,7 @@ def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empt
     assert not re.search(r'<details data-id="[^"]*" open', page)   # every space starts folded
     main = page[page.index('<main id="main"'):]
     assert "Pick something in the tree" in main and "<table" not in main
+    assert re.search(r'class="muted tree-pick-folded">Open Navigator to pick a space or folder\.</p>', main)   # said where it is, folded away
     assert 'href="/records/DocumentSpace?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
     assert "Document spaces" in re.search(r'<h1>(.*?)</h1>', main).group(1)   # the landing is titled, in view
     folders = _page(server, hub, "rana", "/records/DocumentFolder")   # a type inside the tree: the same layout, and may make its own

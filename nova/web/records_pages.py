@@ -522,7 +522,7 @@ class RecordPages:
             if (walks is None or walking(wf) == walks)
             and rtype in hub.engine.start_on(wf) and hub.can(me, "starter", f"workflow:{wf.id}")
             and not hub.engine.start_over_refusal(wf, ref) and not hub.engine.where_refusal(wf, ref)
-            and not self._open_twin(wf, ref))
+            and not self._open_twin(wf, ref) and not hub.engine.guard_refusal(wf, me, ref))
 
     def _open_twin(self, wf, ref: str) -> bool:
         """A workflow that allows one open run for each record (``trigger.one_open_per = "record"``), with one open on
@@ -1294,7 +1294,7 @@ class RecordPages:
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
 
     def _place_by_path(self, f: dict, typed: str) -> str | None:
-        """A place found by its path as the picker names it (Space › Folder › KEY Title), typed in the search box past the
+        """A place found by its path as the picker names it (Space › Folder › Title (KEY)), typed in the search box past the
         list's end; its address, or None when none or several are so called."""
         me = getattr(getattr(self, "_local", None), "me", None)
         if me is None:
@@ -1340,10 +1340,10 @@ class RecordPages:
         return chain[-1] if chain else None
 
     def _path_label(self, r: dict) -> str:
-        """A record named by where it is kept: its owners' titles from the root down, then its own key and title
-        (Space › Folder › DFOLD-3 Folder), so two folders of one name in different places are told apart."""
+        """A record named by where it is kept: its owners' titles from the root down, then its own title and key
+        (Space › Folder › Folder (DFOLD-3)), so two folders of one name in different places are told apart."""
         ups = [self.hub.title(o) for _, o in self.hub.owners_up(r) if o]
-        return " › ".join([*reversed(ups), self.hub.labelled(r)])
+        return " › ".join([*reversed(ups), self.hub.labelled(r, key_last=True)])
 
     def _with_scope(self, label: str, r: dict, sf: dict) -> str:
         """A record's label with the record it is of (``same``): Crate 1 (North site)."""
@@ -1559,17 +1559,21 @@ class RecordPages:
         shown = {n for t in rt.screen(op) or [] for n in t["fields"]}
         return [f for f in self._editable(rt) if f.get("advanced") and f["name"] not in shown]
 
-    def _tabbed(self, tabs: list[dict], draw, key: str) -> str:
-        """Tabs drawn as labelled groups, with links between them when there are several (no script needed)."""
+    def _tabbed(self, tabs: list[dict], draw, key: str, extra: str = "") -> str:
+        """Tabs drawn as labelled groups, with links between them when there are several (no script needed).
+        ``extra``: html that ends the first part (the form's file boxes: they belong with its first page, before Next)."""
         tabs = [t for t in tabs if t["fields"]]
+        if not tabs:
+            return extra
         if len(tabs) == 1 and not tabs[0]["label"]:
-            return "".join(draw(f) for f in tabs[0]["fields"])
+            return "".join(draw(f) for f in tabs[0]["fields"]) + extra
         ids = [f"{key}-{i}" for i in range(len(tabs))]
         nav = ('<nav class="tabs form-tabs" aria-label="Parts of the form">' + "".join(
             f'<a href="#{i}">{e(t["label"] or "Details")}</a>' for i, t in zip(ids, tabs)) + "</nav>") \
             if len(tabs) > 1 else ""
         return nav + "".join(f'<fieldset id="{i}" class="tabpanel"><legend>{e(t["label"] or "Details")}</legend>'
-                             f'{"".join(draw(f) for f in t["fields"])}</fieldset>' for i, t in zip(ids, tabs))
+                             f'{"".join(draw(f) for f in t["fields"])}{extra if n == 0 else ""}</fieldset>'
+                             for n, (i, t) in enumerate(zip(ids, tabs)))
 
     @staticmethod
     def _mark_refused(rt, inputs: str, error) -> str:
@@ -1591,10 +1595,11 @@ class RecordPages:
                             r'<\1 aria-invalid="true"', inputs)
         return inputs
 
-    def _inputs(self, rt, rec, me, op: str = "edit", skip=()) -> str:
+    def _inputs(self, rt, rec, me, op: str = "edit", skip=(), files: str = "") -> str:
         """The form's controls: the type's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
         field with the pack's ``advanced`` ones (whole structures, as JSON) folded away below. ``skip``: names of
-        fields the form does not offer (a part's owner, set already)."""
+        fields the form does not offer (a part's owner, set already). ``files``: the file boxes, which end the form's
+        first part (before Next)."""
         tabs = self._on_screen(rt, op)
         rec = {"resourceType": rt.id, **rec} if rec else rec  # (a new record's seed names its type: its scope's team)
         if skip:
@@ -1602,7 +1607,7 @@ class RecordPages:
                 if tabs is not None else None
             rt = _Without(rt, skip)
         if tabs is not None:
-            out = self._tabbed(tabs, lambda f: self._form_input(rt, f, rec, me), f"{op}-{rt.id.lower()}")
+            out = self._tabbed(tabs, lambda f: self._form_input(rt, f, rec, me), f"{op}-{rt.id.lower()}", files)
             if op == "edit":  # the whole values (as JSON) stay in reach below the screen, as without one
                 adv = "".join(self._form_input(rt, f, rec, me) for f in self._advanced_off_screen(rt, op))
                 if adv:
@@ -1613,7 +1618,7 @@ class RecordPages:
         if adv:
             plain += (f'<details class="advanced"><summary>All values, as JSON</summary><p class="muted">Only for what '
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')
-        return plain
+        return plain + files
 
     def _form_input(self, rt, f, rec, me) -> str:
         """``_input`` for a field of the form of the type ``rt``. In a tree of folders that is one with its owners
@@ -1943,7 +1948,8 @@ class RecordPages:
         make = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>New {e(self._lower(rt.label))}</a>'
                 if rtype not in covered and self._may_create(me, rtype) and not self.is_subject_type(rtype) and not rt.part_of
                 else "")
-        body = (f'<div class="tree-empty"><p class="muted">Pick something in the tree.</p>'
+        body = (f'<div class="tree-empty"><p class="muted tree-pick">Pick something in the tree.</p>'
+                f'<p class="muted tree-pick-folded">Open Navigator to pick a space or folder.</p>'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
         return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
@@ -2189,13 +2195,13 @@ class RecordPages:
         seed = self._seed_from_links(me, rt, seed, kept)
         seed = self._seed_defaults(me, rt, seed, kept, q)
         start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
-        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip), error)
         files = self._new_files_html(rt, me, kept)
+        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip, files=files), error)
         enc = ' enctype="multipart/form-data"' if files else ""
         verb = "Add" if rt.part_of else "Create"
         body = (f'<div data-modal-body>{err}<form method="post" action="/records/{e(rtype)}"{enc} class="card stack" '
                 f'id="new">{own}<p class="muted">{e(rt.summary)}{start}</p>'
-                f'{self._req_note(inputs + files)}{inputs}{files}'
+                f'{self._req_note(inputs)}{inputs}'
                 f'<div class="filters"><button class="primary">{verb}</button>'
                 f'<a class="btn secondary" href="{cancel}" data-modal-close>Cancel</a>{back}</div></form></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body, crumbs=crumbs)
@@ -2821,11 +2827,16 @@ class RecordPages:
         groups: dict[str, dict] = {}
         tree = hub.tree_types(rtype)  # the types of its tree: their parent links are its tree's, shown above and below
         tree_rel = lambda r: r.field(r.parent)["rel"] or r.parent
+        # the records the page's header names (a link that reads back, ``record_work``'s "Batch BATCH-1"): said there once
+        orig = hub.record_type(rtype)
+        named = {to for f in (orig.references if orig and owned else []) if f.get("back")
+                 for to in [schema.ref_of(schema.first(owned, f["path"]))]
+                 if to and "/" in to and to != ref and self._may_read(me, to.split("/")[0]) and self._seen(me, to)}
         for x in hub.linked(me, ref):
             t, _, rid = x["ref"].partition("/")
             rt = hub.record_type(t)
-            if x["ref"] == ref:
-                continue  # a record is never offered as a link to itself
+            if x["ref"] == ref or x["ref"] in named:
+                continue  # a record is never offered as a link to itself; nor again what the header names
             if (not rt or (rt.part_of and x["rel"] == (rt.field(rt.part_of["field"]) or {}).get("rel"))
                     or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
@@ -3426,7 +3437,7 @@ class RecordPages:
         unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
         prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False
                  and f not in unseen]
-        empty: list = []  # read, a field with nothing in it is not a row: they are named once, below
+        empty: list = []  # read, a field with nothing in it is not a row; a required one is named once, below
 
         def same_place(f):  # the parent's row, when the owner's row beside it names that very record: said once, as Location
             of = rt.owner and rt.field(rt.owner["field"])
@@ -3445,7 +3456,7 @@ class RecordPages:
             if not self._has_value(f, face) and not req["query"].get("edit"):
                 if f.get("empty"):  # left empty on purpose: what that means, as the form said it
                     return f"<tr><th>{e(f['label'])}</th><td class='muted'>{e(f['empty'])}</td></tr>"
-                if schema.filled_in_by_hand(rt, f):  # a workflow's, a move's: not yet, rather than not filled in
+                if f.get("required") and schema.filled_in_by_hand(rt, f):  # an optional field left empty is left out
                     empty.append(f["label"])
                 return ""
             return self._kv_row(f, face)
@@ -3591,7 +3602,6 @@ class RecordPages:
                                        in_force=lc["in_use"] if used and not editing else None, beside=beside)
         status, work, alerts = parts["head"], parts["open"], parts["alerts"]
         sigs = hub.signatures(me, ref)
-        cur = [s for s in sigs if s["current"]]
         title = hub.short_title(face, seen=True)
         owner = hub.owner_of(rec)
         part_crumbs = self.owner_crumbs(me, rt, rec)
@@ -3698,7 +3708,7 @@ class RecordPages:
             links_html, n_links = "", self._links_count(me, rt, rec, ref)
         n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
         # a count on each tab that lists things: what is in it before it is opened
-        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})"), ("links", f"Linked ({n_links})"),
+        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(sigs)})"), ("links", f"Linked ({n_links})"),
                 ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
                 *views_tabs]
         if tab not in dict(tabs):
@@ -3723,7 +3733,8 @@ class RecordPages:
                 panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
             if parts["ends"]:
                 panel += f"<div class='rw-ends'>{parts['ends']}</div>"
-        tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(dict(tabs)[tab])}</h2>'
+        tab_name = re.sub(r" [(]\d+[)]$", "", dict(tabs)[tab])  # the tab's name: its count is said once, on the tab
+        tabbed = (f'{nav_tabs}<h2 class="visually-hidden">{e(tab_name)}</h2>'
                   f'<div class="rec-tab" id="tab-{e(tab)}">{panel}</div>')
 
         # the page: header, strip, open work, content, tabs, comments: one column, no side
@@ -3976,7 +3987,7 @@ class RecordPages:
             if not s["valid"]:
                 covers += ' <span class="loz removed">does not verify</span>'
             return (f'<tr><td>{self.who(s["by"])}</td><td>“{e(s["meaning"] or "")}”{decided}</td>'
-                    f'<td>{e(hub.version_words(me, ref, s["version"])[1])}</td><td>{covers}</td>'
+                    f'<td>{e(hub.version_words(me, ref, s["version"], signed=True)[1])}</td><td>{covers}</td>'
                     f'<td class="muted">{self._at(s["at"])}</td><td>{e(s["comment"])}</td>'
                     f'<td><a href="/track/{s["seq"]}">#{s["seq"]}</a></td></tr>')
         rows = "".join(row(s) for s in sigs)

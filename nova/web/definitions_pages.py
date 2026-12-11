@@ -236,12 +236,7 @@ class DefinitionPages:
     @staticmethod
     def _field_kind(f: dict) -> str:
         """A field's kind of value, in the words the form uses."""
-        words = {"string": "Short text", "text": "Long text", "markdown": "Formatted text", "number": "Number",
-                 "decimal": "Amount", "boolean": "Yes or no", "date": "Date", "datetime": "Date and time",
-                 "choice": "One of a list", "member": "A person", "reference": "A link to a record",
-                 "attachment": "A file", "table": "A table of rows"}
-        kind = words.get(str(f.get("type")), str(f.get("type") or ""))
-        return kind + (" (several)" if f.get("list") else "")
+        return schema.field_type_words(f)
 
     def retire_section(self, req, kinds: str, did: str, active: bool) -> str:
         """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's or block's own): a
@@ -326,7 +321,7 @@ class DefinitionPages:
                 doc = {}
             fields = "".join(f'<li><b>{e(str(f.get("label") or schema.default_label(str(f.get("name", "")))))}</b> '
                              f'<code>{e(str(f.get("name", "")))}</code> <span class="muted">'
-                             f'{e(str(f.get("type", "string")))}{", required" if f.get("required") else ""}</span></li>'
+                             f'{e(schema.field_type_words(str(f.get("type", "string"))))}{", required" if f.get("required") else ""}</span></li>'
                              for f in doc.get("field", []) if isinstance(f, dict))
             parts.append(f'<section class="fb-module" aria-label="Added by the {e(mid)} module"><h3>Added by the '
                          f'<span class="loz new">{e(mid)}</span> module</h3>'
@@ -975,7 +970,7 @@ def _column_form(p: str, a: str, j: int, c: dict, text, select, btn, title: str)
             f'<div class="fb-grid">'
             + text(f"{b}-name", q + "name", "Name", c.get("name", ""), help_="Letters, digits, _.")
             + text(f"{b}-label", q + "label", "Label", c.get("label", ""))
-            + select(f"{b}-type", q + "type", "Type", [(t, t) for t in schema.COLUMN_TYPES], typ)
+            + select(f"{b}-type", q + "type", "Type", [(t, schema.field_type_words(t)) for t in schema.COLUMN_TYPES], typ)
             + f'<div class="field fb-req"><label class="switch-row"><input type="checkbox" class="switch" '
               f'name="{q}required" value="1"{" checked" if c.get("required") else ""}> Required</label></div></div>'
             + '<div class="fb-grid">'
@@ -1238,7 +1233,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + '</div></fieldset>')
     # ---- fields
     form.append(f'<h2 class="fb-h">Fields</h2><input type="hidden" name="f.n" value="{len(fields)}">')
-    ftypes = [(t, t) for t in sorted(schema.FIELD_TYPES)]
+    ftypes = sorted(((t, schema.field_type_words(t)) for t in schema.FIELD_TYPES), key=lambda o: o[1].casefold())
     for i, fd in enumerate(fields):
         p, a = f"f.{i}.", f"b-f{i}"
         name, typ = str(fd.get("name", "")), str(fd.get("type", "string"))
@@ -1328,7 +1323,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                     f'<a href="/define/types/{e(urllib.parse.quote(parent.id))}">{e(parent_words)}</a></span></summary>'
                     '<ul class="fb-mod-fields">' + "".join(
                         f'<li><b>{e(str(x.get("label") or x["name"]))}</b> <code>{e(x["name"])}</code> '
-                        f'<span class="muted">{e(x["type"])}{", required" if x.get("required") else ""} · from '
+                        f'<span class="muted">{e(schema.field_type_words(x["type"]))}{", required" if x.get("required") else ""} · from '
                         f'{e(parent_words)}</span></li>' for x in inherited)
                     + '</ul><p class="muted">To change one for this type only, add a field of the same name above: it '
                     'gives only what it changes.</p></details>')

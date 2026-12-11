@@ -280,7 +280,7 @@ def test_a_long_list_of_places_is_a_search_box_that_finds_any_place_by_its_path(
     key = h.records.read("DocumentFolder", made["Zulu"]["id"])["meta"]["key"]
     code, _ = call(server, "POST", "/start", sam, form={
         "_workflow": "dms-use-template", "_record": t["template"], "_fixed": "1",
-        "where": f"Work › {key} Zulu", "title": "Found by its path", "keeper": "sam"})
+        "where": f"Work › Zulu ({key})", "title": "Found by its path", "keeper": "sam"})
     assert code == 303                                                  # past the list's end, found by its path
     pkg = next(p for p in h.records.search("DocumentPackage", limit=None) if p["title"] == "Found by its path")
     assert target(pkg["owned_by"]) == ref(made["Zulu"])

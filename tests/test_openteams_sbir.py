@@ -953,6 +953,22 @@ def test_the_analyst_s_review_is_written_into_the_batch_s_word_document_as_a_dra
     assert refused(lambda: firm.engine.claim(firm.member("ethan"), item["id"]), Denied)           # not a decision for another
 
 
+def test_the_note_on_a_draft_a_person_wrote_does_not_say_no_person_has_checked_it(firm):
+    """The line that no person has checked the draft is only for an agent's: a person who does the drafting step (an agent passed it
+    up) is not an agent, and the note of the draft they wrote says who drafted it and who keeps it."""
+    pages = firm._lib.pages
+    agent = " ".join(pages._draft_note("the analyst agent", "2026-12-01", None, "the SME")[0].split())
+    person = " ".join(pages._draft_note("Ethan Bouchard", "2026-12-01", None, "the SME", True)[0].split())
+    assert "No person has checked it yet" in agent
+    assert "No person has checked it" not in person and person.startswith("Drafted by Ethan Bouchard on 2026-12-01") \
+        and person.endswith("The SME keeps it, asks for another draft, or drops it.")
+    for name in ("openteams-sbir-batch", "openteams-sbir-proposal"):        # the workflows tell the action who did the step
+        src = (Path(__file__).parent.parent / "overlays" / "openteams" / "workflows" / f"{name}.json").read_text()
+        wf = json.loads(src)
+        drafts = [a for e in wf["edge"] for a in e.get("do", []) if a.get("unread")]
+        assert drafts and all(a["params"]["by_kind"].endswith(".by_kind}}") for a in drafts)
+
+
 def test_keeping_the_review_says_who_kept_it_in_the_note_keeps_the_lead_s_edits_and_fills_the_rows(firm):
     company_documents(firm)
     docs_before = {p["title"] for p in firm.records.search("Document", limit=None)}
@@ -2336,6 +2352,38 @@ def test_a_withdrawal_asks_its_reason_alone_and_the_other_ways_on_keep_their_not
     assert 'name="comment"' not in page("withdraw-sme") and 'name="comment"' in page("to-management")
 
 
+def test_the_sbir_steps_offer_every_way_on_though_the_record_refuses_the_type_s_own_moves_to_a_person(firm):
+    """Walk 2 blockers: the type's own moves to Released, Review and Discarded are only its workflow's (Release with its package,
+    Send for review, Discard draft), so the record's list refuses them for a person; that refusal hid the workflow's own edges to
+    the same states and was printed into the step's words. The edge's own move is asked, not another move to the same state:
+    the SME's draft decision (Keep, Ask for another draft, Drop, Withdraw), the lead's Accept and Reject at Assigning topics,
+    and the SME's Send to management and Withdraw at SME review are all there, and the strip says nothing of "only its workflow"."""
+    from nova.web.server import App
+    app = App(firm, dev=False)
+
+    def strip(ref, who):
+        page = str(app.page_record({"me": firm.member(who), "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
+        return page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+
+    def offered(ref, who, wf, step, outcomes):
+        iid = item_for(firm, run_of(firm, ref, wf, status="running"), step)
+        text = strip(ref, who)
+        for outcome in outcomes:
+            assert f'href="/items/{iid}/answer?outcome={outcome}' in text or f'href="/items/{iid}/decide?outcome={outcome}' in text, \
+                (outcome, text)
+        assert "only its workflow moves" not in text and "Discard draft" not in text and "Release with its package" not in text, text
+
+    batch = kept(firm)                                                       # the lead at Assigning topics
+    offered(batch, "priya", "openteams-sbir-batch", "assign", ("accept", "reject-all"))
+    assign_topics(firm, batch, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(firm, batch)
+    run_all_local(firm, log=quiet)
+    ref = pref(firm, "DEMO-C01-01")                                          # the SME deciding on the draft
+    offered(ref, "ethan", "openteams-sbir-proposal", "read", ("keep", "redraft", "drop", "withdraw-draft"))
+    keep_application(firm, "DEMO-C01-01")                                    # and at SME review
+    offered(ref, "ethan", "openteams-sbir-proposal", "sme", ("to-management", "withdraw-sme"))
+
+
 def test_work_given_and_not_yet_taken_offers_no_give_it_back_until_it_is_taken(firm, web):
     """Walk 4: under the analyst agent's draft, the SME's step given to them ("given, not yet taken") offered "Give it
     back", which only a taken step can be (``Engine.release``): pressing it failed. It is offered once they take it."""
@@ -2768,6 +2816,7 @@ def test_the_status_follows_the_record_through_the_moves_the_workflow_makes_itse
     assert status_of_work(web, firm, "daniel", ref) == ["In review · Management review"]
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "submitted", confirmation="CONF-DEMO-1")
     assert _strip_now(page("ethan")) == "Released · Submitted"
+    assert "Sorting out the package" not in page("ethan").split('class="wf-strip"', 1)[1].split("</section>", 1)[0]   # an automation's instant, no stage
 
 
 def _strip_now(page: str) -> str:
@@ -2916,6 +2965,9 @@ def test_the_header_says_the_status_with_the_stop_and_the_outcome_and_the_locked
     got = page("daniel")
     assert _strip_now(got) == "In review · Management review"
     assert "that is <b>In review</b> is not edited." in got and "Management review</b>" not in got
+    # N9: what reopens it is the workflow's own move, which no one is offered here: the line does not name it
+    assert "is not edited. It is edited again only if the work on it sends it back" in got
+    assert "It changes once a workflow reopens it" not in got and "reopens it: Send back" not in got
     assert firm.record_type("SbirProposal").status_label("review") == "In review"
     assert firm.record_type("SbirProposal").state_label("review") == "Management review"   # the workflow's words stay
     assert firm.record_type("Document").status_label("review") == firm.record_type("Document").state_label("review")
@@ -2992,6 +3044,10 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     assert steps[0] == "Write down the portal&#x27;s confirmation and who submitted it"
     assert steps[-1] == "Take the proposal&#x27;s package of documents for review"
     assert len(asked(dlg)) == 1
+    # N6: the confirmation is the comment, so the dialog marks it required and says what it is for, as the step's own say_why does
+    assert re.search(r"<label>Comment <span class=\"req\"[^>]*>\*</span><textarea name=\"comment\" rows=\"3\" required>", dlg), dlg
+    assert "Required: give the confirmation the agency&#x27;s portal showed." in dlg
+    assert "Required: say why." in call(web, "GET", f"/items/{iid}/decide?outcome=send-back", tok)[1]   # a send-back still says why
     follows = lambda o: [s.id for s in firm.engine.outcome_follows(run, firm.workflow("openteams-sbir-proposal")[0].step("manage"), o)]
     assert "send-back--to" not in follows("submitted") and "to-management--to" not in follows("send-back")
 
@@ -4000,6 +4056,19 @@ def test_a_package_withdrawn_by_document_control_ends_the_proposal_with_its_reas
     assert p["status"] == "discarded" and p["withdrawn_reason"] == why and run_of(firm, ref, WF)["status"] == "completed"
     told = [i for i in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if why in str(i.get("title"))]
     assert told
+
+
+def test_withdrawing_a_submitted_proposal_is_offered_only_once_management_submitted_it(firm):
+    """The proposal is in review (its status) while management reads it too: the late withdrawal, for a proposal already submitted, is
+    not offered there, only after the portal's confirmation was written by the submit."""
+    released_proposal_template(firm)
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = to_management(firm, "DEMO-C01-01")
+    wf = firm.workflow("openteams-sbir-withdraw-late")[0]
+    assert read(firm, ref)["status"] == "review" and stop(firm, ref) == "review"
+    assert firm.engine.where_refusal(wf, ref)                                                  # management has not submitted it yet
+    decide(firm, "daniel", ref, WF, "manage", "submitted", confirmation="CONF-DEMO-1", assign={f"{WF}/take": "priya"})
+    assert firm.engine.where_refusal(wf, ref) is None                                          # submitted: offered while it waits on its package
 
 
 @pytest.mark.parametrize("stage", ["to-controller", "package-review", "package-fix"])

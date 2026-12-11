@@ -1928,6 +1928,16 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     assert hub.records.read(*dref.split("/"))["status"] == "released"
 
 
+def test_runs_made_in_the_same_second_come_back_newest_first_by_their_number(hub):
+    """A run's time is only to the second, so ``Engine.runs`` breaks a tie by the run's number (``n``, in the order they
+    were made), not by whatever order the store returns."""
+    from nova.engine import _run_doc
+    ref = "Thing/1"
+    for n, rid in ((1, "run-z"), (2, "run-m"), (3, "run-a")):   # ids that sort the other way to their numbers
+        hub.db.runs.insert(_run_doc(id=rid, n=n, workflow_id="w", version=0, record=ref, created_at="2026-01-01T00:00:00Z"))
+    assert [r["id"] for r in hub.engine.runs(record=ref)] == ["run-a", "run-m", "run-z"]
+
+
 def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
     hub = docs
     rana, liam = M(hub, "rana"), M(hub, "liam")
@@ -6547,7 +6557,7 @@ def test_a_record_shows_each_field_as_its_type_says_of_it(hub):
     page, shown = details(gone)
     assert "Due" not in shown and "2026-12-29" not in shown, shown  # withdrawn: why, not by when
     assert "Why withdraw it SOP-112 replaced it" in shown and "Kept by" not in shown
-    assert "Not filled in Revision, Who must read it" in shown  # anyone may fill those in
+    assert "Not filled in" not in shown  # an optional field left empty is left out, not listed
     assert "2026-12-29" not in app.record_words_html(hub.records.read("Memo", gone["id"]))
     stored = hub.records.read("Memo", gone["id"])
     assert stored["due_on"] == "2026-12-29"  # kept: only not shown
@@ -10525,9 +10535,9 @@ _KIT_HEAD = 'id = "Kit"\ndata_class = "products"\n[[field]]\nname = "code"\n'
 
 @pytest.mark.parametrize("fields, words", [
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ngraph = "Used in"\n',
-     "graph is a table"),
+     "graph is an object"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ngraph = { down = "Has" }\n',
-     "graph is a table"),
+     "graph is an object"),
     ('[[field]]\nname = "up"\ngraph = { down = "Has", up = "In" }\n', "graph is for a reference"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Document"]\nrel = "made-of"\n'
      'graph = { down = "Has", up = "In" }\n', "its own type"),

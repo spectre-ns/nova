@@ -329,7 +329,7 @@ def act_fill_package(engine, run, step, params, actor):
     """``dms.fill-package``: fill the draft documents of a package (``package``, the run's record when not given) from
     ``values`` (one object for all of them, keyed by each field's tag or ``fill_`` name); with ``mark``, every field still
     unfilled after holds ``{REQUIRES INPUT}`` in red. What a field already holds is never written over. ``said`` leads what
-    each document's history says was filled ("Filled by the analyst agent")."""
+    each document's history says was filled ("Filled by the review agent")."""
     hub = engine.hub
     pkg = _package(hub, run, params)
     got = fill_package(hub, actor, pkg, _values(params.get("values")), mark=params.get("mark") is True,

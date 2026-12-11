@@ -247,7 +247,8 @@
         {
           "remark": [
             "skill and checked: the skill's guard looks at the decision before it is signed: submitting needs the portal's confirmation in the",
-            "comment, and is refused while the package has a field to fill (sbir_guards.manage_decision). warn: says the same first, on the page."
+            "comment, and is refused while the package has a field to fill (sbir_guards.manage_decision). warn: says the same first, on the page.",
+            "say_why, why_words: the comment is required in the dialog (an asterisk, and the box will not send empty) and says what it is for."
           ],
           "id": "manage",
           "title": "Review the proposal for management, then submit it or send it back",
@@ -271,7 +272,10 @@
           "meanings": {
             "withdraw-mgmt": "I withdraw this proposal"
           },
-          "say_why": ["send-back", "withdraw-mgmt"]
+          "say_why": ["submitted", "send-back", "withdraw-mgmt"],
+          "why_words": {
+            "submitted": "give the confirmation the agency's portal showed"
+          }
         }
       ]
     },
@@ -477,6 +481,7 @@
             "body": "{{draft.body}}",
             "gaps": "{{draft.gaps}}",
             "agent": "{{draft.by_name}}",
+            "by_kind": "{{draft.by_kind}}",
             "outside": "{{draft.outside}}",
             "fields": "{{draft.fields}}"
           },
@@ -596,6 +601,7 @@
             "body": "{{redo.body}}",
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
+            "by_kind": "{{redo.by_kind}}",
             "outside": "{{redo.outside}}",
             "fields": "{{redo.fields}}"
           },

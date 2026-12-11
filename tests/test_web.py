@@ -2577,7 +2577,7 @@ def test_a_record_page_reads_in_words(hub, server):
     shown = re.sub(r'<time datetime="[^"]*"', "<time", page)
     rec = hub.records.read(*visit.split("/"))
     assert rec["plannedStartDate"][:16] not in shown and re.search(r">\w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d<", page)
-    assert ">AMB<" not in page and "(as JSON)" not in page and "Not filled in" in page
+    assert ">AMB<" not in page and "(as JSON)" not in page and "Not filled in" not in page
 
 
 def test_only_a_member_who_may_move_a_record_sees_its_moves(hub, server):

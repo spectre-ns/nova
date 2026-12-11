@@ -350,7 +350,10 @@ def test_the_steps_buttons_and_words_are_in_the_workflow_strip_and_stay_on_the_i
     page = call(server, "GET", f"/records/{ref}", tok)[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     now = strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
-    assert 'class="wfs-step"' in now  # the step's title, under Now
+    assert 'class="wfs-step"' not in now  # the step's title is in the sentence under the strip ("Waiting for ...: <title>"), once
+    said = re.sub(r'<p class="wfs-about.*?</p>', "", strip, flags=re.S)  # the step's own words (they may open with its title) are not the title said again
+    seen = re.sub(r"<[^>]+>", " ", said)  # what a person reads of the strip: the page's text, with no visually hidden copy of the title
+    assert seen.count("Call the customer") == 1, seen  # the step's title shows once, not under the stage, in the sentence and over its buttons
     for o in ("customer-reached", "could-not-reach"):
         assert f'href="/items/{iid}/answer?outcome={o}' in strip
     assert 'class="btn primary" href="/items/' in strip  # the first one keeps its primary look

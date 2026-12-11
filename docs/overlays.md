@@ -1739,9 +1739,9 @@ released (Release)"), and the record's page does not offer the move to them (it 
 why). `fields` are member fields of the record of one value; a role it names must exist. A workflow's own move, Nova's
 automation and an upgrade are not limited. No shipped module uses it now.
 
-Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors}` limits who edits a
+Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors, work}` limits who edits a
 record by hand while it is in one of those states: a member named in one of the member `fields`, a holder of one of the
-`roles`, and (with `authors = true`) anyone who has changed the record before. Anyone else is refused in words that say who may
+`roles`, and (with `authors = true`) anyone who has changed the record before, and (`work`, core 1.40: a list of step ids) whoever open work of one of those steps on the record was given to or taken by. Anyone else is refused in words that say who may
 and that they can comment instead. A write that moves the record is limited as much as any other: a person outside it still
 makes a move they may make, but changes nothing else with it (the move's own state, the fields its dialog asks, what it stamps
 and what its code writes are the move's). An agent's write outside a workflow's run is limited like a person's; a workflow's

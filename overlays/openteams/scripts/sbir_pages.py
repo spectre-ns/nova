@@ -226,9 +226,11 @@ def _put(engine, run, actor, ref: str, data: bytes, title: str, comment: str, ex
     return hub.update_record(actor, ref, {**(extra or {}), "file": att}, run_id=run.get("id"), comment=comment)
 
 
-def _draft_note(agent: str, date: str, mark, keeper: str) -> list[str]:
-    """The note at the top of an agent's draft no person has checked yet."""
-    lines = [f"Drafted by {agent} on {date} from {_from_where(mark)}. No person has checked it yet: {keeper} keeps it, asks for "
+def _draft_note(agent: str, date: str, mark, keeper: str, by_person: bool = False) -> list[str]:
+    """The note at the top of a draft nobody has kept yet: an agent's carries that no person has checked it (a person's own does not:
+    a person wrote it)."""
+    lines = [f"Drafted by {agent} on {date} from {_from_where(mark)}. "
+             + ("" if by_person else "No person has checked it yet: ") + f"{keeper[:1].upper() + keeper[1:] if by_person else keeper} keeps it, asks for "
              f"another draft, or drops it."]
     return lines + ([CHECK_WORDS] if _outside(mark) else [])
 
@@ -294,7 +296,8 @@ def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: di
     agent = _one(params.get("agent"), "the analyst agent")
     mark = params.get("outside")
     save_open_edits(hub, ref)
-    note = _draft_note(agent, _today(engine), mark, keeper)
+    by_person = str(params.get("by_kind") or "") == "person"   # a person did the step: the note does not say no person has checked it
+    note = _draft_note(agent, _today(engine), mark, keeper, by_person)
     data, said = None, ""
     if shape is not None:
         data, said = _lb().templates.compose(hub, shape["template"], what, shape["values"], shape["places"], note, link=_link(hub),
@@ -302,10 +305,12 @@ def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: di
     if data is None:
         data = _word(hub).document(text, title=title, note=note, link=_link(hub))
     said = f" {said}" if said else ""
-    _put(engine, run, actor, ref, data, title, f"The analyst agent's {what}, as it wrote it: no person has checked it yet.{said}")
+    _put(engine, run, actor, ref, data, title,
+         f"{agent}'s {what}, as written." if by_person else f"The analyst agent's {what}, as it wrote it: no person has checked it yet.{said}")
     if _outside(mark):
         keep.mark_kept(hub, ref, by=agent, outside=True)
-    return {"summary": f"Wrote the analyst agent's {what} into the record's Word document, under a note that no person has checked it.{said}"}
+    return {"summary": (f"Wrote {agent}'s {what} into the record's Word document.{said}" if by_person else
+                        f"Wrote the analyst agent's {what} into the record's Word document, under a note that no person has checked it.{said}")}
 
 
 def act_write_draft(engine, run, step, params, actor):

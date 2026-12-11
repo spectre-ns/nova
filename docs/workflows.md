@@ -1026,7 +1026,9 @@ says `requires_core` 1.24.
 
 A gate takes one thing besides the choice, an optional comment. `"say_why": ["decline"]` lists the choices that need
 one: deciding them without a comment is refused, in words, before anything is signed (an unsigned edge in `say_why`
-still needs its comment). `"checked": true` (on a gate that
+still needs its comment). The dialog marks that comment required and says "Required: say why"; for a comment that is
+not a reason, `"why_words": { "submitted": "give the confirmation the portal showed" }` (core 1.40) says what it is for, in the dialog
+and in the refusal. `"checked": true` (on a gate that
 names a `skill`) has the skill's guard look at the decision, as it looks at a task's answer, before it is signed; the
 answer the guard sees is `{ "outcome": ..., "comment": ... }`, and a refusal leaves the gate open and nothing signed.
 
@@ -1529,7 +1531,9 @@ An event workflow about a record may say `trigger.where` too: it starts only for
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
 stored: `"where": "scope.review == true"` is for the records whose scope asks for it. A start by hand the condition refuses says only that
 the workflow is not for the record as it is now, unless the trigger gives words of its own (`"trigger": { "where_says": "publish the
-page first" }`, said as a sentence, and the record's page does not offer the start either). With `"trigger": { "ends_when_not":
+page first" }`, said as a sentence, and the record's page does not offer the start either). A condition `where` cannot read (what a record's file holds) is the start guard's: with `"offer_by_guard": true` (core 1.40) the
+record's page offers the start only where the guard would let this person start it, so a button is never offered that the dialog
+would refuse. With `"trigger": { "ends_when_not":
 true }` the condition must go on holding while the run is unbegun: each time its record is saved, a run (of this workflow,
 about this record) whose record no longer meets `where` is withdrawn if nobody has begun it: no work of it was claimed,
 held, taken over, passed on, answered or decided, an agent's included (the track has no `item.claimed` still standing,

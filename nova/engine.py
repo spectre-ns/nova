@@ -540,7 +540,7 @@ def act_record_advance(engine, run, step, params, actor):
     assign = params.get("assign")
     say = str(params.get("say") or "").strip() or None
     if "/" not in ref or not to:
-        raise ValueError(f"record.advance: say the record (ref = \"Type/id\") and the state to move it to (to); "
+        raise ValueError(f"record.advance: say the record (\"ref\": \"Type/id\") and the state to move it to (to); "
                          f"ref is {ref!r}, to is {to!r}")
     if not isinstance(answer, dict):
         raise ValueError("record.advance: answer is a table of field = value")
@@ -950,6 +950,7 @@ def _item_doc(hub, **fields) -> dict:
 
 def _run_doc(**fields) -> dict:
     """A new run with every field it has: what is not given takes its default."""
+    # ``n``: the run's number in the order they were made (a time is only to the second), for a stable order
     doc = {"id": None, "n": None, "workflow_id": None, "version": None, "title": "", "record": None, "subject": None,
            "status": "running", "ctx": {}, "steps": {}, "started_by": None, "root_event": None, "item": None,
            "waits_on": None, "resting": False, "jobs": None, "picks": None, "at": None, "came": None, "laps": None,
@@ -1295,6 +1296,19 @@ class Engine:
             self.advance(run_id, seq)
         return self.run(run_id)
 
+    def guard_refusal(self, wf, actor: dict, record: str | None) -> str | None:
+        """Why a record's page does not offer ``wf`` to ``actor``, or None: a workflow that says ``trigger.offer_by_guard``
+        is offered only where its start guard lets this person start it on that record (what the guard refuses, the page
+        does not offer)."""
+        if not (wf.offer_by_guard and wf.start_guard):
+            return None
+        from .hub import Invalid
+        try:
+            self._start_guard(wf, actor, record, None, {})
+        except Invalid as refused:
+            return str(refused)
+        return None
+
     def _start_guard(self, wf, actor: dict, record: str | None, subject: str | None, values: dict) -> None:
         """``trigger.start_guard``: the guard (a pack's or a module's ``GUARDS``) is given the start's inputs and
         ``{run: {record, subject, started_by, workflow}, input, by}`` (and ``hub``, if it takes it); the problems it
@@ -1587,8 +1601,8 @@ class Engine:
         return bool(edge) and step.state in (edge.get("ends_pass") or [])
 
     def _go_round(self, run: dict, wf, cause) -> bool:
-        """A run that moved its record back round a loop of its own to a stop inside an earlier status (a proposal
-        sent back from management to the SME's review, an automation's ``on_fail`` back to the decision it follows)
+        """A run that moved its record back round a loop of its own to a stop inside an earlier status (a document
+        sent back from approval to its review, an automation's ``on_fail`` back to the decision it follows)
         goes back round itself: the work of that stop, of every state the record can come to from there, and of the
         edges out of them is set to be done again (pending), and the run goes on from the stop as it went on from it
         the first time. Nothing before the stop runs again (the start edge's automations, the work of the states before
@@ -2902,7 +2916,7 @@ class Engine:
     def _reads_outcome_of(when: str, ids) -> bool:
         """Whether the condition ``when`` reads the outcome of one of the steps ``ids`` (``manage.outcome``): by the
         path it reads, never by the letters of the step's id appearing anywhere in the text (a step ``manage`` is not
-        read by ``sme.outcome == 'to-management'``)."""
+        read by ``review.outcome == 'to-approval'``)."""
         try:
             return any(p.split(".", 1)[0] in ids and ".outcome" in p for p in expr.paths(when))
         except Exception:  # noqa: BLE001 - a condition that does not parse reads nothing
@@ -4028,9 +4042,10 @@ class Engine:
 
     def _notice(self, run: dict, step, text: str, *, role: str | None = None, assignee: str | None = None,
                 cause: int | None = None, priority: str | None = None, about: str | None = None,
-                escalates: str | None = None) -> str:
+                escalates: str | None = None, hands: bool = False) -> str:
         """A notice. One that ``escalates`` an overdue item is the one row for that item and that recipient: told
-        again, the open notice takes the new words and counts the repeat (``repeats``) instead of a new row."""
+        again, the open notice takes the new words and counts the repeat (``repeats``) instead of a new row. One that
+        ``hands`` work to its assignee is done once that work is no longer theirs (``close_hand_notices``)."""
         prio = priority or (getattr(step, "priority", None) if step else None) or "normal"
         prio = prio if prio in ("normal", "urgent") else "normal"
         if escalates:
@@ -4045,6 +4060,7 @@ class Engine:
                 return prior["_id"]
         item_id = _new_id("item")
         more = {"escalates": escalates, "repeats": 1} if escalates else {}
+        more |= {"hands": True} if hands else {}
         self.hub.db.items.insert(_item_doc(
             self.hub, id=item_id, run_id=run["id"], step_id=step.id if step else "", kind="notice", title=text,
             role=role, assignee=assignee, persons_only=1, status="open", cause=cause,
@@ -4840,7 +4856,7 @@ class Engine:
         if not m or m["status"] != "active" or m["kind"] != "person":
             return None
         ref = run.get("record") if "/" in str(run.get("record") or "") else None
-        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref)
+        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref, hands=True)
         if ref:
             from .following import following_of
             from .hub import Denied, NotFound
@@ -5128,7 +5144,7 @@ class Engine:
 
     @staticmethod
     def outcome_label(step, outcome: str) -> str:
-        """An outcome as people see it: its edge's label (Send back to the SME), or its code in words where it has
+        """An outcome as people see it: its edge's label (Send back to review), or its code in words where it has
         none (send-back -> Send back). A refusal names the move by this, never by its edge's id."""
         return (step.outcome_labels or {}).get(outcome) or schema.state_words(outcome)
 
@@ -5898,7 +5914,7 @@ class Engine:
                 raise Invalid(f"the decision is one of: {', '.join(said)}")
             self._require_links(run, step, outcome)
             if outcome in step.say_why and not str(comment or "").strip():
-                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: say why.")
+                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: {step.why_words.get(outcome) or 'say why'}.")
             values = {"outcome": outcome, "comment": comment or ""}
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed
@@ -6281,6 +6297,28 @@ class Engine:
             self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
             self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
                                   data={"why": "the work it was about is no longer open"})
+            closed.append(row["_id"])
+        return closed + self.close_hand_notices(actor, cause, run_id=run_id, item_id=item_id)
+
+    def close_hand_notices(self, actor: dict, cause: int | None, *, run_id: str | None = None,
+                           item_id: str | None = None) -> list[str]:
+        """The notices that gave a person work (``told_of_work``) are done once the work is no longer theirs: it was
+        done, sent back or on to someone else, taken from them, or its run ended. Each closing is on the track.
+        ``run_id`` / ``item_id`` (an item of the run) narrow it to one run; neither looks at all of them."""
+        where = {"kind": "notice", "status": {"$in": ["open", "claimed"]}, "hands": True}
+        run_id = run_id or ((self.hub.db.items.get(item_id) or {}).get("run_id") if item_id else None)
+        if run_id:
+            where["run_id"] = run_id
+        closed = []
+        for row in self.hub.db.items.find(where, fields=["run_id", "step_id", "assignee"]):
+            mine = {"run_id": row.get("run_id"), "step_id": row.get("step_id"), "kind": {"$ne": "notice"},
+                    "status": {"$in": ["open", "claimed"]},
+                    "$or": [{"assignee": row.get("assignee")}, {"claimed_by": row.get("assignee")}]}
+            if self.hub.db.items.find_one(mine, fields=["_id"]):
+                continue  # still theirs, and still at that step
+            self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
+            self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
+                                  data={"why": "the work it gave is no longer theirs to do"})
             closed.append(row["_id"])
         return closed
 

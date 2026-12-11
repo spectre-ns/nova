@@ -56,7 +56,7 @@ order a pass goes through them: an edge back into a state the walk of the graph 
   moves there and the run ends; the record's own workflow walks the next pass, a run of its own (``run.previous`` is
   this one), so such a run never loops. The status is the record's own: whoever reads it sees the record start
   again, and work that follows a status (its type's ``when``) follows it.
-- back to a stop the record's status has no value for (a proposal sent back from management to the SME's review,
+- back to a stop the record's status has no value for (a document sent back from approval to its review,
   a stop inside its draft status), the run goes back round itself (``Engine._go_round``): the record's status goes back
   to the one the stop is inside (``status_inside``), and the work of the stop and of every state it can reach is
   set to be done again in the same run, which goes on from the stop. Nothing before the stop runs again (the start
@@ -106,7 +106,7 @@ START = "start"
 def moved_by(wf, edge: dict, landed_step: str | None) -> str | None:
     """The title of the diversion that put the record where it is, when the move is the entry's (``[start]``) and a
     diversion of it, not the entry's own move, did: a pass that starts again where an earlier one ended (a loop's
-    next pass) is entered by that diversion ("Sent back to the SME"), not by what a record is first filed as ("Picked
+    next pass) is entered by that diversion ("Sent back to review"), not by what a record is first filed as ("Picked
     from a batch"). None for any other move, or a diversion with no words."""
     if edge.get("id") != START or not landed_step or landed_step not in (edge.get("steps") or []):
         return None
@@ -117,7 +117,7 @@ def moved_by(wf, edge: dict, landed_step: str | None) -> str | None:
 def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str | None:
     """The record's status a stop its status field has no value for is inside: the last of the record's statuses
     listed before the stop in the workflow's states (a pass goes through them in that order), else the status a
-    record starts in (``initial``). A proposal's SME review, after its drafting stops, is inside its draft status."""
+    record starts in (``initial``). A document's review, after its drafting stops, is inside its draft status."""
     order = [s["id"] for s in shape.get("states") or []]
     before = order[:order.index(stop)] if stop in order else []
     return next((s for s in reversed(before) if s in statuses), initial)
@@ -126,7 +126,7 @@ def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str 
 def resting_stops(shape: dict, statuses) -> dict[str, str]:
     """The ends of a workflow its record's status has no value for, that the record rests at in one of its statuses:
     a state with no work and no edge out, that is no status, entered only from one status (an outcome its work wrote
-    down: a submitted proposal Selected for award stays Released). ``{stop: the status it rests in}``, in the order the
+    down: a submitted proposal Accepted stays Released). ``{stop: the status it rests in}``, in the order the
     workflow lists them. Each list, board and strip that says where a record is reads its outcome from here."""
     statuses = set(statuses or ())
     edges = [e for e in shape.get("edges") or [] if e.get("id")]
@@ -139,6 +139,28 @@ def resting_stops(shape: dict, statuses) -> dict[str, str]:
         if len(froms) == 1 and (src := next(iter(froms))) in statuses:
             out[sid] = src
     return out
+
+
+def passes_through(wf, sid: str) -> bool:
+    """Whether a record never waits in state ``sid`` of the workflow ``wf``: all its work is automations, which run at once and
+    send it on (a wait is not one: that holds it), and it is not where the record starts, an end, or a state a person's own move
+    leads into (that move is shown beside its stage). A page that draws the workflow's stages leaves such a state out, unless the
+    record is at it (an automation that stopped). No workflow (a type's own moves only): never."""
+    if wf is None:
+        return False
+    shape = wf.shape or {}
+    kinds = {x.id: x.kind for x in wf.steps}
+    held: dict[str, set] = {}
+    for x in wf.steps:
+        if x.at_state:
+            held.setdefault(x.at_state, set()).add(x.kind)
+    if held.get(sid) != {"automation"} or sid == (shape.get("start") or {}).get("to"):
+        return False
+    state = next((x for x in shape.get("states") or [] if x.get("id") == sid), None) or {}
+    edges = shape.get("edges") or []
+    if state.get("tone") in ("done", "ended") or not any(e.get("from") == sid for e in edges):
+        return False
+    return not any(sid in (e.get("lands") or [e.get("to")]) and held.get(e.get("from"), set()) & {"task", "gate"} for e in edges)
 
 
 def end_states(shape: dict) -> list[str]:
@@ -163,12 +185,12 @@ KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
                  "cancel_by", "start", "state", "edge"},
     "trigger": {"starters", "event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
-                "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says"},
+                "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard"},
     "start": {"to", "label", "do", "open"},
     "work": {"id", "title", "kind", "role", "when", "risk", "skill", "instructions", "context", "context_note",
              "own_record_only",
              "fields", "review_of",
-             "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "unsigned", "checked", "agent_criteria", "action", "params",
+             "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
              "persons_only", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "sources", "sources_for",
              "fields_from", "warn"},
@@ -537,7 +559,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             where = f"{state_said(sid)}: work {w.get('title') or w.get('id', '?')}"
             if w.get("kind", "task") not in ("task", "gate", "automation", "wait"):
                 problems.append(f"{where}: the work on a state is a person's task, a signed decision, an "
-                                f"automation or a wait (kind = \"task\", \"gate\", \"automation\" or \"wait\")")
+                                f"automation or a wait (\"kind\": \"task\", \"gate\", \"automation\" or \"wait\")")
             _plain_id(where, w.get("id"), problems)
             problems += unknown(where, w, "work", ("outcomes", "after", *WORKED_OUT))
             for k in ("outcomes", "after", *WORKED_OUT):
@@ -628,7 +650,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             if to is not None and to not in known:
                 problems.append(f"{where}: to {to!r} is not one of the workflow's states")
             if to is not None and not a.get("when"):
-                problems.append(f"{where}: a diversion says when it diverts the record (when = \"...\"); to always "
+                problems.append(f"{where}: a diversion says when it diverts the record (\"when\": \"...\"); to always "
                                 f"send it there, make it the edge's own to")
             own = a.get("when")
             a.update(kind="automation", after=first + [d for d in done if not anyway or d in waits or _reads(a, d)],

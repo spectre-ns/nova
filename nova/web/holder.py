@@ -40,7 +40,7 @@ class HolderWords:
             return role
 
     def _agent_of_role(self, role: str | None) -> str:
-        """"the SBIR analyst agent" when only agents hold the role (so the work waits for an agent, not for a person), else "":
+        """"the review agent" when only agents hold the role (so the work waits for an agent, not for a person), else "":
         what a wait for the role reads as."""
         if not role:
             return ""

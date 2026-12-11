@@ -136,10 +136,35 @@ def test_what_an_approval_covers_names_each_stop_since_a_revision_and_its_resend
     def covers() -> str:
         sig = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
         return h.signed_covers(amara, d, sig)
-    assert covers() == "This version"
+    assert covers() == "This revision"
     h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"}, assign={"dms-document/revise": "sam"})
     h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})   # revised, then sent again: two moves
     assert "it moved to Draft, then In review" in covers(), covers()
+
+
+def test_the_signatures_tab_counts_every_row_and_names_the_revision_each_approval_signed(dms):
+    """NEW2: the first approval signs what becomes revision 0, which the move numbers, so the version it was given on held no
+    revision and the tab fell back to the record's write count ("3"); and the tab counted only the signatures that still cover
+    the record while it listed all of them."""
+    from nova.web.server import App
+    h = dms
+    d = released(h, "Spills", space(h, "Policies"))
+    first = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
+    assert read(h, d)["revision"] == 0 and first["version"] > 1
+    assert h.version_words(M(h, "amara"), d, first["version"]) == ("version", str(first["version"]))   # what the old column said
+    assert h.version_words(M(h, "amara"), d, first["version"], signed=True) == ("revision", "0")
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"}, assign={"dms-document/revise": "sam"})
+    h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    assert read(h, d)["revision"] == 1
+
+    def tab() -> str:
+        return str(App(h, dev=False).page_record({"me": M(h, "amara"), "query": {"tab": "signatures"}, "path": f"/records/{d}"},
+                                                  *d.split("/", 1)))
+    page = tab()
+    rows = re.findall(r"<tr><td>.*?</tr>", page, re.S)
+    assert len(rows) == 2 and "Signatures (2)" in page                                # the count is the rows
+    assert [re.findall(r"<td>(\d+)</td><td>", r)[0] for r in rows] == ["1", "0"]       # newest first: revision 1, then revision 0
 
 
 # ------------------------------------------------------------------------------------------------ a return needs its reason
@@ -326,7 +351,7 @@ def test_a_draft_is_edited_by_its_keeper_its_authors_and_a_controller_and_others
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
     with pytest.raises(Denied) as no:
         h.update_record(M(h, "noor"), d, {"title": "Mine now"})
-    assert "Only its owner, whoever has written it or a document controller edits" in str(no.value) and "comment" in str(no.value)
+    assert "Only its owner, whoever has written it, whoever it was given to or a document controller edits" in str(no.value) and "comment" in str(no.value)
     assert read(h, d)["title"] == "Sharps"
     h.update_record(M(h, "sam"), d, {"title": "Sharps handling"})   # its keeper
     h.update_record(M(h, "rana"), d, {"title": "Sharps handling, 2026"})   # a controller
@@ -582,6 +607,27 @@ def test_revising_or_returning_asks_who_writes_the_revision_among_the_document_a
     h.engine.claim(M(h, "amara"), item["id"])
     h.engine.decide(M(h, "amara"), item["id"], "return", "Name the kit", assign={"dms-document/revise": "sam"})
     assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"   # a return asks too
+
+
+def test_the_writer_picked_in_the_dialog_edits_the_revision_while_it_is_theirs_and_no_other_author_does(dms):
+    """NEW1: a document author who only holds the revise work (not its keeper, a controller, or one who wrote it so far) is
+    refused every edit, so picking anyone but the keeper led nowhere. ``edit_by.work`` names the revise step: whoever its open
+    work was given to edits the draft, and only while it is theirs."""
+    h = dms
+    d = released(h, "Spills", space(h, "Policies"))
+    h.set_roles(M(h, "rana"), "liam", [*(r for r in M(h, "liam")["roles"] if r != "document-controller"), "document-author"])   # another author, no controller, given nothing
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The kit changed"},
+                  assign={"dms-document/revise": "noor"}, assign_required=True)
+    rt = h.record_type("Document")
+    assert h.edit_by_refusal(M(h, "noor"), rt, d, read(h, d)) is None                  # the one it was given to
+    h.update_record(M(h, "noor"), d, {"title": "Spills (kit)"})
+    assert read(h, d)["title"] == "Spills (kit)"
+    why = h.edit_by_refusal(M(h, "liam"), rt, d, read(h, d))                          # nobody else widens
+    assert why and "whoever it was given to" in why
+    with pytest.raises(Denied, match="Only its owner"):
+        h.update_record(M(h, "liam"), d, {"title": "Liam's words"})
+    h.move_record(M(h, "noor"), d, "review", {"change_summary": "New kit"})           # sent: no longer theirs to edit
+    assert status(h, d) == "review"
 
 
 def test_revised_by_and_proposed_by_are_a_workflow_s_fields_the_edit_form_never_offers_in_a_kind_of_document(dms):

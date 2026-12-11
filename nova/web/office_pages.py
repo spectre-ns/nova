@@ -33,6 +33,8 @@ EDITOR_JS = r"""(() => {
   const origin = document.body.dataset.origin, back = document.body.dataset.back;
   const users = document.getElementById('office-users');  // none in a page that frames only the document
   const views = new Map();
+  let loaded = false;
+  const tell = m => { if (window.parent !== window) window.parent.postMessage(m, location.origin); };
   // No comment control in Collabora: a comment is Nova's own, on the record (the server also restricts the commands,
   // ``wopi.py`` and ``scripts/tapas_cool_setup.py``; this takes the controls off the screen). Collabora's PostMessage API
   // (https://sdk.collaboraonline.com/docs/postmessage_api.html), message ids and ``Values: {id}`` as that page lists them
@@ -77,17 +79,29 @@ EDITOR_JS = r"""(() => {
     let msg; try { msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data; } catch (_) { return; }
     const v = msg.Values || {};
     if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Frame_Ready') { post('Host_PostmessageReady'); hideComments(); }
-    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Document_Loaded') { post('Host_PostmessageReady'); hideComments(); post('Get_Views'); }
+    if (msg.MessageId === 'App_LoadingStatus' && v.Status === 'Document_Loaded') {
+      post('Host_PostmessageReady'); hideComments(); post('Get_Views');
+      loaded = true; tell({nova: 'office-loaded'});   // the record's page asks only the editors with a document open to save
+    }
     if (msg.MessageId === 'Get_Views_Resp' && Array.isArray(v)) { views.clear(); v.forEach(x => views.set(x.ViewId, x)); draw(); }
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
     if (msg.MessageId === 'UI_Close') location.href = back;
-    if (msg.MessageId === 'Action_Save_Resp' && window.parent !== window) window.parent.postMessage({nova: 'saved'}, location.origin);
+    // Collabora answers an Action_Save only when it was asked with ``Notify: true``: ``{success: true}`` when it saved,
+    // ``{success: false, result: 'unmodified'}`` when there was nothing to save (``DontSaveIfUnmodified``: also a good
+    // answer, seen in CODE 26.04), and ``{success: false, result, errorMsg}`` when the save did not go through (the
+    // record refused it, the storage was down)
+    if (msg.MessageId === 'Action_Save_Resp') {
+      const ok = [true, 'true', 1, '1'].includes(v.success) || v.result === 'unmodified';
+      tell(ok ? {nova: 'saved'} : {nova: 'save-failed', result: String(v.result || ''), error: String(v.errorMsg || '')});
+    }
   });
-  // the record's page asks for a save before it makes a move (``saveBeforeMove``): Collabora saves and answers
+  // the record's page asks for a save before it makes a move (``saveBeforeMove``): Collabora saves and answers (an
+  // unmodified document answers at once, ``DontSaveIfUnmodified``); the page goes on only on that answer
   window.addEventListener('message', ev => {
     if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.nova === 'save') {
-      post('Action_Save', {DontTerminateEdit: true, DontSaveIfUnmodified: true});
+      if (loaded) post('Action_Save', {DontTerminateEdit: true, DontSaveIfUnmodified: true, Notify: true});
+      else tell({nova: 'saved'});   // no document open yet: nothing typed, nothing to save
     }
   });
   // Collabora opens in Nova's theme. A chosen theme is already in the form's address (the server put it there); with

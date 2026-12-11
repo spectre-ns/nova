@@ -402,7 +402,8 @@ def test_the_editor_page_hides_every_comment_control_in_collabora(docs, mock_coo
         assert f"'{comment}'" in hidden
     assert "post(msg, {id})" in js
     assert "'Frame_Ready') { post('Host_PostmessageReady'); hideComments();" in js
-    assert "'Document_Loaded') { post('Host_PostmessageReady'); hideComments();" in js
+    assert "'Document_Loaded') {\n      post('Host_PostmessageReady'); hideComments(); post('Get_Views');" in js
+    assert "tell({nova: 'office-loaded'})" in js
 
 
 def test_open_now_names_each_person_once_and_reading_only_when_every_view_of_theirs_reads(docs, mock_cool, monkeypatch):
@@ -659,6 +660,48 @@ def test_every_form_that_moves_or_answers_work_saves_the_open_document_first_and
     for url in ("/records/Document/ab12/edit", "/items/item-9f2c/ack", "/records/Document/ab12/attach"):
         assert not saves.search(url), url
     assert "function leaveGuard()" in assets.JS and "leaveGuard();" in assets.JS and "beforeunload" in assets.JS
+
+
+def test_the_editor_page_asks_collabora_to_answer_its_save_and_tells_the_record_page_how_it_went(docs, mock_cool, monkeypatch):
+    """Collabora answers an Action_Save only when it was asked with Notify; without it the record's page never heard and
+    its move always went ahead on a timer, saved or not. The answer is relayed as saved or as a failure."""
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    assert re.search(r"post\('Action_Save', \{[^}]*DontSaveIfUnmodified: true[^}]*Notify: true[^}]*\}\)", js)
+    resp = js[js.index("MessageId === 'Action_Save_Resp'"):]
+    resp = resp[:resp.index("});")]
+    assert "{nova: 'saved'}" in resp and "nova: 'save-failed'" in resp and "v.success" in resp
+    assert "v.result === 'unmodified'" in resp   # nothing to save is a good answer, not a failure
+    assert "nova: 'office-loaded'" in js   # the page asks only editors that have a document open
+
+
+def _save_before_move_script() -> str:
+    from nova.web import assets
+    start = assets.JS.index("function saveBeforeMove()")
+    return assets.JS[start:assets.JS.index("// A form marked data-leave-guard")]
+
+
+def test_a_move_waits_for_the_save_and_does_not_go_on_when_it_failed_or_never_answered():
+    """The page script's text: the move is submitted only on the editor's `saved`; a failure, or no answer within the
+    wait, says in words that the document could not be saved and does not submit (there is no timer that submits)."""
+    from nova.web import assets
+    js = _save_before_move_script()
+    assert 'm.data.nova === "saved"' in js and 'm.data.nova === "save-failed"' in js
+    assert "const SAVE_WAIT_MS = 15000;" in assets.JS and "setTimeout(() => stop(" in js and "SAVE_WAIT_MS" in js
+    # the only submit is `go`, and `go` is reached from the answer alone (never from the timer)
+    assert js.count("requestSubmit(") == 1 and "setTimeout(go" not in js and "setTimeout(() => go" not in js
+    assert "if (!waiting.size) go();" in js
+    stop = js[js.index("const stop ="):js.index("const go =")]
+    assert "The document could not be saved yet, so nothing was sent" in stop and "try again" in stop
+    assert "requestSubmit" not in stop and "form.submit" not in stop and "go()" not in stop
+    assert 'role: "alert"' in stop
+    # while it waits: the pressed button is off with "Saving the document first…" beside it; at the end (go or stop) both undone
+    assert "submitter.disabled = true" in js and "Saving the document first\\u2026" in js and "submitter.after(saying)" in js
+    end = js[js.index("const end ="):js.index("const stop =")]
+    assert "submitter.disabled = false" in end and "saying.remove()" in end
+    assert js.index("const end =") < js.index("const stop =") < js.index("const go =")
+    assert "end();" in stop and "end();" in js[js.index("const go ="):js.index("const heard =")]   # both ways out re-enable it
 
 
 def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool, monkeypatch):

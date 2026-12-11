@@ -142,6 +142,26 @@ class MovesMixin:
             return self.move_check_refusal(rt, ref, t, moved)
         return None
 
+    def edge_move_refusals(self, actor: dict, rt, ref: str, targets) -> dict[str, str]:
+        """Why the move a workflow's edge makes of the record ``ref`` to each of ``targets`` (states) is refused by the
+        record's own checks as it is now (a document with no file is not sent for review), in words: ``{state: why}``,
+        only for those refused. It is the move the engine makes for the edge (``Engine._move_record``: the first of the
+        type's moves to that state), and only its checks are asked: who may make it is the step's (the person is
+        already doing it), and a refusal of a move made by hand, or one only the workflow makes, to the same state is
+        no refusal of the edge. Nothing of the record is returned."""
+        raw = self.records.read(*ref.split("/", 1)) if "/" in ref else None
+        rt = self.type_for(rt, raw) if raw is not None else None
+        lc = rt.lifecycle if rt is not None else None
+        if not lc:
+            return {}
+        cur, out = schema.first(raw, lc["path"]), {}
+        for to in targets:
+            t = rt.transition(cur, to) if to and to != cur else None
+            why = self._checks_now(actor, rt, ref, schema.put(dict(raw), lc["path"], to), t) if t else None
+            if why:
+                out[to] = why
+        return out
+
     def move_options(self, actor: dict, rt, ref: str, raw: dict, opened=None) -> list[dict]:
         """Each way out of where the record ``raw`` is now, as ``{"t", "why"}`` (``why``: in words, why ``actor`` may
         not make it now, else None), once per action: a move its workflow makes to one of several states along one
@@ -445,7 +465,7 @@ class MovesMixin:
         """Where each of ``recs`` stands in its own workflow beyond its status, by reference: the stop its own
         workflow's newest run is at while its state field has no value for it (a decision stop: Draft · To keep or
         drop; ``ended`` False), or the end that work came to that is no status, while the record is still in the
-        status the edge into it left (an outcome its work wrote down: Released · Selected for award; ``ended`` True,
+        status the edge into it left (an outcome its work wrote down: Released · Accepted; ``ended`` True,
         ``states.resting_stops``). ``{ref: {"at", "ended", "status", "run", "wf"}}``; a record at a status of its own
         is not in it. What ``member`` reaches only; the types with no such stop are worked out once and only their
         records' runs are read, in one query. The one reading the record page's header, its strip, the lists, the
@@ -496,8 +516,8 @@ class MovesMixin:
         return out
 
     def stage_of(self, member: dict, recs) -> dict[str, str]:
-        """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting topics``, ``Released ·
-        Selected for award``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at
+        """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting items``, ``Released ·
+        Accepted``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at
         or ended at (``stops_of``, the one reading). A record out of ``member``'s reach, or of a type with no lifecycle, is
         not in it. Every list, board and count that names where a record is reads it here."""
         recs = [r for r in recs if r.get("resourceType") and r.get("id")]

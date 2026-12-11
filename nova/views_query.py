@@ -196,7 +196,7 @@ def _find(type_of, rt, path: str, hop: bool, rows: dict | None = None) -> Col:
     t = _row_hop(rt, path)
     if t is not None and hop:  # lines.*.account.group: followed from each row
         raise ValueError(f"{path!r}: a table's column is followed to the record it names row by row: say "
-                         f"rows = {t['name']!r}")
+                         f"\"rows\": \"{t['name']}\"")
     head, _, rest = path.partition(".")
     ref = next((f for f in rt.fields if f["name"] == head and f["type"] == "reference"), None)
     if ref is not None and rest:
@@ -255,7 +255,7 @@ def columns_of(type_of, rt, w: dict) -> dict:
                                  f"its columns ({rows['path']}.*.<column>); {c.label} is in every row of its record")
             if c.table and len(parts) == 2:
                 raise ValueError(f"measure: a net of a table's columns is worked out row by row: say "
-                                 f"rows = {c.field['table']!r}")
+                                 f"\"rows\": \"{c.field['table']}\"")
             if c.table and fn == "avg":
                 raise ValueError(f"measure: avg() over a table's column is not said (the average of the lines, or "
                                  f"of each record's total?): use sum(), or a field of the record")

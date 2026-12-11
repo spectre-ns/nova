@@ -25,9 +25,9 @@ def font_file(path: str) -> bytes | None:
         return None
 
 
-# The look is the Nebari design system of OpenTeams (https://github.com/nebari-dev/nebari-design) in OpenTeams' own
-# colours. The accent is OpenTeams' blue (#4d75fe, the focus ring) stepped on Nebari's lightness ramp (buttons and links
-# a step deeper, #375bfa, so white text on them reads); OpenTeams' amber (#faa944) marks warnings. From Nebari: the teal
+# The look is the Nebari design system (https://github.com/nebari-dev/nebari-design) in its own colours. The accent is
+# the blue #4d75fe (the focus ring) stepped on Nebari's lightness ramp (buttons and links a step deeper, #375bfa, so white
+# text on them reads); the amber #faa944 marks warnings. From Nebari: the teal
 # accent, zinc surfaces and neutral, green, yellow and red ramps (hex values of its globals.css), its light and dark
 # semantic roles (canvas, header, card, muted; primary, ring), its 0.625rem radius (--radius and its two smaller steps),
 # and its fonts, Geist and IBM Plex Mono. Token names are Nova's own.
@@ -547,6 +547,16 @@ table.kv th{width:1%;white-space:nowrap;padding:4px 12px 4px 0;border:0;vertical
 font-weight:400;color:var(--subtlest)}
 table.kv td{padding:4px 12px 4px 0;color:var(--fg);font-weight:500;overflow-wrap:anywhere;min-width:0}
 table.kv tr:hover>td{background:transparent}
+/* on a narrow screen a label is a line of its own over its value (a long label no longer takes the width the value needs, and a
+   value breaks between words, only a string with none breaks inside it) */
+@media (max-width:640px){
+  table.kv,table.kv>tbody,table.kv>tbody>tr,table.kv>tbody>tr>th,table.kv>tbody>tr>td{display:block;width:auto;min-width:0;max-width:100%}
+  table.kv:has(tr.kv-wide){width:auto}
+  table.kv>tbody>tr{padding:0 0 8px}
+  table.kv>tbody>tr>th{white-space:normal;padding:4px 0 0}
+  table.kv>tbody>tr>td{padding:0;overflow-wrap:break-word}
+  table.kv>tbody>tr.kv-wide>td{padding:0 0 4px}
+}
 /* a table field in the details: its label, then its rows across the whole column (the box adds no width to the cell, so a
    wide table scrolls inside its box and never pushes the side panel); short columns stay as narrow as their words */
 table.kv:has(tr.kv-wide){width:100%}
@@ -674,7 +684,8 @@ fieldset.tabpanel:target>legend{color:var(--selected-fg)}
 form.tabbed fieldset.tabpanel{border-top:0;margin-top:0;padding-top:0}
 form.tabbed fieldset.tabpanel>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 form.tabbed nav.form-tabs a[aria-selected=true]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}
-.tab-next{margin-top:12px}
+.tab-next{margin-top:12px}.filters .tab-next{margin-top:0}
+.tree-pick-folded{display:none}html.nav-hidden .tree-pick{display:none}html.nav-hidden .tree-pick-folded{display:block}
 table.kv th.group{padding-top:16px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 fieldset.choices legend{padding:0;margin:0 0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtle)}
 fieldset.choices label{display:flex;align-items:center;margin:4px 0;font-weight:400;font-size:14px;line-height:20px;color:var(--fg)}
@@ -880,7 +891,8 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wp-inline section{display:contents}.wp-inline section>h2{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0}
 .wp-below{margin-top:24px}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
-.wf-canvas{padding:8px;min-height:160px}.wf-canvas svg{margin:0}
+.wf-canvas{padding:8px;min-height:160px}
+.wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */.wf-canvas svg{margin:0}
 /* a workflow's page: the graph read only, and the details of what is selected beside it (under it on a narrow page) */
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
@@ -2646,7 +2658,31 @@ function editor(root, boot) {
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
   }
-  if (ro) { redraw(); return; }
+  // the box scrolls (it is no taller or wider than the window lets it be): when the diagram opens, what it draws in the box's first screen
+  // is in view, not the empty margin the canvas is wider than it (the ways back are drawn in lanes far down the page): centred when that
+  // is narrower than the box and from its left edge when it is not; a stage the drawing marks as the current one (aria-current) is
+  // kept in view too
+  function showDrawing() {
+    const svg = canvas.querySelector("svg.wf-graph");
+    if (!svg || !canvas.clientWidth) return;
+    const box = canvas.getBoundingClientRect();
+    let lo = Infinity, hi = -Infinity;
+    svg.querySelectorAll("path,rect,text,circle").forEach((e) => {
+      const r = e.getBoundingClientRect();
+      if (!r.width || r.bottom < box.top || r.top > box.bottom || e.classList.contains("hit")) return;
+      lo = Math.min(lo, r.left); hi = Math.max(hi, r.right);
+    });
+    if (lo === Infinity) return;
+    canvas.scrollLeft = Math.max(0, hi - lo < canvas.clientWidth ? canvas.scrollLeft + (lo + hi) / 2 - box.left - canvas.clientWidth / 2
+      : canvas.scrollLeft + lo - box.left - 8);
+    const now = canvas.querySelector("[aria-current]");
+    if (now) {
+      const r = now.getBoundingClientRect();
+      canvas.scrollLeft += r.left + r.width / 2 - box.left - canvas.clientWidth / 2;
+      canvas.scrollTop += r.top + r.height / 2 - box.top - canvas.clientHeight / 2;
+    }
+  }
+  if (ro) { redraw(); showDrawing(); return; }
   function changed(rebuild) {
     dirty = true;
     redraw();
@@ -3202,6 +3238,7 @@ function formTabs(root) {
     form?.classList.add("tabbed");
     // the form's own button shows once its last part has been seen (Next leads there); a refused form shows it at once
     const submit = form ? [...form.querySelectorAll("button")].find((b) => b.type === "submit" && !b.closest("fieldset.tabpanel")) : null;
+    const bar = submit && submit.parentElement !== form ? submit.parentElement : null, nexts = [];
     const refused = !!(form && (form.parentElement || form).querySelector("[role=alert]"));
     const seen = new Set();
     function pick(i, focus) {
@@ -3212,6 +3249,7 @@ function formTabs(root) {
         a.tabIndex = on ? 0 : -1;
         panels[j].hidden = !on;
       });
+      nexts.forEach((b, j) => { b.hidden = j !== i; });
       if (submit) submit.hidden = !(refused || seen.has(links.length - 1) || seen.size === links.length);
       if (focus) links[i].focus();
     }
@@ -3230,7 +3268,8 @@ function formTabs(root) {
         next.className = "secondary tab-next";
         next.textContent = "Next: " + links[i + 1].textContent;
         next.addEventListener("click", () => { pick(i + 1); const f = panels[i + 1].querySelector("input:not([type=hidden]), select, textarea"); if (f) f.focus(); });
-        panels[i].appendChild(next);
+        if (bar) { next.hidden = true; nexts[i] = next; bar.insertBefore(next, bar.firstChild); }  // on the form's own row, with Save and Cancel
+        else panels[i].appendChild(next);
       }
     });
     nav.addEventListener("keydown", (ev) => {
@@ -4031,35 +4070,66 @@ function docFocus() {
 }
 
 // A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
-// (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
-// short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
-// record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+// (Collabora's Action_Save with Notify, through the editor page inside the frame) and the move goes on only when it
+// answers that the save went through. An answer that it did not, or none within SAVE_WAIT_MS, stops the move and says so
+// in words: the text typed last is not saved yet, and the person can try again. Without this, Collabora's own exit save
+// would race the move, and a text typed last would be refused by the record the move had locked. (The server commits
+// what Collabora already put before any move, with or without this.)
 // Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
 // written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
 // first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
 const SAVES_FIRST = /[/](?:move|sign|(?:items|runs)[/][\w-]+[/](?:complete|decide|claim|release|take-over|ask-again|cancel|move-to-version-in-force)|runs[/][\w-]+[/]steps[/][\w-]+[/]retry)$/;
+const SAVE_WAIT_MS = 15000;
 function saveBeforeMove() {
   const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
-  let passing = false;
+  // the editors that have a document open (they say so): one still loading holds nothing typed, so nothing to wait for
+  const loaded = new Set();
+  window.addEventListener("message", (m) => {
+    if (m.origin === location.origin && m.source && m.data && m.data.nova === "office-loaded") loaded.add(m.source);
+  });
+  let passing = false, busy = false;
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
     if (passing || !form.action || !SAVES_FIRST.test(form.action.split("?")[0])) return;
-    const open = frames();
+    const open = frames().filter((f) => f.contentWindow && loaded.has(f.contentWindow));
     if (!open.length) return;
     ev.preventDefault();
+    if (busy) return;   // a second click while the save is asked for
+    busy = true;
     const submitter = ev.submitter;
-    let done = false;
+    const waiting = new Set(open.map((f) => f.contentWindow));
+    let timer = 0;
+    // while the save is asked for: the pressed button is off and says so in words next to it; both go back at the end
+    const saying = el("span", { class: "muted", role: "status", "data-saving-first": "" }, " Saving the document first\u2026");
+    if (submitter) { submitter.disabled = true; submitter.after(saying); } else form.append(saying);
+    const end = () => {
+      busy = false; clearTimeout(timer); window.removeEventListener("message", heard); form.removeAttribute("aria-busy");
+      if (submitter) submitter.disabled = false;
+      saying.remove();
+    };
+    const stop = (why) => {
+      end();
+      form.parentNode.querySelectorAll("[data-save-first]").forEach((n) => n.remove());
+      const note = el("p", { class: "flash error", role: "alert", "data-save-first": "" },
+        "The document could not be saved yet, so nothing was sent" + (why ? " (" + why + ")" : "") +
+        ". What you typed is still in the document: wait a moment and try again.");
+      form.before(note);
+      if (note.scrollIntoView) note.scrollIntoView({ block: "nearest" });
+    };
     const go = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("message", heard);
+      end();
       passing = true;
       try { form.requestSubmit ? form.requestSubmit(submitter || undefined) : form.submit(); } finally { passing = false; }
     };
-    const heard = (m) => { if (m.origin === location.origin && m.data && m.data.nova === "saved") go(); };
+    const heard = (m) => {
+      if (m.origin !== location.origin || !m.data || !waiting.has(m.source)) return;
+      if (m.data.nova === "saved") { waiting.delete(m.source); if (!waiting.size) go(); }
+      else if (m.data.nova === "save-failed") stop(String(m.data.error || m.data.result || ""));
+    };
     window.addEventListener("message", heard);
+    form.setAttribute("aria-busy", "true");
+    timer = setTimeout(() => stop("it did not answer"), SAVE_WAIT_MS);
     open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
-    setTimeout(go, 2500);
   }, true);
 }
 
@@ -6760,13 +6830,21 @@ RECPAGE_CSS = r"""
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
-@media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
+@media (min-width:641px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
 /* a long strip (nine stages) is one row that scrolls sideways inside its own box, never rows of wrapped stages with a chevron
    at a row's start and moves under the wrong stage: each stage keeps its moves in its own column, and the page script brings the
-   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. */
-@media (min-width:700px){
-  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0}
-  .wf-strip>ol.wfs>li{flex:none;max-width:260px}
+   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. From 641 px (the breakpoint
+   at 640: a media width between two breakpoints is snapped up to the next one, so 700 would have meant 901). A shade at the edge
+   that has more behind it says that it scrolls (the shades are the box's own background: the one at an end goes when that end is
+   reached), and a stage stops at the box's start when it is scrolled to. */
+@media (min-width:641px){
+  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0;scrollbar-width:thin;
+    scroll-snap-type:x proximity;
+    background:linear-gradient(to right,var(--sunken) 30%,rgba(0,0,0,0)) left center/28px 100% no-repeat local,
+      linear-gradient(to left,var(--sunken) 30%,rgba(0,0,0,0)) right center/28px 100% no-repeat local,
+      linear-gradient(to right,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
+      linear-gradient(to left,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll}
+  .wf-strip>ol.wfs>li{flex:none;max-width:260px;scroll-snap-align:start}
 }
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
@@ -7400,8 +7478,14 @@ WFS_JS = """
   function bring() {  // the strip scrolls sideways when its stages do not fit: the current one is brought into view
     document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
       var now = ol.querySelector(".wfs-now");
-      if (!now || ol.scrollWidth <= ol.clientWidth) return;
-      ol.scrollLeft += now.getBoundingClientRect().left - ol.getBoundingClientRect().left - 24;
+      if (!now || ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
+      // the stages before it stay as far as they fit: the box starts at the first stage that still leaves the current one (with
+      // the end of its words) whole; never at a stage's middle, so no lone chevron is left at the edge
+      var at = ol.getBoundingClientRect().left, kids = [].slice.call(ol.children), end = now.getBoundingClientRect().right - at;
+      for (var i = 0; i < kids.length; i++) {
+        var left = kids[i].getBoundingClientRect().left - at;
+        if (end - left <= ol.clientWidth - 16 || kids[i] === now) { ol.scrollLeft += left; return; }
+      }
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bring); else bring();

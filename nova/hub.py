@@ -3124,7 +3124,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
 
     def declared_groups(self) -> dict[str, dict]:
-        """The overlay's own settings groups by key (``{"sbir": {key, label, description, fields}}``)."""
+        """The overlay's own settings groups by key (``{"<group>": {key, label, description, fields}}``)."""
         return {g["key"]: g for p in (self.pack.all_parts() if self.pack else []) for g in (getattr(p, "settings", None) or [])}
 
     def organization_editable(self) -> tuple[str, ...]:
@@ -5220,6 +5220,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return True
         return self.may_write(member, ref.split("/", 1)[0]) or self.holds_work_on(member, ref)
 
+    def _holds_step_on(self, member: dict, ref: str, steps: list[str]) -> bool:
+        """Whether open work of one of these steps of a run walking the record is the member's: given to them, or claimed by
+        them (a role's work nobody holds yet is no one's: ``holds_work_on`` is the wider question)."""
+        for run in self.engine.runs(record=ref, status="running", limit=200):
+            if self.db.items.find_one({"run_id": run["id"], "step_id": {"$in": list(steps)},
+                                       "status": {"$in": ["open", "claimed", "held"]},
+                                       "$or": [{"assignee": member["id"]}, {"claimed_by": member["id"]}]}):
+                return True
+        return False
+
     def holds_work_on(self, member: dict, ref: str) -> bool:
         """Whether the member has work to do on the record now: an open step of a run walking it is theirs (named or
         claimed by them, or one they may take)."""
@@ -6863,8 +6873,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         if by["authors"] and member["id"] in self.revision_authors(ref):
             return None
+        if by.get("work") and self._holds_step_on(member, ref, by["work"]):
+            return None
         who = [f"its {rt.field(n)['label'].lower()}" for n in by["fields"] if rt.field(n)] \
             + (["whoever has written it"] if by["authors"] else []) \
+            + (["whoever it was given to"] if by.get("work") else []) \
             + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
         words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
         return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
@@ -8451,7 +8464,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                          f"editing it")
         rf = rt.field(rank) if rank else schema.rank_field(rt)
         if rank and (rf is None or not rf.get("rank")):
-            raise Invalid(f"{(rf or {}).get('label') or rank} is not a field that keeps an order (rank = true), so "
+            raise Invalid(f"{(rf or {}).get('label') or rank} is not a field that keeps an order (\"rank\": true), so "
                           f"{schema.mid_sentence(rt.label)} records are not placed by it")
         if rf is None:
             raise Invalid(f"{rt.label} has no field that keeps an order (a string field with rank = true), so its "
@@ -8864,11 +8877,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           + (f"it is at {now[0]} {now[1]}" if now != (word, was) else "it has changed since")
                           + ": update the pin, then sign")
 
-    def version_words(self, member: dict | None, ref: str, version: int | None = None) -> tuple[str, str]:
+    def version_words(self, member: dict | None, ref: str, version: int | None = None, signed: bool = False) -> tuple[str, str]:
         """How a version of a record (None: the one now) is named to ``member``, as (word, value): by the field its
         type numbers its versions by (``version``: a document's revision), as that version held it, ("revision",
         "4"); else, or where they may not read that field, by the hub's own count of the record's writes ("version",
-        "3"), which is what a pin keeps."""
+        "3"), which is what a pin keeps. ``signed``: the version is one a signature was given on: a revision is numbered
+        by the move the signature approves, so where that version holds no number yet it is the one the record held at
+        the next version that does (the first approval of a document signs what becomes its revision 0)."""
         n = self.record_version(ref) if version is None else version
         rtype, rid = ref.split("/", 1)
         rt = self.record_type_for_reading(rtype)
@@ -8876,6 +8891,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if f is not None and member is not None and self.may_read(member, rtype) and visibility.may_field(self, member, f):
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": n})
             v = schema.first(row["data"], f["path"]) if row else None
+            if v in (None, "") and signed and row:   # numbered by the move it was signed for: the next version that holds one
+                for later in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": n}},
+                                                          sort=[("version", ASC)], fields=["version", "data"]):
+                    v = schema.first(later["data"], f["path"])
+                    if v not in (None, ""):
+                        break
             if v not in (None, "") and not isinstance(v, (bool, dict, list)):
                 return (f["label"] if f["label"][:2].isupper() else f["label"].lower()), str(v)
         return "version", str(n)
@@ -9491,7 +9512,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         before T-4 was linked and Amount changed"). A signature covers its version and what its own
         work did after it (a decision carried out, an approved record published); the rest changed after it, a
         workflow's notes on the record (``note = true``) aside."""
-        word, num = self.version_words(member, ref, sig.get("version") or None) if sig.get("version") else ("version", "")
+        word, num = self.version_words(member, ref, sig.get("version") or None, signed=True) if sig.get("version") else ("version", "")
         if sig.get("current"):
             return f"This {word}"   # "revision" where the type numbers its revisions: one number, as the page says it
         ver = sig.get("version")

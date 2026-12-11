@@ -159,13 +159,18 @@ def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
     assert [s for s in h.engine.runs(record=p["package"], status="running")] == []
 
 
-def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_no_moves_and_say_why(dms, server):
+def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_no_moves_and_say_why(dms, server, monkeypatch):
     """Walk 4: a withdrawn package's documents stayed drafts and still offered Fill in its fields. Their status stays (the
     package keeps them as they were when it was withdrawn); what goes is every offer, and their page says why."""
     h = dms
     sam = M(h, "sam")
     p = a_package(h)
-    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "to_fill": True})   # as one made from a Word template is
+    from test_dms_templates import docx, para, sdt
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
+    word = h.add_file(sam, "Document", docx(para("Client: ", sdt(1, "client", "Client"))), "Summary.docx",
+                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    # as one made from a Word template is: a Word file with a field still to fill (a PDF has none to fill: not offered)
+    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "file": word, "to_fill": True})
     fill = h.workflow("dms-document-fill")[0]
     assert h.engine.held_refusal(p["two"]) is None and h.engine.where_refusal(fill, p["two"]) is None
     tok = token(h, "sam")

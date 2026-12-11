@@ -23,7 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import clock
+from .. import markup
 from .. import remarks
+from .. import filetext
 from . import coolpass
 from .. import blocks as blockmod
 from .. import expr
@@ -1512,7 +1514,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 ids = [a for a in kinds[files] if files or a not in kinds[True]]  # one that may read files is said once
                 if not ids:
                     continue
-                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the SBIR analyst agent"
+                names = _and([f"the {schema.mid_sentence(self._agent_name(a))}" for a in ids])   # "the review agent"
                 many = len(ids) > 1
                 if files:
                     what = f"record text and the documents {'they' if many else 'it'} read{'' if many else 's'}"
@@ -2123,6 +2125,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         off = {r["ref"] for r in hub.db.follows.find({"member": me["id"], "how": "off"})}
 
         def row(ref, rt, rec, how, redacted=False):  # (``rec`` is read once: it names the link too)
+            rt = hub.record_type(rec.get("resourceType") or "") or rt  # the record's own type, not the base it is found by
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
             if ref in seen:
                 return
@@ -3195,6 +3198,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             raise Invalid("this decision has already been made")
         label = self.outcome_word(step, outcome)
         need = ' <span class="req" aria-hidden="true">*</span>' if outcome in step.say_why else ""  # a comment this decision needs
+        required = f"Required: {e(step.why_words.get(outcome) or 'say why')}. " if need else ""
         meaning = eng.meaning_for(me, run, step, outcome)
         about = self.hub.run_title(me, run)
         follows = eng.follows_said(run, step, outcome)  # steps of the workflow they are deciding in: theirs to see
@@ -3210,7 +3214,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 + f'<form method="post" action="/items/{e(iid)}/decide" class="card stack">{hidden}'
                 f'<input type="hidden" name="outcome" value="{e(outcome)}"><input type="hidden" name="_dialog" value="1">'
                 f'{self._assign_fields(run, step, outcome, kept, me)}<label>Comment{need}<textarea name="comment" rows="3"{" required" if need else ""}>{e(str(kept.get("comment", "")))}</textarea>'
-                f'<small>{"Required: say why. " if need else ""}Kept with your decision in the record\'s history.</small></label>'
+                f'<small>{required}Kept with your decision in the record\'s history.</small></label>'
                 + (f'<p class="sign">Deciding is your electronic signature: <b>“{e(meaning)}”</b>, over exactly what '
                    f'this step shows you. If it changes before you decide, you are asked to read it again.</p>'
                    f'{self._sign_prompt(me)}<input type="hidden" name="seen" value="{e(eng.shown_digest(me, iid))}">'
@@ -3245,7 +3249,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if item.get("status") not in ("open", "claimed"):
             raise Invalid("this step has already been done")
         ctx = eng.context(me, iid)
-        prefill = dict(ctx.get("draft") or {})
+        # what an agent had when it passed this up to people comes first, to finish rather than start again; the step's
+        # own draft, then what was typed, are laid over it
+        prefill = dict((ctx.get("agent_draft") or {}).get("answer") or {})
+        prefill.update(ctx.get("draft") or {})
         prefill.update(self._form_output(kept, {f["name"] for f in ctx["fields"] if f["type"] == "list"}))
         fields = "".join(self._field(self._with_agents(eng, run, step, f), ctx["choices"].get(f["name"]),
                                      prefill.get(f["name"]))
@@ -3317,6 +3324,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     f', not a signature</span>')
         return ""
 
+    EVENT_FILE_KIND = ("content_type", "contentType")   # an event's data names a file's kind by its MIME type
     EVENT_QUIET = {"signed", "attested", "refs", "refs_sha256", "hash", "mac", "signature", "version", "parent",
                    "blocks", "skills", "cause", "credential", "token", "jti", "token_id"}
 
@@ -3345,6 +3353,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         def say(k, v, depth=0) -> str:
             if v is None or v == "" or v == [] or v == {}:
                 return ""
+            if k == "passages" and isinstance(v, list):  # the documents an agent searched: each by its record's title
+                return ", ".join(x for x in (self._passage_words(me, d) for d in v[:6] if isinstance(d, str)) if x)
             if isinstance(v, bool):
                 return "Yes" if v else "No"
             if isinstance(v, (int, float)):
@@ -3356,6 +3366,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return e(rt.state_label(v))  # a state by its name: Approved, not approved
                 if k == "changed" and rt is not None:
                     return e((field_of(v) or {}).get("label") or self.human(v))
+                if k in self.EVENT_FILE_KIND and "/" in v:  # a file's kind in words, never its MIME type
+                    return e(filetext.kind_words(v, str(data.get("name") or "")))
+                if k in ("type", "resourceType") and self.hub.record_type(v) is not None:
+                    return e(self._type_label(v))  # a record type by its label, not its id
                 if k == "outcome" and step is not None:
                     return e(self.outcome_word(step, v))
                 if k == "how":
@@ -3395,7 +3409,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return ref
                 if self.ID_RE.fullmatch(v):
                     return ""  # an internal id says nothing to a reader
-                plain = " ".join(self.ID_RE.sub("", v).split())
+                plain = " ".join(self.ID_RE.sub("", markup.plain(v, 10 ** 5) if self.MARKED_RE.search(v) else v).split())
                 if plain != v and plain.lower() in ("", "run", "item", "event"):
                     return ""
                 return e(plain if len(plain) <= 160 else plain[:160] + "…")
@@ -3416,7 +3430,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                lines.append(f'<li><span class="muted">{e(self.human(k))}:</span> {text}</li>')
+                name = "Kind of file" if k in self.EVENT_FILE_KIND else self.human(k)
+                lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:
             return plain
@@ -3446,6 +3461,44 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         return memo[key]
 
     SLUG_RE = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
+    # words that carry formatting marks (a heading, a list, bold, code, a link, more than one line): said without them
+    MARKED_RE = re.compile(r"\n|^\s*(?:#{1,6}|[-*+>]|\d+\.)\s|\*\*|`|\]\(", re.M)
+
+    def _passage_words(self, me: dict, doc: str) -> str:
+        """A document an agent searched (``Type/id#field`` or ``Type/id#file:<sha>``): its record, linked by its title,
+        and which part of it (its file by name, or the field by its label); never the key as written."""
+        ref, _, part = doc.partition("#")
+        link = self._ref_html(me, ref)
+        if not link:
+            return ""
+        rtype = ref.split("/", 1)[0]
+        seen = self._may_read(me, rtype) and not self.reach_of(me).keeps_from(ref)
+        if part.startswith("file:"):
+            row = self.hub.db.source_docs.get(doc) if seen else None
+            what = (row or {}).get("name") or "a file"
+        else:
+            rt = self.hub.record_type(rtype)
+            f = next((x for x in rt.fields if x["name"] == part), None) if rt is not None and seen else None
+            what = (f or {}).get("label") or (self.human(part) if seen and part else "")
+        return f'{link} <span class="muted">({e(what)})</span>' if what else link
+
+    def _cause_words(self, me: dict, seq, memo: dict) -> str:
+        """The event something answered, in words: what happened and what it was about (a step, a work item, a record),
+        the what linked to that event. Nothing of an event this member may not see."""
+        if not seq:
+            return ""
+        key = ("cause", seq)
+        if key not in memo:
+            row = self.hub.track.get(seq)
+            seen = Viewer(self.hub, me).events([row]) if row else []
+            if not seen:
+                memo[key] = '<span class="muted">something you may not see</span>' if row else ""
+            else:
+                cev = seen[0]
+                on = self._event_on(me, cev["subject"], self._event_workflow(cev, me, memo))
+                memo[key] = (f'<a href="/track/{cev["seq"]}">{e(self._action_name(cev["action"]))}</a>'
+                             + (f' · {on}' if on else ""))
+        return memo[key]
     # an internal id, with the short kind it may start with (a conversation's ch-…, its message's cm-…): all of it
     ID_RE = re.compile(r"\b(?:(?:run|item|ev|evt|out|tok|cred)[-_][A-Za-z0-9]{6,}|(?:[a-z]{1,4}[-_])?[0-9a-f]{10,})\b")
 
@@ -3861,7 +3914,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         main = self.main["type"] if self.main else None
         rts = [t for t in hub.record_types().values() if not t.abstract and hub.may_read(me, t.id)]
         rts.sort(key=lambda t: (t.id != main, t.label.lower()))
-        # "about": the phrase for the About list ("an agency", "an SBIR proposal"), made here, once, so one rule gives the article
+        # "about": the phrase for the About list ("an agency", "a proposal"), made here, once, so one rule gives the article
         return [{"id": t.id, "label": t.label, "about": schema.a_an(schema.mid_sentence(t.label))} for t in rts]
 
     def _catalog(self, me=None) -> dict:
@@ -4421,7 +4474,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 words = (f"<details><summary>Its words</summary>{lines_html(val['text'])}</details>"
                          if val.get("text") else "<p class='muted'>No words could be read from it: open it.</p>")
                 out.append(f"<h3>{e(label)}</h3><p><a href=\"{e(href)}\" target=\"_blank\" rel=\"noopener\">"
-                           f"{e(val.get('name') or 'the file')}</a> <span class='muted'>{e(val.get('contentType') or '')}"
+                           f"{e(val.get('name') or 'the file')}</a> <span class='muted'>{e(filetext.kind_words(val.get('contentType') or '', val.get('name') or ''))}"
                            f"</span></p>{words}")
             else:
                 out.append(f"<h3>{e(label)}</h3>" + self._values(val, me, (said or {}).get(key)))
@@ -5064,7 +5117,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td class="muted">{self._at(ev["at"])}</td><td>{who[ev["actor"]]}</td>'
                         f'<td>{e(self._action_name(ev["action"]))}{signed}</td>'
                         f'<td>{self._event_on(me, ev["subject"], self._event_workflow(ev, me, memo))}</td>'
-                        f'<td class="muted">{"#" + str(ev["cause"]) if ev["cause"] else ""}</td>'
+                        f'<td class="muted">{self._cause_words(me, ev["cause"], memo)}</td>'
                         f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
                 + "".join(rows) + "</table>")
@@ -5207,7 +5260,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def _fields_table(self, fields) -> str:
         if not fields:
             return "<p class='muted'>None.</p>"
-        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(f["type"])}'
+        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(schema.field_type_words(f["type"]))}'
                        f'{" (" + e(", ".join(map(str, f.get("choices") or []))) + ")" if f.get("choices") else ""}</td>'
                        f'<td>{e(str(f["default"])) if f.get("default") is not None else ""}</td>'
                        f'<td class="muted">{e(f.get("help") or "")}</td></tr>' for f in fields)
@@ -6295,7 +6348,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
 
     def _class_in_a_sentence(self, cid: str) -> str:
         """A data class's name in the middle of a sentence: each word whose only capital is its first letter is
-        lowercased ("Project work" -> "project work"); a word with any other capital stays ("OpenTeams", "SBIR")."""
+        lowercased ("Project work" -> "project work"); a word with any other capital stays ("McKay", "RFQ")."""
         return " ".join(w.lower() if w[:1].isupper() and w[1:] == w[1:].lower() else w
                         for w in self._class_title(cid).split(" "))
 
