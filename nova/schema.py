@@ -65,6 +65,9 @@ answer that becomes a record, an engine calling the API.
                                   #   seen by its members and the override roles only (a family of scope types is allowed)
     override = ["auditor"]
     restricted = "private"
+    # roles = "reach_roles"       # a field (a list, ``people = true``) of each scope record naming roles that reach that
+                                  #   record alone, and what falls under it: the override of one record, where
+                                  #   ``override`` is the override of every record of the type
     [access]                      # optional, on a type that is not a scope: the required reference (one value, not a list)
     scope = "client"              #   that names the scope record its records fall under (one hop: a scope is never itself
                                   #   under [access], and a part takes its owner's scope with no [access] of its own)
@@ -519,12 +522,15 @@ class Members(NamedTuple):
     """``[members]`` of a scope type: the member field listing who is in a record (``field``, a list of members), the
     roles that reach every record of the type (``override``) and the optional boolean field that limits a record
     (``restricted``: only a record with it true is limited; None: every record is). ``path`` and ``restricted_path``:
-    where those fields are in a record."""
+    where those fields are in a record. ``roles``: the optional field of a record listing roles that reach that record
+    alone (``roles_path``: where it is)."""
     field: str
     override: tuple = ()
     restricted: str | None = None
     path: str = ""
     restricted_path: str | None = None
+    roles: str | None = None
+    roles_path: str | None = None
 
 
 @dataclass
@@ -740,7 +746,7 @@ KEYS = {
     "consent": {"kind", "date", "source", "withdrawn", "lasts"},
     "number": {"field", "pattern", "date", "when", "scope"},
     "key": {"from"},
-    "members": {"field", "override", "restricted"},
+    "members": {"field", "override", "restricted", "roles"},
     "access": {"scope"},
     "period": {"closed_by", "date", "scope"},
     "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before"},
@@ -2037,7 +2043,8 @@ def _check_unique(rt: RecordType, raw) -> list[str]:
 def _check_members(rt: RecordType, raw) -> list[str]:
     """``[members]``: the type is a scope. Its records list who is in them in ``field`` (a member field that holds a
     list); ``override`` names roles that reach every record of the type (the catalog checks they exist);
-    ``restricted`` names a boolean field: only a record with it true is limited. Sets ``rt.members`` when sound."""
+    ``restricted`` names a boolean field: only a record with it true is limited; ``roles`` names a field listing
+    the roles that reach that record alone. Sets ``rt.members`` when sound."""
     if not isinstance(raw, dict):
         return ['members: a table naming its field, e.g. [members] field = "members"']
     out = _unknown("members", raw, "members")
@@ -2060,9 +2067,17 @@ def _check_members(rt: RecordType, raw) -> list[str]:
         rf, why = _one_field(rt, raw["restricted"], "a yes or no (boolean) of one value", ("boolean",), "members.restricted")
         if why:
             out.append(why)
+    lf = None
+    if raw.get("roles") is not None:
+        lf = rt.field(raw["roles"]) if isinstance(raw["roles"], str) else None
+        if lf is None or lf["type"] not in ("string", "choice") or "*" in lf["path"] or not (
+                lf.get("list") or lf["type"] == "string"):
+            out.append("members.roles: name a field (a list of words, with people = true) that lists the roles "
+                       "that reach a record of the type")
+            lf = None
     if not out:
         rt.members = Members(f["name"], tuple(override), rf["name"] if rf else None, f["path"],
-                             rf["path"] if rf else None)
+                             rf["path"] if rf else None, lf["name"] if lf else None, lf["path"] if lf else None)
     return out
 
 

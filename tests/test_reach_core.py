@@ -834,3 +834,37 @@ def test_an_id_taken_by_a_record_out_of_reach_is_only_said_to_be_taken(hub):
     with pytest.raises(Invalid) as e:
         new(AUTOMATION, taken, "bolt")
     assert str(e.value).startswith(f"there is a Audit/{taken} already")
+
+
+ROLE_CLIENT = CLIENT.replace('override = ["clinic-nurse"]\n', 'roles = "reach"\n') + """[[field]]
+name = "reach"
+label = "Roles that may see it"
+type = "string"
+list = true
+people = true
+"""
+
+
+def test_a_role_a_scope_record_lists_reaches_that_record_alone_and_no_other(hub):
+    """Rule 2, for one record (core 1.26): a scope type with no override of its own, that says ``roles``, is reached by a
+    holder of a role the scope record lists, and only that record and what falls under it. A scope listing none stays
+    private to its people, as the filter and the record check agree."""
+    refs = _world(hub)
+    _in_force(hub, ROLE_CLIENT)
+    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    assert hub.reach(noor).keeps_from(refs["audit_acme"])  # no scope lists the role yet
+    acme = hub.records.read(*refs["acme"].split("/"))
+    hub.update_record(amara, refs["acme"], {**acme, "reach": ["clinic-nurse"]})
+    assert _row(hub, refs["acme"])["scope_roles"] == ["clinic-nurse"] and "scope_roles" not in _row(hub, refs["bolt"])
+    assert hub.read_record(noor, refs["audit_acme"])["title"] == "Audit of acme"  # Acme lists her role
+    assert hub.read_record(noor, refs["memo"])["text"] == "Seen"
+    with pytest.raises(Denied, match="not a member of this client"):
+        hub.read_record(noor, refs["audit_bolt"])  # Bolt lists none: private to Liam
+    assert hub.reach(liam).keeps_from(refs["audit_acme"])  # a role is no one else's key
+    every = {r["_id"] for r in hub.db.records.find({}, fields=["_id"])}
+    for who in ("dr-amara", "dr-liam", "noor", "rana"):
+        reach = hub.reach(M(hub, who))
+        got = {r["_id"] for r in hub.db.records.find(reach.filter() or {}, fields=["_id"])}
+        assert got == {ref for ref in every if not reach.keeps_from(ref)}, who
+    assert not hub.reach(noor).reaches_whole("Client")
+    assert "clinic-nurse" in hub.scope_override_roles(liam).get("Client", set())  # a role that reaches more than Liam does

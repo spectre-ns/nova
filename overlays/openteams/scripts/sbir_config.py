@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 DEFAULT_API = "https://api.www.sbir.gov/public/api"
 MAX_TOPICS = 200            # the topics table holds at most this many rows
 DEFAULT_TOPICS = 30
+SBIR_ROLES = ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]   # the roles the SBIR documents space lists as reaching it (and only it)
 NAME = "SBIR"               # begins each batch's title, when the setting names none
 SPACE = "{name} documents"   # the document space the batches sit in, when the organization names none
 PAGE_ROWS = 25              # solicitations asked for at a time (the API allows up to 50)

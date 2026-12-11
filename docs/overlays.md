@@ -1030,11 +1030,15 @@ data class, and membership grants nothing by itself.
 ```
 
 The scope's `field` is a member field (`list`: true), `override` names the roles that reach every record of this type,
-and `restricted` is an optional boolean field: only a record with it true is limited. The access `scope` is a required
-reference to one scope record.
+and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.26) is an optional
+field (a list of words, `"people": true`) of each scope record that lists roles reaching that record alone: the
+override of one record, where `override` is the override of every record of the type. A private space that lists the
+SBIR roles is reached by them and a private space that lists none stays private to the people it lists. The access
+`scope` is a required reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
-  list) and by whoever holds one of the scope type's `override` roles (a person or an agent: a role is a role). The scope
+  list) and by whoever holds one of the scope type's `override` roles, or one of the roles the scope record itself lists
+  (`roles`), a person or an agent: a role is a role. The scope
   record itself is seen by the same. A record with an `owner` (a part, or a record listed in its own right, as an issue is under its epic and its project) takes its owner's scope with no `access` of its own, to any depth; the owner records are followed when it moves.
   A type under a scope type is a scope too (`members` is its parent's, as `access` is); a record of a scoped type
   that names no scope (made before the field was required) is open to its readers.
@@ -1059,8 +1063,8 @@ reference to one scope record.
   but under a scope that limits who may read it still offers and accepts only people who can read the scope. Taking the last member
   off a limited scope is refused ("a client needs at least one member") unless the writer holds an override role.
 - **Kept in the database.** Each record of a scoped type has `scope` (its scope record; a part: its owner's, which
-  follows the owner when it moves, in the same write; a scope record: itself) and a scope record has `scope_members` and
-  `scope_closed`, written with it: a change of members is one write and no record under it is touched. `Hub.reach(member)`
+  follows the owner when it moves, in the same write; a scope record: itself) and a scope record has `scope_members`,
+  `scope_roles` (when its type says `roles`) and `scope_closed`, written with it: a change of members is one write and no record under it is touched. `Hub.reach(member)`
   is built for one request (nothing is kept between requests, so a removal takes effect on the next one), and
   `.filter()` is the database condition for a query. `verify` fails if a column disagrees with its record
   (`LocalRecordStore.give_scopes` writes them anew).

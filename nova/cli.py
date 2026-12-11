@@ -1037,9 +1037,19 @@ def cmd_module_upgrade(args):
 
 def cmd_module_remove(args):
     hub = build_hub(args)
-    out = hub.uninstall_module(_person(hub, args.as_member), args.name, args.reason or "")
-    print(f"removed {out['module']}; its records stay, readable")
-    print(LIVE_HINT)
+    who = _person(hub, args.as_member)
+    if args.withdraw:
+        hub.withdraw_module_removal(who, args.name)
+        print(f"withdrew the ask to remove {args.name}")
+        return
+    if args.approve:
+        out = hub.approve_module_removal(who, args.name)
+        print(f"removed {out['module']}; its records stay, readable")
+        print(LIVE_HINT)
+        return
+    out = hub.uninstall_module(who, args.name, args.reason or "")
+    print(f"asked to remove {out['module']}: another policy owner approves it (nova module remove {args.name} "
+          f"--approve --as <them>)")
 
 
 def cmd_tick(args):
@@ -1412,10 +1422,12 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_module_upgrade)
-    p = mo.add_parser("remove", help="retire a module's definitions and take out what it added; records stay")
+    p = mo.add_parser("remove", help="ask to retire a module's definitions and take out what it added (records stay); a second policy owner approves")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--reason")
+    p.add_argument("--approve", action="store_true", help="a second policy owner approves the ask to remove it")
+    p.add_argument("--withdraw", action="store_true", help="take the ask back")
     p.set_defaults(fn=cmd_module_remove)
 
     p = sub.add_parser("tick", help="run scheduled workflows and flag overdue work (run it from cron)")

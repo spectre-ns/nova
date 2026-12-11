@@ -38,6 +38,16 @@ def _ids(rec: dict, path: str | None) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _words(rec: dict, path: str | None) -> list[str]:
+    """The distinct words (role ids) a record holds in a list field."""
+    out: list[str] = []
+    for v in schema.get(rec, path) if path else []:
+        for x in v if isinstance(v, list) else [v]:
+            if isinstance(x, str) and x:
+                out.append(x)
+    return list(dict.fromkeys(out))
+
+
 @dataclass
 class Plan:
     """What the hub's types say about scopes, read once per change of its types (``scoped``: type -> the field it is
@@ -71,7 +81,7 @@ def plan_stamp(hub) -> str:
     if not p.scoped:
         return ""
     body = {"scoped": p.scoped, "access": p.access,
-            "scopes": {t: [m.field, m.path, m.restricted_path] for t, m in p.scopes.items()}}
+            "scopes": {t: [m.field, m.path, m.restricted_path, m.roles_path] for t, m in p.scopes.items()}}
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -145,8 +155,8 @@ def scope_ref(hub, rec: dict | None, plan: Plan | None = None, _depth: int = 0, 
 
 def columns(hub, rec: dict, strict: bool = False) -> dict:
     """What a record's row keeps for scopes, written with it: ``scope`` (for a scoped type) and, for a scope record,
-    ``scope_members`` (the ids it lists) and ``scope_closed`` (limited: its ``restricted`` field true, or none is
-    named). Nothing for a record of a type that has none, so a hub without scopes stores nothing more."""
+    ``scope_members`` (the ids it lists), ``scope_roles`` (the roles it lists, when its type says ``roles``) and
+    ``scope_closed`` (limited: its ``restricted`` field true, or none is named). Nothing for a record of a type that has none, so a hub without scopes stores nothing more."""
     plan = plan_of(hub)
     t = rec.get("resourceType") or ""
     if t not in plan.scoped:
@@ -155,6 +165,8 @@ def columns(hub, rec: dict, strict: bool = False) -> dict:
     m = plan.scopes.get(t)
     if m:
         out["scope_members"] = _ids(rec, m.path)
+        if m.roles_path:
+            out["scope_roles"] = _words(rec, m.roles_path)
         out["scope_closed"] = True if not m.restricted_path else schema.first(rec, m.restricted_path) is True
     return out
 
@@ -232,6 +244,7 @@ class Reach:
         flt = {"type": {"$in": list(self.plan.groups.get(root, ()))}, "scope_closed": True}
         if active and self._id:
             flt["scope_members"] = {"$ne": self._id}
+            flt["scope_roles"] = {"$nin": sorted(self._held())}  # nor a role the record itself lists
         return not self.hub.db.records.find_one(flt, fields=["_id"])
 
     def _all_of(self, t: str) -> bool:
@@ -266,7 +279,8 @@ class Reach:
         row = self._scope_row(scope)
         if row is None:
             return False
-        return not row.get("scope_closed") or self._id in (row.get("scope_members") or [])
+        return (not row.get("scope_closed") or self._id in (row.get("scope_members") or [])
+                or bool(set(row.get("scope_roles") or ()) & self._held()))
 
     def keeps_from(self, ref_or_rec) -> bool:
         """True when the record (a ref ``Type/id``, or the record) is out of reach."""
@@ -310,8 +324,9 @@ class Reach:
         root = self.plan.roots.get(scope.partition("/")[0])
         if root is None or self.overrides(root):
             return False
-        team = (self._scope_row(scope) or {}).get("scope_members") or []
-        return bool(team) and self._id not in team
+        row = self._scope_row(scope) or {}
+        team = row.get("scope_members") or []
+        return bool(team) and self._id not in team and not set(row.get("scope_roles") or ()) & self._held()
 
     def apply(self, rec: dict | None) -> dict | None:
         """The record, or the stub when it is out of reach (``None`` and non-records come back as they are)."""
@@ -331,14 +346,16 @@ class Reach:
         (the scopes named are the distinct values of the indexed column, a walk down the index by value, not by record)."""
         if roots not in self._lists:
             types = sorted({t for r in roots for t in self.plan.groups.get(r, ())})
+            roles = sorted(self._held())
             mine = [r["_id"] for r in self.hub.db.records.find(
-                {"type": {"$in": types}, "$or": [{"scope_members": self._id}, {"scope_closed": {"$ne": True}}]},
+                {"type": {"$in": types}, "$or": [{"scope_members": self._id}, {"scope_closed": {"$ne": True}},
+                                                 *([{"scope_roles": {"$in": roles}}] if roles else [])]},
                 fields=["_id"])]
             theirs = None
             if len(mine) > 200:
                 theirs = [r["_id"] for r in self.hub.db.records.find(
-                    {"type": {"$in": types}, "scope_closed": True, "scope_members": {"$ne": self._id}},
-                    fields=["_id"])]
+                    {"type": {"$in": types}, "scope_closed": True, "scope_members": {"$ne": self._id},
+                     "scope_roles": {"$nin": roles}}, fields=["_id"])]
                 named = {v for v in self.hub.db.records.distinct("scope")
                          if isinstance(v, str) and v.partition("/")[0] in types}
                 theirs += sorted(named - set(mine) - set(theirs))

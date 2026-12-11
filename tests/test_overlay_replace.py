@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 
-from conftest import M
+from conftest import M, remove_module
 from nova import pack as packmod
 from nova.hub import Hub, Invalid
 from test_load_order import installed, make_module, make_root, modules_dir  # noqa: F401  (fixture)
@@ -208,7 +208,7 @@ def test_removing_the_module_takes_the_replacement_and_the_record_with_it(tmp_pa
     h = Hub(None, pack=str(root))
     h.install(str(root))
     assert h.overlay_overrides()
-    h.uninstall_module(M(h, "lee"), "alpha")
+    remove_module(h, M(h, "lee"), "alpha")
     assert h.overlay_overrides() == []
     assert active(h, "workflow", "alpha-flow") is None
 

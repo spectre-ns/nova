@@ -7,7 +7,7 @@ from nova import definitions, remarks, schema
 from nova import workflows as wfmod
 from nova.hub import Invalid
 
-from conftest import M
+from conftest import M, remove_module
 
 
 def install(hub, name, by="rana"):
@@ -169,7 +169,7 @@ def test_a_module_that_adds_a_link_to_a_type_it_does_not_own_reaches_as_far_as_i
     assert rels(base)["budget"]["to"] == ["Document"]
     src = next(v for v in hub.definition_versions("type", "Anchor") if v["status"] == "active")["source"]
     assert [mid for mid, _ in schema.module_additions(src)] == ["lk-ext"] and "added_by" in src and '"link"' in src
-    hub.uninstall_module(M(hub, "rana"), "lk-ext", "no longer needed")
+    remove_module(hub, M(hub, "rana"), "lk-ext", "no longer needed")
     assert not rels(hub.record_type("Anchor"))
     _module(mods, "lk-ext2", {}, requires=["lk-anchor"], extends={"Anchor": '[links]\nbudget = ["Document"]\n'})
     with pytest.raises(Invalid) as exc:       # it does not stand on dms: its addition does not reach Document

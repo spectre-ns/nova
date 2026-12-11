@@ -43,13 +43,14 @@ def ensure_document_space(hub, maker: dict) -> str:
                   if " ".join(str(r.get("name") or "").split()) == DOCUMENT_SPACE), None)
     if space is None:
         made = hub.create_record(maker, "DocumentSpace", {
-            "name": DOCUMENT_SPACE, "private": True,
+            "name": DOCUMENT_SPACE, "private": True, "reach_roles": list(scripts.sbir_config.SBIR_ROLES),   # noqa: F821
             "description": "A folder for each month: its SBIR batch (Topics), the proposals picked from it (Proposals) and each one's package of documents (Submissions). Private: only the SBIR roles see it."})
         space = f"DocumentSpace/{made['id']}"
     else:
         rec = hub.records.read(*space.split("/", 1))
-        if rec.get("private") is not True:   # SBIR work is private, whatever space it was kept in before
-            hub.update_record(maker, space, {**rec, "private": True})
+        if rec.get("private") is not True or list(rec.get("reach_roles") or []) != list(scripts.sbir_config.SBIR_ROLES):   # noqa: F821
+            # SBIR work is private, whatever space it was kept in before, and the space itself says which roles reach it
+            hub.update_record(maker, space, {**rec, "private": True, "reach_roles": list(scripts.sbir_config.SBIR_ROLES)})   # noqa: F821
     return space
 
 

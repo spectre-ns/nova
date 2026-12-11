@@ -114,7 +114,7 @@ class RecordStore(Protocol):
         ...
 
 
-_SCOPE_COLUMNS = ("scope", "scope_members", "scope_closed")
+_SCOPE_COLUMNS = ("scope", "scope_members", "scope_roles", "scope_closed")
 
 
 class LocalRecordStore:

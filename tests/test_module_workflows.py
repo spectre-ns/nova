@@ -10,7 +10,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc
+from conftest import M, item_for, snapshot_onto, make_doc, remove_module
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -1003,7 +1003,7 @@ def test_a_module_s_upgrades_run_when_it_is_installed_and_again_when_it_is_insta
     (d / "pack.py").write_text((d / "pack.py").read_text() + CARRY)
     install(hub, "dms")
     assert hub.db.get_setting("test_carried") == ["dms-carry"] and "dms-carry" in hub.db.get_setting("pack_upgrades_done")
-    hub.uninstall_module(M(hub, "rana"), "dms")
+    remove_module(hub, M(hub, "rana"), "dms")
     install(hub, "dms")
     assert hub.db.get_setting("test_carried") == ["dms-carry", "dms-carry"]
 

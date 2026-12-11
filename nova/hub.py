@@ -2094,6 +2094,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._settle_approval(f"module:{m.id}")
                 self._install_part(actor, m, m.id, root)
                 self._defs_reset()
+                self._give_back_roles(actor, m, root)
                 self._install_definitions(actor, m, m.id, root)
                 self._install_extensions(actor, m, root)
                 self._defs_reset()
@@ -2629,14 +2630,60 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return n
 
     def uninstall_module(self, actor: dict, name: str, reason: str = "") -> dict:
-        """Take a module out: its workflows, views, blocks, skills and types are retired (records stay, readable,
-        with their history and signatures); what it added to other types and views is taken out of them. Roles and
-        data classes stay, since members and records still carry them. Refused while another module builds on it or
-        its work is under way."""
+        """Ask to take a module out. Like every retirement it takes two people: a second policy owner approves it
+        (``approve_module_removal``) and only then is it removed (``_remove_module``). Refused at once while another
+        module builds on it or its work is under way, naming what is."""
         if actor.get("kind") != "person":
             raise Denied("a module is removed by a person")
         self.require(actor, "policy_owner", "organization:main", "remove modules")
         self.sync_modules()
+        self._check_removable(name)
+        if self.module_removal_request(name):
+            raise Invalid(f"removing the {name} module is already asked for: another policy owner approves or "
+                          f"withdraws it")
+        req = {"by": actor["id"], "reason": reason, "at": utcnow()}
+        with self.db:
+            self.db.set_setting(f"module_removal:{name}", req)
+            seq = self.track.append(actor, "module.removal_proposed", f"module:{name}",
+                                    data={"module": name, "reason": reason})
+            self._tell_approvers(actor, seq, set(), f"Removing the {name.replace('-', ' ')} module waits for your approval",
+                                 f"{actor.get('name') or actor['id']} asked to remove the {name.replace('-', ' ')} module"
+                                 + (f" ({reason})" if reason else "") + ". A second policy owner approves it, or "
+                                 f"withdraws it, on its page under Modules.", f"/modules/{name}",
+                                 waits=f"module-removal:{name}")
+        return {"module": name, "proposed": True, **req}
+
+    def module_removal_request(self, name: str) -> dict | None:
+        """The ask to remove this module, waiting for a second policy owner."""
+        return self.db.get_setting(f"module_removal:{name}")
+
+    def approve_module_removal(self, actor: dict, name: str) -> dict:
+        """A second policy owner, not the one who asked, removes the module."""
+        if actor.get("kind") != "person":
+            raise Denied("a module is removed by a person")
+        self.require(actor, "policy_owner", "organization:main", "approve removing modules")
+        req = self.module_removal_request(name)
+        if not req:
+            raise Invalid(f"nobody has asked to remove the {name} module")
+        if actor["id"] == req["by"]:
+            raise Denied("removing a module is approved by a policy owner other than the one who asked")
+        return self._remove_module(actor, name, req)
+
+    def withdraw_module_removal(self, actor: dict, name: str) -> None:
+        """Whoever asked, or another policy owner, takes the ask back."""
+        req = self.module_removal_request(name)
+        if not req:
+            raise Invalid(f"nobody has asked to remove the {name} module")
+        if actor["id"] != req["by"]:
+            self.require(actor, "policy_owner", "organization:main", "withdraw removing modules")
+        with self.db:
+            self.db.del_setting(f"module_removal:{name}")
+            self._settle_approval(f"module-removal:{name}")
+            self.track.append(actor, "module.removal_withdrawn", f"module:{name}", data={"module": name})
+
+    def _check_removable(self, name: str) -> tuple:
+        """What stops a module being removed, said in words, else (the module, what it owns, the running work,
+        and the work at rest): another module or the organization builds on it, or work is under way."""
         if name not in self.installed_modules():
             raise Invalid(f"the module {name} is not installed")
         m = next((x for x in self.pack.modules if x.id == name), None)
@@ -2653,10 +2700,29 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             owned[kind] = [r[col] for r in self.db[table].find({"module": name, "version": 1}, sort=[(col, ASC)])]
         running = [r for r in self.engine.runs(status="running", limit=10000) if r["workflow_id"] in owned["workflow"]]
         resting = [r for r in running if r.get("resting")]  # a document in force: nothing is under way
-        if len(running) > len(resting):
-            raise Invalid(f"its work is under way ({len(running) - len(resting)} running): finish or cancel it first")
+        busy = [r for r in running if not r.get("resting")]
+        if busy:
+            named = "; ".join(self._run_named(r) for r in busy[:5]) + (f"; and {len(busy) - 5} more" if len(busy) > 5 else "")
+            raise Invalid(f"its work is under way ({len(busy)} running): finish or cancel it first: {named}")
+        return m, owned, resting
+
+    def _run_named(self, run: dict) -> str:
+        """A run as a person knows it: its title, else its workflow."""
+        return str(run.get("title") or run.get("workflow_id") or run["id"])
+
+    def _remove_module(self, actor: dict, name: str, req: dict) -> dict:
+        """Take a module out, after a second policy owner approved it: its workflows, views, blocks, skills and types
+        are retired (records stay, readable, with their history and signatures); what it added to other types and
+        views is taken out of them. Roles and data classes stay, and so do people's roles: members and records still
+        carry them, and the module installed again gives them back."""
+        self.sync_modules()
+        m, owned, resting = self._check_removable(name)
+        reason = req.get("reason", "")
         with self.db:
-            root = self.track.append(actor, "module.removed", f"module:{name}", data={"module": name, "reason": reason},
+            self.db.del_setting(f"module_removal:{name}")
+            self._settle_approval(f"module-removal:{name}")
+            root = self.track.append(actor, "module.removed", f"module:{name}",
+                                     data={"module": name, "reason": reason, "asked_by": req.get("by")},
                                      signed={"module": name, "meaning": f"I remove the {name} module"})
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
@@ -2692,7 +2758,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.module_problems.pop(name, None)
         self._modules_noted(name)
         self._defs_reset()
-        self.retire_undefined_role_assignments(actor, f"the {name} module was removed")  # its roles are no longer defined
         return {"module": name, "retired": owned}
 
     @staticmethod
@@ -2709,6 +2774,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for m in modules:
             put(m)
         return out
+
+    def _give_back_roles(self, actor: dict, m: packmod.Pack, root: int) -> None:
+        """People who lost a role of this module when it was removed (an earlier Nova took the assignments away, on the
+        track, as "no longer defined") hold it again: the last word on the track about that member and role is the
+        taking away. A role someone was meant to lose since (taken off by a person) is not given back."""
+        mine = {r["id"] for r in m.roles}
+        if not mine:
+            return
+        last: dict[tuple, dict] = {}
+        for ev in self.track.trusted({"action": "member.roles_changed"}, sort=[("seq", ASC)]):
+            for rid in (ev["data"].get("added") or []) + (ev["data"].get("removed") or []):
+                if rid in mine:
+                    last[(ev["subject"], rid)] = {"gone": rid in (ev["data"].get("removed") or []),
+                                                  "why": ev["data"].get("why") or ""}
+        by_member: dict[str, set] = {}
+        for (subject, rid), what in last.items():
+            if what["gone"] and what["why"].startswith("the role is no longer defined"):
+                by_member.setdefault(subject.split(":", 1)[1], set()).add(rid)
+        for mid, rids in sorted(by_member.items()):
+            target = self.db.members.get(mid)
+            if not target or target["status"] != "active":
+                continue
+            before = set(self.member(mid)["roles"])
+            try:
+                self._apply_roles({**actor}, mid, before, before | rids)
+            except (Invalid, Denied):
+                continue  # one this member may not hold now is left for a person to give
 
     def _install_part(self, installer: dict, p: packmod.Pack, module: str, root: int) -> None:
         """Roles, data classes and grants of an organization or module."""
@@ -3061,11 +3153,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def retire_undefined_role_assignments(self, actor: dict | None = None, why: str = "") -> dict[str, list[str]]:
         """Take away people's assignments of roles no definition offers (``undefined_role_ids``), each member's on the
-        track as ``member.roles_changed`` with the reason: the role is no longer defined. Nothing else is touched:
+        track as ``member.roles_changed`` with the reason: the role is no longer defined. A role of a module that was
+        removed is not one of them: people keep it (``_give_back_roles`` returns what an earlier Nova took).
+        Nothing else is touched:
         the role's row, the records and history that name it stay, and so does any grant it was given. Runs when an
         upgrade retires what a module or the organization no longer defines, and when the hub opens, so an
         organization upgraded before this existed is cleaned at its next start. Returns member id -> roles taken away."""
         gone = self.undefined_role_ids()
+        # a role of a module that was removed stays with the people who hold it (hidden, giving nothing, until the
+        # module is installed again): only a role the organization or an installed module stopped defining is taken
+        installed = set(self.installed_modules())
+        gone -= {r["id"] for r in self.db.roles.find({}, fields=["id", "module"])
+                 if r["id"] in gone and r.get("module") and r["module"] not in installed}
         if not gone:
             return {}
         actor = actor or {"id": "hub", "kind": "automation", "name": "Nova"}
@@ -3519,6 +3618,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"what": f"The {mid.replace('-', ' ')} module, version {ev['data'].get('version')}, to put into force",
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
+        for row in self.db.settings.find({"_id": {"$regex": "^module_removal:"}}):
+            req, mid = row["value"] or {}, row["_id"].removeprefix("module_removal:")
+            if req.get("by") != actor["id"]:
+                out.append({"what": f"Removing the {mid.replace('-', ' ')} module", "by": req.get("by"),
+                            "at": req.get("at") or "", "href": f"/modules/{mid}"})
         return sorted(out, key=lambda x: x["at"])
 
     def privileged_roles(self) -> set[str]:
@@ -3592,9 +3696,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             fams = memo["overrides"]
         else:
             plan = reachmod.plan_of(self)
-            fams = {root: set(plan.scopes[root].override) for root in sorted(set(plan.roots.values()))
-                    if plan.scopes[root].override and self.db.records.find_one(
-                        {"type": {"$in": list(plan.groups.get(root, ()))}, "scope_closed": True}, fields=["_id"])}
+            fams = {}
+            for root in sorted(set(plan.roots.values())):
+                closed = {"type": {"$in": list(plan.groups.get(root, ()))}, "scope_closed": True}
+                if (plan.scopes[root].override or any(plan.scopes[t].roles for t in plan.groups.get(root, ()))) \
+                        and self.db.records.find_one(closed, fields=["_id"]):
+                    # a role a closed record lists reaches that record: it too reaches further than a member who is not in it
+                    fams[root] = set(plan.scopes[root].override) | set(self.db.records.distinct("scope_roles", closed))
             if memo is not None:
                 memo["overrides"] = fams
         if actor is None or not fams:

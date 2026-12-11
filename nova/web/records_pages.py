@@ -202,7 +202,7 @@ class RecordPages:
         R("GET", r"/modules", self.page_modules)
         R("POST", r"/modules", self.post_module)
         R("GET", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", self.page_module)
-        R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code)", self.post_module_verb)
+        R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code|approve-removal|withdraw-removal)", self.post_module_verb)
 
     # ------------------------------------------------------------------------------------------ export
     # Each is a small dialog (``data-modal``) listing the formats in plain words; choosing one downloads the file
@@ -4634,11 +4634,25 @@ class RecordPages:
             out.append(f"<div class='filters'>{buttons}</div>")
         out.append("</div>")
         if installed:
-            out.append(f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
-                       f'retired, and what it added to other definitions is taken out. Records stay, with their '
-                       f'history and signatures. Access it gave is taken back.</p><form method="post" '
-                       f'action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" required></label>'
-                       f'<button class="danger" data-confirm="Remove {e(mid)}?">Remove the module</button></form></div>')
+            asked = hub.module_removal_request(mid)
+            if asked:
+                mine = asked["by"] == me["id"]
+                out.append(
+                    f'<div class="section"><h2>Removal is asked for</h2><p>{e(self.who(asked["by"]))} asked to remove '
+                    f'this module ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
+                    + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
+                       f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
+                       f'</form> ')
+                    + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
+                      f'<button class="secondary">Withdraw the ask</button></form></div>')
+            else:
+                out.append(f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
+                           f'retired, and what it added to other definitions is taken out. Records stay, readable, with '
+                           f'their history and signatures. Access it gave is taken back; people keep their roles, and '
+                           f'have them again if it is installed again. A second policy owner approves the removal.</p>'
+                           f'<form method="post" action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" '
+                           f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
+                           f'remove the module</button></form></div>')
         return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
 
     def post_module(self, req):
@@ -4652,5 +4666,11 @@ class RecordPages:
         if verb == "upgrade":
             self.hub.upgrade_module(req["me"], mid)
             raise self._redirect("/modules")
+        if verb == "approve-removal":
+            self.hub.approve_module_removal(req["me"], mid)
+            raise self._redirect("/modules")
+        if verb == "withdraw-removal":
+            self.hub.withdraw_module_removal(req["me"], mid)
+            raise self._redirect(f"/modules/{mid}")
         self.hub.uninstall_module(req["me"], mid, self.form(req).get("reason", ""))
-        raise self._redirect("/modules")
+        raise self._redirect(f"/modules/{mid}")

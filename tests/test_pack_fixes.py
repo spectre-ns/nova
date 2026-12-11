@@ -4,7 +4,7 @@ import shutil
 import pytest
 
 import defs
-from conftest import M, clinic_overlay
+from conftest import M, clinic_overlay, remove_module
 from nova.hub import Invalid
 
 
@@ -49,7 +49,7 @@ def test_a_reload_puts_the_new_modules_in_place_whole(tmp_path, monkeypatch):
     assert served.pack is not before and "dms" in {m.id for m in served.pack.modules}
     assert (before.modules, before.actions, before.guards) == had  # what a reader held is as it was
     loaded = served.pack
-    cli.uninstall_module(M(cli, "rana"), "dms", "not used")
+    remove_module(cli, M(cli, "rana"), "dms", "not used")
     assert served.sync_modules()
     assert "dms" in {m.id for m in loaded.modules} and "dms" not in {m.id for m in served.pack.modules}
 
@@ -103,7 +103,7 @@ def test_a_module_whose_folder_is_gone_starts_named_keeps_its_records_and_may_be
     assert "tiny-a" in again.installed_modules() and "tiny-a" in again.module_problems
     assert "tiny-a" not in {m.id for m in again.pack.modules}
     assert again.record_type("TinyA") is not None and again.records.read("TinyA", made["id"])["name"] == "first"
-    again.uninstall_module(M(again, "rana"), "tiny-a", "no longer shipped")
+    remove_module(again, M(again, "rana"), "tiny-a", "no longer shipped")
     assert "tiny-a" not in again.installed_modules() and again.records.read("TinyA", made["id"])["name"] == "first"
     after = Hub(tmp_path / "state")
     assert "tiny-a" not in after.installed_modules() and "tiny-a" not in after.module_problems
@@ -123,6 +123,6 @@ def test_a_missing_module_another_one_was_upgraded_away_from_needing_does_not_ho
     again = Hub(tmp_path / "state")
     assert "tiny-a" in again.module_problems and "tiny-b" not in again.module_problems
     assert "tiny-b" in {m.id for m in again.pack.modules} and again.record_type("TinyB") is not None
-    again.uninstall_module(M(again, "rana"), "tiny-a", "no longer shipped")
+    remove_module(again, M(again, "rana"), "tiny-a", "no longer shipped")
     assert "tiny-a" not in again.installed_modules() and "tiny-b" in again.installed_modules()
     assert "tiny-b" in {m.id for m in again.pack.modules}

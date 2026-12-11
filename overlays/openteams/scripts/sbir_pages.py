@@ -48,17 +48,20 @@ def space_of(hub, cfg: dict) -> dict | None:
 
 def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
     """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
-    is made so (SBIR applications are private: only the SBIR roles and who the space lists see what is in it). A name that is a key and
+    is made so (SBIR applications are private: only the SBIR roles, which the space lists itself, and who it lists see what is in it). A name that is a key and
     finds nothing cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
     found = space_of(hub, cfg)
+    roles = list(_lb().config.SBIR_ROLES)
     if found is not None:
-        if found.get("private") is not True and hub.record_type("DocumentSpace").field("private") is not None:
-            found = hub.update_record(actor, f"DocumentSpace/{found['id']}", {**found, "private": True})
+        if (found.get("private") is not True or list(found.get("reach_roles") or []) != roles) \
+                and hub.record_type("DocumentSpace").field("reach_roles") is not None:
+            found = hub.update_record(actor, f"DocumentSpace/{found['id']}", {**found, "private": True, "reach_roles": roles})
         return found
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE, "private": True})
+    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE, "private": True,
+                                                      **({"reach_roles": roles} if hub.record_type("DocumentSpace").field("reach_roles") else {})})
 
 
 def under(space: dict) -> dict:
