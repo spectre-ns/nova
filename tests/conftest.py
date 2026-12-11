@@ -205,13 +205,147 @@ def store():
 # first test that asks for a given hub builds it for real, in a database this process keeps for it, and its
 # documents are kept (raw BSON, every collection and its indexes); after every test that used it, that database is
 # put back to them, and the next test gets a new Hub object over it.
-# NOVA_SNAPSHOTS (scripts/test-parallel.sh sets it, one directory per run): the copies are files there, so the shards
-# of one run build each of them once between them (the first shard to need one builds it; the others wait for it).
+# NOVA_SNAPSHOTS names a directory, and the copies are files there (``<key>-<fingerprint>.pickle``, each behind a
+# ``.lock`` file taken with flock): the first process to need one builds it and the others, in the same run or another
+# run at the same time, wait for it and read it. Unset (a plain pytest run), the copies live in memory only.
+# scripts/test-parallel.sh points it at a cache that outlasts the run (``$XDG_CACHE_HOME/nova/test-hubs``, files older
+# than two days removed at the start of each run), so the next run starts from the hubs this one built; with
+# NOVA_SNAPSHOTS_FRESH=1 it is a directory for that run alone, deleted when it ends (as CI's jobs do, which always
+# build fresh). The fingerprint in the file name is what keeps a stale hub from being used: a hash of what building a
+# hub reads (see ``_fingerprint``), so any change to the code, the packs, the helpers or the test that builds the hub,
+# and each new day (demo data may be written relative to today, in UTC, the machine's zone or a pack's own) makes
+# the old file unreachable, and the hub is built again. Only the files that define a hub count, not the ones that
+# ask for it. Old files are never edited, only left to expire.
 _SNAPSHOTS: dict = {}
+_ROOT = Path(__file__).resolve().parent.parent
+_TESTS = _ROOT / "tests"
+_SHARED_HASH: list = []  # the part of the fingerprint every hub has in common, hashed once per process
+_FILE_HASH: dict = {}
+
+
+def _digest(path: Path) -> bytes:
+    got = _FILE_HASH.get(path)
+    if got is None:
+        import hashlib
+        got = _FILE_HASH[path] = hashlib.sha256(path.read_bytes()).digest()
+    return got
+
+
+def _hash_files(h, paths) -> None:
+    """Each file's path (from the repo root, so a worktree of the same commit hashes the same) and contents."""
+    for p in sorted(set(paths)):
+        h.update(p.relative_to(_ROOT).as_posix().encode() + b"\0" + _digest(p))
+
+
+def _zones(files) -> dict:
+    """The zones whose today a demo may date things in: UTC, the machine's, and every ``"timezone"`` a pack.json under
+    the hashed directories names (each as its tzinfo, so the date is the zone's own)."""
+    import datetime
+    import zoneinfo
+    zones = [datetime.timezone.utc, datetime.datetime.now().astimezone().tzinfo,
+             zoneinfo.ZoneInfo("America/Halifax")]  # the default of nova/clock.py
+    for p in files:
+        if p.name == "pack.json":
+            for name in re.findall(r'"timezone"\s*:\s*"([^"]+)"', p.read_text()):
+                try:
+                    zones.append(zoneinfo.ZoneInfo(name))
+                except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+                    pass
+    return {str(z): z for z in zones}
+
+
+def _common_hash() -> bytes:
+    """What every hub's build reads: the code, the packs, the test helpers, the dependencies, the Python, today."""
+    if not _SHARED_HASH:
+        import datetime
+        import hashlib
+        h = hashlib.sha256()
+        files = []
+        for d in ("nova", "modules", "overlays", "connectors", "base", "tests/packs"):
+            files += [p for p in (_ROOT / d).rglob("*")
+                      if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+        files += [p for p in _TESTS.glob("*.py") if not p.name.startswith("test_")]
+        files += [p for p in (_ROOT / n for n in ("pyproject.toml", "pixi.toml", "pixi.lock", "requirements.txt"))
+                  if p.is_file()]
+        _hash_files(h, files)
+        for name in ("NOVA_MODULES", "NOVA_BASE", "NOVA_OVERLAYS"):  # a directory the build is pointed at instead
+            where = os.environ.get(name)
+            h.update(f"{name}={where}\0".encode())
+            if where and Path(where).is_dir():
+                for p in sorted(q for q in Path(where).resolve().rglob("*")
+                                if q.is_file() and "__pycache__" not in q.parts and q.suffix != ".pyc"):
+                    h.update(p.relative_to(Path(where).resolve()).as_posix().encode() + b"\0" + _digest(p))
+        h.update(sys.version.encode() + b"\0")
+        for name, zone in sorted(_zones(files).items()):  # a demo dates things in its organization's zone, not UTC
+            h.update(f"{name}={datetime.datetime.now(zone).strftime('%Y-%m-%d')}\0".encode())
+        _SHARED_HASH.append(h.digest())
+    return _SHARED_HASH[0]
+
+
+def _under_tests(filename) -> Path | None:
+    try:
+        p = Path(filename).resolve()
+    except (OSError, TypeError, ValueError):
+        return None
+    return p if p.suffix == ".py" and p.is_relative_to(_TESTS) and p.is_file() else None
+
+
+def _test_files(make) -> set:
+    """The test files that define a hub: those of the ``build`` callable (unwrapping partials and closures) and of the
+    functions and modules of tests/ its code names, transitively. Not the files that ask for the hub: a key's hub
+    does not depend on its caller (the first process to build it is the one every other reads), and a hub asked for
+    from many test files must not be built again for each of them."""
+    import functools
+    import types
+    found, seen, todo = set(), set(), [make]
+    while todo:
+        fn = todo.pop()
+        if id(fn) in seen or fn is None:
+            continue
+        seen.add(id(fn))
+        if isinstance(fn, functools.partial):
+            todo += [fn.func, *fn.args, *fn.keywords.values()]
+            continue
+        if isinstance(fn, types.ModuleType):
+            if (p := _under_tests(getattr(fn, "__file__", None))):
+                found.add(p)
+            continue
+        code = getattr(fn, "__code__", None)
+        if code is None:
+            continue
+        p = _under_tests(code.co_filename)
+        if p is None:
+            continue
+        found.add(p)
+        todo += [c.cell_contents for c in (fn.__closure__ or ()) if _cell_has(c)]
+        names, codes = set(), [code]
+        while codes:
+            c = codes.pop()
+            names.update(c.co_names)
+            codes += [k for k in c.co_consts if isinstance(k, types.CodeType)]
+        todo += [fn.__globals__[n] for n in names if n in fn.__globals__]
+    return found
+
+
+def _cell_has(cell) -> bool:
+    try:
+        cell.cell_contents
+    except ValueError:  # an empty cell
+        return False
+    return True
+
+
+def _fingerprint(make) -> str:
+    """Sixteen hex digits that change whenever anything building this hub reads changes: the common part
+    (``_common_hash``) and the contents of the test files that define it (``_test_files``)."""
+    import hashlib
+    h = hashlib.sha256(_common_hash())
+    _hash_files(h, _test_files(make))
+    return h.hexdigest()[:16]
 
 
 def _shared(key: str, make):
-    """The copy under ``key``: from memory, else the run's shared directory, else ``make()`` (and kept)."""
+    """The copy under ``key``: from memory, else the shared directory, else ``make()`` (and kept)."""
     got = _SNAPSHOTS.get(key)
     if got is not None:
         return got, False
@@ -222,7 +356,8 @@ def _shared(key: str, make):
     import fcntl
     import pickle
     from bson.raw_bson import RawBSONDocument
-    path = Path(where) / f"{key.replace(':', '-')}.pickle"
+    Path(where).mkdir(parents=True, exist_ok=True)
+    path = Path(where) / f"{key.replace(':', '-')}-{_fingerprint(make)}.pickle"
     with open(path.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():

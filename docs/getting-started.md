@@ -188,6 +188,9 @@ python -m pytest -q tests/test_web.py   # the tests your change touches
 
 The whole suite runs on GitHub Actions on every pull request and every push to main (`.github/workflows/tests.yml`), so
 locally you run only the tests a change touches.
+`scripts/test-parallel.sh` runs them in shards and keeps the hubs it builds in `~/.cache/nova/test-hubs`, so the next run
+starts from them; a change to the code, a pack or the test that builds a hub (or a new day) builds that hub again, and
+`NOVA_SNAPSHOTS_FRESH=1` builds every hub anew.
 
 ## Where next
 
