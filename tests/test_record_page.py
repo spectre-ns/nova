@@ -547,7 +547,7 @@ def test_the_history_tells_a_move_once_with_what_it_ran_and_nothing_of_the_edges
     listed = move.split('<ul class="plain ra-list">', 1)[1].split("</details>", 1)[0]
     assert "Ask an assistant to call the customer" in listed and "Note who reviewed the result, and when" in listed
     assert 'class="plain ra-started"' in listed  # the follow-up it started, as it is now
-    assert "other ways out not taken" not in move and "not needed" not in move  # the edges not taken are no fold either
+    assert "other ways out not taken" not in move and "not needed" in move  # no fold for the edges not taken; the step not needed is told
     for gone in ("Tell the customer it is normal", "Ask for a visit", "Page the technicians"):
         assert gone not in journey, gone  # automations of the edges not taken are told nowhere
     assert "skipped" not in journey and not re.search(r'href="/runs/run-', journey)
