@@ -1417,7 +1417,8 @@ class RecordPages:
                 return self._labelled(f, ctl, cid, helps)
             options, many = self._ref_options(f, refs, me, rec)
             own = self.hub.record_type((rec or {}).get("resourceType", ""))
-            if own and own.parent == f["path"] and rec.get("id"):  # a record is never its own parent
+            if own and rec.get("id") and (own.parent == f["path"] or any(self.hub.is_a(own.id, t) for t in f["target"])):
+                # a record is never its own parent, nor the one that replaces it (a reference to its own kind)
                 options = [(v, lbl) for v, lbl in options if v != f"{own.id}/{rec['id']}"]
             if many and not multi:  # too many to list: type a name; the store is searched when the form is saved
                 dl = f"dl-{abs(hash(name)) % 10**8}"

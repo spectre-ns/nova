@@ -993,6 +993,8 @@ class Engine:
         # the people chosen, in the transition that is being made, for the work it sets going: "<workflow>/<step>" ->
         # member id (``assignments_needed``); read by ``_route`` for work that names no one itself
         self._picks: dict = {}
+        # (run id, event) while that run's automation acts: the event that set it going, kept on the versions it writes
+        self._via: tuple | None = None
         self._answer: dict = {}  # a move by hand that does the open step: that step's own answers, beside the move's
         self._answer_ref: str | None = None  # the record they were given for: no other record's step takes them
         # the words ``record.advance`` gives the move it makes, by the run whose work it finishes: the move's History
@@ -2626,9 +2628,9 @@ class Engine:
                                 if fn is None:
                                     raise ValueError(f"there is no action {step.action!r}")
                                 if step.for_each:
-                                    output, params = self._for_each(run, step, fn, actor, live)
+                                    output, params = self._for_each(run, step, fn, actor, live, cause)
                                 else:
-                                    output = self._act(fn, run, step, params, actor)
+                                    output = self._act(fn, run, step, params, actor, cause)
                             if step.state:
                                 self._move_record(run, step, actor, cause)
                     except Exception as exc:  # an automation that fails stops the run and asks a person
@@ -3092,9 +3094,41 @@ class Engine:
         if not people:
             return None
         last = self.last_doer(about, wid, s.id)  # whoever did this work before on the record: offered first
+        offered = {m["id"] for m in people}
+        default = None
+        if s.default_to:  # the step's own first choice (default_to): the first it names whom the work could go to
+            record = rec if rec is not None else (self.hub.records.read(*about.split("/", 1)) if about and "/" in about else None)
+            default = next((w for w in self.default_people(s, {"record": record or {}, "run": (run or {}).get("ctx", {}).get("run") or {}},
+                                                           mover) if w in offered), None)
         return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role, "people": people,
-                "barred": barred, "unreached": unreached,
-                "last": last if last in {m["id"] for m in people} else None}
+                "barred": barred, "unreached": unreached, "default": default,
+                "last": last if last in offered else None}
+
+    def default_people(self, step, ctx: dict, mover: dict | None = None) -> list[str]:
+        """The members a step's ``default_to`` names, in order: ``"mover"`` is whoever makes the move (none, where nobody does),
+        any other entry a placeholder over ``ctx`` that names a member. Ids only: whether they may do the work is asked after."""
+        out = []
+        for c in step.default_to or []:
+            if c == "mover":
+                who = (mover or {}).get("id")
+            else:
+                try:
+                    who = self._render(c, ctx)
+                except Exception:  # noqa: BLE001 - a placeholder that reads nothing names nobody
+                    who = None
+                who = (who.get("reference") if isinstance(who, dict) else who) or ""
+                who = str(who).split("/")[-1].removeprefix("member:")
+            if who and who not in out:
+                out.append(str(who))
+        return out
+
+    def _could_hold(self, who: str, step) -> bool:
+        """Whether ``who`` is an active person holding the step's role (a default that is not is passed over)."""
+        try:
+            m = self.hub.member(who)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(m and m["status"] == "active" and m["kind"] == "person" and (not step.role or step.role in m["roles"]))
 
     def last_doer(self, about: str | None, wid: str, step_id: str) -> str | None:
         """The person who last did step ``step_id`` of workflow ``wid`` in a run about the record ``about`` (the newest
@@ -3232,16 +3266,20 @@ class Engine:
                              f"in {fname}; a step goes through {wfmod.MAX_EACH} records at most, so narrow them first")
         return [f"{x['record']['resourceType']}/{x['record']['id']}" for x in found]
 
-    def _act(self, fn, run, step, params, actor) -> dict:
+    def _act(self, fn, run, step, params, actor, cause=None) -> dict:
         """Run one action (the one place every automation's and ``on_cancel`` action goes through). What an action stores
         (a comment, a track summary, a note, a notice's words meant for many, a field's value) is read by people the
         step was not done for, so its titles are worded for no one in particular, who is told only what is open to
         every reader, not for whoever's move happened to run the automation. A notice made for one person words its
         titles for them (``Mentions._send``, ``reading_as`` there), as before."""
-        with self.hub.reading_as(None):
-            return fn(self, run, step, params, actor) or {}
+        before, self._via = self._via, (run["id"], cause)  # the versions it writes name what set it going (``writers_of``)
+        try:
+            with self.hub.reading_as(None):
+                return fn(self, run, step, params, actor) or {}
+        finally:
+            self._via = before
 
-    def _for_each(self, run, step, fn, actor, live):
+    def _for_each(self, run, step, fn, actor, live, cause=None):
         items = self._each_of(step, live)
         if items is None or items == "":
             items = []
@@ -3263,7 +3301,7 @@ class Engine:
                 continue
             params = self._render(step.params, ctx)
             rendered.append(params)
-            outputs.append(self._act(fn, run, step, params, actor))
+            outputs.append(self._act(fn, run, step, params, actor, cause))
         return {"each": outputs, "passed_over": passed_over}, rendered
 
     def cancel(self, actor: dict, run_id: str, reason: str) -> None:
@@ -3608,6 +3646,9 @@ class Engine:
             who = self._render(step.assign_to, self._live_ctx(run))
             who = (who.get("reference") if isinstance(who, dict) else who) or ""
             who = str(who).split("/")[-1]
+        if who is None and step.default_to:  # no move picked one (a record made, a revision a review asked for): the step's default
+            live = self._live_ctx(run)
+            who = next((w for w in self.default_people(step, live) if self._could_hold(w, step)), None)
         if who:
             try:
                 m = self.hub.member(who)

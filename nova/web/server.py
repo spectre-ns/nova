@@ -3158,7 +3158,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         out = []
         for n in needed:
             name = f"assign:{n['key']}"
-            chosen = str(kept.get(name) or n.get("last") or "")  # what was typed, else whoever did it last
+            chosen = str(kept.get(name) or n.get("default") or n.get("last") or "")  # what was typed, else the step's default (default_to), else whoever did it last
             opts = "".join(f'<option value="{e(m["id"])}"{" selected" if m["id"] == chosen else ""}>{e(m["name"])}</option>'
                            for m in sorted(n["people"], key=lambda m: m["name"]))
             where = ("" if here and n["key"].startswith(f"{here}/")  # in a record it starts: which

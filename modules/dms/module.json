@@ -128,12 +128,13 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.38",
+    "requires_core": "1.39",
     "id": "dms",
     "name": "Document control",
-    "version": "45",
+    "version": "46",
     "replaces": ["dms-review"],
     "changes": [
+      "46: walk fixes. A document's keeper may approve a revision someone else wrote (the approval is kept from whoever wrote it, opened its revision or sent it for review, no longer from its keeper). Whoever moves a document to draft (Revise, or a return) picks, in the dialog, who writes the revision, a document author, offered the person making the move first and else the keeper (default_to on the revise task, core 1.39); a document just made, or a revision a periodic review asks for, goes to its keeper as before. A package's return needs its reason, as a document's does (say_why). Fields still to fill is shown only while it holds, and a Word file attached later is read for its own fields (Fill in its fields is offered and the approval warns). Needs core 1.39 and its changes of the same day: a run's automation is credited to the person whose move set it going (writers_of), the edit form leaves out stamped fields (Revised by, Proposed by), Replaced by does not offer the document itself, and a board card in the Released column shows the revision in force. No stored data changes.",
       "45: wording only, to the glossary: the person who answers for a document, a template or a package is its Owner (the field is still keeper); Released on (it was Effective from, In use from); Proposed for withdrawal (it was Proposed for retirement); Revision it was made from; Return to the owner. No stored data changes.",
       "44: a document's file takes only Word, Excel, PowerPoint, OpenDocument, PDF, text and picture files (``accept``, core 1.38), and a document cannot be sent for review while it holds no file. The file of the SBIR kinds (workbook, export) is held to its own kinds in the overlay. Needs core 1.38. No stored data changes.",
       "43: a step's broad source (type:Document) leaves out a document ticked as a template and what a template package holds, so an agent is not given a blank form as company knowledge; a source that names one (record:, tree:) still reads it: Document names pattern_field = template (core 1.37). No stored data changes.",

@@ -378,9 +378,18 @@ class RecordWork:
                             form = refused + "".join(w["up"]) + w["head"] + w["tail"]
                             if w["buttons"] is not None:  # the buttons and the step's words go up into the strip
                                 own = wf.id in hub.own_workflows(rt)
-                                act = {"title": step.title, "about": w["about"],
+                                # a way on the record's move to it refuses now (a document with no file is not sent
+                                # for review) is not offered: the strip says why, as the list of what may not be done does
+                                no = {m["to"]: m for m in screen["may_not"]} if own else {}
+                                shut = [(b, no[self._outcome_state(wf, step, b["outcome"])]) for b in w["buttons"]
+                                        if self._outcome_state(wf, step, b["outcome"]) in no]
+                                said = " ".join(m["why"] if m["why"].startswith("Can't ") else f"{m['label']}: {m['why']}."
+                                                for _, m in shut)  # plain: the strip escapes it
+                                act = {"title": step.title,
+                                       "about": " ".join(x for x in (w["about"], said) if x),
                                        "buttons": [(self._outcome_state(wf, step, b["outcome"]) if own else None,
-                                                    self.work_button_html(b)) for b in w["buttons"]]}
+                                                    self.work_button_html(b)) for b in w["buttons"]
+                                                   if all(b is not x for x, _ in shut)]}
                     verbs = self._item_actions(me, item, back=back)
                     if form or verbs:
                         steps.append('<div class="rw-step">' + ("" if in_strip else f'<h3>{e(step.title)}</h3>')

@@ -297,12 +297,14 @@
       "remark": [
         "to_fill: made from a Word or Excel template, whose fields are still to be filled. For a Word file, Fill in its fields",
         "(dms-document-fill) and dms.fill-document write the values into the draft and clear it once no field is left empty;",
-        "an Excel file is not filled yet, and keeps it"
+        "an Excel file is not filled yet, and keeps it. Said only while it holds: a file attached later is read for its own fields",
+        "(dms-document-fill is offered, and the approval warns, whatever it says), so it never claims there are none"
       ],
       "name": "to_fill",
       "label": "Fields still to fill",
       "type": "boolean",
       "by": "workflow",
+      "show": "record.to_fill == true",
       "note": true
     },
     {

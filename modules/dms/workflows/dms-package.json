@@ -77,6 +77,7 @@
             "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too).",
             "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it.",
             "assign_to: the document controller the work that sent it for review picked (approver), else anyone who holds the role.",
+            "say_why: a return says why (the comment is required: it is written on the package as Returned because).",
             "moves: a package in review may still be withdrawn (by a person, or by work that no longer needs it: dms.withdraw-package)."
           ],
           "id": "approve",
@@ -88,6 +89,7 @@
           "not_by": ["record.editors"],
           "moves": ["withdrawn"],
           "meaning": "I approve these documents for release",
+          "say_why": ["return"],
           "unsigned": ["return"],
           "context": ["record:documents"],
           "warn": "dms-still-to-fill",
@@ -95,7 +97,7 @@
           "escalate_to": "document-controller",
           "instructions": [
             "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
-            "the package to its owner with what to change (your comment is written on it as the reason). A return is not signed:",
+            "the package to its owner with what to change (your comment is required and is written on it as the reason). A return is not signed:",
             "it is kept in the history, with your name and your comment."
           ]
         }

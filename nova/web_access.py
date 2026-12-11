@@ -673,7 +673,7 @@ def reads(s, sid: str) -> bool:
     return _holds(json.dumps(d, default=str), sid)
 
 
-PICKS = ("role", "assign_to", "people_role", "escalate_to", "for_each")   # what says who is given a step
+PICKS = ("role", "assign_to", "default_to", "people_role", "escalate_to", "for_each")   # what says who is given a step
 
 
 def _picked_by(w, work, at: str) -> list[str]:

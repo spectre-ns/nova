@@ -60,16 +60,48 @@ def page_of(h, who: str, d: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ the approval gate
-def test_the_keeper_is_kept_off_the_approval_though_they_changed_nothing_and_a_controller_who_wrote_none_of_it_approves(dms):
+def test_the_keeper_may_approve_a_revision_someone_else_wrote_and_one_who_wrote_or_sent_it_may_not(dms):
+    """Owner, 2026-12-11: the keeper is no longer kept off by owning the document; only whoever wrote or sent this revision is."""
     h = dms
     sp = space(h, "Policies")
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="amara"))   # a controller keeps it, sam wrote it
-    h.update_record(M(h, "amara"), d, {"status": "review"})   # its keeper sends it for review, changing nothing
+    h.update_record(M(h, "sam"), d, {"status": "review"})   # sam sends it for review
     item = approval(h, d)
-    assert "owner" in why_not(h, "amara", item)   # not the approver: she did not write a field, but she owns it
+    assert h.engine.eligibility(M(h, "amara"), item)[0]   # its keeper wrote none of it and did not send it: she may approve
     assert h.engine.eligibility(M(h, "rana"), item)[0] and h.engine.eligibility(M(h, "liam"), item)[0]
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    assert status(h, d) == "released"
+    kept = ref(doc(h, "sam", "Spills", sp, ("Spills.pdf", real_pdf()), keeper="liam"))   # liam keeps it and writes it
+    h.update_record(M(h, "liam"), kept, {"title": "Spill kit"})
+    h.update_record(M(h, "sam"), kept, {"status": "review"})
+    item = approval(h, kept)
+    assert "whoever" in why_not(h, "liam", item)   # the keeper who wrote the revision is barred, as an author is
+    assert h.engine.eligibility(M(h, "rana"), item)[0]
     with pytest.raises(Denied):
-        h.engine.claim(M(h, "amara"), item["id"])
+        h.engine.claim(M(h, "liam"), item["id"])
+    mine = ref(doc(h, "sam", "Wipes", sp, ("Wipes.pdf", real_pdf()), keeper="amara"))   # the keeper sends it herself
+    h.update_record(M(h, "amara"), mine, {"status": "review"})
+    assert "send it for review" in why_not(h, "amara", approval(h, mine))
+
+
+def test_a_long_lived_run_does_not_make_its_starter_an_author_of_a_revision_another_person_opened(dms):
+    """B1 (walk 2026-12-11): liam made the document, so its run is his; rana opens and writes the next revision, and the
+    revision's bump (a workflow's write) is hers, not liam's: liam, its keeper, may approve it."""
+    h = dms
+    d = ref(doc(h, "liam", "Hand wash", space(h, "Policies"), ("Wash.pdf", real_pdf()), keeper="liam"))
+    h.update_record(M(h, "liam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    assert status(h, d) == "released"
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The soap changed"})
+    h.update_record(M(h, "rana"), d, {"body": "Use the new soap."})
+    h.move_record(M(h, "rana"), d, "review", {"change_summary": "New soap"})
+    assert h.revision_authors(d) == {"rana"}   # not liam, who started the run that numbered the revision
+    bump = next(v for v in h.db.record_versions.find({"type": "Document", "id": d.split("/", 1)[1]}, sort=[("version", 1)])
+                if str(v["actor"]).startswith("workflow:") and v["data"].get("revision") == 1)
+    assert h.writers_of(bump) == [bump["actor"], "rana"]   # the person whose move set the automation going
+    assert h.writers_of({**bump, "via": None}) == [bump["actor"], "liam"]   # no person's action found: the run's starter, as before
+    item = approval(h, d)
+    assert h.engine.eligibility(M(h, "liam"), item)[0] and not h.engine.eligibility(M(h, "rana"), item)[0]
     decide(h, d, "approve", "liam", workflow="dms-document")
     assert status(h, d) == "released"
 
@@ -179,6 +211,7 @@ def test_a_revision_a_periodic_review_asked_for_is_opened_by_its_workflow_with_i
     assert rec["status"] == "draft" and rec["revision_reason"] == "Its periodic review asked for a revision"
     assert rec["change_summary"] == "Its periodic review asked for a revision"   # not the first issue's words
     assert not rec.get("revised_by")   # nobody by hand opened it
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"   # no move: its keeper writes it
     assert open_run(h, "dms-document", d)["ctx"]["run"]["previous"] == run["id"]
 
 
@@ -522,3 +555,88 @@ def test_opening_a_draft_in_the_office_suite_without_saving_makes_nobody_an_auth
     h.update_record(sam, d, {"status": "review"})
     assert h.engine.eligibility(rana, approval(h, d))[0]   # looked, saved nothing: still allowed to approve
     assert not h.engine.eligibility(sam, approval(h, d))[0]   # saved: an author, who does not approve it
+
+
+# ------------------------------------------------------------------------------------------------ the walk's other findings
+def test_revising_or_returning_asks_who_writes_the_revision_among_the_document_authors_and_the_pick_gets_the_task(dms):
+    """B1 part 3: work goes to a named person picked in the dialog of the move into draft, the role only limits who."""
+    h = dms
+    d = released(h, "Spills", space(h, "Policies"))
+    need = next(n for n in h.move_assignments(d, "draft", M(h, "rana")) if n["key"] == "dms-document/revise")
+    assert need["role"] == "document-author"
+    assert need["default"] == "rana"   # the person taking the move, who holds the role, is offered first
+    taken = next(n for n in h.move_assignments(d, "draft", M(h, "amara")) if n["key"] == "dms-document/revise")
+    assert taken["default"] == ("amara" if "document-author" in M(h, "amara")["roles"] else "sam")   # else the document's keeper
+    from nova.web.server import App
+    dialog = App(h, dev=True)._assign_selects([need], {}, uid="t")
+    assert '<option value="rana" selected>' in dialog and dialog.count(" selected>") == 1
+    authors = {m["id"] for m in h.active_holders("document-author") if m["kind"] == "person"}
+    assert {m["id"] for m in need["people"]} == authors and "noor" in authors
+    with pytest.raises(Invalid, match="choose who does"):   # required in the page's dialog
+        h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The kit changed"}, assign={}, assign_required=True)
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The kit changed"},
+                  assign={"dms-document/revise": "noor"}, assign_required=True)
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "noor"
+    h.move_record(M(h, "noor"), d, "review", {"change_summary": "New kit"})   # the one it was given to sends it
+    item = approval(h, d)
+    h.engine.claim(M(h, "amara"), item["id"])
+    h.engine.decide(M(h, "amara"), item["id"], "return", "Name the kit", assign={"dms-document/revise": "sam"})
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"   # a return asks too
+
+
+def test_the_edit_form_leaves_out_the_fields_a_move_stamps_but_the_page_still_reads_them(dms):
+    """S1: Revised by and Proposed by are set by moves alone, so the form that types fields does not offer them."""
+    from nova import schema
+    rt = dms.record_type("Document")
+    typed = {f["name"] for f in schema.form_fields(rt)}
+    assert "revised_by" not in typed and "proposed_by" not in typed and "title" in typed
+    assert {"revised_by", "proposed_by"} <= {f["name"] for f in schema.form_fields(rt, moves=True)}
+
+
+def test_a_package_s_return_needs_its_reason_as_a_document_s_does(dms):
+    """S4: the package's return writes returned_because, so it says why."""
+    wf = dms.workflow("dms-package")[0]
+    assert wf.step("approve").say_why == ["return"] == dms.workflow("dms-document")[0].step("approve").say_why
+
+
+def test_send_for_review_is_not_offered_to_a_document_with_no_file_and_the_page_says_why(dms):
+    """S5 (docs/dms.md: the page lists it with the reason instead of offering it)."""
+    h = dms
+    sp = space(h, "Policies")
+    bare = ref(doc(h, "sam", "Rota", sp))
+    page = page_of(h, "sam", bare)
+    assert "Send for review…" not in page.replace("<li><b>Send for review</b>", "")   # no button of it
+    assert "it has no file yet" in page
+    filed = ref(doc(h, "sam", "Rota 2", sp, ("Rota.pdf", real_pdf())))
+    assert "Send for review…" in page_of(h, "sam", filed)
+
+
+def test_a_document_just_made_gives_its_maker_the_task_with_no_dialog(dms):
+    """default_to: no move picks anyone for a record that is made, so the task goes to its keeper, the maker."""
+    h = dms
+    d = ref(doc(h, "sam", "Rota", space(h, "Policies"), ("Rota.pdf", real_pdf())))
+    assert read(h, d)["keeper"] == "sam"
+    assert h.db.items.get(item_for(h, open_run(h, "dms-document", d), "revise"))["assignee"] == "sam"
+
+
+def test_the_picker_of_replaced_by_does_not_offer_the_document_itself(dms):
+    from nova.web.server import App
+    h = dms
+    sp = space(h, "Policies")
+    old, new = ref(doc(h, "sam", "Old rota", sp)), ref(doc(h, "sam", "New rota", sp))
+    html = App(h, dev=True)._input(h.record_type("Document").field("replaced_by"), read(h, old), M(h, "sam"))
+    assert new.split("/", 1)[1] in html and old.split("/", 1)[1] not in html
+
+
+def test_default_to_is_for_a_step_given_to_a_role_and_names_a_member_or_the_mover(dms):
+    import json
+    from nova import workflows
+    wf, _ = dms.workflow("dms-document")
+    assert wf.step("revise").default_to == ["mover", "{{record.keeper}}"]
+    from pathlib import Path
+    src = json.loads((Path(__file__).parent.parent / "modules/dms/workflows/dms-document.json").read_text())
+    work = src["state"][0]["work"][0]
+    for bad, says in (({**work, "assign_to": "{{record.keeper}}"}, "no assign_to"), ({**work, "default_to": "keeper"}, "placeholder")):
+        with pytest.raises(Exception) as e:
+            workflows.parse(json.dumps({**src, "state": [{**src["state"][0], "work": [bad]}, *src["state"][1:]]}))
+        assert says in " ".join([str(e.value), *getattr(e.value, "problems", [])])
