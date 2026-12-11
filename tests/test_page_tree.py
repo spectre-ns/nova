@@ -5,9 +5,12 @@ data class finds that kind nowhere (no row, no gap, no count, no link).
 Two kinds of page on the neutral organization (a boatyard): a Notice, in the berths class, and a Bulletin, in the yard-work
 class. Bo reads both; the berth holders' portal reads yard work only."""
 
+from unittest import mock
+
 import pytest
 
 from conftest import snapshot_hub
+from nova import records
 from nova.hub import Denied
 from test_core_is_neutral import NEUTRAL
 
@@ -91,13 +94,14 @@ def _build(h):
     for n, r in (("home", home), ("rules", rules), ("gone", gone), ("crane_n", crane_n), ("sched", sched),
                  ("crane_b", crane_b), ("past", past)):
         out[n] = f"{r['resourceType']}/{r['id']}"
-    # two pages of another kind with one title, made in turn: the oldest is found, though its ref sorts after
-    for i in range(12):
-        first, second = mk("Bulletin", f"Tide table {i}", home), mk("Bulletin", f"Tide table {i}", home)
-        if first["id"] > second["id"]:
-            out["tide"] = [f"Bulletin/{first['id']}", f"Bulletin/{second['id']}", f"Tide table {i}"]
-            break
-    assert "tide" in out
+    # two pages of another kind with one title, made in turn: the oldest is found, though its ref sorts after. Ids sort
+    # in the order made (nova.ids), so the first is given the later of two ids, and the second the earlier
+    later, earlier = sorted((records.new_id(), records.new_id()), reverse=True)
+    given, real = [later, earlier], records.new_id
+    with mock.patch("nova.records.new_id", lambda: given.pop(0) if given else real()):
+        first, second = mk("Bulletin", "Tide table 0", home), mk("Bulletin", "Tide table 0", home)
+    assert not given and first["id"] == later and second["id"] == earlier
+    out["tide"] = [f"Bulletin/{first['id']}", f"Bulletin/{second['id']}", "Tide table 0"]
     return out
 
 
