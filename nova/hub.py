@@ -3694,7 +3694,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for sid in sorted(access.get("schemes") or {}):
             name = self._class_label(sid)
             for action, relation in SCHEME_RELATIONS.items():
-                groups = [_group_of(t[2]) for t in self.authz.read(obj=f"scheme:{sid}", relation=relation) if _group_of(t[2])]
+                # viewing is implied by every other list: a scheme only some create, edit, delete or move is viewed by them
+                relations = list(SCHEME_RELATIONS.values()) if action == "view" else [relation]
+                groups = [_group_of(t[2]) for rel in relations for t in self.authz.read(obj=f"scheme:{sid}", relation=rel)
+                          if _group_of(t[2])]
                 if not groups:
                     out.append(f"Nobody may {self.ACCESS_VERBS[action]} {name} records: its {action} list names no group.")
                 elif EVERYONE in groups and action in ("edit", "delete"):
