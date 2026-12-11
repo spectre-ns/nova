@@ -1121,7 +1121,30 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     if self.hub.is_policy_owner(me) else "")
             body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
                         f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
+        body.append(self._about_card())
         return self.layout(req, "Settings", "".join(body))
+
+    def _about_card(self) -> str:
+        """What the organization is built from, read-only: the base, each module with its version and the overlay with its.
+        None of it changes on a page: each changes when it is upgraded."""
+        pack = self.hub.pack
+        if pack is None:
+            return ""
+        try:
+            base = f"version {packmod.base_version()}"
+        except (OSError, ValueError):
+            base = "version not known"
+        rows = [("Base", base)]
+        reasons = self.module_reasons()
+        for mid in self.hub.installed_modules():
+            name = reasons.get(mid, (mid, ""))[0]
+            v = self.hub.module_version(mid)
+            rows.append((f"Module: {name}", f"version {v}" if v else "version not known"))
+        rows.append((f"Overlay: {pack.name}", f"version {pack.version}"))
+        table = "".join(f"<tr><th scope=\"row\">{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+        return ('<section class="admin-group about-organization"><h2>About this organization</h2><p class="muted">What it is '
+                'built from. None of this changes on a page: the base, each module and the overlay change when they are '
+                f'upgraded.</p><table class="kv">{table}</table></section>')
 
     ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
                        ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of the "

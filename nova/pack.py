@@ -711,6 +711,12 @@ def check_base_dir(d: Path) -> None:
         raise ValueError(f"base.json: unknown key {extra[0]!r}")
 
 
+def base_version() -> str:
+    """The version the base organization on disk says (``base.json``), read alone, for a page that names it."""
+    doc = remarks.loads(remarks.read(definitions.unit_file(find_base(), "base")))
+    return str(doc.get("version") or "")
+
+
 @dataclass
 class BaseOrg:
     """The base organization as read from disk, for a caller that wants what it holds (settings, roles, members, views,
