@@ -426,9 +426,7 @@
           "id": "file-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
           "action": "dms.write-table",
-          "after": [
-            "file"
-          ],
+          "after": ["file"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -520,9 +518,7 @@
           "id": "topics-table",
           "title": "Write the month's topics as a table in the batch's Word document",
           "action": "dms.write-table",
-          "after": [
-            "table"
-          ],
+          "after": ["table"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -637,9 +633,7 @@
           "id": "file-again-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
           "action": "dms.write-table",
-          "after": [
-            "file-again"
-          ],
+          "after": ["file-again"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -725,9 +719,7 @@
           "id": "topics-again-table",
           "title": "Write the month's topics as a table in the batch's Word document",
           "action": "dms.write-table",
-          "after": [
-            "table-again"
-          ],
+          "after": ["table-again"],
           "params": {
             "field": "topics",
             "place": "topics",
@@ -828,9 +820,7 @@
           "id": "keys-table",
           "title": "Write each proposal's key into the table",
           "action": "dms.write-table",
-          "after": [
-            "make"
-          ],
+          "after": ["make"],
           "params": {
             "field": "topics",
             "place": "topics",
