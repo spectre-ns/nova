@@ -131,6 +131,21 @@ def test_a_workflow_strip_that_scrolls_shows_it_and_is_scrolled_to_a_whole_stage
     assert "scrollLeft +=" in bring and "kids[i]" in bring and "now.getBoundingClientRect().left" not in bring   # to a stage's start, not 24 px before the current
 
 
+def test_the_moves_of_a_stage_in_a_scrolling_strip_are_never_wider_than_the_box_and_the_script_brings_them_whole_into_view():
+    """Re-walk 3: at 1440 px with the navigator open the box is about 500 px wide, and the buttons of the stage after the current one
+    ("Accept the b...", "Dr") were cut off at its edge. A stage is now at most the box's own width (a container query unit), the words of a
+    move wrap inside its button, and the script scrolls so that the current stage and the next stage with moves are whole together or, where
+    they do not fit together, the moves alone; it does it again when the box changes width (the navigator opened or folded)."""
+    strip = _media(CSS, "min-width:641px", ".wf-strip>ol.wfs{")
+    assert "container-type:inline-size" in re.search(r"\.wf-strip>ol\.wfs\{([^}]*)\}", strip).group(1)   # the box is what 100cqw measures
+    assert "max-width:min(260px,100cqw)" in re.search(r"\.wf-strip>ol\.wfs>li\{([^}]*)\}", strip).group(1)   # not 260 px whatever the box
+    moves = re.search(r"\.wfs>li>\.wfs-do \.btn\{([^}]*)\}", strip).group(1)
+    assert "white-space:normal" in moves and "max-width:100%" in moves            # a long label wraps inside its button
+    bring = JS.split("function bring()", 1)[1].split("document.readyState", 1)[0]
+    assert 'querySelector(".wfs-do")' in bring                                     # it looks for the stage that carries moves
+    assert "ResizeObserver" in JS.split("function bring()", 1)[1]                   # and does it again when the box changes width
+
+
 def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
     """F5: the title was the stage's heading, then the sentence ("Waiting for ...: title") and then the label of the buttons that lead to no
     stage. The sentence has it; the group says "Or" and is named for the step by its aria-label (not by text)."""
