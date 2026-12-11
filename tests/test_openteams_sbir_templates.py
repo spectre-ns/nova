@@ -333,7 +333,7 @@ def sbir_space(h, name):
     return next((s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == name), None)
 
 
-def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_proposals_space(demo):
+def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_submissions_space(demo):
     roles = sorted(demo.pack.scripts.sbir_config.SBIR_ROLES)
     templates, proposals = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Submissions")
     assert templates and proposals and templates["id"] != proposals["id"]
@@ -369,7 +369,7 @@ def test_the_templates_space_takes_the_name_the_settings_give(firm):
 
 
 def test_a_template_kept_elsewhere_by_its_title_is_found_and_not_made_again(firm):
-    """An organization whose templates still sit in a Templates folder of the proposals space keeps working: they are found by title."""
+    """An organization whose templates still sit in a Templates folder of the submissions space keeps working: they are found by title."""
     priya, space = firm.member("priya"), sbir_space(firm, "SBIR Submissions")
     folder = firm.create_record(priya, "DocumentFolder", {"title": "Templates", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
     where = {"reference": f"DocumentFolder/{folder['id']}"}
