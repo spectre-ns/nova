@@ -39,9 +39,11 @@ def _same(a, b) -> bool:
 class PolicyMixin:
     # ------------------------------------------------------------------ what was made under Settings
     def _made_rows(self) -> tuple[list[dict], list[dict]]:
-        """The roles and the data classes made under Settings (``made_by`` names who proposed them)."""
+        """The roles and the data classes made under Settings (``made_by`` names who proposed them). Asked on every read of the
+        types (a record write asks for them a hundred times), so a request reads the two tables once (``_row_once``) and a
+        write to either one ends the keeping (``_definition_written``)."""
         flt = {"made_by": {"$ne": None}}
-        return (self.db.roles.find(flt, sort="name"), self.db.data_classes.find(flt, sort="name"))
+        return self._row_once(("made",), lambda: (self.db.roles.find(flt, sort="name"), self.db.data_classes.find(flt, sort="name")))
 
     def policy_changes(self, kind: str | None = None, key: str | None = None, status: str | None = None) -> list[dict]:
         flt: dict = {}

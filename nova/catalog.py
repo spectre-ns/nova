@@ -259,6 +259,8 @@ class CatalogMixin:
         of the rows is no longer so, and it reads the database from here on."""
         once = self.__dict__.get("_once")
         if once is not None and getattr(once, "rows", None) is not None:
+            if coll in ("roles", "data_classes"):  # the ones made under Settings (``_made_rows``): read again
+                once.rows = None
             if coll in ("records", "members"):  # what the request named of other records, and what it reached, may be stale
                 once.titles, once.reach = {}, None
             if coll == "runs":  # a run began or ended: the version a record's run is on is read again

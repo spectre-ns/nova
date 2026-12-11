@@ -6744,6 +6744,21 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
             self.timeout = timeout
             super().setup()
 
+        # A browser that stopped waiting (it gave up on a slow move, the person closed the tab) has nobody to read the
+        # answer: writing it fails with a broken pipe or a reset. That is the client's doing, not a fault of Nova's, so
+        # it is not a traceback in the log; the connection is simply dropped.
+        def handle(self):
+            try:
+                super().handle()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                self.close_connection = True
+
+        def finish(self):
+            try:
+                super().finish()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass  # the last bytes of the answer were never read either
+
         def _chunked(self, limit: int) -> bytes | None:
             out = b""
             while True:

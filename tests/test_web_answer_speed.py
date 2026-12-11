@@ -110,3 +110,65 @@ def test_definition_rows_are_read_once_in_a_request_and_a_change_in_it_ends_the_
     reads.clear()
     hub.record_types()
     assert len(reads) == once  # and the next request starts from the database again
+
+
+def test_the_roles_and_classes_made_under_settings_are_read_once_in_a_request_and_read_again_once_one_is_written(hub, monkeypatch):
+    """Every write of a record asks which record types there are (a hundred times in a move that makes a package of documents),
+    and that asked the database for the roles and access classes made under Settings each time: a third of a minute's work."""
+    from nova import store
+    reads = []
+    real = store.Collection.find
+
+    def counting(self, *a, **k):
+        if self.name in ("roles", "data_classes"):
+            reads.append(self.name)
+        return real(self, *a, **k)
+    monkeypatch.setattr(store.Collection, "find", counting)
+    for _ in range(5):
+        hub.record_types()
+    assert reads.count("roles") >= 5 and reads.count("data_classes") >= 5   # outside a request: the database every time
+    reads.clear()
+    with hub.definitions_read_once():
+        for _ in range(5):
+            hub.record_types()
+            hub.family("Document")
+        assert reads.count("roles") <= 1 and reads.count("data_classes") <= 1, reads
+        # one is made in this request: it is in the next read of them, and the keeping ends for the rest of the request
+        hub.db.data_classes.insert({"_id": "made-here", "id": "made-here", "name": "Made here", "description": "", "module": "",
+                                    "record_types": [], "made_by": "someone"})
+        assert "made-here" in {d["id"] for d in hub.pack.all_data_classes()}
+    assert "made-here" in {d["id"] for d in hub.pack.all_data_classes()}   # outside, as before
+    hub.db.data_classes.delete({"_id": "made-here"})
+
+
+def test_a_browser_that_went_away_before_the_answer_is_no_traceback_in_the_log(hub, monkeypatch):
+    """A move that takes a minute is given up on by the browser: writing the answer then fails with a broken pipe, which is the
+    client's doing and not a fault of Nova's. It used to reach ``handle_error``, which prints the traceback."""
+    import socket
+    gone, answering, faults = threading.Event(), threading.Event(), []
+
+    class Slow:
+        def handle(self, method, path, headers, body):
+            answering.set()
+            gone.wait(10)
+            return 200, {"Content-Type": "text/plain"}, b"x" * (16 * 1024 * 1024)   # more than the socket's buffers hold
+
+    class Quiet(ThreadingHTTPServer):
+        daemon_threads = False   # so that closing the server waits for the thread that was answering
+
+        def handle_error(self, request, client_address):
+            faults.append(client_address)
+    httpd = Quiet(("127.0.0.1", 0), make_handler(Slow()))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        c = socket.create_connection(("127.0.0.1", httpd.server_port))
+        c.sendall(b"GET /records/Slow/1 HTTP/1.1\r\nHost: x\r\n\r\n")
+        assert answering.wait(10)
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")   # closed with a reset, as a browser's tab does
+        c.close()
+        gone.set()
+        httpd.shutdown()
+        httpd.server_close()   # waits for the thread answering the one that went away
+    finally:
+        gone.set()
+    assert faults == []
