@@ -1,0 +1,676 @@
+{
+ "amara": {
+  "create": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "hidden": {},
+  "hidden_when_writing": {},
+  "kind": "person",
+  "org": [
+   "policy_owner",
+   "break_glass"
+  ],
+  "read": [
+   "Calibration",
+   "ChargeItem",
+   "Claim",
+   "Communication",
+   "Composition",
+   "Consent",
+   "Coverage",
+   "Customer",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "RelatedPerson",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-director",
+   "workshop-technician"
+  ],
+  "start": [
+   "workshop-appointment-request",
+   "workshop-customer-follow-up",
+   "workshop-customer-question",
+   "workshop-parts-reorder",
+   "workshop-privacy-request",
+   "workshop-reading-review",
+   "workshop-referral"
+  ],
+  "status": "active",
+  "write": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ]
+ },
+ "billing-agent": {
+  "create": [],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "agent",
+  "org": [],
+  "read": [
+   "ChargeItem",
+   "Claim",
+   "Coverage",
+   "Customer",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-billing"
+  ],
+  "start": [
+   "workshop-visit-claim"
+  ],
+  "status": "active",
+  "write": []
+ },
+ "intake-agent": {
+  "create": [],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "agent",
+  "org": [],
+  "read": [
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-intake-coordinator"
+  ],
+  "start": [
+   "workshop-new-customer-intake"
+  ],
+  "status": "active",
+  "write": []
+ },
+ "jo": {
+  "create": [
+   "Communication",
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "person",
+  "org": [],
+  "read": [
+   "Communication",
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-front-desk",
+   "workshop-intake-coordinator",
+   "workshop-scheduler"
+  ],
+  "start": [
+   "workshop-appointment-request",
+   "workshop-customer-question",
+   "workshop-new-customer-intake",
+   "workshop-parts-reorder",
+   "workshop-privacy-request"
+  ],
+  "status": "active",
+  "write": [
+   "Communication",
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ]
+ },
+ "liam": {
+  "create": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "hidden": {},
+  "hidden_when_writing": {},
+  "kind": "person",
+  "org": [
+   "break_glass"
+  ],
+  "read": [
+   "Calibration",
+   "ChargeItem",
+   "Claim",
+   "Communication",
+   "Composition",
+   "Coverage",
+   "Customer",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "RelatedPerson",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-technician"
+  ],
+  "start": [
+   "workshop-appointment-request",
+   "workshop-customer-follow-up",
+   "workshop-customer-question",
+   "workshop-parts-reorder",
+   "workshop-privacy-request",
+   "workshop-reading-review",
+   "workshop-referral"
+  ],
+  "status": "active",
+  "write": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ]
+ },
+ "meter-feed": {
+  "create": [
+   "Calibration",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task"
+  ],
+  "hidden": {},
+  "hidden_when_writing": {},
+  "kind": "service",
+  "org": [],
+  "read": [
+   "Calibration",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task"
+  ],
+  "roles": [
+   "workshop-meter-interface"
+  ],
+  "start": [
+   "workshop-reading-review"
+  ],
+  "status": "active",
+  "write": [
+   "Calibration",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "Reading",
+   "ServiceRequest",
+   "Task"
+  ]
+ },
+ "noor": {
+  "create": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "hidden": {},
+  "hidden_when_writing": {},
+  "kind": "person",
+  "org": [
+   "break_glass"
+  ],
+  "read": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Coverage",
+   "Customer",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "RelatedPerson",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-assistant"
+  ],
+  "start": [
+   "workshop-appointment-request",
+   "workshop-customer-follow-up",
+   "workshop-customer-question",
+   "workshop-parts-reorder",
+   "workshop-privacy-request",
+   "workshop-reading-review"
+  ],
+  "status": "active",
+  "write": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ]
+ },
+ "portal": {
+  "create": [
+   "Communication",
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "service",
+  "org": [],
+  "read": [
+   "Communication",
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-customer-portal"
+  ],
+  "start": [
+   "workshop-appointment-request",
+   "workshop-customer-question",
+   "workshop-new-customer-intake",
+   "workshop-parts-reorder"
+  ],
+  "status": "active",
+  "write": [
+   "Communication",
+   "Coverage",
+   "Customer",
+   "QuestionnaireResponse",
+   "RelatedPerson",
+   "Visit"
+  ]
+ },
+ "rana": {
+  "create": [
+   "Consent"
+  ],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "person",
+  "org": [
+   "policy_owner",
+   "member_admin"
+  ],
+  "read": [
+   "ChargeItem",
+   "Claim",
+   "Consent",
+   "Coverage",
+   "Customer",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-manager"
+  ],
+  "start": [
+   "workshop-privacy-request"
+  ],
+  "status": "active",
+  "write": [
+   "Consent"
+  ]
+ },
+ "sam": {
+  "create": [
+   "ChargeItem",
+   "Claim"
+  ],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "person",
+  "org": [],
+  "read": [
+   "ChargeItem",
+   "Claim",
+   "Coverage",
+   "Customer",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-billing"
+  ],
+  "start": [
+   "workshop-visit-claim"
+  ],
+  "status": "active",
+  "write": [
+   "ChargeItem",
+   "Claim"
+  ]
+ },
+ "scheduling-agent": {
+  "create": [],
+  "hidden": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "agent",
+  "org": [],
+  "read": [
+   "Coverage",
+   "Customer",
+   "RelatedPerson",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-scheduler"
+  ],
+  "start": [
+   "workshop-appointment-request"
+  ],
+  "status": "active",
+  "write": []
+ },
+ "scribe-agent": {
+  "create": [],
+  "hidden": {},
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "agent",
+  "org": [],
+  "read": [
+   "Calibration",
+   "Composition",
+   "Coverage",
+   "Customer",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "RelatedPerson",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-documentation-assistant"
+  ],
+  "start": [],
+  "status": "active",
+  "write": []
+ },
+ "service-admin-agent": {
+  "create": [],
+  "hidden": {},
+  "hidden_when_writing": {
+   "Visit": [
+    "because_of",
+    "fault",
+    "fault_text",
+    "reasonCode",
+    "reason_text",
+    "urgency_reason"
+   ]
+  },
+  "kind": "agent",
+  "org": [],
+  "read": [
+   "Calibration",
+   "Communication",
+   "Composition",
+   "Coverage",
+   "Customer",
+   "Fault",
+   "Hazard",
+   "InspectionReport",
+   "InstalledPart",
+   "PartsOrder",
+   "QuestionnaireResponse",
+   "Reading",
+   "RelatedPerson",
+   "ServiceRequest",
+   "Task",
+   "Visit"
+  ],
+  "roles": [
+   "workshop-service-assistant"
+  ],
+  "start": [
+   "workshop-parts-reorder"
+  ],
+  "status": "active",
+  "write": []
+ }
+}

@@ -730,7 +730,7 @@ def read_members(doc: dict) -> list[dict]:
 
 def _id_list(value, where: str, problems: list[str]) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(x, str) and x for x in value):
-        problems.append(f"{where}: a list of group ids, e.g. [\"document-author\"]")
+        problems.append(f"{where}: a list of group ids, e.g. [\"crew\"]")
         return []
     if len(set(value)) != len(value):
         problems.append(f"{where}: {next(x for x in value if value.count(x) > 1)} is listed twice")
