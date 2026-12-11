@@ -55,6 +55,13 @@ The document's `file` field says `office = true` (docs/overlays.md, "A file edit
 new version of the document. **New document** on a page makes a blank Word file, text document, spreadsheet or presentation to
 write in. Once it is sent for review the file opens read-only. A PDF is kept as it was filed.
 
+Word files are written in the browser, with no download. Where Nova runs as a Tapas app, Collabora Online (the CODE
+edition) runs inside Nova's own pod and the browser reaches it through Nova (`<prefix>/cool/...`), so the document page
+shows a `.docx` or `.xlsx` live and a draft is edited in the same frame ([tapas.md](tapas.md#collabora-in-the-app)).
+Elsewhere `NOVA_COLLABORA_URL` names the Collabora server. With neither, the office buttons stay off and nothing else
+changes. A reader who may not edit sees the file read only, and a draft being revised shows everyone else the revision
+in force. CODE is a development edition, capped at 10 open documents; production needs a Collabora subscription build.
+
 ## Its workflow: `dms-document`
 
 States: **draft**, **review**, **released**, **superseded**, and **retiring** (a proposal to supersede a released

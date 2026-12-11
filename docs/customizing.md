@@ -31,7 +31,8 @@ Two things hold at every level:
 
 ## 1. Change a running organization in the browser
 
-Everything an organization manager changes day to day is under **Settings**. Nothing here needs a file or a restart.
+Everything an organization manager changes day to day is under **Settings**, and the pages below need no file and no
+restart. What still needs a file, or the command line, is listed after the table.
 
 | Page | Path | What you change there |
 |---|---|---|
@@ -56,6 +57,21 @@ policy owner approves it there or in Your work. A role or data class a pack or m
 upgraded; the pages show them, and the ones made here can be changed. A role marked **people only** (in a pack's role, or on
 the page) is refused to an agent or a service, and an agent that held it before loses it. That a model off the premises can be
 used at all is the server's own switch, which whoever looks after the server turns on: the pages say so in words.
+
+**What still needs a file or the command line.**
+
+- **The overlay itself.** Its `pack.json` (the base it names, the modules it requires, its people and agents at first
+  install, its portal and calendar, the words it gives a module's types and roles, `leave_out`, the groups of settings it
+  declares, its connectors) and its `scripts/` are files, set up with `nova init --overlay` and changed by an overlay
+  upgrade that is reviewed like a module's. Settings changes the values the overlay declared; it does not edit the overlay.
+- **A module's own files.** A module (types, workflows, views and skills as files, and `pack.py` code) is written on
+  disk. The browser installs, upgrades and removes modules found on disk, with one policy owner reviewing its code and another
+  installing it; it does not write them.
+- **Code.** Python blocks are written in the browser, but they only compute: they write no record. Code that does more
+  (actions, guards, stand-in answers, clock work, pages) is a module's `pack.py` or an overlay's `scripts/`.
+- **A connector,** and what the server itself decides: the keys and addresses of the models it reaches, and whether
+  models off the premises may be used at all (`NOVA_ALLOW_EXTERNAL_MODELS`, which Settings says in words but whoever looks
+  after the server turns on).
 
 To try it on the demo: sign in as Rana, open **Workflows**, choose a workflow and **Edit workflow**. Change a step's
 role or add a task, and save. Then sign in as Dr. Amara and approve it. Runs that had already started finish on the
@@ -241,7 +257,10 @@ place to customize:
 | **Settle** (`"settle": true`) | its profile | a profile key whose reading of a research list (a markdown task list: `- [ ] question`, `- [x]` settled, `- [-]` not settled) is in `nova/settle.py`; nothing applies it now that Nova's own chat is gone. It gives the agent no tool and no write. Turning it on is a change a second policy owner approves (core contract 1.13) |
 | **Sponsor** | the Team page | the person accountable for it, who issues its tokens and can switch it off |
 
-Add an agent and give it a profile:
+Add an agent and give it a profile. In the browser, **Team → Add people** takes the kind **Agent**, a name, a sponsor
+(someone other than whoever adds it) and its roles; the agent's page then has **What it may do**, where the model, the
+highest risk, the thinking level and the skills are proposed as a profile a second policy owner approves. On the command
+line:
 
 ```sh
 nova member add filing-agent "Filing agent" --kind agent --sponsor dr-amara --as rana

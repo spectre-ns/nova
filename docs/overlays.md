@@ -283,6 +283,20 @@ A module may itself `requires` other modules (`"requires": ["dms>=15"]`), and it
 own, and those of the modules it requires. A role or code id a module brings that already exists refuses the module, and
 the organization stays unchanged.
 
+**A module that stops running.** An installed module's definitions stay in force when the server cannot run its code: the
+code is not loaded, or it changed after it was reviewed and waits for its review and upgrade. Its records still open, but
+its work and actions have stopped. Nova says so where people look: the home page, the module's page (with what to do:
+review and upgrade it there, or restart Nova after fixing the files), the list of modules ("installed, not running"), and
+the record pages of that module's kinds, with a link to put it right for a policy owner.
+
+**Removing a module** takes two policy owners, as every retirement does: one asks (`nova module remove`, or "Ask to remove
+the module" on its page, with a reason), another approves it. It is refused while another module or the organization
+requires it, or work of its is under way (the refusal names the work). Removing it retires its workflows, views and
+types, takes out what it added to other definitions and takes back the access it gave; its records stay readable, with
+their history and signatures, and cannot be changed. **People keep their roles:** a removed module's roles are hidden and
+give nothing, and installing the module again shows them again and gives back any an earlier Nova took away
+(customizing.md, "Change what is already installed").
+
 Two shared modules: `correspondence` brings `Communication` (a message to or from the subject it is about, owned by
 it: `"owner": "Subject"`) and the data class `correspondence`, so an organization names the class once whatever its trade; a
 trade adds fields to it in `extends/types/Communication.json`, and what a type says about itself as a whole when the
@@ -524,12 +538,10 @@ Some models send what they are given off the premises:
 
 An agent uses one only when both of these hold:
 
-1. Nova's server allows it: `NOVA_ALLOW_EXTERNAL_MODELS=1`.
+1. Nova's server allows it: `NOVA_ALLOW_EXTERNAL_MODELS=1`, and for Claude it has `ANTHROPIC_API_KEY` in its environment.
+   Without the flag a step the agent has goes to a person, saying its model is not one the organization allows; without
+   the key it says its model is not set up on this server. Both name what to set, and nothing is sent.
 2. The organization has approved it for that agent, in one of two ways. Its overlay lists it:
-1. Nova's server allows it: `NOVA_ALLOW_EXTERNAL_MODELS=1`, and for Claude has `ANTHROPIC_API_KEY` in its environment. Without the
-   flag a step the agent has goes to a person, saying its model is not one the organization allows; without the key it says its model
-   is not set up on this server. Both name what to set, and nothing is sent.
-2. The organization's overlay lists it for that agent:
 
 ```json
 {
@@ -547,8 +559,9 @@ An agent uses one only when both of these hold:
 ```
 
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
-[customizing.md](customizing.md)): the approval is the organization's decision, and it lists the model for that agent
-beside the overlay's, as Anthropic in region `us` (the API does not say where it runs). The track records it
+[customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
+organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
+API does not say where it runs). The track records it
 (`agent.hosted_listed`: the agent, the model, who asked and who approved; never a key). An overlay's own listing needs no
 such approval and is never lost.
 
@@ -569,8 +582,9 @@ reason; their records' other fields are still shown.
 lists, are then given files as an agent on the premises is: their bytes, their words in a step's `file:` entry or a
 mention, and the fields filled from them. What those files say then goes to the provider. It is still only the files
 the agent may read by every other rule (grants, reach, directives, restrictions), and a step's pictures still go only to
-a vision model on the premises. Leave `files` out and nothing changes: no file. Only the overlay says it (a reviewed
-upgrade); a second policy owner's approval of a profile lists a model, never files. An agent moved to a model the entry
+a vision model on the premises. Leave `files` out and nothing changes: no file. The overlay says it (a reviewed
+upgrade), or a second policy owner approves a listing that gives files, proposed under Settings; approving a profile
+lists a model, never files. An agent moved to a model the entry
 does not list is kept from files again. A second policy owner can narrow it, never widen it unasked: a listing they approve under
 Settings that says "no files" takes files away from the overlay's entry for that model (it is the last word on it), and a listing that
 gives files is an approval like any other.
@@ -580,12 +594,15 @@ and writes what it read into the record's fields; the agent off the premises wor
 reading model off the premises is refused, and so is a profile whose `model` is off the premises and that names a
 vision or reading model: an overlay that does either does not load.
 
-**Who can change the list.** The list is part of the overlay's pinned settings, so only a reviewed upgrade of the overlay
-changes it.
+**Who can change the list.** What the overlay lists is part of its pinned settings, so only a reviewed upgrade of the
+overlay changes it or takes it away. Beside it, a policy owner proposes a listing for Claude under Settings and a second
+one approves it; an approved listing can be taken away the same way, once the agent answers with another model.
 
 **What is refused.** Each of these is refused, whoever asks:
 
-- a profile naming a model off the premises for an agent the overlay does not list;
+- a profile naming a model off the premises that neither the overlay lists for the agent nor a second policy owner has
+  approved (for a Claude model, the profile change is itself that proposal; any other model off the premises is listed
+  only by the overlay);
 - an overlay whose own agents name an unlisted model.
 
 A new agent added on a model off the premises starts on Nova's local default. The model it asked for is proposed,
@@ -773,7 +790,7 @@ A type says which workflow makes its records, so nobody makes one bare:
 `workflow` is the workflow's id (it need not be installed when the type is read) and `says` is what a person is told. No
 page offers New for such a type: not Start's list, not a folder's "+", not a list's Create, and not the create tool an agent
 is given. Its create form says who makes one, and a person or an agent outside a run is refused in the same words (a
-workflow's own step makes one). A type under it does not inherit it. A check that no person could meet has the same effect
+workflow's own step makes one). A check that no person could meet has the same effect
 (and needs no key), but `made_by` names the workflow and says it in words. Core 1.35.
 
 ### A type whose records may hold an agent's kept words: `keep`
