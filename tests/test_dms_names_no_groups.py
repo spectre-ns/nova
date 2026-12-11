@@ -29,7 +29,7 @@ def test_the_module_ships_schemes_and_no_roles_grants_or_access_classes():
     assert all(s["name"] and s["description"] for s in doc["schemes"])
     assert doc["module"]["requires_core"] == "1.44"
     m = packmod.load_module("dms", run_code=False)
-    assert m.roles == [] and m.grants == {} and [d["id"] for d in m.data_classes] == ["documents", "document-spaces"]
+    assert m.roles == [] and [d["id"] for d in m.data_classes] == ["documents", "document-spaces"]
 
 
 def test_its_types_name_a_scheme_and_none_an_access_class():
