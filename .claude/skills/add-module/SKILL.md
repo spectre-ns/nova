@@ -5,7 +5,7 @@ description: Add a new Nova module (modules/<id>/): a domain (a law firm's matte
 
 # Add a Nova module
 
-A module adds record types, workflows, views, skills, blocks and roles to whatever organization installs it. It knows
+A module adds record types, workflows, views, skills, blocks and schemes to whatever organization installs it. It knows
 nothing about any one organization: a module carries a domain (a law firm's matters) or a capability
 (document control, quality), and an organization is an overlay that requires the modules it runs. There are no packs. Read these
 before writing anything:
@@ -32,13 +32,13 @@ If the core needs a change, it must stay neutral: `tests/test_other_organization
 if it names a module.
 
 Settle with the user before writing: the module's id, what it builds on (`requires`), its record types and their
-states, who does what (roles), and what is signed. Ask only what the request and the shipped modules don't answer.
+states, which schemes its types name (a scheme is a set of lists of groups, and the organization names the groups), and what is signed. Ask only what the request and the shipped modules don't answer.
 
 ## 2. Layout
 
 ```
 modules/<id>/
-  module.json         "module", roles, access classes, grants
+  module.json         "module" and the schemes its types name (no groups, no lists)
   types/*.json        record types
   workflows/*.json    workflows, ids "<id>-..."
   views/*.json        views, ids "<id>-..."
@@ -57,7 +57,7 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
 
 - The directory's name is the module's id (`"id"` in `"module"`).
 - Workflow, block and view ids start with `<id>-`.
-- Roles, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
+- Scheme ids, and the names in `ACTIONS`, `PROVIDERS`, `GUARDS`, `CHECKS`, `WRITES`, `STANDINS`, `TICKS`, `OUTSIDE` and
   `UNREAD`, that clash with the organization or another module are refused. A `TICKS` id starts with the module's id and a
   dot (`<module>.sync`), and `every` is 30 seconds or more.
 - `"requires"` in `"module"` names the modules this one builds on (id, and `"dms>=15"` for the least version);
@@ -71,14 +71,14 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
   clock work (`TICKS`), `Hub.outside`, the action `record.advance`, and work for an agent that reads outside words: a step's
   `internet`, an automation's `unread`, and the literal `OUTSIDE` and `UNREAD` tables). Write the least version that has what
   the module uses.
-- `everyone` is reserved: `"grants": {"everyone": ...}` gives read only.
+- A module names no groups and gives no lists: the organization's overlay names its groups and lists them in `access`. `everyone` is every person (never an agent) and is named in an overlay's lists, not defined.
 - `extends/` only adds lists of objects. It never changes or removes anything; a workflow extension adds states, edges,
   work on an existing state (`"state": "<id>"`), or automations on an existing edge (`"edge": "<id>"`); a type extension
   adds fields, checks, links and widgets (`extends/types/<Type>.json`), a view extension widgets. The hub marks what a
   module added to another's definition with `"added_by"`, which is dropped where the file is read: write none. To give a type of another module keys it leaves unset (`standard`, `active`,
   `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `"also"` object
   there: never one the type already says, and two modules never open the same one (one module may do it for one type, another for another).
-- A role or code id that already exists refuses the module, and the organization stays unchanged.
+- A scheme or code id that already exists refuses the module, and the organization stays unchanged.
 - `"replaces_types": {"NewId": "OldId"}` in `"module"` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
   Write it in the version that renames, and say so in `changes`.
@@ -109,34 +109,26 @@ the writer emits any of them that has more than one line that way.
     "requires": [],
     "shortcuts": ["<Type>"]
   },
-  "roles": [
+  "schemes": [
     {
-      "id": "<role>",
-      "name": "<Role name>",
-      "description": "What they do, and what they never do (an agent may hold it / never the one who wrote it)."
-    }
-  ],
-  "data_classes": [
-    {
-      "id": "<class>",
-      "name": "<Class name>",
+      "id": "<scheme>",
+      "name": "<Scheme name>",
       "description": "What it holds, and what it never holds."
     }
-  ],
-  "grants": {
-    "everyone": {"read": ["<class>"]},
-    "<role>": {"read": ["<class>"], "write": ["<class>"]}
-  }
+  ]
 }
 ```
 
 `requires_core` is the least it needs (1.1 decimals and tables, 1.2 types under types, ... 1.5 access by members, 1.6
 `keep`, `TICKS`, outside words). `requires` names the modules built on, installed first and never removed under it
-(`["dms", "dms>=15"]`). `shortcuts` are sidebar entries, and the `"everyone"` grants are optional.
+(`["dms", "dms>=15"]`). `shortcuts` are sidebar entries, and a scheme may say `"restricted": false` for data anyone may see.
 
-Design the access classes first: permissions are per access class, never per type. Give each role the narrowest grants
-that let it do its job. A role an agent may hold reads only what its work needs and usually writes nothing (a drafting
-agent's role reads what it drafts from and holds no write).
+Design the schemes first: permissions are per scheme, never per type. A scheme is five lists of groups (View, Create,
+Edit, Delete, Move) that the organization writes in its overlay (`"access": {"schemes": {"<scheme>": {...}}}`); a workflow's
+Start list and each exit's list are the overlay's too (`"access": {"workflows": {...}}`). Say in the scheme's description who
+should be able to do what, so the overlay's author lists the right groups, and keep the scheme narrow. A group an agent is in
+should view what its work needs and usually edit nothing (a drafting agent views what it drafts from and is on no Edit list).
+Nova warns, in plain words, when an overlay leaves a list empty that nobody could then use.
 
 ## 4. Types
 
@@ -144,14 +136,14 @@ agent's role reads what it drafts from and holds no write).
   (`grep -rh '^  "key"' modules connectors tests/packs`). Once records carry it, it never changes. Keep keys and words neutral
   where an overlay may want its own (`CP`, "Contract proposal"): the overlay says `key`, `label`, `plural`,
   `summary` and `number` under `"types"` for that type, without replacing it.
-- `data_class`: one of the module's own, or one of a required module's.
+- `scheme`: one of the module's own, or one of a required module's. A kind (a type under another) uses its parent's scheme unless it names its own; a field may name one too.
 - Every type extends `Record`, directly or through another type. `extends` names a core base (`Record`, `Page`, `Subject`,
   `Booking`...), the module's own types, or those of modules it `requires`; at most eight deep, never in a loop. A type
-  under another inherits everything and only adds or narrows. What is fixed by the parent (access class, lifecycle, number
+  under another inherits everything and only adds or narrows. What is fixed by the parent (lifecycle, number
   series, period, members, access) a child may not say otherwise; fields, checks, signatures, links and unique keys are
   added to; a field may be narrowed (required, fewer choices, tighter limits); workflow, key, title, layout and screens
   are its own, else the parent's. `"abstract": true` types cannot be made. A type that belongs in the page tree extends
-  `Page` (the core's abstract tree of pages) and keeps its own class, states and workflow, as dms's `Document`
+  `Page` (the core's abstract tree of pages) and keeps its own scheme, states and workflow, as dms's `Document`
   and `ContractProposal` do.
 - A record belonging to another says so with `"owner": "<Type>"` (a type or a list): each owned record has exactly one
   owner of a type its type names, the core refuses an orphan, and the key can come from the owner (`"key": {"from": "owner"}`)
@@ -180,13 +172,13 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
   person's `task` or `gate`, or an `automation` or `wait`, never both on one state). Each object of `edge` is a way out,
   carrying its automations (its `do` list). People choose the edge, never the state.
 - One item walks the run, reassigned at each state. Parallel people's work is child items (`for_each`).
-- A role on work only limits who may be picked; the person is chosen when the record is moved.
+- The groups the overlay lists on the exits out of a state limit who may be picked for the work there; the person is chosen when the record is moved. The workflow itself names no group.
 - Follow-up work becomes its own record and the source closes; do not keep a record open waiting on it.
 - A state that holds a gate needs at least two edges out. Every state of a type's own workflow is a value of the
   type's state field.
-- The levers on work: `role`, `skill`, `risk`, `"signer": "person"` (agents never sign), `persons_only`, `review_of`,
+- The levers on work: `skill`, `risk`, `"signer": "person"` (agents never sign), `persons_only`, `review_of`,
   `not_by` (separation of duties, e.g. `["record.editors"]`), `context` (all an agent reads), `due`.
-- `trigger` says who may start it (`starters`), what event starts it, `one_open_per`.
+- `trigger` says what event starts it and `one_open_per`; who may start it by hand (Start) and take each exit are lists in the overlay's `access`.
 - Work an agent does that reads the web or text a stranger wrote is outside work (docs/customizing.md, "Internet access"):
   a step names what it may read with `"internet": ["search", "fetch", "mcp:<id>"]` (the overlay must also name the agent in
   `"internet"` `agents`, and the server allows it with `NOVA_ALLOW_INTERNET=1`), its answer is only a draft a person decides
@@ -202,7 +194,7 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 - Every skill an agent may do needs a `STANDINS` entry: the suite and the demo's past run on stand-ins
   (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person.
 - A module ships no members (an overlay brings its people and agents). The demo's agent is made in `demo(hub)`, as dms does: a sponsor (an active person), the
-  narrowest role, `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
+  narrowest group (one the demo or a test overlay names, never the module), `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
   `NOVA_DEFAULT_MODEL`).
   Agents change afterwards only through reviewed profile changes, never by code that edits them.
 - Clock work is a `TICKS = {"<id>.<verb>": {"every": seconds, "run": fn(hub, now)}}` entry, run outside any
@@ -250,7 +242,7 @@ Write `tests/test_<id>.py`, using one of the `tests/test_dms_*.py` files as the 
 one trade. Cover:
 
 - each workflow walked from start to every end, and a returned or rejected pass walked again;
-- who may and may not read, write, move and sign (grants, `not_by`, agents never signing);
+- who may and may not view, create, edit, delete, move, start and sign, with a test overlay that names groups and lists them (the lists, `not_by`, agents never signing; `Hub.allowed` is the checker; see `tests/test_groups_access.py`);
 - each check, guard and action's refusal, with its message;
 - the demo installing cleanly;
 - a test that it names no organization (that its files name no organization).
