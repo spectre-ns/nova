@@ -1787,6 +1787,18 @@ record in one of those states is out of use: its page says so ("Superseded on <t
 download of its file is marked OBSOLETE (a PDF of up to 2000 pages is stamped on every page; any other download, a longer PDF
 included, has OBSOLETE in its name; the Collabora view, print and export carry an OBSOLETE watermark).
 
+`comment_by = {states, work}` (core 1.44) is the other half of a locked state: in those `states` (locked ones, where nobody edits
+the words), a member who holds open work of one of the `work` step ids on the record (given to them or taken by them, as for
+`edit_by.work`) opens the record's office file (a field with `"office": true`) with editing, so that they can comment in it:
+Collabora's CODE build has no comment-only mode. While the record is in such a state every save of the file is comments only:
+it is kept only when the document's words are as they were (body, tables, headers, footers, footnotes and endnotes of a Word or
+OpenDocument text file; the cells and formulas of a workbook, the slides and notes of a deck; never a comment), else it is
+refused in words ("In review, only comments are kept. ..."), which the editor page shows. A kept save is a version of the record
+that makes its saver no author of it (the version says `commented`; `record.editors` does not name them, so a review that is not
+by the record's editors still lets them approve it), and the track says `file.commented`. A kind of file whose words are not read
+(a PDF, an older `.doc`) stays read only in those states. A state `edit_by` names cannot be named here. dms Document says
+`{"states": ["review"], "work": ["approve"]}`.
+
 A move can have code work out fields it writes (`writes`): `WRITES` in a module's pack.py or an overlay's script, `fn(record, ...)`,
 given the record as it would be once moved (by its field names, as stored) and `hub`, `ref`, `today` and `record_type`
 when it takes them. It returns `{field: value}`, which the move writes in its own write, so a signature that makes it

@@ -280,7 +280,7 @@ stays; an agent later given where it was mentioned is told the comment was delet
 Write `@` and an agent's name in a comment on any record, or in a page's text, and the agent answers in that thread
 with its profile's model. A comment on the record is always on the record, never on a file it holds: the record's page has
 the one Comments section, and a document's editor page links back to it. (Comments written inside an office file, in
-Collabora, are the file's own: see [dms.md](dms.md); an `@` in one names a member, who is told when Nova keeps the save.) It reads only what its grants let it: the
+Collabora, are the file's own: see [dms.md](dms.md); an `@` in one names a member, who is told when Nova keeps the save; in a locked state a type's `comment_by` lets whoever holds its review comment in the file, [overlays.md](overlays.md).) It reads only what its grants let it: the
 record, redacted for it, the thread and the words quoted. When it cannot answer (its model fails, or it escalates), it says so in the thread, so a person sees
 it. Only a person brings an agent into a thread: an agent's own `@` names wake only people, so two agents never
 answer each other in a loop. Nobody can mention an agent on a record it may not read, or one a subject's directive

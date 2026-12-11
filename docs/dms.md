@@ -120,6 +120,15 @@ keeping it, a decline of the proposal, is not signed).
   not mentioned, and the same mention is not sent again on the next save). A comment written and left, or a spreadsheet's or
   presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
   words are (`nova/filecomments.py`).
+  In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
+  OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.44; the page says "In review: your
+  comments are kept; changes to the text are not."). A save is kept only when the document's words are unchanged apart from
+  comments (body, tables, headers, footers, footnotes and endnotes; a workbook's cells and formulas; a deck's slides and
+  notes), and the comments stay in the file the record holds. It makes the reviewer no author of the revision (their version
+  is marked `commented`, `file.commented` is on the track), so they still approve it, and the approval's signature covers the
+  file with the comments in it. A save that changes the words is refused, in words ("In review, only comments are kept. Undo
+  the change to the text, or return the document to its author to change it."), and the record's file is unchanged. A
+  reader with no review task, and a file of another kind (a PDF), stays read only, and comments on the record.
 - review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
   because*). Not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review (the owner may approve a revision someone else wrote). A
   return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps

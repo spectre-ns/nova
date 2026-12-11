@@ -100,6 +100,11 @@ FUNCTIONS = {
     ("nova/integrations/wopi.py", "edit_by_refusal"): "reads the record whole only to work out why the member may not "
                                                       "edit it (who a field names is not redacted); the answer is "
                                                       "a refusal, never a field of the record",
+    ("nova/integrations/wopi.py", "comment_state"): "reads the record whole only to tell whether its state is one its lifecycle's "
+                                                    "comment_by names (the status is not redacted away); the answer is a "
+                                                    "yes or no, never a field of the record",
+    ("nova/integrations/wopi.py", "may_comment"): "reads the record whole only to ask who holds its review work "
+                                                  "(Hub.may_comment); the answer is a yes or no, never a field of it",
     ("nova/places.py", "get"): "the places reader's read memo: reaches() answers whether the member may see a place "
                                "(the refs their reach lists), and a place is shown only after that",
     ("nova/web/outline.py", "__init__"): "warms the read memo for the nodes of an outline Hub.outline already built "

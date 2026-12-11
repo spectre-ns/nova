@@ -986,6 +986,135 @@ def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
     return text
 
 
+# ---------------------------------------------------------------------------------------------- the words, to compare
+def _kind_for_words(ext: str, ctype: str) -> str | None:
+    """The kind of file :func:`document_words` reads: ``docx``, ``odt`` (OpenDocument text), ``xlsx``, ``pptx``, ``ods`` or
+    ``odp``; None for any other."""
+    if _is_xlsx(ext, ctype):
+        return "xlsx"
+    if _is_pptx(ext, ctype):
+        return "pptx"
+    if ext == "docx" or "wordprocessingml" in ctype:
+        return "docx"
+    for k, t in (("odt", "text"), ("ods", "spreadsheet"), ("odp", "presentation")):
+        if ext == k or ctype == f"application/vnd.oasis.opendocument.{t}":
+            return k
+    return None
+
+
+def words_comparable(name: str = "", content_type: str = "") -> bool:
+    """Whether :func:`document_words` can read this kind of file (Word, Excel, PowerPoint and the OpenDocument text,
+    spreadsheet and presentation): a save of any other kind cannot be told to have changed no words."""
+    return _kind_for_words(extension(name), (content_type or "").split(";", 1)[0].strip().lower()) is not None
+
+
+def _odf_all(el) -> str:
+    """The text of an OpenDocument element, a footnote's too, a comment (``office:annotation``) never."""
+    T = "{%s}" % _ODF_TEXT
+    out = [el.text or ""]
+    for c in el:
+        if c.tag == "{%s}annotation" % _ODF_OFFICE:
+            pass
+        elif c.tag == T + "s":
+            out.append(" " * int(c.get(T + "c", "1") or 1))
+        elif c.tag == T + "tab":
+            out.append("\t")
+        elif c.tag == T + "line-break":
+            out.append("\n")
+        else:
+            out.append(_odf_all(c))
+        out.append(c.tail or "")
+    return "".join(out)
+
+
+def _odf_paragraphs(root) -> list[str]:
+    T = "{%s}" % _ODF_TEXT
+    out: list[str] = []
+
+    def walk(el) -> None:
+        for c in el:
+            if c.tag in (T + "p", T + "h"):
+                out.append(_odf_all(c))
+            elif c.tag != "{%s}annotation" % _ODF_OFFICE:
+                walk(c)
+    walk(root)
+    return out
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _xlsx_formulas(zf: zipfile.ZipFile) -> list[str]:
+    """The formulas of the visible sheets of a workbook, in order (a formula changed to give the same value is a change)."""
+    S = "{%s}" % _S
+    book = _xml(zf, "xl/workbook.xml")
+    if book is None:
+        return []
+    rels = _rels(zf, "xl/workbook.xml")
+    out: list[str] = []
+    for sheet in book.iter(S + "sheet"):
+        if (sheet.get("state") or "visible") != "visible":
+            continue
+        target = rels.get(sheet.get("{%s}id" % _R) or "")
+        root = _xml(zf, target[1]) if target else None
+        for f in root.iter(S + "f") if root is not None else ():
+            out.append(_squash(f.text or ""))
+    return out
+
+
+def document_words(data: bytes, name: str = "", content_type: str = "") -> str | None:
+    """The words a document says, for telling whether a save changed them: its body and tables, its headers and footers
+    (each distinct one once: an editor may write them again under other part names), footnotes and endnotes, and, of a
+    workbook, its formulas; never a comment or the anchor of one. Whitespace is squashed, so a line broken
+    in another place, or an empty paragraph, is no change. A workbook's and a deck's words are what :func:`text_of` reads
+    of them. None when the file is not one of :func:`words_comparable`'s kinds or cannot be read."""
+    ext = extension(name)
+    ctype = (content_type or "").split(";", 1)[0].strip().lower()
+    kind = _kind_for_words(ext, ctype)
+    if kind is None:
+        return None
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return None
+    with zf:
+        names = set(zf.namelist())
+        if kind == "docx":
+            body = _xml(zf, "word/document.xml")
+            if body is None:
+                return None
+            parts, edge = [_squash(_docx_text(body))], set()
+            for n in sorted(names):
+                if re.fullmatch(r"word/(header|footer)\d*\.xml", n):
+                    root = _xml(zf, n)
+                    edge.add(_squash(_docx_text(root)) if root is not None else "")
+            for n in ("word/footnotes.xml", "word/endnotes.xml"):
+                root = _xml(zf, n) if n in names else None
+                parts.append(_squash(_docx_text(root)) if root is not None else "")
+            return "\n".join([parts[0], *sorted(e for e in edge if e), *parts[1:]])
+        if kind in ("xlsx", "pptx"):
+            got = _office_marks(zf, ext, ctype)
+            if got is None:
+                return None
+            text = "\n".join(_squash(t) for _, t in got.marks)
+            return text + ("\n" + "\n".join(_xlsx_formulas(zf)) if kind == "xlsx" else "")
+        root = _xml(zf, "content.xml")
+        body = root.find("{%s}body" % _ODF_OFFICE) if root is not None else None
+        if body is None:
+            return None
+        if kind != "odt":  # a spreadsheet or a presentation: read as it is for the search
+            got = _odf_office(body)
+            return "\n".join(_squash(t) for _, t in got.marks) if got is not None else None
+        styles = _xml(zf, "styles.xml") if "styles.xml" in names else None
+        edge = set()
+        masters = styles.find("{%s}master-styles" % _ODF_OFFICE) if styles is not None else None
+        for p in masters.iter() if masters is not None else ():  # headers, footers (and their left and first forms)
+            if p.tag.rsplit("}", 1)[-1] in ("header", "footer", "header-left", "footer-left", "header-first", "footer-first"):
+                edge.add(_squash("\n".join(_odf_paragraphs(p))))
+        return "\n".join([_squash("\n".join(_odf_paragraphs(body))), *sorted(e for e in edge if e)])
+
+
 # ---------------------------------------------------------------------------------------------- words with their place
 MAX_INDEX_PAGES = 400  # pages of a PDF read for an index of its words (``text_of`` reads :data:`MAX_PAGES`)
 MAX_INDEX_CHARS = 2_000_000  # characters of one file taken for an index; the rest is cut, and said to be

@@ -267,6 +267,8 @@ class OwnersMixin:
         (a return writes no one's words): a workflow does not
         launder who wrote what, and a long-lived run (a document's, over every revision) does not credit its starter
         with what another person's move set going."""
+        if row.get("commented"):  # a save that only added comments in the file wrote none of the record
+            return []
         out = list(row.get("authors") or [row.get("actor")])
         run = self.db.runs.get(row["run_id"]) if row.get("run_id") else None
         who = str(row.get("actor") or "")

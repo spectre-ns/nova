@@ -321,7 +321,8 @@ def test_a_save_that_cannot_be_made_a_version_is_said_and_not_left_as_a_working_
     hub.office_commit = None   # the race: the move got in first, without making a version of what was saved
     hub.update_record(M(hub, "rana"), ref, {"status": "review"})
     assert hub.records.read(*ref.split("/", 1))["status"] == "review"
-    monkeypatch.setattr(w, "may_edit", lambda *a: True)   # the save was let in while the record still read as a draft
+    monkeypatch.setattr(w, "may_edit", lambda *a, **kw: True)   # the save was let in while the record still read as a draft
+    monkeypatch.setattr(w, "comment_state", lambda rec: False)   # (which is not a state whose saves are comments only)
     code, _, body = _call(w, "POST", fid, token, _odt("too late"))
     assert code in (403, 409) and "error" in json.loads(body)
     assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
