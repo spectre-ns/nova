@@ -12,7 +12,7 @@ import tomllib
 
 import pytest
 
-from conftest import M, item_for, snapshot_hub
+from conftest import M, item_for, set_access, snapshot_hub
 from nova import schema
 from nova.hub import Denied, Invalid
 from nova.schema import DefinitionError
@@ -252,8 +252,7 @@ def _build(h):
         """A workflow, and its lists: the yard lead starts it and takes the exit out of its one task."""
         wid = tomllib.loads(src)["id"]
         h.approve_workflow(finn, wid, h.propose_workflow(una, src, "binders")["version"])
-        row = h.propose_access(una, ("workflow", wid), {"start": ["yard-lead"], "exits": {exit: ["yard-lead"]}})
-        h.approve_policy(finn, "access", f"workflow:{wid}", row["version"])
+        set_access(h, wid, start=["yard-lead"], exits={exit: ["yard-lead"]}, by="una", approved_by="finn")
     for src in (SHELF, BINDER, SECTION, CRATE, LEAF):
         put_type(src)
     for src, exit in ((LEAF_FLOW, "written"), (LEAF_FILL, "filled"), (BINDER_FLOW, "checked")):

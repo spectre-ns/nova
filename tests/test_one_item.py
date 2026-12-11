@@ -4,9 +4,8 @@ steps it says what it waits on and is in nobody's to-do."""
 
 import pytest
 
-from conftest import M, item_for, one_item_per_run
+from conftest import M, give_workflow_to, item_for, one_item_per_run, set_access
 from nova.hub import Denied
-from wf_lists import give_lists
 
 FIELD = '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
 
@@ -28,7 +27,8 @@ def _install(hub, wid, steps, inputs=""):
     src = f'id = "{wid}"\ntitle = "Walk check"\nrecord = "Customer"\n{inputs}{steps}'
     p = hub.propose_workflow(M(hub, "jo"), src, "one item")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
-    give_lists(hub, wid, M(hub, "rana"), M(hub, "amara"), start=["workshop-front-desk"], takes=["workshop-technician"])
+    give_workflow_to(hub, wid, "workshop-technician", start=False)      # the technician takes every exit
+    set_access(hub, wid, start=["workshop-front-desk"])                 # the front desk starts it
     return wid
 
 

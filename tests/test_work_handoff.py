@@ -11,11 +11,10 @@ import urllib.parse
 
 import pytest
 
-from conftest import item_for
+from conftest import item_for, set_access
 from nova.following import following_of
 from nova.hub import Denied, Invalid
 from nova.web.server import App
-from wf_lists import give_lists
 from test_core_is_neutral import NEUTRAL, yard  # noqa: F401  (the boatyard, built once)
 from test_dms_training import dms  # noqa: F401  (document control with its demo)
 
@@ -263,8 +262,8 @@ def _loop(hub):
     p = hub.propose_workflow(una, LOOP, "write and check")
     hub.approve_workflow(finn, "loop", p["version"])
     # the dock office starts it; a shipwright writes it up (to the named person), the yard lead checks it
-    give_lists(hub, "loop", una, finn, start=["dock-office"],
-               takes={"written": ["shipwright"], "ok": ["yard-lead"], "back": ["yard-lead"]})
+    set_access(hub, "loop", start=["dock-office"], by="una", approved_by="finn",
+               exits={"written": ["shipwright"], "ok": ["yard-lead"], "back": ["yard-lead"]})
     holder = hub.records.search("Holder", limit=1)[0]["id"]
     return hub.engine.start(mel, "loop", record=f"Holder/{holder}"), f"Holder/{holder}"
 
