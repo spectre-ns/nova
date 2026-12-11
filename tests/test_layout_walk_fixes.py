@@ -26,7 +26,7 @@ def test_a_long_workflow_strip_scrolls_inside_its_own_box_and_the_script_brings_
     wide = re.search(r"@media \(min-width:\d+px\)\{\s*\.wf-strip>ol\.wfs\{([^}]*)\}", CSS).group(1)   # at whatever width it starts
     assert "flex-wrap:nowrap" in wide and "overflow-x:auto" in wide          # one row: no wrapped rows, no lone chevron
     assert "flex:none" in CSS.split(".wf-strip>ol.wfs>li{", 1)[1].split("}", 1)[0]   # a stage keeps its moves in its own column
-    assert ".wfs-now" in JS and "ol.wfs" in JS and "scrollLeft" in JS.split(".wf-strip>ol.wfs", 1)[1]
+    assert "wfs-now" in JS and ".wf-strip>ol.wfs" in JS and "scrollLeft" in JS.split("function fit(ol)", 1)[1]
 
 
 def test_the_navigator_button_row_of_a_narrow_page_is_not_stretched_into_a_blank_gap():
@@ -126,9 +126,9 @@ def test_a_workflow_strip_that_scrolls_shows_it_and_is_scrolled_to_a_whole_stage
     rule = re.search(r"\.wf-strip>ol\.wfs\{([^}]*)\}", strip).group(1).replace(" ", "").replace("\n", "")
     assert "no-repeatlocal" in rule and "no-repeatscroll" in rule and "scrollbar-width:thin" in rule
     assert re.search(r"\.wf-strip>ol\.wfs>li\{[^}]*scroll-snap-align:start", strip)
-    bring = JS.split("function bring()", 1)[1].split("document.readyState", 1)[0]
+    bring = JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
     assert re.search(r"scrollWidth\s*<=\s*ol\.clientWidth\)\s*return", bring)               # it fits: left alone, the first stage shows
-    assert "scrollLeft +=" in bring and "kids[i]" in bring and "now.getBoundingClientRect().left" not in bring   # to a stage's start, not 24 px before the current
+    assert "ol.scrollLeft = left(start)" in bring and "kids[i]" in bring and "now.getBoundingClientRect().left" not in bring   # to a stage's start, not 24 px before the current
 
 
 def test_the_moves_of_a_stage_in_a_scrolling_strip_are_never_wider_than_the_box_and_the_script_brings_them_whole_into_view():
@@ -141,9 +141,9 @@ def test_the_moves_of_a_stage_in_a_scrolling_strip_are_never_wider_than_the_box_
     assert "max-width:min(260px,100cqw)" in re.search(r"\.wf-strip>ol\.wfs>li\{([^}]*)\}", strip).group(1)   # not 260 px whatever the box
     moves = re.search(r"\.wfs>li>\.wfs-do \.btn\{([^}]*)\}", strip).group(1)
     assert "white-space:normal" in moves and "max-width:100%" in moves            # a long label wraps inside its button
-    bring = JS.split("function bring()", 1)[1].split("document.readyState", 1)[0]
-    assert 'querySelector(".wfs-do")' in bring                                     # it looks for the stage that carries moves
-    assert "ResizeObserver" in JS.split("function bring()", 1)[1]                   # and does it again when the box changes width
+    bring = JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
+    assert 'querySelector(".wfs-do")' in bring                                     # it looks for the stages that carry moves
+    assert "ResizeObserver" in JS.split("function fit(ol)", 1)[1]                   # and does it again when the box changes width
 
 
 def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
@@ -207,3 +207,60 @@ def test_a_workflow_diagram_opens_scrolled_to_its_drawing_not_to_the_empty_margi
     assert re.search(r": canvas\.scrollLeft \+ lo - box\.left - 8", shows)
     assert 'canvas.querySelector("[aria-current]")' in shows and "canvas.scrollTop +=" in shows
     assert re.search(r"if \(ro\) \{ redraw\(\); showDrawing\(\); return; \}", JS)    # at the open, after the drawing is made
+
+
+def _fit() -> str:
+    """The strip script's layout function (it runs for each strip box)."""
+    return JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
+
+
+def test_the_strip_script_keeps_every_stage_with_a_move_in_view_the_ones_behind_the_current_stage_too():
+    """Re-walk 4: a back move ("Send back to the SME…" under an earlier stage) was scrolled out of the strip, because the script only looked
+    at the stages after the current one (``j = n + 1``). It now keeps the current stage and every stage that carries moves in view, and where
+    they do not fit side by side it gives the box the row, shrinks the plain stages between them to a mark, and last wraps the box to rows."""
+    fit = _fit()
+    assert "j = n + 1" not in fit and "n + 1" not in fit                       # no longer only the stages after the current one
+    assert re.search(r'classList\.contains\("wfs-now"\)\s*\|\|\s*k\.querySelector\("\.wfs-do"\)', fit)   # the current stage and each that carries moves
+    for step in ("wfs-full", "wfs-skip", "wfs-wrap"):
+        assert step in fit                                                     # the ways to make them fit, in this order
+    assert fit.index('add("wfs-full")') < fit.index('add("wfs-skip")') < fit.index('add("wfs-wrap")')
+    wide = _media(CSS, "min-width:641px", ".wf-strip>ol.wfs{")
+    assert re.search(r"\.wf-strip>ol\.wfs\.wfs-wrap\{[^}]*flex-wrap:wrap[^}]*overflow:visible", wide)   # rows: nothing to scroll to
+    assert re.search(r"\.wf-strip>ol\.wfs\.wfs-full\{[^}]*flex-basis:100%", wide)                       # the whole row: the link goes under
+    assert re.search(r"\.wfs>li\.wfs-skip>\*\{display:none\}", CSS) and "wfs-skip::after{content:" in CSS   # a mark: an ellipsis, in a stage's place
+
+
+def test_the_strip_script_never_leaves_a_stage_cut_at_the_start_of_its_box():
+    """Re-walk 4: a released batch's strip began with the tail of a stage ("CS", the end of its label) when the end of the strip stopped the
+    scroll short of the next stage's start. A stage cut at the box's start is now a mark (and a mark cut so is dropped)."""
+    fit = _fit()
+    assert "q.left < at - 1 && q.right > at + 1" in fit                        # it looks for a stage cut at the start
+    assert 'classList.contains("wfs-skip") ? "wfs-hide" : "wfs-skip"' in fit  # and makes it a mark, or drops the mark
+    assert re.search(r"\.wfs>li\.wfs-skip\+li\.wfs-skip,\.wfs>li\.wfs-hide\{display:none\}", CSS)
+
+
+def test_the_due_date_in_the_strip_s_sentence_is_never_broken_across_lines(hub):
+    """Re-walk 4: the sentence under the strip broke a due date in two ("due 2026-12-" / "25 10:50"). The date and its time are one unit."""
+    from tests.workshop_shapes import LAB, _pat
+    from conftest import item_for
+    run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub),
+                           inputs={**LAB, "value": "131", "flag": "abnormal"})
+    item = hub.engine.item(item_for(hub, run, "sort"))
+    said = App(hub)._waits_for({**item, "due_at": "2026-12-25T15:50:00Z", "status": "open"}, "a step", True)
+    assert re.search(r'· due <span class="nobr">2026-12-25 \d\d:\d\d</span>', said), said
+    assert re.search(r"\.nobr\{white-space:nowrap\}", CSS)
+
+
+def test_while_the_document_is_saved_before_a_move_the_pressed_button_and_the_page_s_other_moves_look_busy():
+    """Re-walk 4: under the pointer the pressed (disabled) button lit up again as an enabled one (``button.primary:hover`` is more specific than
+    ``button:disabled``), and the other moves looked pressable. The disabled look holds under the pointer, the button says it is busy, and the
+    page says it is saving so the strip's moves are dull and cannot be pressed too (the same code serves a Word and an Excel file)."""
+    assert re.search(r"button:disabled:hover,button:disabled:active,\.btn\[aria-disabled=true\]:hover", CSS)
+    rule = _rule(CSS, "button:disabled:hover,button:disabled:active,.btn[aria-disabled=true]:hover,.btn[aria-disabled=true]:active")
+    assert "var(--disabled-bg)" in rule and "var(--disabled-fg)" in rule
+    assert "button:disabled[aria-busy=true]{cursor:progress}" in CSS
+    other = re.search(r"html\[data-saving-first\] :is\(([^)]*)\) :is\(\.btn,button\)\{([^}]*)\}", CSS)
+    assert other and ".wfs-do" in other.group(1) and "pointer-events:none" in other.group(2) and "var(--disabled-bg)" in other.group(2)
+    save = JS.split("function saveBeforeMove()", 1)[1]
+    assert 'submitter.setAttribute("aria-busy", "true")' in save and 'document.documentElement.setAttribute("data-saving-first", "")' in save
+    assert 'document.documentElement.removeAttribute("data-saving-first")' in save.split("const end = () => {", 1)[1].split("};", 1)[0]   # and it goes back

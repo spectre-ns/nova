@@ -26,7 +26,7 @@ from .. import clock
 from .. import schema
 from .. import visibility
 from ..visibility import Viewer
-from .records_pages import REQ
+from .records_pages import REQ, keep_dates
 
 e = html.escape
 
@@ -218,7 +218,7 @@ class RecordWork:
         lead = (f'<span class="muted">Waiting for{" the" if agent else ""}</span> {who}'   # "the review agent"
                 if h["member"] else who)  # a role's already says it
         due = item.get("due_at")
-        when = (f' <span class="muted">· due {self._at(due)}</span>'
+        when = (f' <span class="muted">· due {keep_dates(clock.shown(due, self.hub.engine.zone()))}</span>'
                 if due and item.get("status") in ("open", "claimed", "held") else "")
         return f'{lead}: {where}{self._urgency(item)}{when}'
 
