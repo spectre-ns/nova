@@ -36,7 +36,7 @@ def _settings(hub) -> dict:
 
 def _reads_beacons(hub, member) -> bool:
     """Whether the member may read what the beacon brings (the connector's own data class)."""
-    return hub.can(member, "reader", "data_class:beacon")
+    return hub.allowed(member, "view", ("scheme", "beacon"))
 
 
 # ----------------------------------------------------------------------------------------------- the sync (a tick)

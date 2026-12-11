@@ -12,7 +12,7 @@
     "summary": "Widgets, and the inspection of one.",
     "requires": []
   },
-  "roles": [
+  "groups": [
     {
       "id": "kit-lead",
       "name": "Kit lead",
@@ -34,7 +34,7 @@
       "description": "The widget holders' portal: it files what they ask for. A service."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "widgets",
       "name": "Widgets",
@@ -46,25 +46,6 @@
       "record_types": []
     }
   ],
-  "grants": {
-    "kit-lead": {
-      "read": ["widgets", "kit-notes"],
-      "write": ["widgets", "kit-notes"],
-      "policy_owner": true,
-      "member_admin": true
-    },
-    "kit-worker": {
-      "read": ["widgets"],
-      "write": ["widgets"]
-    },
-    "kit-desk": {
-      "read": ["widgets"],
-      "write": ["widgets"]
-    },
-    "kit-online": {
-      "write": ["widgets"]
-    }
-  },
   "events": [
     {
       "id": "widget.registered",

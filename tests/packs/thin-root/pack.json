@@ -27,10 +27,34 @@
       "search_hint": "name or serial"
     }
   ],
-  "grants": {
-    "kit-desk": {
-      "remark": "The root grants on the module's roles and data classes too: the desk reads the shop's messages.",
-      "read": ["kit-notes"]
+  "access": {
+    "schemes": {
+      "kit-notes": {
+        "view": ["kit-lead", "kit-desk"],
+        "create": ["kit-lead"],
+        "edit": ["kit-lead"],
+        "delete": ["kit-lead"],
+        "move": ["kit-lead"]
+      },
+      "widgets": {
+        "view": ["kit-lead", "kit-worker", "kit-desk"],
+        "create": ["kit-lead", "kit-worker", "kit-desk", "kit-online"],
+        "edit": ["kit-lead", "kit-worker", "kit-desk", "kit-online"],
+        "delete": ["kit-lead", "kit-worker", "kit-desk", "kit-online"],
+        "move": ["kit-lead", "kit-worker", "kit-desk", "kit-online"]
+      }
+    },
+    "workflows": {
+      "kit-inspect": {
+        "start": ["kit-desk", "kit-lead", "kit-online"],
+        "exits": {
+          "inspected": ["kit-worker"]
+        }
+      }
+    },
+    "organization": {
+      "policy_owner": ["kit-lead"],
+      "member_admin": ["kit-lead"]
     }
   },
   "record_labels": {
@@ -73,31 +97,31 @@
     {
       "id": "lee",
       "name": "Lee Fraser",
-      "roles": ["kit-lead"],
+      "groups": ["kit-lead"],
       "owner": true
     },
     {
       "id": "kai",
       "name": "Kai Murray",
-      "roles": ["kit-lead"],
+      "groups": ["kit-lead"],
       "owner": true
     },
     {
       "id": "wren",
       "name": "Wren Doucet",
-      "roles": ["kit-worker"]
+      "groups": ["kit-worker"]
     },
     {
       "id": "dale",
       "name": "Dale Hines",
-      "roles": ["kit-desk"]
+      "groups": ["kit-desk"]
     },
     {
       "id": "kit-portal",
       "kind": "service",
       "name": "Widget holders' portal",
       "sponsor": "lee",
-      "roles": ["kit-online"]
+      "groups": ["kit-online"]
     }
   ]
 }

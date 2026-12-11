@@ -32,6 +32,8 @@ def _overlay(tmp_path, attach: str = 'connectors = ["beacon"]\n', name: str = "m
     d = tmp_path / "overlays" / name
     shutil.copytree(HERE / "thin-root", d, ignore=IGNORE)
     _attach(d, attach)
+    if "beacon" in attach:   # the connector declares its scheme and its group; who may view it is the organization's say
+        defs.edit(d / "pack", lambda doc: doc["access"]["schemes"].update(beacon={"view": ["beacon-reader", "kit-lead"]}))
     return d
 
 

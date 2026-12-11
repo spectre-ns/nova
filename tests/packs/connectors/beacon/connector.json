@@ -11,28 +11,20 @@
     "summary": "Beacon signals read from outside, followed on widgets.",
     "needs": ["kit"]
   },
-  "roles": [
+  "groups": [
     {
       "id": "beacon-reader",
       "name": "Beacon reader",
       "description": "Reads the signals the connector brings."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "beacon",
       "name": "Beacon",
       "record_types": []
     }
   ],
-  "grants": {
-    "beacon-reader": {
-      "read": ["beacon"]
-    },
-    "kit-lead": {
-      "read": ["beacon"]
-    }
-  },
   "events": [
     {
       "id": "beacon.synced",

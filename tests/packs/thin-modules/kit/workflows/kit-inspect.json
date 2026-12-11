@@ -3,9 +3,6 @@
   "title": "Inspect a widget",
   "record": "Widget",
   "summary": "A worker inspects a widget and says what they found.",
-  "trigger": {
-    "starters": ["kit-desk", "kit-lead", "kit-online"]
-  },
   "start": {
     "to": "inspecting"
   },
@@ -19,7 +16,6 @@
           "id": "inspect",
           "title": "Inspect the widget",
           "kind": "task",
-          "role": "kit-worker",
           "persons_only": true,
           "fields": [
             {

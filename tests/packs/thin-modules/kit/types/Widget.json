@@ -3,7 +3,7 @@
   "id": "Widget",
   "label": "Widget",
   "plural": "Widgets",
-  "data_class": "widgets",
+  "scheme": "widgets",
   "extends": "Subject",
   "strict": true,
   "title": "{name}[ · {serial}]",

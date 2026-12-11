@@ -2,7 +2,7 @@
   "id": "Tag",
   "label": "Tag",
   "plural": "Tags",
-  "data_class": "tags",
+  "scheme": "tags",
   "field": [
     {
       "name": "name",

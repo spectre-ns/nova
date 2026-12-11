@@ -3,9 +3,6 @@
   "title": "Follow a beacon",
   "record": "Widget",
   "summary": "A worker looks into a signal the beacon sent.",
-  "trigger": {
-    "starters": ["kit-lead"]
-  },
   "start": {
     "to": "looking"
   },
@@ -19,7 +16,6 @@
           "id": "look",
           "title": "Look into the signal",
           "kind": "task",
-          "role": "kit-worker",
           "persons_only": true,
           "fields": [
             {
