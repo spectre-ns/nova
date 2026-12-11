@@ -3396,7 +3396,8 @@ class RecordPages:
         me = req["me"]
         bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn)
         fields = self._editable(rt)
-        title_f = next((f for f in fields if f["name"] == "title"), None)
+        page_title = rt.base_field("title")
+        title_f = next((f for f in fields if page_title and f["name"] == page_title["name"]), None)
         texts = [f for f in fields if f["type"] == "markdown"]
         others = [f for f in fields if f is not title_f and f not in texts]
         need = any(f.get("required") and not schema.first(rec, f["path"]) for f in others)

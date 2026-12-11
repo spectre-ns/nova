@@ -1248,7 +1248,7 @@ A `decimal` field keeps an exact number with a set number of places, as a `numbe
 A value is rounded half up (away from zero) to its places when it is written, whoever writes it: 12.345 is 12.35,
 -2.345 is -2.35, "1,234.5" is 1234.50, and -0.00 is 0.00. True or false, NaN, infinity, words and more than 15
 digits are refused, saying how to write one. It is stored exact (MongoDB's Decimal128), so it reads back with its
-places, 12.30 and not 12.3; writing the same number again (12.3 over 12.30) changes nothing, so a signature over it
+places, 12.30 and not 12.3, and a page shows them as kept (0.040, not 0.04; only a measure kept to two places in a unit that is not a currency, 2.50 kg, drops its padding zero); writing the same number again (12.3 over 12.30) changes nothing, so a signature over it
 stays current. JSON (the API, MCP, exports, a backup) carries it as its exact text, `"12.30"`; FHIR, whose decimal is
 a JSON number, gets a number. A condition compares it as a number (a stored 0.10 is 0.1), and Python block code is
 given it as a `Decimal`. There is no currency key: a module that keeps one says so with a field and a check.

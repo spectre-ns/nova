@@ -54,7 +54,6 @@ ABSENT = 0.6             # a word of the question that no passage has weighs thi
 KEEP = 0.30              # and this share of the best passage's score
 LIMIT = 10000            # characters of one tool result, with its frame
 READ_LIMIT = 4500
-RETIRED = frozenset({"archived", "obsolete", "retired", "withdrawn", "superseded", "deleted"})
 TALK = "agent.sources"  # the track's word for one use of the sources
 
 STOP = frozenset("""a about above after again all also am an and any are as at be because been before being below
@@ -217,6 +216,19 @@ def source_id(spec: dict) -> str:
     return base + (IN_USE if spec.get("in_use") else "")
 
 
+def named(hub, specs) -> str:
+    """The kinds of record a step's sources are, in words: "Documents and Templates". What an agent is told it is
+    searching, so it is never a kind of document this module happens to have."""
+    out: list[str] = []
+    for x in specs:
+        t = x["type"] if x["kind"] == "type" else x["ref"].partition("/")[0]
+        rt = hub.record_type_for_reading(t)
+        label = (getattr(rt, "plural", None) or schema.plural_of(rt.label)) if rt is not None and rt.label else t
+        if label not in out:
+            out.append(label)
+    return ", ".join(out[:-1]) + (" and " if len(out) > 1 else "") + out[-1] if out else "records"
+
+
 def _in_force(rt, rec) -> bool:
     """Whether the record is in the state its type's lifecycle calls ``in_use``: the released revision, the approved
     part. A type that names no such state has none in force."""
@@ -228,12 +240,15 @@ def _in_force(rt, rec) -> bool:
 
 
 def _retired(rt, rec) -> bool:
-    """A record in the state its type ends it in (archived, obsolete...) is no longer a source."""
+    """A record in a state its lifecycle ends it in is no longer a source: one it puts aside (``gone``), is final
+    in, or marks with the tone done or ended (superseded, discarded...), unless it is the state in use. The
+    lifecycle says it, not the words of any language."""
     lc = getattr(rt, "lifecycle", None) or {}
     st = schema.first(rec, lc.get("path") or lc.get("field") or "") if lc else None
-    if st is None:
+    if st is None or st == lc.get("in_use"):
         return False
-    return str(st).lower() in RETIRED or (lc.get("tones") or {}).get(st) == "ended"
+    return (st in (lc.get("gone") or []) or st in (lc.get("final") or [])
+            or (lc.get("tones") or {}).get(st) in ("ended", "done"))
 
 
 def _record(hub, ref: str, memo: dict | None = None):

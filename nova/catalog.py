@@ -100,14 +100,48 @@ DEFINITIONS = {
 }
 
 
-def said(f: dict, v):
+def said(f: dict, v, hub=None):
     """A field's value as a record's title and its headline facts say it: a choice by its words where the field
-    gives them (``labels``, or a provider's), several joined with commas; anything else as it is."""
-    if f["type"] != "choice" or not f.get("labels") or v in (None, ""):
+    gives them (``labels``, or a provider's), several joined with commas; with ``hub``, a reference by the title of
+    what it points at and a member by their name (never ``Instrument/d6bcb7704305``); anything else as it is."""
+    if v in (None, ""):
+        return v
+    if hub is not None and f["type"] in ("reference", "member"):
+        if isinstance(v, list):
+            return ", ".join(w for w in (_named(hub, f, x) for x in v) if w)
+        return _named(hub, f, v)
+    if f["type"] != "choice" or not f.get("labels"):
         return v
     if isinstance(v, list):
         return ", ".join(schema.choice_words(f, x) for x in v if x not in (None, ""))
     return schema.choice_words(f, v)
+
+
+_naming = threading.local()
+
+
+def _named(hub, f: dict, v) -> str:
+    """The words for one reference or member value: what it points at is named by its own short title (so a title
+    that names a record that names the first does not go round: the second time round, the reference stays as is)."""
+    ref = schema.ref_of(v) if f["type"] == "reference" else None
+    if f["type"] == "reference" and not ref:
+        return "" if v in (None, "") else str(v)
+    mid = str(v.get("reference") if isinstance(v, dict) else v)
+    try:
+        if f["type"] == "member" or (ref and ref.partition("/")[0] in hub.member_types()):
+            return hub.member(mid.removeprefix("member:").rpartition("/")[2])["name"]
+        t, _, rid = ref.partition("/")
+        busy = _naming.__dict__.setdefault("busy", set())
+        if ref in busy or not rid or hub.record_type_for_reading(t) is None:
+            return ref
+        busy.add(ref)
+        try:
+            rec = hub.records.read(t, rid)
+            return (hub.short_title(rec) if rec else "") or ref
+        finally:
+            busy.discard(ref)
+    except Exception:  # noqa: BLE001 - gone or unreadable: as it is written
+        return mid if f["type"] == "member" else (ref or mid)
 
 
 class CatalogMixin:
@@ -601,12 +635,10 @@ class CatalogMixin:
             from .visibility import strip
             rec = strip(rec, rt.classed_fields)
 
-        def vals():
-            out = {f["name"]: said(f, schema.first(rec, f["path"])) for f in rt.fields if "*" not in f["path"]}
-            out.update(schema.project(rt, rec, self.member_types()))
-            return out
+        def vals(template=""):
+            return self._title_values(rt, rec, template)
         if rt is not None and rt.title:
-            values = vals()
+            values = vals(rt.title)
             text = schema.render_title(rt.title, values)
             if text:
                 return text
@@ -615,7 +647,7 @@ class CatalogMixin:
             return text
         base = schema.bases().get(rt.base or "") if rt is not None else None
         if base is not None and base.title:
-            text = schema.render_title(base.title, values or vals())
+            text = schema.render_title(base.title, values or vals(base.title))
             if text:
                 return text
         if rt is not None:  # a type nothing titles is at least its kind: it is a type of this organization, so nothing is wrong
@@ -629,6 +661,19 @@ class CatalogMixin:
                 "it is not a record type of this organization" if self.pack else "there is no pack")
             logging.getLogger(__name__).warning("%s/%s is named by its type and id: %s", rtype, rec.get("id", ""), why)
         return f"{rtype} {rec.get('id', '')}".strip()
+
+    def _title_values(self, rt, rec: dict, template: str) -> dict:
+        """The values a title template fills from: each field in words. A reference or member (looked up) is only
+        read when the template names it."""
+        named = set(schema.TITLE_PART.findall(template))
+        out = {}
+        for f in rt.fields:
+            if "*" in f["path"]:
+                continue
+            v = schema.first(rec, f["path"])
+            out[f["name"]] = said(f, v, self if f["name"] in named else None)
+        out.update(schema.project(rt, rec, self.member_types()))
+        return out
 
     def short_title(self, rec: dict | None, *, seen: bool = False) -> str:
         """What a record is called where its name travels on screen (the browser tab, breadcrumbs, headings,
@@ -647,8 +692,7 @@ class CatalogMixin:
             if rt.classed_fields:
                 from .visibility import strip
                 rec = strip(rec, rt.classed_fields)
-            values = {f["name"]: said(f, schema.first(rec, f["path"])) for f in rt.fields if "*" not in f["path"]}
-            values.update(schema.project(rt, rec, self.member_types()))
+            values = self._title_values(rt, rec, rt.short_title)
             text = schema.render_title(rt.short_title, values)
             if text:
                 return text
@@ -694,7 +738,7 @@ class CatalogMixin:
             return {}
         marked = [f for f in rt.fields if f.get("fact")]
         if marked:  # named by their labels as the type writes them (ID card number, not Id card number)
-            return {f["label"]: schema.words(said(f, schema.first(rec, f["path"]))) or None for f in marked}
+            return {f["label"]: schema.words(said(f, schema.first(rec, f["path"]), self)) or None for f in marked}
         base = schema.bases().get(rt.base or "")
         seen = schema.project(rt, rec, self.member_types())
         return {bf["label"]: seen.get(bf["name"]) for bf in (base.fields if base else [])
@@ -707,13 +751,15 @@ class CatalogMixin:
         was filed as). ``member``: whoever is registering; what is out of their reach under scopes is not looked for
         (the page lists each match by its title, and a title out of reach is not theirs to read)."""
         rt = self.record_type(rtype)
-        if rt is None or not rt.base:
+        if rt is None:
             return []
+        matchers = [f for f in rt.fields if f.get("match")]
+        if not rt.base:  # no base to say which field is the name: the ``match`` fields alone say what is the same
+            return self._same_by_match(rt, rec, matchers, member)
         mine = schema.project(rt, rec, self.member_types())
         name, ident = _plain(mine.get("name")), _plain(mine.get("identifier"))
         if not name and not ident:
             return []
-        matchers = [f for f in rt.fields if f.get("match")]
         family = self.family(self.root_of(rt))
         reach = self._reach_arg(member, family)
         out = []
@@ -733,6 +779,24 @@ class CatalogMixin:
                         or _plain(schema.words(schema.first(rec, f["path"])))
                         == _plain(schema.words(schema.first(other, f["path"]))) for f in matchers):
                     out.append(other)
+        return out
+
+    def _same_by_match(self, rt, rec: dict, matchers: list[dict], member: dict | None) -> list[dict]:
+        """For a type with no base: the records of its family with the same value (accents and case aside) in every
+        ``match = true`` field, when this one has a value in at least one and no other value in the rest."""
+        def value(r, f):
+            return _plain(schema.words(schema.first(r, f["path"])))
+        mine = [f for f in matchers if value(rec, f)]
+        if not mine:
+            return []
+        family = self.family(self.root_of(rt))
+        out = []
+        for other in self.records.search(family, limit=None, **self._reach_arg(member, family)):
+            if other.get("id") == rec.get("id"):
+                continue
+            if all(value(other, f) == value(rec, f) for f in mine) and all(
+                    not value(other, f) or not value(rec, f) or value(other, f) == value(rec, f) for f in matchers):
+                out.append(other)
         return out
 
     def member_ref_type(self) -> str:

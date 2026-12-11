@@ -235,7 +235,7 @@ class OwnersMixin:
                 if row:
                     return row.get("name") or None
         rec = self.records.read(*pkg.ref.split("/", 1))
-        f = pkg.rt.field("keeper")
+        f = pkg.rt.base_field("keeper")
         who = schema.first(rec, f["path"]) if rec and f and f["type"] == "member" else None
         row = self.db.members.get(str(who).removeprefix("member:")) if who else None
         return (row or {}).get("name") or None
