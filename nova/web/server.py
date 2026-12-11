@@ -2018,16 +2018,23 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 swf = self.hub.workflow(wid)[0]
             except (NotFound, KeyError):
                 swf = None
-        stages = [st for st in ((swf.shape or {}).get("states") or []) if st.get("work")] if swf is not None else []
+        states = ((swf.shape or {}).get("states") or []) if swf is not None else []
+        stages = [st for st in states if st.get("work")]
         if stages:  # a workflow of states and edges: a column for each stage with work, named as the strip names it
             at_of = {}  # the stage each item is at: the one its run is at, else the one its step is in
+            known, worked = {x["id"] for x in states}, {x["id"] for x in stages}
 
             def stage_of(it):
                 if it["id"] not in at_of:
                     here = run_of(it["run_id"]).get("at")
                     step = swf.step(it["step_id"]) if it.get("step_id") else None
-                    at_of[it["id"]] = here if here in {x["id"] for x in stages} else getattr(step, "at_state", None)
+                    own = getattr(step, "at_state", None)
+                    own = own if own in known else None
+                    at_of[it["id"]] = here if here in worked else own or (here if here in known else None)
                 return at_of[it["id"]]
+            # an item at a state with no work of its own (a run waiting there) has that state's column, not the first
+            held = {stage_of(i) for i in items if i["status"] != "done"}
+            stages = [st for st in states if st.get("work") or st["id"] in held]
             cols = [(f"stage-{st['id']}", st.get("label") or st["id"], "") for st in stages] + \
                    [("done", "Done recently", "done")]
 
@@ -2207,9 +2214,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         rows = []
         viewer = Viewer(self.hub, req["me"])
         # where each run's record is, as its page and the strip say it (``Hub.stage_of``): the one reading
-        held = {r["record"]: self.hub.records.read(*r["record"].split("/", 1))
-                for r in runs if r.get("record") and "/" in str(r["record"])}
-        stage = self.hub.stage_of(req["me"], [x for x in held.values() if x])
+        held = self.hub.records.read_many([r["record"] for r in runs if r.get("record") and "/" in str(r["record"])])
+        stage = self.hub.stage_of(req["me"], list(held.values()))
         for r in runs:
             wf = viewer.workflow_of_run(r["id"])
             shown = viewer.run_steps(wf, r) if wf else {}

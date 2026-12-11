@@ -18,6 +18,10 @@ collides with the source's. Whoever holds the new package keeps what is made in 
 
 The words never say "copy": a document is *made from* TPL-3 revision 2.
 
+What is made is made into a package or a template, which governs what is below it (``Package.governs``) while it is
+drafting: a document of a kind that starts a workflow of its own when it is made (``workflow`` on its type) starts
+nothing here, so a copy never starts a kind's creation workflow once for each document.
+
 A retry makes nothing twice: what is already there under ``into``, made from the same source record, is found, not made
 again. (The package or template itself is found only by the run that made it: a package of the same title someone else's run
 made is refused in words, never reused.) Nothing here raises for the tree it was given: a file that is not there or cannot be read, a limit reached (500

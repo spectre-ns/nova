@@ -102,6 +102,7 @@ def multipart(req) -> dict:
 
 
 PICK = 300  # options a picker lists; past this it is a search box
+_ASK = object()  # an argument not given: asked of the hub
 REQ = '<span class="req" aria-hidden="true"> *</span>'  # a required field's marker (the control says required)
 REQ_NOTE = f'<p class="muted req-note">{REQ.replace(" *", "*")} required</p>'
 _IDS = itertools.count(1)  # control ids: unique on a page, and against a page a dialog opens over
@@ -539,7 +540,8 @@ class RecordPages:
         key = self.hub.key_shown(rec, seen=seen)
         return f'<span class="key">{e(key)}</span> ' if key and not text.startswith(key) else ""
 
-    def record_link(self, ref: str) -> str:
+    def record_link(self, ref: str, read=None) -> str:
+        """``read``: how the record is read (``ref`` -> the record), for a page that names many and reads each once."""
         t, _, rid = ref.partition("/")
         if t in self.hub.member_types():
             return self.who(rid) if self.hub.db.members.exists({"_id": rid}) else e(ref)
@@ -549,7 +551,7 @@ class RecordPages:
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
         if rt and me is not None and self.reach_of(me).keeps_from(ref):  # out of their reach: no title, no link
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
-        rec = self.hub.records.read(t, rid) if self.hub.record_type(t) else None
+        rec = (read(ref) if read else self.hub.records.read(t, rid)) if self.hub.record_type(t) else None
         if rec:  # named by its title; the field's label says what it is
             name = self.hub.short_title(rec)
             return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
@@ -1980,12 +1982,12 @@ class RecordPages:
             raise Rendered(422, self.page_saved_filters(req, error=str(exc))) from None
         return self.page_saved_filters(req, done="Renamed." if verb == "rename" else "Deleted.")
 
-    def _seen(self, me, ref: str) -> dict | None:
+    def _seen(self, me, ref: str, read=None) -> dict | None:
         """The record ``ref`` as the member may see it (redacted), or None: there is none, or it is out of their
         reach under scopes (a page that names a record it reads says nothing of one that is)."""
         if me is not None and self.reach_of(me).keeps_from(ref):
             return None
-        rec = self.hub.redact(me, self.hub.records.read(*ref.split("/", 1)))
+        rec = self.hub.redact(me, read(ref) if read else self.hub.records.read(*ref.split("/", 1)))
         return rec if rec and self.hub.reachable([rec]) else None
 
     def _linked_records(self, me, rtype, rt, ref) -> list[dict]:
@@ -3245,7 +3247,7 @@ class RecordPages:
         typed = (kept or {}).get("_typed") if editing else None  # a refused edit: what was typed, not what is saved
         shown = typed or rec
         refused = (f'<div class="flash error" role="alert">{self.refusal_html(error, doing="save")}</div>'
-                   if editing and error else "")
+                   if error and (editing or tab == "links") else "")  # a refused edit, or a refused unlink
         is_page = rt.layout == "page"
         edit_btn = (self.follow_button(me, ref) + f'<a class="btn secondary" href="{url}/export" data-modal>Export</a>'
                     if not editing else "") + (
@@ -3479,7 +3481,7 @@ class RecordPages:
             head_ = bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
         else:
             head_ = strip + reasons + loose + "".join(notes)
-        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
+        body = refused + head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions="" if is_page else edit_btn, status=status)
 
@@ -3603,13 +3605,14 @@ class RecordPages:
         f = rt.field(rt.parent) if rt is not None and rt.parent else None
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
-    def open_to_add(self, rt, rec: dict) -> bool:
+    def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
         """Whether a record takes new work under it or in it: not a sealed one (final, or closing a period), nor one its
-        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this."""
+        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this.
+        ``lock``: what ``Hub.package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
         lc = rt.lifecycle
         if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
             return False
-        if self.hub.package_lock(rec, rt, itself=True) is not None:   # a package holding what is below it, or what it holds
+        if (self.hub.package_lock(rec, rt, itself=True) if lock is _ASK else lock) is not None:   # a package holding what is below it, or what it holds
             return False
         return not rt.doc.get("adds_when") or schema.expr.holds(
             rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
@@ -3804,20 +3807,20 @@ class RecordPages:
                         + "</div>")
         return f'<section class="hand-links" id="links"><h2>Links</h2>{"".join(rows)}</section>'
 
-    def _link_state(self, me, ref: str) -> str:
+    def _link_state(self, me, ref: str, read=None) -> str:
         """The state the record a link points at is in, as a lozenge ("" for one with no lifecycle or out of reach)."""
         t, _, rid = ref.partition("/")
         rt = self.hub.record_type(t)
         if not rt or not rt.lifecycle or not self._may_read(me, t):
             return ""
-        rec = self._seen(me, ref)
+        rec = self._seen(me, ref, read)
         return self._state_loz(schema.first(rec, rt.lifecycle["path"]), rt) if rec else ""
 
-    def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "") -> str:
+    def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "", read=None) -> str:
         """Unlink, asking first (``data-confirm``): the link of ``rel`` from ``frm`` to ``to``, posted to the page
-        ``action`` of either record (``back``: where to come back to)."""
+        ``action`` of either record (``back``: where to come back to; ``read``: as ``record_link``)."""
         def name(ref):
-            rec = self._seen(me, ref)
+            rec = self._seen(me, ref, read)
             return self.hub.short_title(rec) if rec else (self._lower(self.hub.record_type(ref.split("/", 1)[0]).label)
                                                           if self.hub.record_type(ref.split("/", 1)[0]) else ref)
         return (f'<form method="post" action="{e(action)}" class="inline">'
@@ -3854,7 +3857,10 @@ class RecordPages:
                 if q:
                     recs = [r for r in recs if fold(q) in fold(hub.labelled(r))]
             else:
-                recs = hub.records.search(t, limit=PICK, text=q or None, **hub._reach_arg(me, [t]))
+                refused = list(x.get("refuse_states") or []) if ort.lifecycle else []
+                gone = {"$not": [{"$in": [f"$data.{ort.lifecycle['path']}", refused]}]} if refused else None
+                recs = hub.records.search(t, limit=PICK, text=q or None, match=gone,  # refused states left out in the query
+                                          **hub._reach_arg(me, [t]))
             for r in recs:
                 key = f"{t}/{r['id']}"
                 st = schema.first(r, ort.lifecycle["path"]) if ort.lifecycle else None
@@ -3914,8 +3920,12 @@ class RecordPages:
         try:
             (self.hub.link if verb == "link" else self.hub.unlink)(me, ref, rel, to)
         except (Denied, Invalid) as exc:
-            if verb == "unlink":
-                raise
+            if verb == "unlink":  # said on the page the person is on (the other end of the link, if they came from it)
+                back = self.safe_back(f.get("_back")) or ""
+                on = to if back.split("#")[0] == self.record_href(to) else ref
+                t, _, i = on.partition("/")
+                raise Rendered(403 if isinstance(exc, Denied) else 422,
+                               self.page_record({**req, "query": {"tab": "links"}}, t, i, error=exc)) from None
             raise Rendered(403 if isinstance(exc, Denied) else 422,
                            self.page_link({**req, "query": {}}, rtype, rid, kept=f, error=exc)) from None
         back = self.safe_back(f.get("_back"))
@@ -3938,6 +3948,12 @@ class RecordPages:
         incoming = self.hub.linked(me, ref)
         if incoming:
             here = f"{self.record_href(ref)}#links"
+            held: dict = {}
+
+            def read(r):  # each record is read once for the panel, however many times a row names it
+                if r not in held:
+                    held[r] = self.hub.records.read(*r.split("/", 1))
+                return held[r]
             rows = []
             for x in incoming:
                 src = x["ref"]
@@ -3945,10 +3961,11 @@ class RecordPages:
                 link = (srt.link(x["rel"]) if srt else None) or {}
                 words = (link.get("back") or self.human(x["rel"])).lower()  # the link's words for this side
                 unlink = ""
-                if x.get("hand") and srt and self._may_write(me, srt.id):
+                # offered only where the hub would do it: not on a source that is locked or final
+                if x.get("hand") and srt and self.hub.may_unlink(me, src, read(src)):
                     unlink = self._unlink_form(me, self.record_href(src) + "/unlink",
-                                               x["rel"], src, ref, link.get("label") or words, back=here)
-                rows.append(f"<li>{self.record_link(src)} {self._link_state(me, src)} "
+                                               x["rel"], src, ref, link.get("label") or words, back=here, read=read)
+                rows.append(f"<li>{self.record_link(src, read)} {self._link_state(me, src, read)} "
                             f"<span class='muted'>{e(words)}</span>{unlink}</li>")
             out.append("<h2>Records that point here</h2><ul class='plain'>" + "".join(rows) + "</ul>")
         return "".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"
