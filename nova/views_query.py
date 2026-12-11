@@ -605,6 +605,10 @@ def named_refs(hub, member, f: dict, text: str) -> list[str]:
     targets = f.get("target") or []
     kin = None if not targets or any(x in ("*", schema.ROOT) for x in targets) else \
         {k for t in targets for k in hub.family(t)}
+    for t in sorted(kin or ()):  # the titles of each type are indexed the first time they are asked for
+        krt = hub.record_type(t)
+        if krt is not None:
+            hub._index_titles(krt)
     refs: list[str] = []
     found = hub.find_key(member, text)
     if found and found.get("ref"):
