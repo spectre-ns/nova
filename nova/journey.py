@@ -688,7 +688,7 @@ class _Journey:
                 line = {"kind": "handover", "what": what, "title": step.title or sid, "at": ev["at"],
                         "by": self.who(ev["actor"], ev.get("actor_kind")),
                         "note": note if isinstance(note, str) and note and not withheld
-                        and what in ("released", "reassigned", "passed")
+                        and what in ("released", "reassigned", "passed", "asked-again")
                         and self.hub.engine.may_read_handoff_note(self.viewer, ev) else None}
                 if what in ("reassigned", "switched-off", "passed-on"):  # who it was with, and who has it now
                     line["from"] = self.who(data["from"]) if data.get("from") else None

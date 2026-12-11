@@ -4660,7 +4660,7 @@ class Engine:
         return bool(roles & set(member["roles"])) or self.hub.is_policy_owner(member)
 
     def may_read_handoff_note(self, viewer: dict, ev: dict) -> bool:
-        """The note on a hand-off event (work given back, passed up or given to a named person) is for its parties: whoever
+        """The note on a hand-off event (work given back, passed up, sent back to the agent or given to a named person) is for its parties: whoever
         gave it, whoever it was given to, the person it was taken from, and people who may reassign that work, or a
         policy owner. A switch-off's note is the reason someone is away, and is never read in History."""
         data = ev.get("data") or {}
