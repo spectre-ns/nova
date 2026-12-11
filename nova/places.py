@@ -86,7 +86,9 @@ class Places:
 
     def label(self, ref: str) -> str:
         """A place named by where it is: its owners' titles from the root down, then its own key and title (Space › Folder ›
-        DFOLD-3 Folder). An owner ``me`` may not read is not named: it is left as "…"."""
+        DFOLD-3 Folder). An owner ``me`` may not read is not named: one between two named places is left as "…", and
+        the ones above the first place ``me`` may read are left out, so the label starts at what they read (never a
+        lone "…" in front, which reads as a label that was cut off)."""
         hub = self.hub
         rec = self.get(ref)
         if rec is None:
@@ -94,6 +96,8 @@ class Places:
         names = []
         for up in reversed(self.chain(ref)):
             names.append(hub.title(self.get(up)) if self.reaches(up) else "…")
+        while names and names[0] == "…":
+            names.pop(0)
         flat = [n for i, n in enumerate(names) if not (n == "…" and i and names[i - 1] == "…")]
         return " › ".join([*flat, hub.labelled(rec)])
 

@@ -1379,11 +1379,12 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     f'aria-hidden="true">{ICONS[icon]}</svg><span class="nav-t">{e(label)}</span>{mono(icon, label)}{n}</a>')
 
         parts = ['<aside class="side" id="side">',
-                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list"),
-                 '<div class="sec">Organization</div>',
-                 *(nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects)]
+                 '<nav aria-label="Main">', '<div class="sec">Work</div>', nav("/", "Your work", "inbox", len(mine), urgent), nav("/board", "Board", "board"), nav("/runs", "All work", "list")]
+        org = [nav(f'/{sd["path"]}', sd["plural"], sd["icon"]) for sd in self.subjects]
         if me and self.hub.of_base("Booking"):  # everyone opens the calendar; what they may not read shows as Busy
-            parts.append(nav("/schedule", "Schedule", "calendar"))
+            org.append(nav("/schedule", "Schedule", "calendar"))
+        if org:  # a heading only when it has links under it
+            parts += ['<div class="sec">Organization</div>', *org]
         shorts = self.shortcuts(me)
         if shorts:  # the record types the pack and its modules work in most, under a heading of their own
             parts.append('<div class="sec">Records</div>')
@@ -4018,18 +4019,18 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
-    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", slot: str = "") -> str:
+    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf") -> str:
         """The workflow drawn as the editor draws it (states, the automations on the way, the ways out), read only;
         without the script, its states as a list. Each state, way out and place a record enters opens a panel of its
-        details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). On a
-        wide window they open in the element ``slot`` names (the page's right-hand column), else under the graph.
+        details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). They
+        open under the graph: a page has no side column.
         ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
         data = remarks.loads(source)
         boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(data),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
                            "details": self.flow_details(wf)},
                           default=str).replace("</", "<\\/")
-        return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"{f" data-wf-slot={chr(34)}{e(slot)}{chr(34)}" if slot else ""}><div class="wf-split">'
+        return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'
                 f'<div class="flowwrap wf-canvas"></div>'
                 f'<aside class="wf-detail" hidden role="region" aria-label="Details of the selected stage or way out">'
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
@@ -4055,7 +4056,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if wf:
             if wf.shape:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>Where it is, and how it moves on</h2>'
-                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf), slot="wf-slot")}</div>')
+                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf))}</div>')
             else:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>How it flows</h2>{self._flow(wf)}</div>')
             could = self._agent_work(wf)
@@ -4111,9 +4112,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if wf is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
                            'started. Work that began on it finishes on the version it began on.</p></div>')
-        details = ('<div class="issue-side"><aside class="details"><h3>Details</h3><dl>'
-                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + '</dl></aside><div id="wf-slot"></div></div>') if dl else "<div></div>"
-        return self.layout(req, wf.title if wf else wid, f'<div class="issue"><div>{"".join(main)}</div>{details}</div>',
+        details = ('<aside class="details below"><h3>Details</h3><dl>'
+                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
+        return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
                            crumbs=[("/workflows", "Workflows")],
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""))
@@ -5262,9 +5264,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         if blk is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This block was retired: no workflow can '
                            'use it now. Work that began with it finishes with the version it began on.</p></div>')
-        details = ('<aside class="details"><h3>Details</h3><dl>'
-                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else "<div></div>"
-        return self.layout(req, blk.title if blk else bid, f'<div class="issue"><div>{"".join(main)}</div>{details}</div>',
+        details = ('<aside class="details below"><h3>Details</h3><dl>'
+                   + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
+        return self.layout(req, blk.title if blk else bid, f'{"".join(main)}{details}',
                            crumbs=[("/blocks", "Blocks")], actions=f'<a class="btn" href="/blocks/{e(bid)}/edit">Edit block</a>')
 
     def post_block_verb(self, req, bid, ver, verb):
