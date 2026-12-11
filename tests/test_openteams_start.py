@@ -59,10 +59,11 @@ def test_start_lists_only_what_can_be_started_from_it_with_each_description_whol
     tok = token(firm, "priya")
     page = call(web, "GET", "/start", tok)[1]
     wf = firm.workflow("openteams-sbir-monthly")[0]
-    assert wf.title in page and len(" ".join(wf.summary.split())) > 160
+    said = " ".join(wf.summary.split())
+    assert wf.title in page and 0 < len(said) <= 200 and said.startswith("Opens this month's batch")   # short: says what it does
     shown = " ".join(" ".join(wf.summary.split()).split())
     text = re.sub(r"<[^>]+>", "", page).replace("&#x27;", "'").replace("&amp;", "&").replace("&quot;", '"')
-    assert shown in " ".join(text.split())                                    # whole: not cut at 160, no ellipsis
+    assert shown in " ".join(text.split())                                    # whole: no ellipsis
     # work about a record that is there is started on that record: its names make no sense in a list
     for title in ("Use this template", "Fill in its fields", "Make a template from this folder", "Review a month's new topics"):
         assert title not in page, title

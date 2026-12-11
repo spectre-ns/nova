@@ -22,15 +22,14 @@ def test_a_value_in_the_details_table_wraps_wherever_it_is_long_so_a_record_page
 
 
 def test_a_long_workflow_strip_scrolls_inside_its_own_box_and_the_script_brings_the_current_stage_into_view():
-    wide = CSS.split("@media (min-width:700px){\n  .wf-strip>ol.wfs{", 1)[1].split("}", 1)[0]
+    wide = re.search(r"@media \(min-width:\d+px\)\{\s*\.wf-strip>ol\.wfs\{([^}]*)\}", CSS).group(1)   # at whatever width it starts
     assert "flex-wrap:nowrap" in wide and "overflow-x:auto" in wide          # one row: no wrapped rows, no lone chevron
     assert "flex:none" in CSS.split(".wf-strip>ol.wfs>li{", 1)[1].split("}", 1)[0]   # a stage keeps its moves in its own column
     assert ".wfs-now" in JS and "ol.wfs" in JS and "scrollLeft" in JS.split(".wf-strip>ol.wfs", 1)[1]
 
 
 def test_the_navigator_button_row_of_a_narrow_page_is_not_stretched_into_a_blank_gap():
-    narrow = CSS.split(".shell>.subnav{order:2}.shell>main{order:3}", 1)[1].split("}", 1)[0]
-    assert ".shell{align-content:start}" in narrow.replace("\n", "").replace("  ", "")
+    assert re.search(r"\.shell>\.subnav\{order:2\}\s*\.shell>main\{order:3\}\s*\.shell\{align-content:start\}", CSS)
 
 
 def test_the_workflow_page_and_the_block_page_have_no_side_column_their_details_come_below(hub, server):

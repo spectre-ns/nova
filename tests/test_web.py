@@ -1260,7 +1260,7 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     assert 'class="pagehead"' in page and '<div class="page-bar">' not in page  # the header holds Edit; the bar is only for a page with sections to list
     assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
     editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
-    assert '<form method="post" action="/records/Note/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
+    assert re.search(r'<form method="post" action="/records/Note/' + oncall["id"] + r'/edit" class="page-edit" id="edit"[^>]*>', editing)
     assert 'class="markdown"' in editing and '<article class="page-body">' not in editing   # edited where it is read
     assert "Editing</span>" in editing and ">Cancel</a><button class=\"primary\">Save</button>" in editing
     assert '<h1 class=visually-hidden>' in editing                                     # the title is the title field

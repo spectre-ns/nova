@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import html
 
+from ..hub import HubError
+
 e = html.escape
 
 SUGGESTED = 4   # of each kind, as one types
@@ -57,7 +59,10 @@ class SearchPages:
                 rows.append(f'<a role="option" href="{e(href)}"><b>{e(title)}</b> <small class="muted">{e(kind)}</small></a>')
             found = self.hub.find_key(me, q)  # a key names its record: it comes first, as Enter opens it
             if found and "ref" in found:
-                rec = self.hub.records.read(*found["ref"].split("/", 1))
+                try:  # as the member may read it: a record they may not is no suggestion
+                    rec = self.hub.read_record(me, found["ref"])
+                except HubError:
+                    rec = None
                 if rec:
                     rtype, rid = found["ref"].split("/", 1)
                     row(*self._record_row({**rec, "resourceType": rtype, "id": rid}))

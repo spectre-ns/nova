@@ -244,6 +244,20 @@ def test_typing_a_key_in_the_search_box_suggests_that_record_first(firm):  # noq
     assert code == 200 and f"/records/SbirProposal/{prop['id']}" in first, (key, first)
 
 
+def test_typing_a_key_in_the_search_box_suggests_nothing_to_a_member_who_may_not_read_that_record(firm):  # noqa: F811
+    from nova.web.server import App
+    proposed(firm)
+    app = App(firm, dev=True)
+    prop = firm.records.search("SbirProposal", limit=1)[0]
+    key = firm.db.records.find_one({"_id": f"SbirProposal/{prop['id']}"}, fields=["key"])["key"]
+    jacob = firm.member("jacob")   # holds nothing of the SBIR data class
+    assert not firm.can(jacob, "reader", "data_class:sbir") and firm.find_key(jacob, key) is None
+    code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=jacob"}, b"")
+    assert code == 200 and f"SbirProposal/{prop['id']}" not in body.decode() and key not in body.decode()
+    code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")
+    assert f"/records/SbirProposal/{prop['id']}" in body.decode()   # the SME it is for still gets it
+
+
 def test_a_missing_record_is_a_404_in_words_with_no_address(firm):  # noqa: F811
     from nova.web.server import App
     app = App(firm, dev=True)
