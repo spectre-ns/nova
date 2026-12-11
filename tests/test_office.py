@@ -252,6 +252,192 @@ def test_a_stale_timestamp_is_a_conflict(wopi):
     assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == blob
 
 
+def _replace_on_the_record(hub, ref, words="replaced on the record page", who="rana"):
+    """The record's file replaced by another, as a person's new attachment or a workflow's own write does."""
+    att = hub.add_file(M(hub, who), "Document", _odt(words), "Visitors.odt", cool.mime_of("odt"))
+    hub.update_record(M(hub, who), ref, {"file": att}, comment=words)
+    return att["blob"]
+
+
+def _words(hub, blob) -> bytes:
+    """The text of an OpenDocument file the hub holds."""
+    return zipfile.ZipFile(io.BytesIO(hub.db.get_file(blob)[0])).read("content.xml")
+
+
+def _refused(w, ref):
+    return [s["refused"] for s in w.db.find({"ref": ref}) if s.get("refused")]
+
+
+def test_nova_gives_collabora_a_last_modified_time_it_hands_back_as_the_save_s_timestamp(wopi):
+    """Seen against CODE 26.04: the PutFile of a normal save carries X-COOL-WOPI-Timestamp, the very string CheckFileInfo's
+    LastModifiedTime gave (ISO 8601, milliseconds, Z); only the user's Overwrite after a conflict drops it."""
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", stamp)
+    code, _, out = _call(w, "POST", fid, token, _odt("x"), x_cool_wopi_timestamp=stamp, x_cool_wopi_isautosave="true")
+    assert code == 200
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", json.loads(out)["LastModifiedTime"])
+
+
+def test_a_save_after_the_record_replaced_the_file_is_a_conflict_and_never_overwrites_it(wopi):
+    """A workflow's own write (or a person's new attachment) replaced the file while the editor held the old one. The
+    editor's save, with or without a timestamp, is refused (1010) and noted: it never replaces the newer file. Only the
+    user's Overwrite, which comes after such a refusal and carries no timestamp, does."""
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
+    newer = _replace_on_the_record(hub, ref)
+    # with the timestamp Collabora last had: a conflict, and the text it sent is kept and said
+    code, _, body = _call(w, "POST", fid, token, _odt("typed"), x_cool_wopi_timestamp=stamp)
+    assert code == 409 and json.loads(body)["COOLStatusCode"] == 1010
+    assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == newer
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    (lost,) = _refused(w, ref)
+    assert lost["blob"] and b"typed" in _words(hub, lost["blob"])
+    # even after a refusal (the Overwrite is allowed), a save that does carry a timestamp is a stale one, never an Overwrite
+    assert _call(w, "POST", fid, token, _odt("stale"), x_cool_wopi_timestamp=w.db.get(fid)["modified"])[0] == 409
+    assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == newer
+    # a fresh session of the same file, and a save with no timestamp that was never refused first: refused as well (the
+    # header cannot be told from a user's Overwrite, so it does not replace a file the record holds in its place)
+    w.db.update({"_id": fid}, {"$unset": {"conflict": "", "refused": ""}})
+    code, _, body = _call(w, "POST", fid, token, _odt("typed again"))
+    assert code == 409 and json.loads(body)["COOLStatusCode"] == 1010
+    assert hub.read_record(M(hub, "rana"), ref)["file"]["blob"] == newer
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 3
+    # the user's Overwrite (no timestamp, after that refusal): kept, as the record's newest version, and the refusal cleared
+    code, _, _ = _call(w, "POST", fid, token, _odt("overwritten"))
+    assert code == 200
+    now = hub.read_record(M(hub, "rana"), ref)["file"]["blob"]
+    assert now not in (blob, newer) and hub.read_file(M(hub, "rana"), ref, now)[0] == _odt("overwritten")
+    assert not _refused(w, ref) and not w.db.get(fid).get("conflict")
+
+
+def test_a_save_that_cannot_be_made_a_version_is_said_and_not_left_as_a_working_copy(wopi, monkeypatch):
+    """The record locked between the save being read and its commit (a move was running): the failure is noted like any
+    refused save (the track and the page's words), and the text is not left as a working copy a later move would commit."""
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    hub.office_commit = None   # the race: the move got in first, without making a version of what was saved
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"
+    monkeypatch.setattr(w, "may_edit", lambda *a: True)   # the save was let in while the record still read as a draft
+    code, _, body = _call(w, "POST", fid, token, _odt("too late"))
+    assert code in (403, 409) and "error" in json.loads(body)
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    (lost,) = _refused(w, ref)
+    assert b"too late" in _words(hub, lost["blob"])   # the text the editor sent is findable
+    sess = w.db.get(fid)
+    assert sess["working"] is None and w.refusal(M(hub, "rana"), hub.read_record(M(hub, "rana"), ref), "file", sess["base"])
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == blob   # the record's file is as the move left it
+
+
+def test_a_working_copy_made_from_a_file_the_record_replaced_is_never_committed_over_it(wopi):
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
+    assert _call(w, "POST", fid, token, _odt("typed"), x_cool_wopi_timestamp=stamp, x_cool_wopi_isautosave="true")[0] == 200
+    newer = _replace_on_the_record(hub, ref)
+    from nova.hub import Conflict
+    with pytest.raises(Conflict):   # the commit itself, as an unlock, a move or the idle commit would make it
+        w.commit(M(hub, "rana"), w.db.get(fid))
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == newer
+    # a move: the copy is set aside and said, the move goes on, and the record keeps the newer file
+    hub.office_commit = w.commit_pending
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == newer
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    assert w.db.get(fid)["working"] is None and _refused(w, ref)
+
+
+def test_a_working_copy_that_cannot_be_made_a_version_never_holds_a_move_back_and_is_said(wopi, monkeypatch):
+    """Seen: a late save left a working copy the record would not take, and every later move (an automation's edge too)
+    failed on it, in a record whose editor was read only: stuck for good. The copy is set aside and said, and the move goes on."""
+    from nova.hub import Invalid
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert _call(w, "POST", fid, token, _odt("typed"), x_cool_wopi_isautosave="true")[0] == 200
+    assert w.db.get(fid)["working"]
+
+    def cannot(*a, **k):
+        raise Invalid("the record would not take it")
+    monkeypatch.setattr(w, "commit", cannot)
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})   # the move: commit_pending runs first, and fails
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"   # not held back
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    sess = w.db.get(fid)
+    assert sess["working"] is None and "the record would not take it" in sess["refused"]["why"]
+    monkeypatch.undo()
+    # a later move finds nothing to commit, and goes on
+    w.commit_pending(M(hub, "rana"), ref)
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+
+
+def test_the_note_of_a_refused_save_outlives_the_transaction_it_was_made_in(wopi):
+    """An automation's edge moves the record inside its step's transaction; when that is rolled back, the note (the
+    session's `refused`, the track's office.save_refused, the copy set aside) must not go with it."""
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert _call(w, "POST", fid, token, _odt("typed"), x_cool_wopi_isautosave="true")[0] == 200
+    with pytest.raises(RuntimeError):
+        with hub.db:
+            w._set_aside(M(hub, "rana"), w.db.get(fid), "the record would not take it")
+            raise RuntimeError("the step failed and was rolled back")
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    sess = w.db.get(fid)
+    assert sess["refused"]["why"] == "the record would not take it" and sess["working"] is None
+
+
+def test_a_document_closed_after_the_record_locked_is_said_not_kept_and_closing_still_succeeds(wopi):
+    w, hub, ref, blob = wopi
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert _call(w, "POST", fid, token, override="LOCK", x_wopi_lock="L1")[0] == 200
+    assert _call(w, "POST", fid, token, _odt("typed"), x_wopi_lock="L1", x_cool_wopi_isautosave="true")[0] == 200
+    hub.office_commit = None   # the record moved on without making a version of the working copy
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})
+    assert _call(w, "POST", fid, token, override="UNLOCK", x_wopi_lock="L1")[0] == 200
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    assert w.db.get(fid)["working"] is None and _refused(w, ref)
+
+
+def test_the_hub_counts_the_explicit_saves_it_has_answered_so_the_page_can_tell_that_it_holds_one(wopi):
+    """Collabora answers the page's Action_Save before its PutFile reaches the hub (and whether or not the hub keeps it), so
+    the record's page reads this count: an explicit save moves it once answered (kept, or refused, with the words); an
+    autosave does not."""
+    w, hub, ref, blob = wopi
+    assert w.saves(ref, "file", blob) is None   # no editor has had it open
+    fid, token = _open(w, hub, ref, blob, "rana")
+    assert w.saves(ref, "file", blob) == {"saves": 0, "ok": True, "why": ""}
+    stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
+    assert _call(w, "POST", fid, token, _odt("a"), x_cool_wopi_isautosave="true", x_cool_wopi_timestamp=stamp)[0] == 200
+    assert w.saves(ref, "file", blob)["saves"] == 0   # an autosave is not a save asked for
+    stamp = w.db.get(fid)["modified"]
+    assert _call(w, "POST", fid, token, _odt("b"), x_cool_wopi_timestamp=stamp)[0] == 200
+    now = hub.read_record(M(hub, "rana"), ref)["file"]["blob"]
+    assert w.saves(ref, "file", blob) == {"saves": 1, "ok": True, "why": ""}   # the address it was drawn with still finds it
+    assert w.saves(ref, "file", now) == {"saves": 1, "ok": True, "why": ""}
+    _replace_on_the_record(hub, ref)
+    assert _call(w, "POST", fid, token, _odt("c"), x_cool_wopi_timestamp=w.db.get(fid)["modified"])[0] == 409
+    got = w.saves(ref, "file", now)
+    assert got["saves"] == 2 and got["ok"] is False and "changed since it was opened" in got["why"]
+
+
+def test_the_page_reads_the_save_count_at_the_editors_address_for_whoever_may_read_the_record(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    url = f"/records/{ref}/office/file/{blob}/saves"
+    assert _page(app, url)[0] == 404   # no editor has had it open yet
+    assert _page(app, f"/records/{ref}/office/file/{blob}?view=1&embed=1")[0] == 200   # the editor page opens the session
+    code, headers, body = _page(app, url)
+    assert code == 200 and headers["Content-Type"] == "application/json" and json.loads(body) == {"saves": 0, "ok": True, "why": ""}
+    assert _save(app.wopi, hub, ref, blob, "typed", exit_save=True)[0] == 200
+    assert json.loads(_page(app, url, "jo")[2])["saves"] == 1   # a reader of the record may read it
+    code, _, _ = app.handle("GET", url, {"host": "127.0.0.1:8204"}, b"")   # nobody signed in
+    assert code != 200
+
+
 def test_locks(wopi):
     w, hub, ref, blob = wopi
     fid, token = _open(w, hub, ref, blob, "rana")
@@ -671,7 +857,8 @@ def test_the_editor_page_asks_collabora_to_answer_its_save_and_tells_the_record_
     assert re.search(r"post\('Action_Save', \{[^}]*DontSaveIfUnmodified: true[^}]*Notify: true[^}]*\}\)", js)
     resp = js[js.index("MessageId === 'Action_Save_Resp'"):]
     resp = resp[:resp.index("});")]
-    assert "{nova: 'saved'}" in resp and "nova: 'save-failed'" in resp and "v.success" in resp
+    assert "{nova: 'saved', unmodified: v.result === 'unmodified'}" in resp   # "nothing to save" is told apart: it needs no wait
+    assert "nova: 'save-failed'" in resp and "v.success" in resp
     assert "v.result === 'unmodified'" in resp   # nothing to save is a good answer, not a failure
     assert "nova: 'office-loaded'" in js   # the page asks only editors that have a document open
 
@@ -702,6 +889,28 @@ def test_a_move_waits_for_the_save_and_does_not_go_on_when_it_failed_or_never_an
     assert "submitter.disabled = false" in end and "saying.remove()" in end
     assert js.index("const end =") < js.index("const stop =") < js.index("const go =")
     assert "end();" in stop and "end();" in js[js.index("const go ="):js.index("const heard =")]   # both ways out re-enable it
+
+
+def test_the_move_waits_until_nova_holds_the_save_not_until_collabora_says_it_saved():
+    """The page script's text. Collabora's `saved` is early (before its PutFile reaches Nova): the page reads Nova's save
+    count before it asks, and goes on when the count has passed that and the last save was kept; an answer of `unmodified`
+    needs no wait, a save Nova refused stops the move, and a save still owed from a try that timed out is waited for next time."""
+    js = _save_before_move_script()
+    assert 'fetch(f.getAttribute("src").split("?")[0] + "/saves"' in js
+    # the count before the ask, then the ask (a save that lands later is the one waited for)
+    assert js.index("before.set(f.contentWindow") < js.index('postMessage({ nova: "save" }')
+    # `saved` from Collabora alone does not release the move: only the count (`held`) does, and nothing-to-save
+    heard = js[js.index("const heard ="):js.index('window.addEventListener("message", heard);')]
+    assert "go()" not in heard and "waiting.delete" not in heard
+    assert "m.data.unmodified && !owed.has(m.source)" in heard and "held(m.source)" in heard and "watch()" in heard
+    watch = js[js.index("const watch ="):js.index("const heard =")]
+    assert "s.saves > before.get(w)" in watch and "if (s.ok) held(w)" in watch and "stop(String(s.why" in watch
+    assert "setTimeout(watch, 250)" in watch   # polls until it moves; the one timer (SAVE_WAIT_MS) ends the wait
+    held = js[js.index("const held ="):js.index("// Nova has the save")]
+    assert "owed.delete(w)" in held and "if (!waiting.size) go();" in held
+    stop = js[js.index("const stop ="):js.index("const go =")]
+    assert "owed.set(w" in stop and "requestSubmit" not in stop   # an unseen save is waited for on the next try
+    assert js.count("requestSubmit(") == 1
 
 
 def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool, monkeypatch):

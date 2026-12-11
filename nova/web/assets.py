@@ -4070,11 +4070,13 @@ function docFocus() {
 }
 
 // A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
-// (Collabora's Action_Save with Notify, through the editor page inside the frame) and the move goes on only when it
-// answers that the save went through. An answer that it did not, or none within SAVE_WAIT_MS, stops the move and says so
-// in words: the text typed last is not saved yet, and the person can try again. Without this, Collabora's own exit save
-// would race the move, and a text typed last would be refused by the record the move had locked. (The server commits
-// what Collabora already put before any move, with or without this.)
+// (Collabora's Action_Save with Notify, through the editor page inside the frame) and the move goes on only when Nova
+// holds the save. Collabora answers "saved" as soon as it has saved on its side, before its PutFile reaches Nova (seen:
+// 40 ms; the PutFile a second later, and refused or kept after the move had run), so that answer is not enough: the page
+// reads how many saves of the file Nova has answered (the editor page's /saves) before it asks, and goes on when the count
+// has moved and the last save was kept. Nothing to save ("unmodified") needs no wait. An answer that it did not, a save Nova
+// refused, or none within SAVE_WAIT_MS, stops the move and says so in words: the text typed last is not saved yet, and the
+// person can try again (a save still owed from an earlier try is waited for then too).
 // Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
 // written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
 // first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
@@ -4087,6 +4089,13 @@ function saveBeforeMove() {
   window.addEventListener("message", (m) => {
     if (m.origin === location.origin && m.source && m.data && m.data.nova === "office-loaded") loaded.add(m.source);
   });
+  // how many saves of the file's frame Nova has answered, and how the last went ({saves, ok, why})
+  const saves = async (f) => {
+    const r = await fetch(f.getAttribute("src").split("?")[0] + "/saves", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  };
+  const owed = new Map();   // frame window -> the count a save asked for and not seen arrive is owed from (an earlier try that timed out)
   let passing = false, busy = false;
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
@@ -4098,16 +4107,20 @@ function saveBeforeMove() {
     busy = true;
     const submitter = ev.submitter;
     const waiting = new Set(open.map((f) => f.contentWindow));
-    let timer = 0;
+    const before = new Map();   // frame window -> Nova's count before the save was asked for
+    const byWindow = new Map(open.map((f) => [f.contentWindow, f]));
+    let timer = 0, polling = 0, over = false, watching = false;
     // while the save is asked for: the pressed button is off and says so in words next to it; both go back at the end
     const saying = el("span", { class: "muted", role: "status", "data-saving-first": "" }, " Saving the document first\u2026");
     if (submitter) { submitter.disabled = true; submitter.after(saying); } else form.append(saying);
     const end = () => {
-      busy = false; clearTimeout(timer); window.removeEventListener("message", heard); form.removeAttribute("aria-busy");
+      busy = false; over = true; clearTimeout(timer); clearTimeout(polling); window.removeEventListener("message", heard);
+      form.removeAttribute("aria-busy");
       if (submitter) submitter.disabled = false;
       saying.remove();
     };
     const stop = (why) => {
+      waiting.forEach((w) => { if (before.has(w)) owed.set(w, owed.get(w) ?? before.get(w)); });   // not seen arrive: waited for next time
       end();
       form.parentNode.querySelectorAll("[data-save-first]").forEach((n) => n.remove());
       const note = el("p", { class: "flash error", role: "alert", "data-save-first": "" },
@@ -4121,15 +4134,34 @@ function saveBeforeMove() {
       passing = true;
       try { form.requestSubmit ? form.requestSubmit(submitter || undefined) : form.submit(); } finally { passing = false; }
     };
+    const held = (w) => { owed.delete(w); waiting.delete(w); if (!waiting.size) go(); };
+    // Nova has the save when its count has passed the one before the ask; a save it refused is said, not waited for
+    const watch = () => {
+      if (over) return;
+      watching = true;
+      Promise.all([...waiting].map((w) => saves(byWindow.get(w)).then((s) => [w, s], () => [w, null]))).then((all) => {
+        if (over) return;
+        for (const [w, s] of all) {
+          if (s && s.saves > before.get(w)) { if (s.ok) held(w); else { stop(String(s.why || "Nova did not keep it")); return; } }
+        }
+        if (waiting.size) polling = setTimeout(watch, 250);
+      });
+    };
     const heard = (m) => {
       if (m.origin !== location.origin || !m.data || !waiting.has(m.source)) return;
-      if (m.data.nova === "saved") { waiting.delete(m.source); if (!waiting.size) go(); }
-      else if (m.data.nova === "save-failed") stop(String(m.data.error || m.data.result || ""));
+      if (m.data.nova === "saved") {
+        if (m.data.unmodified && !owed.has(m.source)) held(m.source);   // nothing to save: nothing on its way
+        else if (!watching) watch();
+      } else if (m.data.nova === "save-failed") stop(String(m.data.error || m.data.result || ""));
     };
     window.addEventListener("message", heard);
     form.setAttribute("aria-busy", "true");
     timer = setTimeout(() => stop("it did not answer"), SAVE_WAIT_MS);
-    open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
+    // the count first, then the ask: a save that lands after this is the one waited for
+    Promise.all(open.map((f) => saves(f).then((s) => before.set(f.contentWindow, owed.get(f.contentWindow) ?? s.saves)))).then(() => {
+      if (over) return;
+      open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
+    }, () => { if (!over) stop("Nova did not answer"); });
   }, true);
 }
 
