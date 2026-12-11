@@ -19,21 +19,24 @@ PROMPT = {"id": "haul-notice", "title": "Draft a haul-out notice", "runtime": "p
           "input": [{"name": "when", "type": "text", "required": True}],
           "output": [{"name": "notice", "type": "text", "required": True}]}
 CHECK = {
-    "id": "yard-check", "title": "Yard check", "record": "Job", "trigger": {"starters": ["dock-office"]},
+    "id": "yard-check", "title": "Yard check", "record": "Job",
     "input": [{"name": "kind", "type": "string", "required": True}],
     "start": {"to": "checking"},
     "state": [{"id": "checking", "work": [{
-        "id": "check", "title": "Check it", "kind": "gate", "role": "shipwright", "signer": "any",
+        "id": "check", "title": "Check it", "kind": "gate", "signer": "any",
         "agent_criteria": "input.kind == 'routine'", "skill": "job-estimate", "risk": "low",
         "meaning": "I confirm the check", "context": ["input.kind"]}]}, {"id": "checked"}],
     "edge": [{"id": "ok", "from": "checking", "to": "checked"}, {"id": "not-ok", "from": "checking", "to": "checked"}]}
 ESTIMATE = {
-    "id": "yard-estimate", "title": "Yard estimate", "record": "Job", "trigger": {"starters": ["shipwright"]},
+    "id": "yard-estimate", "title": "Yard estimate", "record": "Job",
     "start": {"to": "estimating"},
     "state": [{"id": "estimating", "work": [{
-        "id": "estimate", "title": "Estimate it", "kind": "task", "role": "shipwright", "skill": "job-estimate",
+        "id": "estimate", "title": "Estimate it", "kind": "task", "skill": "job-estimate",
         "risk": "low", "not_by": ["run"]}]}, {"id": "estimated"}],
     "edge": [{"id": "estimated", "from": "estimating", "to": "estimated"}]}
+# Who starts each and who takes its exits (the groups that held the step's role): they are the organization's lists now.
+CHECK_ACCESS = {"start": ["dock-office"], "exits": {"ok": ["shipwright"], "not-ok": ["shipwright"]}}
+ESTIMATE_ACCESS = {"start": ["shipwright"], "exits": {"estimated": ["shipwright"]}}
 
 
 @pytest.fixture
@@ -70,9 +73,12 @@ def _approved(hub, kind, source):
     return out
 
 
-def _workflow(hub, source):
+def _workflow(hub, source, access):
+    """The workflow, and (una proposes, finn approves) who starts it and who takes its exits."""
     out = hub.propose_workflow(M(hub, "una"), json.dumps(source), "a new one")
     hub.approve_workflow(M(hub, "finn"), source["id"], out["version"])
+    row = hub.propose_access(M(hub, "una"), ("workflow", source["id"]), access, "who starts it and takes its exits")
+    hub.approve_policy(M(hub, "finn"), "access", f"workflow:{source['id']}", row["version"])
 
 
 def _job(hub):
@@ -137,7 +143,7 @@ def test_the_sponsor_of_an_agent_is_not_offered_to_approve_what_it_proposed(yard
 def test_escalated_work_does_not_go_to_whoever_the_step_keeps_off_it(yard):
     """bo started the run and the step says whoever started it does not also do it: the agent's escalation goes to
     the yard lead (the organization's escalation role), not back to bo, and keeps what the agent had drafted."""
-    _workflow(yard, ESTIMATE)
+    _workflow(yard, ESTIMATE, ESTIMATE_ACCESS)
     bo, una, agent = M(yard, "bo"), M(yard, "una"), M(yard, "yard-agent")
     ref = _job(yard)
     run = yard.engine.start(bo, "yard-estimate", record=ref)
@@ -166,7 +172,7 @@ def test_work_an_agent_gives_up_goes_to_the_person_the_step_names_when_they_hold
         wf = json.loads(json.dumps(ESTIMATE))
         wf["id"] = f"yard-estimate-{who or assign}-{people_role}"
         wf["state"][0]["work"][0].update({"assign_to": assign, "people_role": people_role})
-        _workflow(yard, wf)
+        _workflow(yard, wf, ESTIMATE_ACCESS)
         run = eng.start(bo, wf["id"], record=_job(yard))
         item = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})
         eng.claim(agent, item["id"])
@@ -178,7 +184,7 @@ def test_work_an_agent_gives_up_goes_to_the_person_the_step_names_when_they_hold
 
 def test_an_agent_s_kept_draft_is_shown_as_readable_text_not_as_markdown_marks(yard):
     """What an agent had when it passed the work up is shown as headings and lists, never as raw ``##`` and ``-`` marks (walk 4)."""
-    _workflow(yard, ESTIMATE)
+    _workflow(yard, ESTIMATE, ESTIMATE_ACCESS)
     bo, una, agent = M(yard, "bo"), M(yard, "una"), M(yard, "yard-agent")
     run = yard.engine.start(bo, "yard-estimate", record=_job(yard))
     item = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})
@@ -200,7 +206,7 @@ def test_a_refusal_to_pick_someone_names_them_and_the_role_not_their_ids(yard):
 
 
 def test_a_decision_is_never_offered_to_an_agent_and_a_task_only_when_its_step_allows_agents(yard):
-    _workflow(yard, CHECK)
+    _workflow(yard, CHECK, CHECK_ACCESS)
     mel, agent = M(yard, "mel"), M(yard, "yard-agent")
     run = yard.engine.start(mel, "yard-check", record=_job(yard), inputs={"kind": "routine"})
     item = yard.engine.item(yard.db.items.find_one({"run_id": run["id"], "step_id": "check"})["id"])
@@ -228,7 +234,7 @@ def test_the_approver_is_told_when_a_change_lets_agents_take_a_task(yard):
 
 
 def test_the_engine_refuses_a_signature_from_an_agent_and_the_agent_is_told_in_words(yard):
-    _workflow(yard, CHECK)
+    _workflow(yard, CHECK, CHECK_ACCESS)
     mel, agent = M(yard, "mel"), M(yard, "yard-agent")
     run = yard.engine.start(mel, "yard-check", record=_job(yard), inputs={"kind": "routine"})
     iid = yard.db.items.find_one({"run_id": run["id"], "step_id": "check"})["id"]
@@ -289,7 +295,7 @@ def test_saving_a_profile_keeps_a_skill_the_form_could_not_offer(yard):
 
 
 def test_when_not_by_leaves_nobody_the_owners_are_told_the_work_has_no_one(yard):
-    _workflow(yard, {**ESTIMATE, "trigger": {"starters": ["yard-lead", "shipwright"]}})
+    _workflow(yard, ESTIMATE, {**ESTIMATE_ACCESS, "start": ["yard-lead", "shipwright"]})
     una, agent = M(yard, "una"), M(yard, "yard-agent")
     run = yard.engine.start(una, "yard-estimate", record=_job(yard))
     iid = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})["id"]
