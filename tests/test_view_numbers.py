@@ -546,7 +546,7 @@ def test_a_widget_over_rows_says_what_it_cannot_count(hub):
         (dict(kind="count", rows="lines", measure="sum(lines.*.amount_in - lines.*.count)"),
          "a net is of two decimal fields or two number fields"),
         (dict(kind="count", measure="sum(lines.*.amount_in - lines.*.amount_out)"),
-         "a net of a table's columns is worked out row by row: say rows = 'lines'"),
+         "a net of a table's columns is worked out row by row: say \"rows\": \"lines\""),
         (dict(kind="chart", group_by="lines.*.account.region"), "followed to the record it names row by row"),
         (dict(kind="chart", rows="lines", group_by="lines.*.nothing"), "Lines has no column 'nothing'"),
         (dict(kind="chart", rows="lines", group_by="lines.*.note.x"), "is a string column, not a reference"),

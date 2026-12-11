@@ -128,7 +128,7 @@ def parse_mapping(hub, spec, of: str | None = None) -> Mapping:
     if rt is None:
         raise Invalid("the mapping is not sound",
                       problems + [f"type: {tid!r} is not a record type of this organization" if tid else
-                                  "type: the record type the rows are (type = \"Contact\")"])
+                                  "type: the record type the rows are (\"type\": \"Contact\")"])
     if rt.abstract:
         problems.append(f"type: {rt.label} is abstract; its records are of the types under it")
     fmt = spec.get("format", "csv")

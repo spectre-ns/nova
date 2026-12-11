@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .. import markup
 from .. import remarks
+from .. import filetext
 from . import coolpass
 from .. import blocks as blockmod
 from .. import expr
@@ -2123,6 +2124,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         off = {r["ref"] for r in hub.db.follows.find({"member": me["id"], "how": "off"})}
 
         def row(ref, rt, rec, how, redacted=False):  # (``rec`` is read once: it names the link too)
+            rt = hub.record_type(rec.get("resourceType") or "") or rt  # the record's own type, not the base it is found by
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
             if ref in seen:
                 return
@@ -3317,6 +3319,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     f', not a signature</span>')
         return ""
 
+    EVENT_FILE_KIND = ("content_type", "contentType")   # an event's data names a file's kind by its MIME type
     EVENT_QUIET = {"signed", "attested", "refs", "refs_sha256", "hash", "mac", "signature", "version", "parent",
                    "blocks", "skills", "cause", "credential", "token", "jti", "token_id"}
 
@@ -3358,6 +3361,10 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     return e(rt.state_label(v))  # a state by its name: Approved, not approved
                 if k == "changed" and rt is not None:
                     return e((field_of(v) or {}).get("label") or self.human(v))
+                if k in self.EVENT_FILE_KIND and "/" in v:  # a file's kind in words, never its MIME type
+                    return e(filetext.kind_words(v, str(data.get("name") or "")))
+                if k in ("type", "resourceType") and self.hub.record_type(v) is not None:
+                    return e(self._type_label(v))  # a record type by its label, not its id
                 if k == "outcome" and step is not None:
                     return e(self.outcome_word(step, v))
                 if k == "how":
@@ -3418,7 +3425,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                lines.append(f'<li><span class="muted">{e(self.human(k))}:</span> {text}</li>')
+                name = "Kind of file" if k in self.EVENT_FILE_KIND else self.human(k)
+                lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:
             return plain
@@ -4461,7 +4469,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                 words = (f"<details><summary>Its words</summary>{lines_html(val['text'])}</details>"
                          if val.get("text") else "<p class='muted'>No words could be read from it: open it.</p>")
                 out.append(f"<h3>{e(label)}</h3><p><a href=\"{e(href)}\" target=\"_blank\" rel=\"noopener\">"
-                           f"{e(val.get('name') or 'the file')}</a> <span class='muted'>{e(val.get('contentType') or '')}"
+                           f"{e(val.get('name') or 'the file')}</a> <span class='muted'>{e(filetext.kind_words(val.get('contentType') or '', val.get('name') or ''))}"
                            f"</span></p>{words}")
             else:
                 out.append(f"<h3>{e(label)}</h3>" + self._values(val, me, (said or {}).get(key)))
@@ -5247,7 +5255,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
     def _fields_table(self, fields) -> str:
         if not fields:
             return "<p class='muted'>None.</p>"
-        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(f["type"])}'
+        rows = "".join(f'<tr><td><code>{e(f["name"])}</code>{" *" if f.get("required") else ""}</td><td>{e(schema.field_type_words(f["type"]))}'
                        f'{" (" + e(", ".join(map(str, f.get("choices") or []))) + ")" if f.get("choices") else ""}</td>'
                        f'<td>{e(str(f["default"])) if f.get("default") is not None else ""}</td>'
                        f'<td class="muted">{e(f.get("help") or "")}</td></tr>' for f in fields)

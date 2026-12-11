@@ -6549,7 +6549,7 @@ def test_a_record_shows_each_field_as_its_type_says_of_it(hub):
     page, shown = details(gone)
     assert "Due" not in shown and "2026-12-29" not in shown, shown  # withdrawn: why, not by when
     assert "Why withdraw it SOP-112 replaced it" in shown and "Kept by" not in shown
-    assert "Not filled in Revision, Who must read it" in shown  # anyone may fill those in
+    assert "Not filled in" not in shown  # an optional field left empty is left out, not listed
     assert "2026-12-29" not in app.record_words_html(hub.records.read("Memo", gone["id"]))
     stored = hub.records.read("Memo", gone["id"])
     assert stored["due_on"] == "2026-12-29"  # kept: only not shown

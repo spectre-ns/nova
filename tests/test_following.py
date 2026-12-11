@@ -234,9 +234,9 @@ def test_followers_names_member_fields_of_the_type():
             ('followers = ["ownr"]', "followers: 'ownr' is not a field of Thing (did you mean 'owner'?)"),
             ('followers = ["summary"]', "followers: 'summary' is a string field; a follower is named by a member field"),
             ('followers = ["about"]', "followers: 'about' is a reference field; a follower is named by a member field"),
-            ('followers = "owner"', "followers: a list of member fields, as in followers = [\"owner\"]: the people "
+            ('followers = "owner"', "followers: a list of member fields, as in \"followers\": [\"owner\"]: the people "
                                     "in them follow its records without asking"),
-            ('followers = [1]', "followers: a list of member fields, as in followers = [\"owner\"]: the people "
+            ('followers = [1]', "followers: a list of member fields, as in \"followers\": [\"owner\"]: the people "
                                 "in them follow its records without asking")]:
         with pytest.raises(DefinitionError) as exc:
             schema.parse(head + said + "\n" + fields)

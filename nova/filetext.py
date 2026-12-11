@@ -63,6 +63,34 @@ _PPTX_TYPES = ("presentationml", "ms-powerpoint.presentation.macroenabled", "ms-
                "ms-powerpoint.template.macroenabled")
 
 
+def kind_words(ctype: str, name: str = "") -> str:
+    """A file's kind in words a person reads (Word document, Excel workbook, PDF, picture), from its content type
+    (its name's ending when the type says nothing); never the raw type."""
+    ct = (ctype or "").split(";", 1)[0].strip().lower()
+    ext = extension(name) if name else ""
+    if "wordprocessingml" in ct or ct == "application/msword" or ext in ("docx", "doc"):
+        return "Word document"
+    if "spreadsheetml" in ct or ct == "application/vnd.ms-excel" or ext in ("xlsx", "xls"):
+        return "Excel workbook"
+    if "presentationml" in ct or ct == "application/vnd.ms-powerpoint" or ext in ("pptx", "ppt"):
+        return "PowerPoint presentation"
+    if ct == "application/vnd.oasis.opendocument.text" or ext == "odt":
+        return "Text document"
+    if ct == "application/vnd.oasis.opendocument.spreadsheet" or ext == "ods":
+        return "Spreadsheet"
+    if ct == "application/vnd.oasis.opendocument.presentation" or ext == "odp":
+        return "Presentation"
+    if ct == "application/pdf" or ext == "pdf":
+        return "PDF"
+    if ct.startswith("image/"):
+        return "Picture"
+    if ct == "text/csv" or ext == "csv":
+        return "CSV file"
+    if ct.startswith("text/") or ext in ("txt", "md"):
+        return "Text file"
+    return "File"
+
+
 def extension(name: str) -> str:
     n = (name or "").rsplit("/", 1)[-1]
     return n.rsplit(".", 1)[-1].lower() if "." in n else ""
