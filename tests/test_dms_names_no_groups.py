@@ -11,7 +11,13 @@ import pytest
 from conftest import M, workshop_overlay
 from nova import pack as packmod, remarks
 from nova.hub import Hub
-from test_rules import install
+
+
+
+def install(hub, name):
+    hub.approve_module_code(M(hub, "amara"), name)
+    return hub.install_module(M(hub, "rana"), name)
+
 
 MODULE = Path(packmod.MODULES_DIR) / "dms"
 
