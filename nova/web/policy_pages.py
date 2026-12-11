@@ -267,6 +267,8 @@ class PolicyPages:
             ctl = f'<input name="{n}" type="number" step="any" value="{e("" if value is None else str(value))}"{lim}{hid}{req}>'
         elif kind == "words":
             ctl = f'<textarea name="{n}" rows="3"{hid}>{e(chr(10).join(str(x) for x in (value or [])))}</textarea>'
+        elif kind == "url":
+            ctl = f'<input name="{n}" type="url" value="{e("" if value is None else str(value))}" maxlength="300" placeholder="https://"{hid}{req}>'
         elif kind == "person":
             opts = '<option value=""></option>' + self._person_options(value if isinstance(value, str) else None)
             ctl = f'<select name="{n}"{hid}{req}>{opts}</select>'

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.40"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.41"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -87,6 +87,7 @@ CORE_CONTRACT = "1.40"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.38: an attachment field's ``accept`` (the kinds of file it takes, by extension: a write that names a new file of another kind is refused, in words); the organization setting ``office_format`` (word, the default, or opendocument: what a new document and an export are made as)
 # 1.39: a step's ``default_to`` (who work goes to when no move picked a person, and who the move's dialog offers first: a list of ``"mover"`` and placeholders naming a member, the first that holds the step's role and is not barred; the work is still picked in the dialog)
 # 1.40: a workflow's ``trigger.offer_by_guard`` (a record's page offers the start only where its ``start_guard`` would let this person start it: for a condition held in a file, which ``where`` cannot read), a gate's ``why_words`` (what the comment of an outcome in ``say_why`` is for, when it is not why), and a lifecycle ``edit_by``'s ``work`` (step ids: whoever open work of one of them on the record was given to, or took, edits it too)
+# 1.41: an overlay setting of kind ``url`` (an https address, checked when it is proposed), and a public outside service's declared ``forms`` (``submit_form``: a search page's own form posted back, its answer as bytes)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
