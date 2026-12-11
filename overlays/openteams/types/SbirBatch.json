@@ -1,7 +1,8 @@
 {
   "remark": [
     "One month's batch of new solicitation topics (SBIR and STTR ones, for instance): a controlled document of the organization's SBIR",
-    "document space (or of a folder of it), whose text is its own Word file, read and edited in the office editor. The analyst agent's review is",
+    "document space, kept in the Topics folder of its month's folder (December 2026 / Topics), whose text is its own Word file, read and",
+    "edited in the office editor. The analyst agent's review is",
     "written into it as soon as the agent has drafted it, under a note that no person has checked it; the lead keeps it (the note then",
     "says who kept it), asks for another draft (which replaces it, the first staying in the History) or drops it (the file is then the",
     "month's topics alone). When the batch closes the month's summary (the month, how many new topics, their programs and what people",
@@ -74,7 +75,7 @@
     {
       "name": "parent",
       "target": ["DocumentFolder"],
-      "help": "the document folder the batch is in (its owner); empty when it is at the top of its space"
+      "help": "the document folder the batch is in (its owner): its month's Topics folder"
     },
     {
       "name": "body",

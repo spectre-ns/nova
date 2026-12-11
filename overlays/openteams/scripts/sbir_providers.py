@@ -120,3 +120,40 @@ def provide_kept_review(engine, run, step, member) -> dict:
         if text:
             return {"key": hub.key_of(bref) or bref, "title": batch.get("title") or "", "review": text, "found": True}
     return {"found": False}
+
+
+FIELDS_CAP = 12000   # characters of the package's field list shown to the analyst
+
+
+def _dms_fields(hub):
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
+
+
+def provide_fields(engine, run, step, member) -> dict:
+    """``PROVIDERS["openteams-sbir-fields"]``: the fields of the proposal's package of documents still to fill (document control's
+    ``package_fields.unfilled_fields``: each draft document by its key and title, each field by its tag, title and state), as a
+    list the analyst answers in its ``fields`` output, one ``tag | value`` line for each it can answer from the topic, the
+    company's documents and its own draft. Every field of the package is required; one it leaves out is marked
+    ``{REQUIRES INPUT}`` in red for a person. The words are the organization's own template's: ``{"fields": <text>, "tags":
+    [<tag>], "package": <key>, "found": bool}``; ``found`` is false for a proposal with no package, or none left to fill."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
+    if not prop:
+        raise ValueError(f"the run is about a proposal, not {ref!r}")
+    from nova import schema
+    pkg = schema.ref_of(prop.get("package")) or ""
+    if not pkg or hub.records.read(*pkg.split("/", 1)) is None:
+        return {"found": False, "fields": "The proposal has no package of documents: there are no fields to fill.", "tags": []}
+    docs = _dms_fields(hub).unfilled_fields(hub, pkg)
+    key = hub.key_of(pkg) or pkg
+    if not docs:
+        return {"found": False, "package": key, "fields": f"Every field of the package {key} is filled.", "tags": []}
+    how = {"empty": "empty", "guidance": "shows the template's guidance", "marked": "marked {REQUIRES INPUT}"}
+    lines, tags = [f"The fields of the package {key} still to fill, by document (tag: title, what it holds now):"], []
+    for d in docs:
+        lines.append(f"{d['document']} {d['title']}".strip())
+        for f in d["fields"]:
+            lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])})")
+            tags.append(f["key"])
+    return {"found": True, "package": key, "fields": "\n".join(lines)[:FIELDS_CAP], "tags": list(dict.fromkeys(tags))}

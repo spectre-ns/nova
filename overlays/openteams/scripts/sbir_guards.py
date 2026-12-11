@@ -159,7 +159,9 @@ def review_draft(values, ctx, hub) -> list[str]:
 
 def application_draft(values, ctx, hub) -> list[str]:
     """What the analyst hands in for a proposal: a title and the application's text, with no address the solicitation did not
-    give, no page it was not shown, no picture or HTML, and not too long."""
+    give, no page it was not shown, no picture or HTML, and not too long; and its answers to the package's fields, each a
+    ``TAG | value`` line with a real value (a field it cannot answer is left out, never given a placeholder), held to the same
+    rules."""
     title, body, gaps = (str(values.get(k) or "") for k in ("title", "body", "gaps"))
     problems = []
     if not title.strip():
@@ -170,6 +172,21 @@ def application_draft(values, ctx, hub) -> list[str]:
         problems.append("write the application: body is empty")
     if len(gaps) > MAX_GAPS:
         problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
+    pages = _lb().pages
+    raw = values.get("fields")
+    lines = [x for x in (raw if isinstance(raw, list) else str(raw or "").splitlines()) if str(x).strip()]
+    answers, bad, placeholders = pages.field_answers(lines)
+    if len(lines) > pages.MAX_FIELDS:
+        problems.append(f"fields has {len(lines)} lines: answer at most {pages.MAX_FIELDS} fields")
+    if bad:
+        problems.append("each line of fields is TAG | value, the tag as the list of fields gives it; these do not read: "
+                        + "; ".join(bad[:5]))
+    if placeholders:
+        problems.append("leave out of fields a field you cannot answer, instead of a placeholder (it is marked for a person): "
+                        + ", ".join(placeholders[:10]))
+    long = [t for t, v in answers.items() if len(v) > pages.MAX_FIELD]
+    if long:
+        problems.append(f"an answer in fields is at most {pages.MAX_FIELD} characters: " + ", ".join(long[:5]))
     ref, prop = _record(hub, ctx, "SbirProposal")
     if prop is not None:
         from nova import schema
@@ -178,6 +195,8 @@ def application_draft(values, ctx, hub) -> list[str]:
         allowed = _lb().collect.snapshot_links(hub, b) if b else set()
         problems += _text_problems(title, allowed, _pages(ctx), MAX_BODY, "the title")
         problems += _text_problems(f"{body}\n{gaps}", allowed, _pages(ctx), MAX_BODY, "the application")
+        if answers:
+            problems += _text_problems("\n".join(answers.values()), allowed, _pages(ctx), MAX_BODY, "the answers in fields")
     return problems
 
 

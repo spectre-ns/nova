@@ -13,8 +13,8 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 
 | What | Is |
 |---|---|
-| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, owned by a document space or a document folder | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead, when it closes |
-| SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, owned by the `Proposals` folder of the SBIR space | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management, released when it is submitted (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
+| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead, when it closes |
+| SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, kept in the `Proposals` folder of its batch's month | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management, released when it is submitted (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
 | `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the topics workbook and accepting the batch (a proposal for each assigned topic) or rejecting it |
 | `openteams-sbir-proposal` | The analyst's application draft written into the proposal's Word file, the SME keeping it, SME review, management review (send back with a note that becomes a comment, or approve it for submission), the agency's answer, withdrawal |
@@ -43,11 +43,33 @@ recorded on the proposal in its `result` field while it stays released.
 | Submitted | Released; the agency's answer then sets `result` to selected, not selected or withdrawn, and the status stays released |
 | Withdrawn (before submission) | Discarded, with the reason |
 
-When a proposal is made it gets a document package (the field `package`) in the `Proposals` folder, held by its SME. The manager's
+### A folder for each month
+
+The SBIR space holds a folder for each month, named for it, with three folders in it:
+
+```
+SBIR documents
+└── December 2026
+    ├── Topics        the month's batch (SBIRB-1)
+    ├── Proposals     a proposal for each topic assigned (SBIR-1 .. SBIR-N)
+    └── Submissions   each proposal's document package (DPKG-1 .. DPKG-N)
+```
+
+Opening the month's batch makes the month's folders (`sbir_pages.month_folders`), and accepting the batch and making a package use
+them; a proposal's month is the month of the batch it was picked from. Nova remembers the four folders of each month by their
+reference (the setting `sbir_months`), never by their names: a folder a person renames is still the month's, a folder of the same
+name somewhere else is not, and one that was removed or moved out of the month is made again the next time the month needs it.
+Making them twice makes nothing new. A space made before this layout keeps its old `Proposals` folder as it was.
+
+When a proposal is made it gets a document package (the field `package`) in its month's `Submissions` folder, held by its SME. The manager's
 approval releases the proposal, and `openteams.sbir-release-package` sends the package to its own review, so a document controller
 who wrote none of it approves it and the package and its documents are released through the document control module's own path.
-A proposal with no package, or whose package is no longer a draft, is still submitted and released, and its documents are not sent. The
-proposal then says so in a comment by the manager who submitted it, naming its SME.
+A proposal whose package is still a draft is not submitted while any field of its documents is still to fill (below): **Submit it to
+the agency** is refused before the manager signs, in words that name each document by its key and title and each field by its title
+(the check `openteams.sbir-package-filled` on the proposal's move from review to released), and the proposal stays in review for
+the SME to fill them; the record page says so on the move before anyone tries. A proposal with no package, or whose package is no
+longer a draft, is still submitted and released, and its documents are not sent; the proposal then says so in a comment by the
+manager who submitted it, naming its SME.
 Withdrawing a proposal, at any stage, withdraws its package too (`dms.withdraw-package`, with the same reason): the SME's task to
 prepare it, or a controller's approval of it after submission, is closed, so nobody is left with work on a withdrawn proposal. A
 package already released is left as it is, and the proposal's history says so under the withdrawal.
@@ -78,9 +100,10 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 ```
 
 - `name` begins each batch's title; `space` is the private document space (name or key) each month's batch goes in, made when it is not there.
-- The batch has no document package. Each proposal's package is made by the start edge of `openteams-sbir-proposal`, which runs the document
-  control module's `dms.make-package` into `SBIR documents/Proposals` from the template "SBIR proposal template", held by its SME (with none,
-  whoever started the run); it is named in the record's `package`, and a package that cannot be made leaves a `package_note` that says why and the work goes on.
+- The batch has no document package. Each proposal's package is made by the start edge of `openteams-sbir-proposal`, which runs
+  `openteams.sbir-make-package`: the document control module's `dms.make-package` into the month's `Submissions` folder from the template
+  "SBIR proposal template", held by its SME (with none, whoever started the run), with every field required and the fields Nova knows
+  filled (below); it is named in the record's `package`, and a package that cannot be made leaves a `package_note` that says why and the work goes on.
 - Each edge of `openteams-sbir-batch` that releases the batch (accept, reject, no new topics found, release without topics) runs `openteams.sbir-write-summary`,
   which puts a "Monthly summary" into the batch's Word file right after its note (with no file yet, it makes one holding the summary alone): the month in words, the number of topics, their programs and two or three sentences
   made only of what people decided (who kept or dropped the review and their note, who was given which topic by proposal key, or who rejected the batch
@@ -129,6 +152,28 @@ reads" shows none of the draft's words. Then a person decides:
 Release still needs people: the lead signs the batch, management the proposal. A hard rule (`GUARDS`) holds each draft: every topic assessed once and no
 other, only addresses the solicitations gave, only documents it found (and, for an application, the month's review it was given) cited as `[[KEY]]`, no picture or HTML.
 
+## Every field of a proposal's package
+
+A proposal's package is made with every field required (the dms module's `every_field_required`): it is not sent for review,
+approved or released while any fill-in field of a Word document or a workbook in it is empty, still shows the template's guidance,
+or holds `{REQUIRES INPUT}`. The refusal names each document by its key and title and each field by its title. A field is a Word
+content control with a tag, or a workbook's `fill_` name, as the template has them. The fields are filled in three ways:
+
+1. **What Nova knows, when the package is made.** `openteams.sbir-make-package` gives the package a value for each field whose tag (or
+   `fill_` name without `fill_`) is one of: `proposal_key` (the proposal's key), `topic_number`, `topic_title`, `agency`,
+   `solicitation_number`, `program_phase` (program and phase), `close_date` and `sme` (the SME's name). The history of each
+   document says which it filled.
+2. **The analyst agent, with the application.** The analyst is shown the package's fields still to fill (the provider
+   `openteams-sbir-fields`: each field's tag, title and state; the organization's template words, not a stranger's) and answers
+   each it can in its output `fields`, one `TAG | value` line each, leaving out what it cannot answer. The same `unread` write that
+   puts its draft into the proposal's Word file fills those fields in the package's draft documents (`dms.fill-package`), only while
+   the package is drafting, and writes **`{REQUIRES INPUT}` in red** (Word colour FF0000; a red font in Excel) into every field it did
+   not answer. Each document's history says "Filled by the analyst agent (no person has checked these yet)" and lists what it marked.
+   A field already filled is never written over. The hard rule refuses a placeholder for an answer (TBD, TBC, n/a, unknown, `[...]`,
+   `{...}`, `<...>`), a line that is not `TAG | value`, an answer over 4,000 characters and more than 300 lines.
+3. **People.** The SME writes the rest in the office editor (**Edit**) or with **Fill in its fields** on each document's page.
+   Management submits the proposal only once every field is filled, and its submission sends the package for review.
+
 ## The company's own documents
 
 What the company has done (its capability statements, past performance, past proposals, capture material, CVs, templates and
@@ -165,7 +210,7 @@ The lead opens the workbook in the office editor (**Edit together**, with others
 topic worth pursuing, the lead picks a person in the Assignee column: a drop-down of the member ids of the active people who hold
 `sbir-sme`, as they were when the topics were collected. Then the lead chooses **Accept the batch**
 (`openteams.sbir-accept-batch`). It reads the workbook as the lead left it, saving what the office editor holds first. It makes one
-proposal in the `Proposals` folder for each row with an Assignee, writes each proposal's key into that row's Proposal column, and
+proposal in the month's `Proposals` folder for each row with an Assignee, writes each proposal's key into that row's Proposal column, and
 releases the batch with the lead's signature. The workbook is then read only, as the Word document is.
 
 Accepting is refused, in words naming the workbook's row, when:
@@ -187,19 +232,31 @@ When the lead accepts a batch and the accept is refused, the lead's signature ma
 batch is not released and goes back to assigning. The lead signs again when the accept goes through, and that is the signature the
 released batch carries.
 
+Typing over a red `{REQUIRES INPUT}` in the office editor fills the field, but the words typed keep the red until the person changes
+their colour; **Fill in its fields** writes them in the document's own colour.
+
 When an automation writes a record's Word file (a keep, a drop, a redraft, the summary) it first saves what the office editor holds
 of people's edits. Words typed after the editor's last autosave are not in that copy: the editor then finds the file changed when
 it saves, and asks the person what to keep.
 
 ## The demo
 
-`nova init --overlay openteams --demo` makes the private SBIR document space (with its Proposals folder) and the agencies (`scripts/sbir_demo.py`, last of the demo), and no company
+`nova init --overlay openteams --demo` makes the private SBIR document space (the month's folders are made with the month's batch) and the agencies (`scripts/sbir_demo.py`, last of the demo), and no company
 material. It makes no batch: the lead (Priya)
 starts the month's, and it runs as a real month does, collected from the stand-in. It needs
 `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the demo builds
 without them.
 
 ## Changes
+
+- 2026-12-10 (month folders, every field required): the SBIR space holds a folder for each month (`December 2026`) with `Topics` (the
+  batch), `Proposals` (the proposals) and `Submissions` (each proposal's package), found again by reference, never by name; they
+  replace the space's single `Proposals` folder. Each proposal's package requires every field of its documents: Nova fills what it
+  knows when the package is made, the analyst agent answers the rest with its application and marks what it cannot answer
+  `{REQUIRES INPUT}` in red, and neither the proposal is submitted (refused before the manager signs) nor the package sent for
+  review, approved or released until every field is filled. A space made
+  before keeps its old folder and batches where they are; no migration is needed (the overlay is not in production). Needs the dms
+  module at version 27.
 
 - 2026-12-10 (topics workbook): the topics are now in an Excel workbook, the batch's second file (`workbook`), shown under its
   Word document and edited live in the office editor while the batch is a draft. Collecting writes it, keeping the review fills

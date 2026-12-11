@@ -106,6 +106,28 @@ def review_standin(ctx):
             "reason": "written from the words the topics and the documents share"}
 
 
+def _standin_fields(ctx, topic: dict, objectives: str) -> list[str]:
+    """The stand-in's answers to the package's fields (``provider:openteams-sbir-fields``): only what the topic itself says (its
+    number and title; its objectives for a field about objectives, an abstract or a summary), one ``TAG | value`` line each.
+    Every other field is left out, so it is marked for a person, as a model is told to do with what it cannot answer."""
+    shown = (ctx.get("context") or {}).get("provider:openteams-sbir-fields") or {}
+    titles = dict(re.findall(r"^- ([^:\n]+): ([^\n]*?) \([^()\n]*\)$", str(shown.get("fields") or ""), re.M))
+    out = []
+    for tag in shown.get("tags") or []:
+        words = f"{tag} {titles.get(tag, '')}".replace("_", " ").casefold()
+        if "topic" in words and "number" in words:
+            value = topic["number"]
+        elif "topic" in words and "title" in words:
+            value = topic["title"]
+        elif any(w in words for w in ("objective", "abstract", "summary")):
+            value = " ".join(objectives.split())
+        else:
+            continue
+        if value:
+            out.append(f"{tag} | {value}")
+    return out
+
+
 def application_standin(ctx):
     """An application, scripted, following the proposal outline: the topic's own words for the objectives, the controlled documents
     that share the most words for the capability, requirements taken from its sentences that say must, shall or require."""
@@ -129,6 +151,6 @@ def application_standin(ctx):
             + "\n\n## Open questions\n\n- Names, costs and dates are to be confirmed by the subject-matter expert.\n"
             + ("" if cited else "- What the company has done that bears on this topic: the documents in force show nothing close.\n")
             + (f"\nTopic page: {t['link']}\n" if t["link"] else ""))
-    return {"answer": {"title": f"Application for {t['number']}", "body": body,
+    return {"answer": {"title": f"Application for {t['number']}", "body": body, "fields": _standin_fields(ctx, t, first),
                        "gaps": "Written without a model (a demo's stand-in): a scripted outline from the topic's own words and the controlled documents that share the most words with it."},
             "reason": "written from the topic and the company's documents"}

@@ -24,8 +24,11 @@ def _lb():
 
 
 # ---------------------------------------------------------------------------------------------------- the space
-SPACE_LINE = ("Each month's SBIR batches are in this space, and the proposals picked from them in its Proposals folder, each beside its "
-              "package of documents made from the proposal template. The space is private: only the SBIR roles see it, and what is in it.")
+SPACE_LINE = ("A folder for each month (December 2026) holds that month's SBIR work: Topics (the month's batch), Proposals (the "
+              "proposals picked from it) and Submissions (each proposal's package of documents, made from the proposal template). "
+              "The space is private: only the SBIR roles see it, and what is in it.")
+MONTH_PARTS = (("topics", "Topics"), ("proposals", "Proposals"), ("submissions", "Submissions"))
+MONTHS = "sbir_months"   # the setting that remembers each month's folders: {period: {month, topics, proposals, submissions}}
 
 
 def space_of(hub, cfg: dict) -> dict | None:
@@ -61,6 +64,56 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
 def under(space: dict) -> dict:
     """What puts a record in the space: owned by it."""
     return {"owned_by": {"reference": f"DocumentSpace/{space['id']}"}}
+
+
+def _ref(v) -> str:
+    v = v.get("reference") if isinstance(v, dict) else v
+    return v if isinstance(v, str) and "/" in v else ""
+
+
+def _kept_in(hub, ref: str, container: str) -> bool:
+    """Whether the folder ``ref`` is there and kept in ``container`` (directly, for a month's three folders; anywhere in the
+    space, for the month's own)."""
+    rec = hub.records.read(*ref.split("/", 1)) if ref.startswith("DocumentFolder/") else None
+    if rec is None:
+        return False
+    if container.startswith("DocumentSpace/"):
+        return container in hub.owner_chain(rec)
+    return _ref(rec.get("parent")) == container
+
+
+def month_folders(hub, actor, space: str, period: str, run_id=None) -> dict:
+    """The month's folders in the SBIR space (``DocumentSpace/<id>``): ``{month, topics, proposals, submissions}``, each a
+    ``DocumentFolder/<id>``. The month's folder is named for it ("December 2026") at the top of the space, and holds Topics (its
+    batch), Proposals (the proposals picked from that batch) and Submissions (each proposal's package of documents). Each is
+    made the first time the month needs it and remembered by its reference (the ``sbir_months`` setting), never found again by its
+    name: a folder a person renamed is still the month's, and one that is gone, or was moved out of the month, is made again."""
+    if not space.startswith("DocumentSpace/") or not period:
+        raise ValueError("the month's folders are kept in the SBIR document space: there is no space, or no month, to keep them in")
+    words = _lb().config.month_words(period)
+    known = dict(hub.db.get_setting(MONTHS, {}) or {})
+    have = dict(known.get(period) or {})
+    if not _kept_in(hub, have.get("month", ""), space):
+        made = hub.create_record(actor, "DocumentFolder", {"title": words, "owned_by": {"reference": space}}, run_id=run_id)
+        have = {"month": f"DocumentFolder/{made['id']}"}
+    for key, title in MONTH_PARTS:
+        if not _kept_in(hub, have.get(key, ""), have["month"]):
+            made = hub.create_record(actor, "DocumentFolder", {"title": title, "parent": {"reference": have["month"]}},
+                                     run_id=run_id)
+            have[key] = f"DocumentFolder/{made['id']}"
+    if have != known.get(period):
+        known[period] = have
+        hub.db.set_setting(MONTHS, known)
+    return have
+
+
+def space_ref_of(hub, rec: dict) -> str:
+    """The document space a record is kept in: its owner, or the space the folders it sits in are kept in."""
+    ref, seen = _ref(rec.get("owned_by")), set()
+    while ref.startswith("DocumentFolder/") and ref not in seen:
+        seen.add(ref)
+        ref = _ref((hub.records.read(*ref.split("/", 1)) or {}).get("owned_by"))
+    return ref if ref.startswith("DocumentSpace/") else ""
 
 
 # ---------------------------------------------------------------------------------------------------- the Word document
@@ -243,17 +296,76 @@ def act_write_draft(engine, run, step, params, actor):
     return _write_draft(engine, run, actor, ref, text, _one(batch.get("title"), "SBIR batch"), params, "the lead", "review")
 
 
+# ------------------------------------------------------------------------------------------- the package's fields
+MARK = "{REQUIRES INPUT}"
+FIELD_TAG = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]{0,99}$")
+PLACEHOLDER = re.compile(r"^\s*(?:\[[^\]]*\]|\{[^}]*\}|<[^>]*>|tbd|tbc|to be confirmed|unknown|n/?a)\s*\.?\s*$", re.I)
+MAX_FIELDS = 300     # lines of the analyst's field answers
+MAX_FIELD = 4000     # characters of one answer
+FILLED_BY = "Filled by the analyst agent (no person has checked these yet)"
+
+
+def field_answers(lines) -> tuple[dict, list[str], list[str]]:
+    """The analyst's field answers (``fields``: lines of ``TAG | value``) as ``({tag: value}, lines that do not read, tags
+    answered with a placeholder)``. A placeholder ([to be confirmed], TBD, {REQUIRES INPUT}...) is no answer: the field is left
+    to be marked for a person."""
+    out, bad, placeholders = {}, [], []
+    for raw in lines if isinstance(lines, list) else str(lines or "").splitlines():
+        text = str(raw).strip().lstrip("-*").strip()
+        if not text:
+            continue
+        tag, sep, value = text.partition("|")
+        tag, value = tag.strip().strip("`").strip(), value.strip()
+        if not sep or not FIELD_TAG.match(tag) or not value:
+            bad.append(text[:80])
+        elif PLACEHOLDER.match(value) or MARK in value:
+            placeholders.append(tag)
+        else:
+            out[tag] = value
+    return out, bad, placeholders
+
+
+def _fill_package(engine, run, step, actor, prop: dict, params: dict) -> str:
+    """The analyst's answers to the package's fields written into its draft documents (document control's ``dms.fill-package``),
+    every field still unfilled after marked ``{REQUIRES INPUT}`` in red, each document's history saying the analyst agent filled
+    what it filled. Only a package still drafting is written. Said in words, never raised: the application is written whatever
+    happens here."""
+    from nova import schema
+    hub = engine.hub
+    pkg = schema.ref_of(prop.get("package")) or ""
+    have = hub.records.read(*pkg.split("/", 1)) if "/" in pkg else None
+    if have is None:
+        return ""
+    key = hub.key_of(pkg) or pkg
+    if have.get("status") != "drafting":
+        return f" The package {key} is {have.get('status')}, not drafting: its fields were left as they are."
+    values, _, _ = field_answers(params.get("fields"))
+    fill = hub.pack.actions.get("dms.fill-package")
+    try:
+        with hub.db:   # a document that cannot be written leaves the package as it was
+            got = fill(engine, run, step, {"package": pkg, "values": values, "mark": True, "said": FILLED_BY}, actor)
+    except Exception as exc:  # noqa: BLE001 - the draft stands; the SME sees why the fields were not written
+        why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
+        return f" The package's fields could not be written: {why[:300]}"
+    marked = f", and marked {got['marked']} it could not answer {MARK} in red for a person" if got["marked"] else ""
+    return f" Wrote {got['filled']} field(s) of the package {key}{marked}."
+
+
 def act_write_application_draft(engine, run, step, params, actor):
     """``openteams.sbir-write-application-draft``: the unread automation of the edges out of the analyst's application (``drafted``,
     ``redrafted``; ``UNREAD`` in ``sbir_hooks.py``): its draft becomes the proposal's Word document while the proposal is a draft,
-    under a note that no person has checked it. The SME then keeps it, asks for another (which replaces it), drops it or withdraws
-    the proposal."""
+    under a note that no person has checked it; and its answers to the fields of the proposal's package (``fields``: ``TAG |
+    value`` lines) go into the package's draft documents while it is drafting, every field it did not answer marked
+    ``{REQUIRES INPUT}`` in red (``_fill_package``). The SME then keeps it, asks for another (which replaces it), drops it or
+    withdraws the proposal."""
     hub = engine.hub
     ref, prop = _read(hub, run, "SbirProposal", "openteams.sbir-write-application-draft")
     if not str(params.get("body") or "").strip():
         raise ValueError("the analyst's draft has no text to write")
-    return _write_draft(engine, run, actor, ref, _application_text(prop, params), _title_of(prop), params, "the SME",
-                        "draft application")
+    out = _write_draft(engine, run, actor, ref, _application_text(prop, params), _title_of(prop), params, "the SME",
+                       "draft application")
+    out["summary"] += _fill_package(engine, run, step, actor, hub.records.read(*ref.split("/", 1)) or prop, params)
+    return out
 
 
 def readable(hub, text: str) -> str:

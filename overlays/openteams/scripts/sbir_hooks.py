@@ -7,7 +7,8 @@ What it holds: ``ACTIONS`` (open the month's batch, read an export, write the an
 Word document, keep it or drop it, accept a batch (one proposal for each topic the lead assigned in its topics workbook), write the closed
 batch's summary into its Word document, send a submitted proposal's package for release, tell the lead and the managers of a withdrawal
 or the agency's answer),
-``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a proposal's kept review), ``GUARDS`` (the hard
+``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, a proposal's kept review, and the fields of its
+package still to fill), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
 hold what these call; ``sbir_demo.py`` is the demo.
@@ -15,7 +16,8 @@ hold what these call; ``sbir_demo.py`` is the demo.
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
 step of it leads to a person's own decision (``nova/web_access.py``), and nothing is made or moved before that. The one write before
 it is ``UNREAD``'s: the draft, as the agent wrote it, into the draft record's own Word document, under a note that no person has
-checked it, for the person to read there and keep, send back or drop."""
+checked it, and (for an application) its answers to the fields of the proposal's package into that package's draft documents,
+what it could not answer marked ``{REQUIRES INPUT}`` in red, for the person to read there and keep, send back or drop."""
 
 
 # ----------------------------------------------------------------------------------------------------------- actions
@@ -33,6 +35,7 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"), "openteams.sbir-keep-application": _act("pages", "act_keep_application"),
            "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"), "openteams.sbir-tell": _act("tell", "act_tell"),
            "openteams.sbir-write-summary": _act("summary", "act_write_summary"),
+           "openteams.sbir-make-package": _act("release", "act_make_package"),
            "openteams.sbir-release-package": _act("release", "act_release_package")}
 
 
@@ -49,7 +52,12 @@ def _provide_kept_review(engine, run, step, member):
     return scripts.sbir_providers.provide_kept_review(engine, run, step, member)   # noqa: F821
 
 
-PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-kept-review": _provide_kept_review}
+def _provide_fields(engine, run, step, member):
+    return scripts.sbir_providers.provide_fields(engine, run, step, member)   # noqa: F821
+
+
+PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-kept-review": _provide_kept_review,
+             "openteams-sbir-fields": _provide_fields}
 
 # What the core's check of outside work reads (nova/web_access.py): the providers whose words strangers wrote. A step an agent
 # does that reads one is outside work, so its answer is only a draft a person decides on. openteams-sbir-kept-review is listed too: it carries
@@ -67,9 +75,12 @@ UNREAD = {"openteams.sbir-write-draft": {
               "words": "writes the analyst agent's review, as it wrote it, into the batch's own Word document while the batch is a draft, "
                        "under a note that no person has checked it, for the lead to keep, send back or drop"},
           "openteams.sbir-write-application-draft": {
-              "params": ["body", "gaps", "agent", "outside"],
+              "params": ["body", "gaps", "agent", "outside", "fields"],
               "words": "writes the analyst agent's draft application, as it wrote it, into the proposal's own Word document while the "
-                       "proposal is a draft, under a note that no person has checked it, for the SME to keep, send back or drop"}}
+                       "proposal is a draft, under a note that no person has checked it, and the fields it answered into the draft "
+                       "documents of the proposal's package while the package is drafting (each field it could not answer marked "
+                       "{REQUIRES INPUT} in red, each document's history saying the analyst agent filled them), for the SME to keep, "
+                       "send back or drop"}}
 
 
 # ------------------------------------------------------------------------------------------------------------ guards
@@ -133,7 +144,26 @@ def check_final_once_released(record: dict, hub, before=None) -> list[str]:
     return []
 
 
-CHECKS = {"openteams.sbir-final-once-released": check_final_once_released}
+def check_package_filled(record: dict, hub) -> list[str]:
+    """openteams.sbir-package-filled, on management's submission (the proposal's move from review to released, its workflow's edge
+    Submit it to the agency): a proposal whose package is still a draft is not submitted while any field of its documents is still to fill,
+    when the package requires every field (the dms module's ``dms.package-filled``, said in its words: each document by its key and
+    title, each field by its title). Checked before the manager signs, so a refusal leaves nothing signed. A proposal with no package,
+    or whose package is no longer a draft, goes on as before (its documents are not sent, and it says so)."""
+    from nova import schema
+    pkg = _ref(record.get("package"))
+    have = hub.records.read(*pkg.split("/", 1)) if pkg else None
+    if have is None or have.get("status") != "drafting":
+        return []
+    fields = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
+    said = fields.check_package_filled(have, hub)
+    if not said:
+        return []
+    return [schema.Sentence(f"The proposal is not submitted while its package has fields to fill. {said[0]}")]
+
+
+CHECKS = {"openteams.sbir-final-once-released": check_final_once_released,
+          "openteams.sbir-package-filled": check_package_filled}
 
 
 # -------------------------------------------------------------------------------------------------------------- clock

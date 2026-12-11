@@ -1,6 +1,6 @@
 {
   "base": "base",
-  "requires": ["dms>=24"],
+  "requires": ["dms>=27"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -36,7 +36,7 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.24",
+    "requires_core": "1.25",
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",
