@@ -833,24 +833,17 @@ name = "Kits"
 version = "1"
 summary = "A test module: kits made of kits."
 
-[[data_classes]]
+[[schemes]]
 id = "kits"
 name = "Kits"
 description = "Kits and what they are made of."
-
-[grants.workshop-manager]
-read = ["kits"]
-write = ["kits"]
-
-[grants.workshop-assistant]
-read = ["kits"]
 '''
 
 KIT_TYPE = '''id = "Kit"
 key = "KIT"
 label = "Kit"
 plural = "Kits"
-data_class = "kits"
+scheme = "kits"
 title = "{code}"
 summary = "A kit, made of other kits."
 
@@ -899,6 +892,11 @@ def kit_module(hub, monkeypatch, tmp_path):
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
     hub.approve_module_code(M(hub, "amara"), "kits")
     hub.install_module(M(hub, "rana"), "kits")
+    # a module names no groups: the organization says who may do what with kits (managers work on them, assistants read)
+    row = hub.propose_access(M(hub, "rana"), ("scheme", "kits"),
+                             {"view": ["workshop-manager", "workshop-assistant"], "create": ["workshop-manager"],
+                              "edit": ["workshop-manager"], "delete": ["workshop-manager"], "move": ["workshop-manager"]})
+    hub.approve_policy(M(hub, "amara"), "access", "scheme:kits", row["version"])
     return hub.record_type("Kit")
 
 
