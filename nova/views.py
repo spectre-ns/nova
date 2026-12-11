@@ -1542,6 +1542,7 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
             rows = hub.search_records(member, kinds_base(hub, w["type"]), limit=None)
         else:
             rows = hub.search_records(member, w["type"], limit=None)  # a filter sees only what the member sees
+        rows = hub.without_patterns(rows)  # what a pattern package holds is its own: not among the records in use
         today = hub.engine.now().date().isoformat()
         rt = hub.record_type(w["type"])
         if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names

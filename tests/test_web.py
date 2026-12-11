@@ -174,7 +174,7 @@ def test_an_agent_cannot_sign(hub, server):
 
 def test_the_top_search_box_says_what_it_does_without_a_pack_s_nouns(hub, server):
     page = follow(server, "/", token(hub, "jo", by="jo"))[1]
-    assert 'placeholder="Search records or open a key"' in page and "Search clients" not in page
+    assert 'placeholder="Search people, records and work"' in page and "Search clients" not in page
 
 
 def test_front_desk_does_not_see_the_draft_note(hub, server):
@@ -2991,7 +2991,7 @@ def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
 
 def test_the_top_bar_names_organization_settings_and_my_settings_apart(hub, server):
     page = call(server, "GET", "/", token(hub, "rana"))[1]
-    assert ">Organization settings</a>" in page and ">My settings</a>" in page
+    assert ">Organization settings</a>" in page and ">Your settings</a>" in page
     assert ">Settings</a>" not in page
 
 

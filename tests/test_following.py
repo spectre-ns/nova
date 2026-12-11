@@ -265,4 +265,4 @@ def test_a_records_work_tab_leaves_out_the_notices_that_tell_its_followers_of_a_
     app, rtype, rid = App(hub, dev=False), *ref.split("/", 1)
     for who in ("dr-amara", "dr-liam"):
         page = str(app.page_record({"me": M(hub, who), "query": {"tab": "work"}, "path": "/records/" + ref}, rtype, rid))
-        assert "A record you follow" not in page and "No work about this record." in page
+        assert "A record you follow" not in page and "No work about this record yet." in page

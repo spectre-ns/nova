@@ -162,7 +162,13 @@ color:var(--brand-fg);display:grid;place-items:center;font-size:11px;font-weight
 .mark.logo-img img{display:block;width:24px;height:24px;object-fit:contain;border-radius:var(--radius-sm)}
 .logo-current{display:flex;align-items:center;gap:8px}
 .logo-current .mark.logo-img{display:grid;width:24px;height:24px}
-.top form.search{flex:0 1 400px;margin:0 0 0 8px;min-width:0}
+.top form.search{flex:0 1 400px;margin:0 0 0 8px;min-width:0;position:relative}
+.search-suggest{position:absolute;left:0;right:0;top:100%;margin-top:2px;z-index:20;background:var(--overlay);
+  border-radius:var(--radius-md);box-shadow:var(--shadow-overlay);padding:4px;display:flex;flex-direction:column}
+.search-suggest[hidden]{display:none}
+.search-suggest a{padding:6px 8px;border-radius:var(--radius-sm);color:var(--fg);text-decoration:none}
+.search-suggest a:hover,.search-suggest a:focus-visible{background:var(--raised-hover)}
+.search-suggest a.all{color:var(--subtle);border-top:1px solid var(--border);margin-top:4px;border-radius:0 0 var(--radius-sm) var(--radius-sm)}
 .top form.search input{margin:0}
 .top .spacer{flex:1}
 .menu-toggle{display:none}
@@ -4044,10 +4050,51 @@ function saveBeforeMove() {
   }, true);
 }
 
+// The top bar's search: as words are typed, the server's own list of people, records and work (/search/suggest, a
+// fragment of links it draws) is put under the box. Arrow keys go through it, Escape closes it, Enter without a pick
+// searches as the form says. Without the script the box is the plain form.
+function searchSuggest(form) {
+  const input = form.querySelector("input[name=q]");
+  if (!input) return;
+  const menu = el("div", { class: "search-suggest", role: "listbox", id: "search-suggest", "aria-label": "Suggestions", hidden: true });
+  form.append(menu);
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", "search-suggest");
+  let timer = 0, asked = 0;
+  const close = () => { menu.hidden = true; menu.replaceChildren(); input.setAttribute("aria-expanded", "false"); };
+  async function look() {
+    const q = input.value.trim(), n = ++asked;
+    if (q.length < 2) { close(); return; }
+    let text = "";
+    try {
+      const r = await fetch("/search/suggest?q=" + encodeURIComponent(q), { credentials: "same-origin" });
+      if (r.ok) text = await r.text();
+    } catch (_) { /* the plain form still searches */ }
+    if (n !== asked) return;
+    if (!text.trim()) { close(); return; }
+    menu.innerHTML = text;  // the server's own markup: links it escaped
+    menu.hidden = false; input.setAttribute("aria-expanded", "true");
+  }
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(look, 150); });
+  const links = () => [...menu.querySelectorAll("a")];
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" && !menu.hidden && links().length) { ev.preventDefault(); links()[0].focus(); }
+    else if (ev.key === "Escape") close();
+  });
+  menu.addEventListener("keydown", (ev) => {
+    const all = links(), i = all.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown") { ev.preventDefault(); all[Math.min(i + 1, all.length - 1)].focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); if (i <= 0) input.focus(); else all[i - 1].focus(); }
+    else if (ev.key === "Escape") { close(); input.focus(); }
+  });
+  form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) close(); }, 100));
+}
+
 window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick };  // for the live editor's script, which follows
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
+  document.querySelectorAll(".top form.search").forEach(searchSuggest);
   const modal = formModal();
   if (document.querySelector(".board [data-moves]")) boards(modal);
   if (document.querySelector("[data-ranked] [data-place]")) ranked(modal);

@@ -103,7 +103,7 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
     try:
         code, page, _ = get("/")
         assert code == 200
-        assert 'action="/records"' in page.split("<nav", 1)[0] or 'class="search" action="/records"' in page
+        assert 'class="search" action="/search"' in page
         nav = dict(re.findall(r'<a [^>]*href="(/[A-Za-z/-]+)"[^>]*>(.*?)</a>', page.split("<nav", 1)[-1], flags=re.S))
         assert "/records/Agency" in nav and "Agencies" in re.sub(r"<[^>]+>", "", nav["/records/Agency"])
         assert "/subjects" not in nav and "/agencies" not in nav

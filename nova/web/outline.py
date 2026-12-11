@@ -280,7 +280,8 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     hub = pages.hub
     label = hub.record_type(space_type).plural or space_type
     if not nodes:
-        return f'<p class="muted">No {e(pages._lower(label))} yet.</p>'
+        make = " Use New above to make the first." if pages._may_create(me, space_type) else ""
+        return f'<p class="muted">No {e(pages._lower(label))} yet.{make}</p>'
     tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)), me=me)
     some = any(n["kids"] or tree.kind(n["rec"]) in ("space", "folder") for n in nodes)
     bar = ('<div class="ot-bar"><span class="ot-sum">'
