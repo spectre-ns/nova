@@ -79,8 +79,11 @@ def test_the_form_of_one_workflow_is_a_page_of_its_own_when_the_start_page_is_as
     code, page = call(web, "GET", "/start?workflow=sail-moor", ruth)
     assert code == 200 and "A boat is moored at a mooring of its harbour." in page and 'name="_workflow" value="sail-moor"' in page
     assert "Create a record" not in page and "Or start a workflow" not in page          # not the list of what may be started
+    # work about a record that is already there is started on that record's page, so the Start list does not carry it
     code, page = call(web, "GET", "/start", ruth)
-    assert 'href="/start/sail-moor" data-modal' in page and 'name="_workflow"' not in page   # the list says it, with no form
+    assert code == 200 and 'href="/start/sail-moor"' not in page and 'name="_workflow"' not in page
+    code, page = call(web, "GET", f"/records/{school.boat}", ruth)
+    assert code == 200 and 'href="/start/sail-moor?record=Rental%2F' in page and 'name="_workflow"' not in page
 
 
 def test_a_picker_that_says_same_offers_only_the_records_of_the_work_s_own_scope(school, web):
