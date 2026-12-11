@@ -164,7 +164,7 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
         assert f'href="/records/Document/new?owned_by={ref_of(procedures)}" data-modal' in path, what
     # the sidebar lights the space type's entry, not All records, for a record in its tree
     side = _page(server, hub, "rana", f"/records/{ref_of(doc)}")
-    assert re.search(r'<a class="nav on" href="/records/DocumentSpace" aria-current="page" title="[^"]*">', side)
+    assert re.search(r'<a class="nav on" href="/records/DocumentSpace" aria-current="page">', side)
     assert 'class="nav on" href="/records"' not in side
 
 

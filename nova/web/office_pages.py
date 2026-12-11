@@ -20,6 +20,7 @@ from ..hub import Invalid, NotFound
 from ..integrations import collabora as cool
 from ..integrations import tapas
 from ..integrations.wopi import Wopi
+from .assets import on_tokens
 from .. import decimals
 from . import prefix as prefixmod
 
@@ -106,6 +107,7 @@ background:var(--surface);min-height:44px;flex-wrap:wrap}
 body.embed #office-frame{background:var(--surface)}
 @media (max-width:760px){body.embed .office-main{flex-direction:row;overflow:hidden}body.embed #office-frame{flex:1}}
 """
+EDITOR_CSS = on_tokens(EDITOR_CSS)   # sizes and widths on the page's tokens, like the main style sheet
 
 
 class OfficePages:

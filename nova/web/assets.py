@@ -382,7 +382,9 @@ tbody tr:hover>td,table tr:hover>td{background:var(--neutral)}
 table.kv{width:auto;min-width:50%;margin:0}
 .prose{max-width:760px;font-size:16px;line-height:1.6;margin:16px 0}
 .prose h2,.prose h3,.prose h4,.prose h5{margin:24px 0 8px;line-height:1.3;scroll-margin-top:64px}
-.prose h2{font-size:20px}.prose h3{font-size:17px}.prose h4,.prose h5{font-size:15px}
+/* three heading steps on the six sizes: h3 16, h4 14 and h5 14 (quieter, lighter, in the secondary colour) */
+.prose h2{font-size:20px;font-weight:700}.prose h3{font-size:16px;font-weight:700}.prose h4{font-size:14px;font-weight:700}
+.prose h5{font-size:14px;font-weight:500;color:var(--subtle)}
 .prose p,.prose ul,.prose ol,.prose blockquote,.prose pre{margin:0 0 12px}
 .prose ul,.prose ol{padding-left:24px}
 .prose blockquote{border-left:3px solid var(--border-bold);padding:2px 0 2px 12px;color:var(--subtle)}
@@ -959,7 +961,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .lc-node .lc-note{font-size:9px;font-weight:400;letter-spacing:0}
 .lc-edge{fill:none;stroke:var(--border-bold);stroke-width:1.5;stroke-linejoin:round}
 .lc-edge.auto{stroke-dasharray:5 4}
-.lc-edge.dim{stroke-width:1}
+.lc-edge.dim{stroke:var(--subtle);stroke-width:1;stroke-dasharray:2 3}
 .lc-edge.here{stroke:var(--link);stroke-width:2}
 .lc-edge.route{stroke:var(--fg);stroke-width:2.5;opacity:1}
 .lc-head{fill:var(--border-bold)}.lc-head.here{fill:var(--link)}.lc-head.route{fill:var(--fg)}
@@ -971,7 +973,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--sunken);border:1px dashed var(--border-bold)}
 .wf-mark{font-size:12px;line-height:16px;color:var(--subtle);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 4px}
 .wf-mark.now{color:var(--brand);border-color:var(--brand)}
-.lc-moves .wf-state:not(.visited)>.wf-state-head .loz{background:var(--loz-default-bg);color:var(--loz-default-fg)}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
+.lc-moves .wf-state:not(.visited)>.wf-state-head .loz{background:transparent;color:var(--subtle);border:1px dashed var(--border-bold)}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
 .lc-any rect{fill:var(--surface);stroke:var(--border)}.lc-any text{fill:var(--subtle);font-size:10px;text-anchor:middle}
 .lc-any.here rect{stroke:var(--brand)}
 .lc-key{display:inline-block;width:18px;height:10px;vertical-align:middle;margin:0 4px 0 12px;border-radius:2px}
@@ -5395,8 +5397,8 @@ function atPicker(area, ref, place) {  // place(menu): where the list goes, if n
   const menu = el("ul", { class: "live-menu at-menu", role: "listbox", id, "aria-label": "Mention", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   area.after(menu, say);
-  // the box and its list are a combobox: the list it controls, whether it is open, and the option it is on
-  area.setAttribute("role", "combobox"); area.setAttribute("aria-autocomplete", "list"); area.setAttribute("aria-haspopup", "listbox");
+  // the box stays a text box (a textarea is not a combobox): it names the list it controls, whether it is open, and the option it is on
+  area.setAttribute("aria-autocomplete", "list"); area.setAttribute("aria-haspopup", "listbox");
   area.setAttribute("aria-expanded", "false"); area.setAttribute("aria-controls", id);
   if (getComputedStyle(area.parentNode).position === "static") area.parentNode.style.position = "relative";
   let at = -1, idx = 0, rows = [], asked = 0;
@@ -5605,14 +5607,14 @@ ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread .replies{margin:6px 0 0 12px;padding-left:8px;border-left:1px solid var(--border)}
 .thread details.c-reply summary{cursor:pointer;color:var(--link);font-size:12px}
 .thread form.inline{display:inline}
-.at{font-weight:600;gap:4px}.at .av{width:18px;height:18px;font-size:9px}.at .badge{font-size:10px}
+.at{font-weight:600;gap:4px}.at .av{width:24px;height:24px;font-size:12px}.at .badge{font-size:10px}
 mark.c-mark{background:var(--warning-bg);color:inherit;border-bottom:2px solid var(--warning-icon);cursor:pointer}
 mark.c-mark.active{outline:2px solid var(--brand);outline-offset:1px}
 .page-comments{max-width:780px;margin-top:32px;padding-top:16px;border-top:1px solid var(--border)}
 .c-pop{position:absolute;z-index:30;box-shadow:var(--shadow-overlay)}
 .live-people{display:inline-flex;margin-right:4px}.live-people .av{margin-left:-4px;box-shadow:0 0 0 2px var(--raised)}
 .live-people .av.me{outline:2px solid var(--brand);outline-offset:1px}
-.live-status{font-size:12px;color:var(--subtle);white-space:nowrap}.live-status.warn{color:var(--warning-fg)}
+.live-status{font-size:12px;color:var(--subtle);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}.live-status.warn{color:var(--warning-fg)}
 .live-status.error{color:var(--danger-fg)}
 /* the editor: the whole window, the page as it reads in the middle of it; a bar of formatting that stays put */
 body.live-editing{overflow:hidden}
@@ -5668,7 +5670,7 @@ background:var(--c);border-radius:var(--radius-sm) var(--radius-sm) var(--radius
 .slash-menu .live-ic{width:28px;height:28px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 @media (max-width:700px){
   .live-head{padding:0 8px;gap:6px}
-  .live-where,.live-status{display:none}
+  .live-where{display:none}   /* the status (role=status: Saved, or a warning) stays at every width */
   .live-head .live-modes{margin-right:auto}
   .live-toolbar{padding:4px 8px}
   .live-ins-w{display:none}
@@ -6848,7 +6850,7 @@ padding:max(24px,8vh) 16px 48px}
 box-shadow:var(--shadow-raised);padding:32px}
 .auth-card.wide{max-width:760px}
 .auth-brand{display:flex;flex-direction:column;align-items:center;gap:8px;margin:0 0 20px;text-align:center}
-.auth-mark{display:block;width:40px;height:40px;border-radius:9px}
+.auth-mark{display:block;width:40px;height:40px;border-radius:var(--radius-md)}
 .auth-org{font-size:14px;line-height:20px;font-weight:600;color:var(--subtle);overflow-wrap:anywhere}
 .auth-card h1{font-size:24px;line-height:28px;text-align:center;margin:0 0 16px}
 .auth-card h2{font-size:14px;line-height:20px;margin:0 0 4px}
@@ -6950,9 +6952,22 @@ CSS = CSS + COLS_CSS
 NARROW_CSS = r"""
 html.side-icons .side{padding:16px 4px;overflow-x:hidden}
 html.side-icons .side .organization,html.side-icons .side .legal{display:none}
+/* the law line leaves the rail with the words: it is the page's foot instead (also when the sidebar is hidden) */
+.main-legal{display:none;margin:32px 0 0;font-size:12px;line-height:16px;color:var(--subtlest)}
+html.side-icons .main-legal,html.side-hidden .main-legal{display:block}
+.side .mono{display:none}
 html.side-icons .side .sec{display:block;height:1px;margin:8px 8px;padding:0;overflow:hidden;font-size:0;line-height:0;background:var(--border)}
 html.side-icons .side a.nav{justify-content:center;gap:0;padding:10px 0;font-size:0}
 html.side-icons .side a.nav svg{width:20px;height:20px}
+/* in the rail a link is its icon: the words stay for a screen reader (clipped, not hidden) and show as a flyout beside the link on
+   hover and on keyboard focus (fixed, so the rail's own clipping cannot cut it; its height is where the link is); links that share an
+   icon carry a monogram of their words on it */
+html.side-icons .side a.nav .nav-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html.side-icons .side a.nav:hover .nav-t,html.side-icons .side a.nav:focus-visible .nav-t{position:fixed;left:60px;top:auto;width:auto;height:auto;
+  clip:auto;overflow:visible;margin-top:2px;padding:4px 8px;font-size:var(--fs-2);line-height:20px;font-weight:500;color:var(--fg);
+  background:var(--raised);border:1px solid var(--border-bold);border-radius:var(--radius-md);box-shadow:var(--shadow-raised);z-index:30}
+html.side-icons .side .mono{display:block;position:absolute;right:2px;bottom:0;min-width:16px;padding:0 2px;border-radius:var(--radius-xs);
+  background:var(--brand);color:var(--brand-fg);font-size:var(--fs-1);font-weight:700;line-height:14px;text-align:center}
 html.side-icons .side .count{position:absolute;top:0;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:var(--fs-1);line-height:16px}
 html.side-icons .side .count.also{margin:0;right:22px}
 html.side-icons .col-resizer[data-col=side]{display:none}
@@ -6982,15 +6997,20 @@ html.side-icons .col-resizer[data-col=side]{display:none}
   .top form.search:focus-within input{width:100%;padding:0 8px 0 36px;color:var(--fg);cursor:text;caret-color:auto}
   .top form.search:focus-within input::placeholder{color:var(--subtlest)}
   main table:not(.kv):not(.stacked){display:block;overflow-x:auto;white-space:nowrap}
-  main table.stacked:not(.kv),main table.stacked:not(.kv) tbody,main table.stacked:not(.kv) tr,main table.stacked:not(.kv) td,
-  main table.stacked:not(.kv) th{display:block;white-space:normal}
+  main table.stacked:not(.kv),main table.stacked:not(.kv) tbody,main table.stacked:not(.kv) tr{display:block;white-space:normal}
   main table.stacked:not(.kv){overflow:visible}
-  table.stacked tr.stack-head{display:none}
+  main table.stacked:not(.kv) tr.stack-head{display:none}
   table.stacked tr{padding:8px 0;border-bottom:1px solid var(--border)}
-  table.stacked td,table.stacked th{display:grid;grid-template-columns:minmax(5.5rem,36%) minmax(0,1fr);gap:8px;padding:4px 8px;border:0;text-align:left}
-  table.stacked td::before{content:attr(data-label);font-size:var(--fs-1);line-height:20px;font-weight:600;color:var(--subtle)}
-  table.stacked td:not([data-label]),table.stacked td[data-label=""]{grid-template-columns:minmax(0,1fr)}
-  table.stacked td:not([data-label])::before,table.stacked td[data-label=""]::before{display:none}
+  /* a cell is one block whatever it holds ("Title <span>v3</span>"): its label floats in the padding, a column of 6rem that takes
+     no room of its own, and the content (text, spans, links) flows beside it, in one column */
+  main table.stacked:not(.kv) td,main table.stacked:not(.kv) th{display:flow-root;white-space:normal;padding:4px 8px 4px calc(6rem + 16px);
+    border:0;text-align:left;font-weight:400}
+  main table.stacked:not(.kv) td::before,main table.stacked:not(.kv) th::before{content:attr(data-label);float:left;width:6rem;
+    margin:0 8px 0 calc(-6rem - 8px);font-size:var(--fs-1);line-height:20px;font-weight:600;color:var(--subtle);overflow-wrap:anywhere}
+  main table.stacked:not(.kv) td:not([data-label]),main table.stacked:not(.kv) td[data-label=""],main table.stacked:not(.kv) th:not([data-label]),
+  main table.stacked:not(.kv) th[data-label=""]{padding-left:8px}
+  main table.stacked:not(.kv) td:not([data-label])::before,main table.stacked:not(.kv) td[data-label=""]::before,
+  main table.stacked:not(.kv) th:not([data-label])::before,main table.stacked:not(.kv) th[data-label=""]::before{display:none}
   .board{grid-auto-columns:minmax(240px,85vw);scroll-snap-type:x proximity;overscroll-behavior-x:contain}
   .board>.col{scroll-snap-align:start}
   .filters>*{max-width:100%}.filters select{width:100%!important}.filters input:not([type=checkbox]):not([type=radio]){flex:1 1 100%!important;min-width:0!important}
@@ -7144,9 +7164,9 @@ NARROW_JS = r"""
 (function () {
   const SKIP = ".kv,.fates,.parts,.connections,.rows,.cal,.chart,.nostack";
   const INSIDE = ".nostack,.prose,fieldset.grid,.md-surface,.live-surface,[contenteditable]";
+  // a table is stacked once it has a header row and two rows of the same cells; it is checked again each time the page changes
+  // (a table drawn empty and filled by script, rows added to a stacked one), and ``data-stack`` is set only when it is stacked
   function stack(t) {
-    if (t.dataset.stack) return;
-    t.dataset.stack = "1";
     if (t.matches(SKIP) || t.closest(INSIDE)) return;
     const rows = [...t.rows];
     if (rows.length < 2) return;
@@ -7156,20 +7176,23 @@ NARROW_JS = r"""
     const names = [...head.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim());
     t.setAttribute("role", "table");
     rows.forEach((r, i) => {
-      r.setAttribute("role", "row");
+      if (r.getAttribute("role") !== "row") r.setAttribute("role", "row");
       [...r.cells].forEach((c, j) => {
-        c.setAttribute("role", i === 0 ? "columnheader" : c.tagName === "TH" ? "rowheader" : "cell");
+        if (!c.hasAttribute("role")) c.setAttribute("role", i === 0 ? "columnheader" : c.tagName === "TH" ? "rowheader" : "cell");
         if (i && !c.hasAttribute("data-label")) c.setAttribute("data-label", names[j]);
       });
     });
     head.classList.add("stack-head");
     t.classList.add("stacked");
+    t.dataset.stack = "1";
   }
-  function tie() {
-    const items = [...document.querySelectorAll("ul.problems li, .flash.error ul li")];
-    if (!items.length) return;
+  // a refusal's reason is tied to a field of the form it belongs to: the form it is in, else the nearest form that follows it in
+  // the same dialog or page (a refusal is drawn above its form), else one that precedes it; never a field of another form
+  let forms = new WeakMap();   // a form's labelled fields, read once for each pass
+  function fieldsOf(form) {
+    if (forms.has(form)) return forms.get(form);
     const fields = [];
-    document.querySelectorAll("main form label, dialog form label").forEach((l) => {
+    form.querySelectorAll("label").forEach((l) => {
       const c = l.querySelector("input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea");
       if (!c) return;
       const copy = l.cloneNode(true);
@@ -7177,19 +7200,45 @@ NARROW_JS = r"""
       const words = copy.textContent.replace(/[*:]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
       if (words) fields.push([words, c]);
     });
-    items.forEach((li, i) => {
+    forms.set(form, fields);
+    return fields;
+  }
+  function match(fields, said) {
+    let best = null;
+    for (const f of fields) {
+      const w = f[0];
+      if (said.startsWith(w) && (said.length === w.length || !/[a-z0-9]/.test(said[w.length])) && (!best || w.length > best[0].length)) best = f;
+    }
+    return best;
+  }
+  function candidates(li) {
+    const own = li.closest("form");
+    if (own) return [own];
+    for (let n = li.parentElement; n; n = n.parentElement) {
+      const all = [...n.querySelectorAll("form")];
+      if (!all.length) continue;
+      const after = all.filter((f) => li.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return [...after, ...all.filter((f) => !after.includes(f)).reverse()];
+    }
+    return [];
+  }
+  function tie() {
+    forms = new WeakMap();
+    document.querySelectorAll("ul.problems li, .flash.error ul li").forEach((li, i) => {
+      if (li.dataset.tied) return;
       const said = li.textContent.trim().toLowerCase();
       let best = null;
-      for (const f of fields) {
-        const w = f[0];
-        if (said.startsWith(w) && (said.length === w.length || !/[a-z0-9]/.test(said[w.length])) && (!best || w.length > best[0].length)) best = f;
-      }
+      for (const form of candidates(li)) { best = match(fieldsOf(form), said); if (best) break; }
       if (!best) return;
+      li.dataset.tied = "1";
       li.id = li.id || "form-problem-" + i;
       const c = best[1], by = (c.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
       if (!by.includes(li.id)) by.push(li.id);
       c.setAttribute("aria-invalid", "true");
       c.setAttribute("aria-describedby", by.join(" "));
+      const clear = () => c.removeAttribute("aria-invalid");   // changing the field answers the refusal
+      c.addEventListener("input", clear, { once: true });
+      c.addEventListener("change", clear, { once: true });
     });
   }
   let queued = false;
@@ -7279,13 +7328,16 @@ def _is_svg_text(selector: str) -> bool:
 
 
 def _snap_media(m: re.Match) -> str:
+    """A width query lands on a breakpoint so that the rule never applies more widely than it was written: a ``max-width`` goes
+    down to the breakpoint at or below it (700 -> 640, 767 -> 640), a ``min-width`` up to the one just over a breakpoint at or
+    above it (700 -> 901). One past the last breakpoint, or under the first, is left as written."""
     def one(w: re.Match) -> str:
         kind, n = w.group(1), int(w.group(2))
-        if kind == "max":   # the smallest breakpoint that holds it
-            up = [b for b in BREAKPOINTS if b >= n]
-            return f"max-width:{up[0]}px" if up and n <= BREAKPOINTS[-1] else w.group(0)
-        down = [b for b in BREAKPOINTS if b + 1 <= n]   # min: the one it is just over
-        return f"min-width:{down[-1] + 1}px" if down and n <= BREAKPOINTS[-1] + 1 else w.group(0)
+        if kind == "max":
+            down = [b for b in BREAKPOINTS if b <= n]
+            return f"max-width:{down[-1]}px" if down else w.group(0)
+        up = [b + 1 for b in BREAKPOINTS if b + 1 >= n]
+        return f"min-width:{up[0]}px" if up else w.group(0)
     return re.sub(r"(max|min)-width:\s*(\d+)px", one, m.group(0))
 
 

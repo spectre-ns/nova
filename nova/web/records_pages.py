@@ -4290,7 +4290,7 @@ class RecordPages:
                 f'<input type="hidden" name="to" value="{e(to)}"><input type="hidden" name="_version" '
                 f'value="{ver}"><input type="hidden" name="_screen" value="1">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
-                + f'{self._req_note(inputs)}{need}{inputs}{self._assign_selects(m.get("assign") or [], form or {})}{comment}{sign}<div class="filters">'
+                + f'{self._req_note(inputs)}{need}{inputs}{self._assign_selects(m.get("assign") or [], form or {}, uid=f"{rt.id}-{rec['id']}-{to}")}{comment}{sign}<div class="filters">'
                 f'<button class="primary">{e(m["label"])}</button>'
                 f'<a class="btn secondary" href="{e(back or url)}" data-modal-close>Cancel</a></div>'
                 f'</form></div>')
