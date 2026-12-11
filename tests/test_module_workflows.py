@@ -163,7 +163,8 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
             hub.update_record(rana, ref, typed)
     hub.update_record(rana, ref, {"body": "Absorb, then bag it."})   # the rest of the draft is still hers to write
     kept = hub.records.read("Document", d["id"])
-    assert (kept["revision"], kept["effective"]) == (draft["revision"], approved["effective"])
+    assert kept["revision"] == draft["revision"] and not kept.get("effective")   # the draft has no date: not in force
+    assert hub.in_use_version(rana, ref)["data"]["effective"] == approved["effective"]   # the one in force keeps its own
     _approve()   # in force again from the day of this approval
     assert hub.records.read("Document", d["id"])["effective"] == hub.engine.now().date().isoformat()
 

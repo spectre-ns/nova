@@ -121,8 +121,8 @@ class RecordWork:
         parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing)
         return parts["head"], parts["open"]
 
-    def record_work_parts(self, req, ref: str, rt, rec: dict | None, st, url: str, *, editing: bool = False
-                          ) -> dict:
+    def record_work_parts(self, req, ref: str, rt, rec: dict | None, st, url: str, *, editing: bool = False,
+                          in_force: str | None = None, beside: str = "") -> dict:
         """What a record's work says, in the pieces the page places apart: ``head`` (the status line beside the
         title); ``open`` (the open work: what asks something of the member, in a section with the ``work`` anchor);
         ``act`` (on a record with a workflow strip, the open step the member may do: ``{"title", "about",
@@ -137,7 +137,10 @@ class RecordWork:
         viewer = Viewer(hub, me)
         back = f"{url}#work"
         again = req.get("_work") or {}
-        status: list[str] = [self._state_loz(st, rt)] if rt is not None and rt.lifecycle and st is not None else []
+        # a record being revised says it is in force (``in_force``: the state in use) with the draft named beside it
+        status: list[str] = [self._state_loz(in_force or st, rt)] if rt is not None and rt.lifecycle and st is not None else []
+        if status and beside:
+            status.append(f'<span class="rs-item">{e(beside)}</span>')
         if rt is not None and not rt.lifecycle and rec:  # no lifecycle: its flag, when that is a choice, says its state
             status += [x for x in (self._flag_loz(rt, rec),) if x]
         stuck: list[str] = []  # what is wrong with the work: told whoever is looking

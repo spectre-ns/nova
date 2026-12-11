@@ -620,9 +620,13 @@ def board_key(hub, member: dict, w: dict, rows: list):
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
     ended = {ref: s["at"] for ref, s in hub.stops_of(member, rows).items() if s["ended"]}
-    if not ended:
+    # a record being revised while a version of it is in use (a released document with a draft revision) is counted
+    # where it is in use, as its page says it is: the revision in force, not the draft beside it
+    in_force = hub.in_force_states(rows) if rt.lifecycle.get("in_use") else {}
+    if not (ended or in_force):
         return plain
-    return lambda r: ended.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") or plain(r)
+    return lambda r: ended.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") \
+        or in_force.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") or plain(r)
 
 
 def list_states(hub, rt, member) -> list[str]:

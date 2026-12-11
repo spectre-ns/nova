@@ -254,6 +254,9 @@
             "ref": "{{run.record}}",
             "increment": ["revision"],
             "set": {
+              "remark": "effective, review_by: the revision in force keeps its dates; the new one has none until it is approved",
+              "effective": "",
+              "review_by": "",
               "revise_asked": false
             }
           }
@@ -276,7 +279,12 @@
             "ref": "{{run.record}}",
             "increment": ["revision"],
             "set": {
-              "remark": "revise_asked: revised by hand while its review asked for it: that is the revision it asked for",
+              "remark": [
+                "revise_asked: revised by hand while its review asked for it: that is the revision it asked for",
+                "effective, review_by: the revision in force keeps its dates; the new one has none until it is approved"
+              ],
+              "effective": "",
+              "review_by": "",
               "revise_asked": false
             }
           }

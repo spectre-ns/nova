@@ -269,7 +269,8 @@ class OfficePages:
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         embed = bool(req["query"].get("embed"))  # only the document, read only, for a record's page to frame
         want_view = bool(req["query"].get("view")) or embed
-        write = not want_view and self.wopi.may_edit(me, rec, field)
+        write = not want_view and self.wopi.may_edit(me, rec, field) \
+            and self.wopi.attachment(rec, field, blob) is not None  # the revision in force beside a draft is read only
         action = self.collabora.action(ext, "edit" if write else "view") if ext else None
         if not action:
             raise Invalid("Collabora does not open this kind of file")

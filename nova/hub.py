@@ -5095,7 +5095,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise NotFound("there is no such file")
         named = None
         masked = self.restrictions.mask(member, self.records.read(rtype, rid))
+        in_force = self.only_in_force_files(member, rtype, rid)  # a record being revised: readers get the released file
+        path = self.record_type(rtype).lifecycle["path"] if in_force else ""
         for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)], fields=["data"]):
+            if in_force and schema.first(v["data"], path) != in_force:
+                continue
             # a file in what a restriction withholds from them is withheld too
             seen = self.restrictions.apply(member, v["data"]) if masked else v["data"]
             named = next((a for a in _files_in(seen) if a["blob"] == blob), None)
@@ -5362,12 +5366,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rec = self.read_record(member, ref)
         if schema.first(rec, lc["path"]) not in lc.get("revising", []):
             return None  # in use now, or withdrawn (obsolete): nothing older is to be followed
-        noted = [f["path"] for f in rt.fields if f.get("by") == "workflow" and "*" not in f["path"]]
-
-        def said(d: dict) -> str:
-            for p in noted:
-                d = schema.put(d, p, None)
-            return self._own_digest(d)
+        said = self._said_fn(rt)
         for v in self.record_history(member, ref):
             if schema.first(v["data"], lc["path"]) == lc["in_use"]:
                 if said(v["data"]) == said(rec):
@@ -5375,6 +5374,52 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 from . import keep  # an agent is given the version in use framed, as it is given the record
                 return keep.framed_history(self, member, ref, [v])[0]
         return None
+
+    def _said_fn(self, rt):
+        """What a record's version says for ``in_use_version``: its digest without what only a workflow writes, except
+        the number it numbers its revisions by (a revision opened with nothing written yet is still a new revision)."""
+        noted = [f["path"] for f in rt.fields if f.get("by") == "workflow" and "*" not in f["path"]
+                 and f["path"] != rt.version]
+
+        def said(d: dict) -> str:
+            for p in noted:
+                d = schema.put(d, p, None)
+            return self._own_digest(d)
+        return said
+
+    def _in_force_row(self, rt, rec: dict) -> dict | None:
+        """The last version row of a record being revised that was in its lifecycle's ``in_use`` state and says
+        something other than the record does (``in_use_version``'s rule, read straight from the store): what everyone
+        who reads rather than writes it is shown while it is revised. None when it is not being revised."""
+        lc = rt.lifecycle if rt else None
+        if not lc or not lc.get("in_use") or schema.first(rec, lc["path"]) not in lc.get("revising", []):
+            return None
+        row = self.db.record_versions.find_one({"type": rec.get("resourceType") or rt.id, "id": rec["id"],
+                                                f"data.{lc['path']}": lc["in_use"]}, sort=[("version", DESC)])
+        if not row:
+            return None
+        said = self._said_fn(rt)
+        return None if said(row["data"]) == said(rec) else row
+
+    def in_force_states(self, rows: list[dict]) -> dict[str, str]:
+        """``{Type/id: the in_use state}`` for each of these records that is being revised while a version of it is in
+        use (a released document with a draft revision): views count it where it is in use, as its page says it is."""
+        out: dict[str, str] = {}
+        for rec in rows:
+            rt = self.record_type(rec.get("resourceType") or "")
+            if rt and rt.lifecycle and rt.lifecycle.get("in_use") and self._in_force_row(rt, rec):
+                out[f"{rec['resourceType']}/{rec['id']}"] = rt.lifecycle["in_use"]
+        return out
+
+    def only_in_force_files(self, member: dict, rtype: str, rid: str) -> str | None:
+        """While a record is revised, a member who may read it but not write it is given the files of the version in
+        use, not the draft's: the in_use state whose versions' files they may read, or None (no such limit)."""
+        rt = self.record_type(rtype)
+        lc = rt.lifecycle if rt else None
+        if not lc or not lc.get("in_use") or member.get("kind") == "automation" or self.may_write(member, rtype):
+            return None
+        rec = self.records.read(rtype, rid)
+        return lc["in_use"] if rec and self._in_force_row(rt, rec) else None
 
     def hand_links(self, member: dict, ref: str) -> dict[str, list[str]]:
         """The links made by hand from this record that the member may read, by rel: {rel: [Type/id]}."""
