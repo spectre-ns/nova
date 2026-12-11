@@ -52,7 +52,7 @@ def test_removing_the_module_leaves_its_role_with_the_people_who_hold_it_and_ins
     with pytest.raises(Invalid):  # nobody is given it while nothing offers it
         hub.set_roles(M(hub, "rana"), keeper, [*others, ROLE])
     assert not _taken_away(Hub(tmp_path / "state"), keeper)   # and the next start does not take it
-    hub.approve_module_code(M(hub, "dr-amara"), "tiny-a")
+    hub.approve_module_code(M(hub, "amara"), "tiny-a")
     hub.install_module(M(hub, "rana"), "tiny-a")
     assert ROLE in hub.member(keeper)["roles"]
 
@@ -64,7 +64,7 @@ def test_installing_a_module_again_gives_back_a_role_an_earlier_nova_took_away(t
     hub.authz.delete([(f"role:{ROLE}", "assignee", f"member:{keeper}")])   # what the older Nova did
     hub.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "member.roles_changed", f"member:{keeper}",
                      data={"added": [], "removed": [ROLE], "why": "the role is no longer defined (the tiny-a module was removed)"})
-    hub.approve_module_code(M(hub, "dr-amara"), "tiny-a")
+    hub.approve_module_code(M(hub, "amara"), "tiny-a")
     hub.install_module(M(hub, "rana"), "tiny-a")
     assert ROLE in hub.member(keeper)["roles"]
     assert hub.member(keeper)["roles"].count(ROLE) == 1

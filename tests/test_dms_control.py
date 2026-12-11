@@ -19,8 +19,8 @@ from conftest import item_for
 def dms(hub):
     snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
     h = hub
-    # a second controller and an author who is no controller: sam writes, rana and dr-liam control, noor only writes
-    h.set_roles(M(h, "rana"), "dr-liam", [*M(h, "dr-liam")["roles"], "document-author", "document-controller"])
+    # a second controller and an author who is no controller: sam writes, rana and liam control, noor only writes
+    h.set_roles(M(h, "rana"), "liam", [*M(h, "liam")["roles"], "document-author", "document-controller"])
     h.set_roles(M(h, "rana"), "noor", [*M(h, "noor")["roles"], "document-author"])
     return h
 
@@ -46,10 +46,10 @@ def why_not(h, who: str, item: dict) -> str:
 
 
 def released(h, title: str, owner, **more) -> str:
-    """A document sam keeps, sent for review and approved by dr-amara: in force."""
+    """A document sam keeps, sent for review and approved by amara: in force."""
     d = ref(doc(h, "sam", title, owner, ("Doc.pdf", real_pdf()), keeper="sam", **more))
     h.update_record(M(h, "sam"), d, {"status": "review"})
-    decide(h, d, "approve", "dr-amara", workflow="dms-document")
+    decide(h, d, "approve", "amara", workflow="dms-document")
     assert status(h, d) == "released"
     return d
 
@@ -63,24 +63,24 @@ def page_of(h, who: str, d: str) -> str:
 def test_the_keeper_is_kept_off_the_approval_though_they_changed_nothing_and_a_controller_who_wrote_none_of_it_approves(dms):
     h = dms
     sp = space(h, "Policies")
-    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="dr-amara"))   # a controller keeps it, sam wrote it
-    h.update_record(M(h, "dr-amara"), d, {"status": "review"})   # its keeper sends it for review, changing nothing
+    d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="amara"))   # a controller keeps it, sam wrote it
+    h.update_record(M(h, "amara"), d, {"status": "review"})   # its keeper sends it for review, changing nothing
     item = approval(h, d)
-    assert "keeper" in why_not(h, "dr-amara", item)   # not the keeper: she did not write a field, but she keeps it
-    assert h.engine.eligibility(M(h, "rana"), item)[0] and h.engine.eligibility(M(h, "dr-liam"), item)[0]
+    assert "keeper" in why_not(h, "amara", item)   # not the keeper: she did not write a field, but she keeps it
+    assert h.engine.eligibility(M(h, "rana"), item)[0] and h.engine.eligibility(M(h, "liam"), item)[0]
     with pytest.raises(Denied):
-        h.engine.claim(M(h, "dr-amara"), item["id"])
-    decide(h, d, "approve", "dr-liam", workflow="dms-document")
+        h.engine.claim(M(h, "amara"), item["id"])
+    decide(h, d, "approve", "liam", workflow="dms-document")
     assert status(h, d) == "released"
 
 
 def test_whoever_sent_a_document_for_review_does_not_approve_it_and_the_refusal_says_so(dms):
     h = dms
     d = ref(doc(h, "sam", "Rota", space(h, "Policies"), ("Rota.pdf", real_pdf())))   # nobody keeps it
-    h.update_record(M(h, "dr-liam"), d, {"status": "review"})   # a controller sends it for review: no field changes
+    h.update_record(M(h, "liam"), d, {"status": "review"})   # a controller sends it for review: no field changes
     item = approval(h, d)
     assert read(h, d).get("editors") is None and h.revision_authors(d) == {"sam"}   # a plain send is no edit
-    assert "whoever did" in why_not(h, "dr-liam", item) and "send it for review" in why_not(h, "dr-liam", item)
+    assert "whoever did" in why_not(h, "liam", item) and "send it for review" in why_not(h, "liam", item)
     assert h.engine.eligibility(M(h, "rana"), item)[0]
 
 
@@ -93,13 +93,13 @@ def test_whoever_opened_a_revision_does_not_approve_it_and_a_controller_does(dms
     h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})
     item = approval(h, d)
     assert read(h, d)["revised_by"] == "rana" and why_not(h, "rana", item)   # whoever revised it (and so changed it)
-    assert h.engine.eligibility(M(h, "dr-amara"), item)[0]
+    assert h.engine.eligibility(M(h, "amara"), item)[0]
 
 
 def test_what_an_approval_covers_names_each_stop_since_a_revision_and_its_resend_included(dms):
     h = dms
     d = released(h, "Spills", space(h, "Policies"))
-    amara = M(h, "dr-amara")
+    amara = M(h, "amara")
 
     def covers() -> str:
         sig = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
@@ -116,7 +116,7 @@ def test_a_return_needs_its_reason_stays_unsigned_and_tells_its_author(dms):
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
     h.update_record(M(h, "sam"), d, {"status": "review"})
     item = approval(h, d)
-    amara = M(h, "dr-amara")
+    amara = M(h, "amara")
     h.engine.claim(amara, item["id"])
     with pytest.raises(Invalid, match="needs a comment"):
         h.engine.decide(amara, item["id"], "return", "  ")
@@ -135,7 +135,7 @@ def test_the_decision_dialog_shows_a_return_s_comment_as_required_and_not_an_app
     h.update_record(M(h, "sam"), d, {"status": "review"})
     item = approval(h, d)
     app = App(h, dev=False)
-    req = lambda outcome: {"me": M(h, "dr-amara"), "query": {"outcome": outcome}, "path": f"/items/{item['id']}/decide"}  # noqa: E731
+    req = lambda outcome: {"me": M(h, "amara"), "query": {"outcome": outcome}, "path": f"/items/{item['id']}/decide"}  # noqa: E731
     sent_back = str(app.page_decide(req("return"), item["id"]))
     assert re.search(r"<textarea name=\"comment\"[^>]*required", sent_back) and "Required: say why" in sent_back
     approve = str(app.page_decide(req("approve"), item["id"]))
@@ -156,10 +156,10 @@ def test_revise_is_for_the_keeper_or_a_controller_asks_what_changes_and_why_and_
     assert rec["status"] == "draft" and rec["revision_reason"] == "Hand gel replaces soap in the clinic"
     assert rec["change_summary"] == "Hand gel replaces soap in the clinic"   # Send for review starts from it
     h.move_record(M(h, "sam"), d, "review", {"change_summary": "Gel at every door; soap kept in the kitchen"})
-    seen = page_of(h, "dr-amara", d)   # its reviewer reads both
+    seen = page_of(h, "amara", d)   # its reviewer reads both
     assert "What changes, and why" in seen and "Hand gel replaces soap in the clinic" in seen
     assert "What changed since the last revision" in seen and "Gel at every door" in seen
-    assert h.engine.eligibility(M(h, "dr-amara"), approval(h, d))[0]
+    assert h.engine.eligibility(M(h, "amara"), approval(h, d))[0]
 
 
 def test_a_revision_a_periodic_review_asked_for_is_opened_by_its_workflow_with_its_reason(dms):
@@ -188,10 +188,10 @@ def test_whoever_proposed_superseding_a_document_does_not_decide_it_and_the_refu
     sp = space(h, "Policies")
     d = released(h, "Old handbook", sp)
     new = released(h, "New handbook", sp)
-    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "The new handbook replaces it", "replaced_by": link(new)})
-    assert read(h, d)["proposed_by"] == "dr-amara"
+    h.move_record(M(h, "amara"), d, "retiring", {"obsolete_reason": "The new handbook replaces it", "replaced_by": link(new)})
+    assert read(h, d)["proposed_by"] == "amara"
     item = h.db.items.get(item_for(h, open_run(h, "dms-document", d), "retire"))
-    assert "proposed" in why_not(h, "dr-amara", item)
+    assert "proposed" in why_not(h, "amara", item)
     assert h.engine.eligibility(M(h, "rana"), item)[0]
     decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
     assert status(h, d) == "superseded"
@@ -204,7 +204,7 @@ def test_a_superseded_document_says_when_and_by_what_its_badge_is_muted_and_it_h
     d = released(h, "Old handbook", sp)
     new = released(h, "New handbook", sp)
     assert read(h, d)["review_by"]   # in force: a review is due
-    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "Replaced", "replaced_by": link(new)})
+    h.move_record(M(h, "amara"), d, "retiring", {"obsolete_reason": "Replaced", "replaced_by": link(new)})
     decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
     rec = read(h, d)
     today = h.engine.now().date().isoformat()
@@ -225,7 +225,7 @@ def test_a_superseded_document_is_downloaded_marked_obsolete_a_pdf_stamped_and_a
     sp = space(h, "Policies")
     pdf_doc = released(h, "Old handbook", sp)
     word = ref(doc(h, "sam", "Old form", sp, ("Form.docx", b"PK-not-a-real-zip"), keeper="sam"))
-    h.move_record(M(h, "dr-amara"), pdf_doc, "retiring", {"obsolete_reason": "Replaced"})
+    h.move_record(M(h, "amara"), pdf_doc, "retiring", {"obsolete_reason": "Replaced"})
     decide(h, pdf_doc, "supersede", "rana", workflow="dms-document", step="retire")
     app = App(h, dev=False)
 
@@ -247,7 +247,7 @@ def test_the_readers_of_a_document_are_told_when_it_is_superseded(dms):
     sp = space(h, "Policies")
     d = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it
     before = len(list(h.db.items.find({"kind": "notice", "assignee": "noor"})))
-    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "Not used any more"})
+    h.move_record(M(h, "amara"), d, "retiring", {"obsolete_reason": "Not used any more"})
     decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
     told = [n for n in h.db.items.find({"kind": "notice", "assignee": "noor"}) if "superseded" in (n.get("title") or "")]
     assert len(told) == 1 and "Eye wash" in told[0]["title"] and "do not follow it" in told[0]["title"]
@@ -261,8 +261,8 @@ def test_making_a_template_from_a_folder_leaves_out_a_superseded_document(dms):
     keep = ref(doc(h, "sam", "Cover", f, ("Cover.pdf", real_pdf()), keeper="sam"))
     old = ref(doc(h, "sam", "Old annex", f, ("Annex.pdf", real_pdf()), keeper="sam"))
     h.update_record(M(h, "sam"), old, {"status": "review"})
-    decide(h, old, "approve", "dr-amara", workflow="dms-document")
-    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, old, "approve", "amara", workflow="dms-document")
+    h.move_record(M(h, "amara"), old, "retiring", {"obsolete_reason": "Replaced"})
     decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
     assert status(h, old) == "superseded" and status(h, keep) == "draft"
     _run, got = from_folder(h, ref(f))
@@ -275,15 +275,15 @@ def test_an_approval_is_reassigned_only_by_a_controller_or_whoever_holds_it(dms)
     d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.pdf", real_pdf()), keeper="sam"))
     h.update_record(M(h, "sam"), d, {"status": "review"})
     item = approval(h, d)
-    h.engine.claim(M(h, "dr-amara"), item["id"])
+    h.engine.claim(M(h, "amara"), item["id"])
     held = h.db.items.get(item["id"])
     assert not h.engine.may_reassign(M(h, "sam"), held) and not h.engine.may_reassign(M(h, "noor"), held)
     with pytest.raises(Denied, match="only a document controller moves"):
         h.engine.take_over(M(h, "sam"), item["id"], "I want someone else", to="rana")   # the author cannot move it off
-    h.engine.take_over(M(h, "rana"), item["id"], "Dr Amara is away", to="dr-liam")   # a controller can
-    assert h.db.items.get(item["id"])["assignee"] == "dr-liam"
-    h.engine.take_over(M(h, "dr-liam"), item["id"], "I cannot today", to="dr-amara")   # and whoever holds it
-    assert h.db.items.get(item["id"])["assignee"] == "dr-amara"
+    h.engine.take_over(M(h, "rana"), item["id"], "Dr Amara is away", to="liam")   # a controller can
+    assert h.db.items.get(item["id"])["assignee"] == "liam"
+    h.engine.take_over(M(h, "liam"), item["id"], "I cannot today", to="amara")   # and whoever holds it
+    assert h.db.items.get(item["id"])["assignee"] == "amara"
 
 
 def test_a_draft_is_edited_by_its_keeper_its_authors_and_a_controller_and_others_comment(dms):
@@ -365,7 +365,7 @@ def test_a_pdf_longer_than_the_stamping_cap_is_returned_whole_with_its_name_mark
     w.write(b)
     three = b.getvalue()
     d = released(h, "Long handbook", space(h, "Policies"))
-    h.move_record(M(h, "dr-amara"), d, "retiring", {"obsolete_reason": "Replaced"})
+    h.move_record(M(h, "amara"), d, "retiring", {"obsolete_reason": "Replaced"})
     decide(h, d, "supersede", "rana", workflow="dms-document", step="retire")
     monkeypatch.setattr(filetext, "MAX_STAMPED", 2)
     assert filetext.stamp_pdf(three, "OBSOLETE") is None
@@ -391,8 +391,8 @@ def test_collabora_is_told_to_watermark_a_superseded_document_and_only_that(dms)
         return w.check_file_info(sam, w.verify(token, sess["_id"]), sess)
     assert "WatermarkText" not in info(word)   # in use: as it was
     h.update_record(sam, word, {"status": "review"})
-    decide(h, word, "approve", "dr-amara", workflow="dms-document")
-    h.move_record(M(h, "dr-amara"), word, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, word, "approve", "amara", workflow="dms-document")
+    h.move_record(M(h, "amara"), word, "retiring", {"obsolete_reason": "Replaced"})
     decide(h, word, "supersede", "rana", workflow="dms-document", step="retire")
     assert info(word)["WatermarkText"] == "OBSOLETE"
 
@@ -403,12 +403,12 @@ def test_a_returned_document_names_who_returned_it_and_a_superseded_one_tells_it
     d = ref(doc(h, "sam", "Sharps", sp, ("Sharps.pdf", real_pdf()), keeper="sam"))
     h.update_record(M(h, "sam"), d, {"status": "review"})
     item = approval(h, d)
-    h.engine.claim(M(h, "dr-amara"), item["id"])
-    h.engine.decide(M(h, "dr-amara"), item["id"], "return", "Say which bin")
+    h.engine.claim(M(h, "amara"), item["id"])
+    h.engine.decide(M(h, "amara"), item["id"], "return", "Say which bin")
     told = [n["title"] for n in h.db.items.find({"kind": "notice", "assignee": "sam"}) if "returned" in n["title"]]
-    assert told and told[0].startswith(M(h, "dr-amara")["name"] + " returned") and "dr-amara returned" not in told[0]
+    assert told and told[0].startswith(M(h, "amara")["name"] + " returned") and "amara returned" not in told[0]
     old = released(h, "Eye wash", sp, trainees=["noor"])
-    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
+    h.move_record(M(h, "amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
     decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
     for who in ("noor", "sam"):   # a reader, and the keeper
         assert [n for n in h.db.items.find({"kind": "notice", "assignee": who})
@@ -463,7 +463,7 @@ def test_an_approval_is_never_stuck_with_one_who_is_away_a_policy_owner_moves_it
     strip(owner["id"])   # the policy owner is no controller
     held = h.db.items.get(item["id"])
     others = [m["id"] for m in h.members("person") if "document-controller" in m["roles"] and m["id"] not in ("rana", owner["id"])]
-    assert others == ["dr-liam"]   # another controller could still move it
+    assert others == ["liam"]   # another controller could still move it
     assert not h.engine.may_reassign(M(h, owner["id"]), held)   # so the policy owner does not
     for who in others:
         strip(who)   # none left but the one who has it
@@ -480,7 +480,7 @@ def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_w
     out = {"noor"}
     monkeypatch.setattr(h.engine, "may_be_given", lambda m, about: m["id"] not in out)
     old = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it; sam keeps it
-    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
+    h.move_record(M(h, "amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
     decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
     told = lambda who, doc_title: [n for n in h.db.items.find({"kind": "notice", "assignee": who})  # noqa: E731
                                    if "do not follow it" in (n.get("title") or "") and doc_title in n["title"]]
@@ -492,7 +492,7 @@ def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_w
     # nobody who may read it is left among those it names: the escalation role's holders or the policy owners who can
     second = released(h, "Gloves", sp, trainees=["noor"])
     out.update({"sam", "noor"})
-    h.move_record(M(h, "dr-amara"), second, "retiring", {"obsolete_reason": "Replaced"})
+    h.move_record(M(h, "amara"), second, "retiring", {"obsolete_reason": "Replaced"})
     decide(h, second, "supersede", "rana", workflow="dms-document", step="retire")
     assert not told("noor", "Gloves") and not told("sam", "Gloves")
 

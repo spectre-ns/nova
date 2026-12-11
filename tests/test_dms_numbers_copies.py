@@ -60,7 +60,7 @@ def _forms(h) -> int:
 
 
 def _a_kind_that_starts_its_own_workflow(h):
-    rana, amara = M(h, "rana"), M(h, "dr-amara")
+    rana, amara = M(h, "rana"), M(h, "amara")
     h.approve_workflow(amara, "form-filed", h.propose_workflow(rana, FORM_FILED, "files a form")["version"])
     h.approve(amara, "type", "Form", h.propose("type", rana, json.dumps(FORM), "a kind with its own workflow")["version"])
 

@@ -273,7 +273,7 @@ def test_a_move_whose_required_value_the_edge_would_write_blank_is_refused_befor
     """Ship requires a tag, and the edge writes it from the answer. A tag left out, or of only spaces, is known now:
     the dialog refuses it in words, before the edge's automation runs and before anything is written."""
     hub = parcels
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref, run, item = _parcel(hub)
     before = _stuck(hub, run)
     for answer in ({"outcome": "ship"}, {"outcome": "ship", "tag": "   "}):
@@ -294,7 +294,7 @@ def test_a_stuck_move_asks_the_policy_owner_for_the_missing_value_and_goes_on_wi
     person who made the move names no run page."""
     from nova.states import ARRIVE
     hub = parcels
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref, run, item = _parcel(hub)
     monkeypatch.setattr(hub.engine, "_refused_move", lambda *a, **k: None)
     hub.engine.complete(amara, item, {"outcome": "ship"})
@@ -320,7 +320,7 @@ def test_a_retrys_values_are_written_only_in_the_move_so_a_locked_record_is_neve
     move is the only version it made."""
     from nova.states import ARRIVE
     hub = parcels
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
     locked = PARCEL.replace("{top}", flow).replace('initial = "open"\n', 'initial = "open"\nlocked = ["open"]\n')
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, locked, "locked")["version"])
@@ -346,7 +346,7 @@ def test_the_stuck_box_reads_what_it_was_given_as_the_records_own_form_does(parc
     from nova.states import ARRIVE
     from nova.web.server import App
     hub = parcels
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref, run, item = _parcel(hub)
     monkeypatch.setattr(hub.engine, "_refused_move", lambda *a, **k: None)
     hub.engine.complete(amara, item, {"outcome": "ship"})
@@ -374,7 +374,7 @@ def test_a_value_read_from_the_record_after_an_earlier_automation_of_the_edge_is
     """``reason = {{record.tag}}`` reads the record as the first automation leaves it, not as it is now: the answer is not
     refused for what the record holds before the edge runs."""
     hub = parcels
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     two = PARCEL_FLOW.replace('tag = "{{pack.tag}}"\n', 'tag = "{{pack.tag}}"\n' + SECOND, 1)
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, two, "reads")["version"])
     ref, run, item = _parcel(hub)
@@ -407,19 +407,19 @@ said = "shipped"
 
 def _flow_with_boom(hub, anyway: str):
     src = PARCEL_FLOW.replace('[[edge]]\nid = "drop"', BOOM.replace("{anyway}", anyway) + '[[edge]]\nid = "drop"')
-    hub.approve_workflow(M(hub, "dr-amara"), "parcel-flow", hub.propose_workflow(M(hub, "rana"), src, "boom")["version"])
+    hub.approve_workflow(M(hub, "amara"), "parcel-flow", hub.propose_workflow(M(hub, "rana"), src, "boom")["version"])
 
 
 def test_a_failed_automation_stops_the_edge_and_the_record_does_not_move(parcels):
     hub = parcels
     _flow_with_boom(hub, "")
     ref, run, item = _parcel(hub)
-    hub.engine.complete(M(hub, "dr-amara"), item, {"outcome": "ship", "tag": "T-3"})
+    hub.engine.complete(M(hub, "amara"), item, {"outcome": "ship", "tag": "T-3"})
     steps = hub.engine.run(run["id"])["steps"]
     assert steps["keep-tag"]["state"] == "done" and steps["boom"]["state"] == "failed"
     assert steps["after-boom"]["state"] == "pending"  # it waits for the one before it: it did not run
     assert steps["ship--to"]["state"] == "pending" and _row(hub, ref)["status"] == "open"
-    said = hub.record_activity(M(hub, "dr-amara"), ref)[-1]
+    said = hub.record_activity(M(hub, "amara"), ref)[-1]
     assert [(r["step"], r["state"]) for r in said["ran"]] == [("keep-tag", "done"), ("boom", "failed"),
                                                                 ("after-boom", "held")]
     told = [i["title"] for i in hub.db.items.find({"kind": "notice", "run_id": run["id"]})]
@@ -430,7 +430,7 @@ def test_an_automation_marked_run_anyway_runs_though_an_earlier_one_failed(parce
     hub = parcels
     _flow_with_boom(hub, "run_anyway = true\n")
     ref, run, item = _parcel(hub)
-    hub.engine.complete(M(hub, "dr-amara"), item, {"outcome": "ship", "tag": "T-4"})
+    hub.engine.complete(M(hub, "amara"), item, {"outcome": "ship", "tag": "T-4"})
     steps = hub.engine.run(run["id"])["steps"]
     assert steps["boom"]["state"] == "failed" and steps["after-boom"]["state"] == "done"
     assert steps["ship--to"]["state"] == "pending" and _row(hub, ref)["status"] == "open"  # the record still did not move
@@ -442,7 +442,7 @@ def test_an_action_names_its_record_as_text_or_as_a_reference_value(parcels):
     from types import SimpleNamespace
     from nova.engine import act_record_update
     hub = parcels
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     ref, run, item = _parcel(hub)
     other = f"Parcel/{hub.create_record(amara, 'Parcel', {'title': 'Second'})['id']}"
     step = SimpleNamespace(params={"ref": "x"}, id="s")

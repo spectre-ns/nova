@@ -38,12 +38,12 @@ type = "member"
 
 
 def _type(hub, src, tid):
-    hub.approve(M(hub, "dr-amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
+    hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
 def test_duplicates_are_found_for_a_type_with_no_base_by_its_match_fields(hub):
     _type(hub, AGENCY, "Agency")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     first = hub.create_record(amara, "Agency", {"label": "Côté Surveys", "city": "Ottawa"})
     same = {"resourceType": "Agency", "label": "cote surveys", "city": "OTTAWA"}
     assert [d["id"] for d in hub.duplicates("Agency", same)] == [first["id"]]
@@ -54,12 +54,12 @@ def test_duplicates_are_found_for_a_type_with_no_base_by_its_match_fields(hub):
 def test_a_title_says_a_reference_by_its_title_and_a_member_by_name(hub):
     _type(hub, INSTRUMENT, "Instrument")
     _type(hub, CALIBRATION, "Calibration")
-    amara = M(hub, "dr-amara")
+    amara = M(hub, "amara")
     inst = hub.create_record(amara, "Instrument", {"name": "Scale 4"})
     cal = hub.create_record(amara, "Calibration", {"instrument": {"reference": f"Instrument/{inst['id']}"},
-                                                   "checker": "dr-amara"})
+                                                   "checker": "amara"})
     title = hub.title(hub.records.read("Calibration", cal["id"]))
-    assert title == f"Calibrate Scale 4 for {hub.member('dr-amara')['name']}"
+    assert title == f"Calibrate Scale 4 for {hub.member('amara')['name']}"
     assert "Instrument/" not in title
 
 

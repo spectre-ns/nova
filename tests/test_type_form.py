@@ -42,7 +42,7 @@ JOB = {
 
 def _in_force(hub, doc):
     p = hub.propose("type", M(hub, "rana"), remarks.dumps(doc), "")
-    hub.approve(M(hub, "dr-amara"), "type", doc["id"], p["version"])
+    hub.approve(M(hub, "amara"), "type", doc["id"], p["version"])
     return hub.record_type(doc["id"])
 
 

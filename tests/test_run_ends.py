@@ -119,12 +119,12 @@ def test_a_send_back_to_an_earlier_status_resumes_there_and_the_person_picked_ho
 def test_a_released_document_revised_again_and_again_still_goes_round_one_run_a_revision(hub):
     """The document's revise loop (released, revise, draft, review, released) is not an end: each revision is the next run."""
     from conftest import M, make_doc
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_module_code(amara, "dms")
     hub.install_module(rana, "dms")
     next(m for m in hub.pack.modules if m.id == "dms").module.demo(hub)
-    hub.set_roles(rana, "dr-amara", [*amara["roles"], "document-controller"])
-    amara = M(hub, "dr-amara")
+    hub.set_roles(rana, "amara", [*amara["roles"], "document-controller"])
+    amara = M(hub, "amara")
     doc = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana"})
     ref = f"Document/{doc['id']}"
     seen = []

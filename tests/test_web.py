@@ -491,7 +491,7 @@ def test_a_manager_changes_a_record_type_from_the_web(hub, server):
 
 def test_a_proposal_made_before_another_version_came_into_force_offers_no_approve(hub, server):
     rana = _modules(hub, server)
-    amara = token(hub, "dr-amara", by="dr-amara")
+    amara = token(hub, "amara", by="amara")
     src = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
     for name in ("first_note", "second_note"):
         data = remarks.raw(src)
@@ -2925,7 +2925,7 @@ def test_your_work_lists_what_waits_for_a_second_policy_owner(hub, server):
     assert "Rana Haddad" in page.split("Waiting for a second policy owner", 1)[1]
     hub._tell_approvers(M(hub, "rana"), 1, {"jo"}, "Jo Tremblay's roles wait for your approval", "Two roles", "/team/jo",
                         waits="roles:jo")   # the notice the request sends its approvers (a policy owner who may approve it)
-    page = html.unescape(call(server, "GET", "/", token(hub, "dr-amara"))[1])
+    page = html.unescape(call(server, "GET", "/", token(hub, "amara"))[1])
     assert page.count("wait for your approval") == 0 and "Notices (0)" in page   # listed once: not again as a notice
     assert "Waiting for a second policy owner" not in call(server, "GET", "/", token(hub, "rana"))[1]
     assert "Waiting for a second policy owner" not in call(server, "GET", "/", token(hub, "jo"))[1]

@@ -851,7 +851,7 @@ def test_a_role_a_scope_record_lists_reaches_that_record_alone_and_no_other(hub)
     private to its people, as the filter and the record check agree."""
     refs = _world(hub)
     _in_force(hub, ROLE_CLIENT)
-    amara, liam, noor = M(hub, "dr-amara"), M(hub, "dr-liam"), M(hub, "noor")
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     assert hub.reach(noor).keeps_from(refs["audit_acme"])  # no scope lists the role yet
     acme = hub.records.read(*refs["acme"].split("/"))
     hub.update_record(amara, refs["acme"], {**acme, "reach": ["clinic-nurse"]})
@@ -862,7 +862,7 @@ def test_a_role_a_scope_record_lists_reaches_that_record_alone_and_no_other(hub)
         hub.read_record(noor, refs["audit_bolt"])  # Bolt lists none: private to Liam
     assert hub.reach(liam).keeps_from(refs["audit_acme"])  # a role is no one else's key
     every = {r["_id"] for r in hub.db.records.find({}, fields=["_id"])}
-    for who in ("dr-amara", "dr-liam", "noor", "rana"):
+    for who in ("amara", "liam", "noor", "rana"):
         reach = hub.reach(M(hub, who))
         got = {r["_id"] for r in hub.db.records.find(reach.filter() or {}, fields=["_id"])}
         assert got == {ref for ref in every if not reach.keeps_from(ref)}, who

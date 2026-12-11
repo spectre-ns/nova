@@ -32,7 +32,7 @@ def test_two_edits_of_the_same_field_conflict_and_a_second_save_without_a_choice
     hub = dms
     ref, rid, v1 = _two_people(hub)
     assert _save(server, hub, "rana", rid, v1, title="Sharps handling")[0] == 303
-    code, page = _save(server, hub, "dr-amara", rid, v1, title="Sharps disposal")  # started from the old version
+    code, page = _save(server, hub, "amara", rid, v1, title="Sharps disposal")  # started from the old version
     assert code == 409 and f"{hub.member('rana')['name']} changed title while you were editing it" in page
     assert "Sharps handling" in page and "Sharps disposal" in page  # theirs beside this person's
     assert 'name="_pick_title" value="theirs"' in page and 'name="_pick_title" value="mine"' in page
@@ -40,14 +40,14 @@ def test_two_edits_of_the_same_field_conflict_and_a_second_save_without_a_choice
     now = str(hub.record_version(ref))
     assert f'name="_version" value="{now}"' in page and f'name="_base" value="{v1}"' in page  # the new version, kept base
     # saved again with the new version and no choice: still refused, nothing overwritten
-    code, again = _save(server, hub, "dr-amara", rid, now, title="Sharps disposal", _base=v1)
+    code, again = _save(server, hub, "amara", rid, now, title="Sharps disposal", _base=v1)
     assert code == 409 and "Sharps handling" in again
     assert hub.records.read("Document", rid)["title"] == "Sharps handling"
     # chosen: theirs keeps theirs, mine saves this person's
-    assert _save(server, hub, "dr-amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="theirs")[0] == 303
+    assert _save(server, hub, "amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="theirs")[0] == 303
     assert hub.records.read("Document", rid)["title"] == "Sharps handling"
     now = str(hub.record_version(ref))
-    assert _save(server, hub, "dr-amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="mine")[0] == 303
+    assert _save(server, hub, "amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="mine")[0] == 303
     assert hub.records.read("Document", rid)["title"] == "Sharps disposal"
 
 
@@ -55,7 +55,7 @@ def test_edits_of_different_fields_both_survive(dms, server):
     hub = dms
     ref, rid, v1 = _two_people(hub)
     assert _save(server, hub, "rana", rid, v1, title="Sharps handling")[0] == 303
-    code, _ = _save(server, hub, "dr-amara", rid, v1, title="Sharps", change_summary="Wording tidied")  # title not changed by noor
+    code, _ = _save(server, hub, "amara", rid, v1, title="Sharps", change_summary="Wording tidied")  # title not changed by noor
     assert code == 303
     got = hub.records.read("Document", rid)
     assert got["title"] == "Sharps handling" and got["change_summary"] == "Wording tidied"
@@ -74,16 +74,16 @@ def test_a_choice_made_on_an_old_card_is_asked_again_when_the_record_was_saved_s
     hub = dms
     ref, rid, v1 = _two_people(hub)
     assert _save(server, hub, "rana", rid, v1, title="Sharps handling")[0] == 303
-    code, _ = _save(server, hub, "dr-amara", rid, v1, title="Sharps disposal")
+    code, _ = _save(server, hub, "amara", rid, v1, title="Sharps disposal")
     assert code == 409
     shown = str(hub.record_version(ref))                       # the version the card was shown at
     hub.update_record(M(hub, "rana"), ref, {"title": "Sharps handling, again"})   # saved again before the choice
-    code, page = _save(server, hub, "dr-amara", rid, shown, title="Sharps disposal", _base=v1, _pick_title="mine")
+    code, page = _save(server, hub, "amara", rid, shown, title="Sharps disposal", _base=v1, _pick_title="mine")
     assert code == 409 and "saved again since you were shown the choices" in page
     assert hub.records.read("Document", rid)["title"] == "Sharps handling, again"      # the old choice overwrote nothing
     assert 'value="mine" required checked' not in page         # and none is ticked for them
     now = str(hub.record_version(ref))
-    assert _save(server, hub, "dr-amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="mine")[0] == 303
+    assert _save(server, hub, "amara", rid, now, title="Sharps disposal", _base=v1, _pick_title="mine")[0] == 303
     assert hub.records.read("Document", rid)["title"] == "Sharps disposal"
 
 

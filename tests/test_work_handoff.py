@@ -395,7 +395,7 @@ def test_sending_a_document_for_review_asks_what_changed_in_the_same_dialog_and_
     code, _, page = get(app, f"/records/Document/{d['id']}/move?to=review", "rana")
     assert code == 200 and 'name="task:note"' in page and "What changed" in page
     code, _, again = post(app, f"/records/Document/{d['id']}/move", "rana", to="review", _screen="1",
-                        **{"task:note": "Fore and aft lines", "assign:dms-document/approve": "dr-amara"})
+                        **{"task:note": "Fore and aft lines", "assign:dms-document/approve": "amara"})
     assert code == 303, again
     assert hub.records.read("Document", d["id"])["status"] == "review"
     assert hub.engine.run(run["id"])["steps"]["revise"]["state"] == "done"
@@ -474,7 +474,7 @@ def _move_to_review(hub, who="rana", **answer):
     d = make_doc(hub, M(hub, "rana"), {"title": "Slipway procedure", "body": "Wedge the cradle.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     return ref, lambda: hub.move_record(M(hub, who), ref, "review", {}, answer=answer,
-                                        assign={"dms-document/approve": "dr-amara"}, assign_required=True)
+                                        assign={"dms-document/approve": "amara"}, assign_required=True)
 
 
 def test_a_move_that_does_the_step_is_refused_when_a_field_it_requires_is_empty_and_nothing_changes(dms, monkeypatch):
@@ -488,7 +488,7 @@ def test_a_move_that_does_the_step_is_refused_when_a_field_it_requires_is_empty_
     assert hub.records.read(*ref.split("/", 1))["status"] == "draft" and step_state(hub, run, "revise") == "active"
     app = App(hub, dev=True)                                      # on its page: the dialog again, what was typed kept
     code, _, page = post(app, f"/records/{ref}/move", "rana", to="review", _screen="1",
-                         **{"task:note": "", "assign:dms-document/approve": "dr-amara"})
+                         **{"task:note": "", "assign:dms-document/approve": "amara"})
     assert code == 422 and "What changed is required" in page and 'name="task:note"' in page
     assert hub.records.read(*ref.split("/", 1))["status"] == "draft" and step_state(hub, run, "revise") == "active"
 
@@ -587,18 +587,18 @@ def test_a_follow_made_by_giving_work_is_on_the_track_as_made_by_whoever_gave_it
 def test_home_lists_the_record_someone_leads_in_a_type_with_hundreds_of_records(dms):
     from conftest import M, a_document_space
     hub = dms
-    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
     space = {"owned_by": {"reference": a_document_space(hub)}, "body": "Read it.", "start_workflow": False}
     mine = hub.create_record(rana, "Document", {"title": "Rana's oldest procedure", "keeper": "rana",
                                                 **{k: v for k, v in space.items() if k != "start_workflow"}},
                              start_workflow=False)
     for n in range(205):                                          # newer, and kept by someone else
-        hub.create_record(amara, "Document", {"title": f"Procedure {n}", "keeper": "dr-amara",
+        hub.create_record(amara, "Document", {"title": f"Procedure {n}", "keeper": "amara",
                                               **{k: v for k, v in space.items() if k != "start_workflow"}},
                           start_workflow=False)
     app = App(hub, dev=True)
     page = get(app, "/", "rana")[2]
     assert "Records you lead or follow" in page and "Rana&#x27;s oldest procedure" in page.replace("&#39;", "&#x27;") \
         and "You lead it" in page
-    amaras = get(app, "/", "dr-amara")[2]
+    amaras = get(app, "/", "amara")[2]
     assert amaras.count("You lead it") == app.HOME_RECORDS and "oldest procedure" not in amaras   # the cap holds
