@@ -3,7 +3,7 @@ a search), its work under way is named when it stops the removal, and nothing of
 
 import pytest
 
-from conftest import M
+from conftest import M, give_workflow_to
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid, member_ref
 from nova.web.server import App
@@ -24,6 +24,7 @@ def firm(tmp_path, modules_dir):  # noqa: F811
     root = make_root(tmp_path, ["alpha", "beta"], requires=["beta"])
     h = Hub(None, pack=str(root))
     h.install(str(root))
+    give_workflow_to(h, "alpha-flow", "alpha-lead", by="lee", approved_by="kai")   # the lead starts its flow and does its work
     return h
 
 

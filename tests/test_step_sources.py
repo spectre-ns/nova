@@ -446,6 +446,7 @@ def _desk_dir() -> str:
         "field": [{"name": "title", "type": "string", "required": True}, {"name": "stage", "type": "choice",
                   "choices": ["reading", "check", "done"], "required": True}],
         "lifecycle": {"field": "stage", "initial": "reading", "abandoned": {"reading": "reading", "check": "check"}}}))
+    docs = dms_groups.access()["schemes"]["documents"]   # document control's lists, and the digester agent reads them too
     pack = {"base": "base", "requires": ["dms>=11"],
             "organization": {"requires_core": "1.19", "id": "docdesk", "name": "Doc Desk", "escalation_role": "desk-lead",
                              "timezone": "America/Toronto"},
@@ -456,7 +457,7 @@ def _desk_dir() -> str:
             "access": dms_groups.access(
                 schemes={"desk": {"view": ["desk-lead", "digester"], "create": ["desk-lead"], "edit": ["desk-lead"],
                                   "delete": ["desk-lead"], "move": ["desk-lead"]},
-                         "documents": {"view": ["everyone", "document-author", "document-controller", "digester"]}},
+                         "documents": {**docs, "view": [*docs["view"], "digester"]}},
                 workflows={"docdesk-digest": {"start": ["desk-lead"],
                                               "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
                 organization={"policy_owner": ["desk-lead"], "member_admin": ["desk-lead"]}),
