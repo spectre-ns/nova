@@ -21,11 +21,25 @@ folders. Moving a document or a folder is a write like any other, on the track. 
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
 
+A **document number** is unique among all controlled documents, of any kind (`"unique": [["number"]]` on `Document`): a second
+FRM-002 is refused, and the refusal names the document that has it (its number and title). Documents already sharing a number
+before this was said are not stopped from being edited otherwise.
+
+A kind of document (a type that extends `Document`) is a document throughout: it shows its document number in lists, a draft that
+was never released is discarded by its own kind's history, and a folder, a template or a document made from one is made as that
+kind (a folder as its own kind of document folder). A folder, a space, a template or a package page has a **Holds** list of the
+folders and documents directly in it, beside the tree.
+
+What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
+kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of released template TPL-1. Revise TPL-1 to
+change it.* (`Hub.package_lock`, `package_lock_words`).
+
 ## Its content is an office file
 
-The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): an OpenDocument
-file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
-new version of the document. Once it is sent for review the file opens read-only. A PDF is kept as it was filed.
+The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
+(`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
+new version of the document. **New document** on a page makes a blank Word file, text document, spreadsheet or presentation to
+write in. Once it is sent for review the file opens read-only. A PDF is kept as it was filed.
 
 ## Its workflow: `dms-document`
 

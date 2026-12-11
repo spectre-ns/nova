@@ -16,8 +16,10 @@ DAYS = 30                                            # how long a person has to 
 OPEN = ("assigned", "overdue")                       # a training record still waiting to be read
 
 
-def summarize(rec: dict) -> str:
-    if rec.get("resourceType") != "Document":
+def summarize(rec: dict, is_a=None) -> str:
+    """A document's name with its number: any kind of document (a kind of the Document type) shows its document number."""
+    kind = rec.get("resourceType") or ""
+    if not (is_a(kind, "Document") if is_a else kind == "Document"):
         return ""
     num = f"{rec['number']} " if rec.get("number") else ""
     return f"{num}{rec.get('title', '')}".strip()
@@ -156,7 +158,7 @@ def act_ask_trainees(engine, run, step, params, actor):
         days = int(params.get("days") or DAYS)
     except (TypeError, ValueError):
         raise ValueError(f"dms.ask-trainees: days is a whole number of days, not {params.get('days')!r}") from None
-    one = _ref(params.get("document")) or (run.get("record") if str(run.get("record") or "").startswith("Document/")
+    one = _ref(params.get("document")) or (run.get("record") if hub.is_a(str(run.get("record") or "").split("/", 1)[0], "Document")
                                           else "")
     if one:
         doc = hub.records.read(*one.split("/", 1)) if "/" in one else None
@@ -463,9 +465,10 @@ def check_never_released(record: dict, hub, before=None) -> list[str]:
         return []
     if record.get("revision") not in (None, "") or (before or {}).get("revision") not in (None, ""):
         return ["It was released once, so it is not discarded: propose superseding it instead."]
-    rt = hub.record_type_for_reading("Document")
+    kind = record.get("resourceType") or "Document"   # the record's own type: a kind of document keeps its own history
+    rt = hub.record_type_for_reading(kind)
     live = ((rt.lifecycle if rt is not None else None) or {}).get("in_use") or "released"
-    if record.get("id") and hub.db.record_versions.find_one({"type": "Document", "id": record["id"], "data.status": live},
+    if record.get("id") and hub.db.record_versions.find_one({"type": kind, "id": record["id"], "data.status": live},
                                                            fields=["version"]):
         return ["It was released once, so it is not discarded: propose superseding it instead."]
     return []

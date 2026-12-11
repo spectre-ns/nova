@@ -253,14 +253,15 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                 if new:
                     result["found"] += 1
                 else:
+                    kind = ref.split("/", 1)[0]   # a kind of folder is made again as that kind
                     try:
-                        made = hub.create_record(actor, "DocumentFolder", {
+                        made = hub.create_record(actor, kind if hub.is_a(kind, "DocumentFolder") else "DocumentFolder", {
                             "title": _title(data), **_in(here), "made_from": _link(ref)},
                             run_id=run_id, authors=wrote(ref))
                     except (Invalid, Denied, NotFound) as exc:
                         gaps.append(f"The folder {_title(data)} was not made: {exc}")
                         continue
-                    new = f"DocumentFolder/{made['id']}"
+                    new = f"{made['resourceType']}/{made['id']}"
                     result["made"].append(new)
                     result["folders"] += 1
                 mapped[ref] = new
@@ -275,6 +276,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if state["documents"] >= MAX_FILES:
             state["left"] += 1
             return
+        kind = ref.split("/", 1)[0]   # a kind of document is made again as that kind
         att = data.get("file") if isinstance(data.get("file"), dict) else None
         flip = False
         if att and att.get("blob"):
@@ -293,7 +295,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                     if made_bytes is bytes_:
                         raise ValueError("it is not a Word or Excel file that can be read as a template")
                     ctype = FLIPS[ext][1]
-                    att = hub.add_file(actor, "Document", made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
+                    att = hub.add_file(actor, kind, made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
                     flip = True
                 except (ValueError, Invalid, Denied) as exc:
                     gaps.append(f"{_title(data)}: its file could not be made a .{FLIPS[ext][0]} ({exc}), so it was made as it is.")
@@ -308,11 +310,11 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if flip:
             body["to_fill"] = True
         try:
-            made = hub.create_record(actor, "Document", body, run_id=run_id, authors=wrote(ref))
+            made = hub.create_record(actor, kind, body, run_id=run_id, authors=wrote(ref))
         except (Invalid, Denied, NotFound) as exc:
             gaps.append(f"The document {_title(data)} was not made: {exc}")
             return
-        new = f"Document/{made['id']}"
+        new = f"{kind}/{made['id']}"
         state["documents"] += 1
         state["bytes"] += int((att or {}).get("size") or 0)
         result["made"].append(new)

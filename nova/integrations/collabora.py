@@ -605,12 +605,36 @@ _STYLES = {
             '</office:automatic-styles><office:master-styles><style:master-page style:name="Default" '
             'style:page-layout-name="PM1"/></office:master-styles>'),
 }
-BLANK_KINDS = {"odt": "Text document", "ods": "Spreadsheet", "odp": "Presentation"}
+BLANK_KINDS = {"docx": "Word document", "odt": "Text document", "ods": "Spreadsheet", "odp": "Presentation"}
+
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_DOCX = {
+    "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+        'wordprocessingml.document.main+xml"/></Types>',
+    "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+        'Target="word/document.xml"/></Relationships>',
+    "word/document.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        f'<w:document xmlns:w="{_W}"><w:body><w:p/><w:sectPr><w:pgSz w:w="12240" w:h="15840"/>'
+        '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'
+        '</w:sectPr></w:body></w:document>',
+}
 
 
 def blank_document(kind: str) -> bytes:
-    """An empty OpenDocument file: ``odt``, ``ods`` or ``odp``. The ``mimetype`` entry comes first, uncompressed, as
-    the OpenDocument package format requires."""
+    """An empty office file: a Word file (``docx``), or an OpenDocument file (``odt``, ``ods`` or ``odp``: its ``mimetype``
+    entry comes first, uncompressed, as the OpenDocument package format requires)."""
+    if kind == "docx":
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, text in _DOCX.items():
+                z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), text, compress_type=zipfile.ZIP_DEFLATED)
+        return buf.getvalue()
     if kind not in _BODIES:
         raise ValueError(f"no blank {kind!r} document")
     mime = mime_of(kind)

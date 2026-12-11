@@ -68,7 +68,7 @@ def _ext(att: dict) -> str:
 def start_guard(values, ctx, hub=None) -> list[str]:
     """``trigger.start_guard`` of dms-template-fill: said in words before anything is made."""
     ref = str((ctx.get("run") or {}).get("record") or "")
-    doc = hub.records.read(*ref.split("/", 1)) if hub is not None and ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     if hub is None:
         return []
     if not str(values.get("title") or "").strip():
@@ -76,10 +76,17 @@ def start_guard(values, ctx, hub=None) -> list[str]:
     return template_problems(hub, doc)
 
 
+def _document(hub, ref: str) -> dict | None:
+    """The document ``ref`` names (any kind of document), or None: it names none, or something else."""
+    if hub is None or "/" not in ref or not hub.is_a(ref.split("/", 1)[0], "Document"):
+        return None
+    return hub.records.read(*ref.split("/", 1))
+
+
 def _template(hub, ref: str) -> tuple[dict, bytes, str]:
     """The released template, its file's bytes and the file's extension (``docx`` or ``dotx``), or a ValueError in words."""
     ref = _ref(ref)
-    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     problems = template_problems(hub, doc)
     if problems:
         raise ValueError(problems[0])
@@ -336,19 +343,19 @@ def act_fill(engine, run, step, params, actor):
     if problems:
         raise ValueError(" ".join(problems))
     made = _fill_controls(flipped, controls, values)
-    att = hub.add_file(actor, "Document", made, f"{title}.docx", DOCX)
+    att = hub.add_file(actor, doc["resourceType"], made, f"{title}.docx", DOCX)   # what is made is the template's own kind of document
     about = _ref(params.get("record"))
     target = hub.records.read(*about.split("/", 1)) if "/" in about else None
-    lines = [f"Filled from the template [[Document/{doc['id']}|{hub.short_title(doc)}]] on {engine.now().date().isoformat()}."]
+    lines = [f"Filled from the template [[{doc['resourceType']}/{doc['id']}|{hub.short_title(doc)}]] on {engine.now().date().isoformat()}."]
     if target is not None:
         lines.append(f"It is for [[{about}|{hub.short_title(target)}]].")
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
-    new = hub.create_record(actor, "Document", {
+    new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
         "change_summary": f"First issue, filled from the template {hub.short_title(doc)}.",
         "body": "\n\n".join(lines),
     }, run_id=run["id"])
-    ref = f"Document/{new['id']}"
+    ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],
             "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft."}
 
@@ -379,7 +386,7 @@ def document_problems(hub, doc: dict | None) -> list[str]:
 def _own(hub, ref: str) -> tuple[dict, bytes]:
     """The draft (a Document) and its file's bytes, or a ValueError in words."""
     ref = _ref(ref)
-    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     problems = document_problems(hub, doc)
     if problems:
         raise ValueError(problems[0])
@@ -410,7 +417,7 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     if hub is None:
         return []
     ref = str((ctx.get("run") or {}).get("record") or "")
-    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     problems = document_problems(hub, doc)
     if problems:
         return problems
@@ -486,9 +493,9 @@ def act_fill_document(engine, run, step, params, actor):
     made = _fill_controls(data, controls, values)
     made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
     att = doc["file"]
-    new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
+    new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
     left = fields_left(made)
-    ref = f"Document/{doc['id']}"
+    ref = f"{doc['resourceType']}/{doc['id']}"
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left)}, run_id=run.get("id"),
                       comment="Filled in its fields" + (f"; still to fill: {', '.join(left)}." if left else "."))
     return {"reference": ref, "blob": new["blob"], "left": left,

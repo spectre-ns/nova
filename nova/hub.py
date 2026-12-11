@@ -41,7 +41,7 @@ from .outbox import OutboxMixin
 from .moves import MovesMixin
 from .activity import ActivityMixin
 from .journey import JourneyMixin
-from .owners import OwnersMixin
+from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
 from .retype import RetypeMixin
 from .models import default_model
@@ -8156,6 +8156,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not sigs:
             return f"{name} must be signed {meaning!r} before it is {where}: no one has signed it yet"
         return f"{name} must be signed {meaning!r} again before it is {where}: {self.signed_covers(member, ref, sigs[0])}"
+
+    def package_lock(self, rec: dict | None, rt=None, *, itself: bool = False):
+        """The package that keeps ``rec`` from being changed, added to or moved: the one it is below while its hold is
+        ``locked`` or ``frozen`` (the write's refusal, ``_check_package_lock``), or None. ``itself``: a package that is held
+        so (by its own state) counts too, for what is added below it. A record's page asks this to offer nothing the save
+        would refuse."""
+        if not rec or not self.package_types():
+            return None
+        rt = rt or self.record_type_for_reading(rec.get("resourceType") or "")
+        if rt is None:
+            return None
+        if rt.package:
+            if not itself or not rec.get("id"):
+                return None
+            state = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
+            pkg = Package(self, f"{rt.id}/{rec['id']}", rt, state, self.package_hold(rt, state))
+        else:
+            pkg = self.package_of(rec, rt)
+        return pkg if pkg is not None and pkg.hold in ("locked", "frozen") else None
+
+    def package_lock_words(self, pkg) -> str:
+        """The one banner of a record a package locks: ``Locked: part of released template TPL-1. Revise TPL-1 to change
+        it.`` (what changes the package, by the move a person makes: the same words as a record's own lock)."""
+        name, state = self._package_name(pkg), pkg.rt.state_label(pkg.state).lower()
+        ways = schema.reopened_by(pkg.rt, pkg.state)
+        how = f"{' or '.join(ways['hand'])} {name} to change it." if ways["hand"] else schema.reopened_words(pkg.rt, pkg.state)
+        return f"Locked: part of {state} {schema.mid_sentence(pkg.rt.label)} {name}. {how}"
 
     def package_words(self, member: dict, ref: str, rec: dict, rt) -> str | None:
         """What a record's page says of its package, in words: a record a package governs: where the package is and who

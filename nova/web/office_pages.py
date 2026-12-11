@@ -194,7 +194,7 @@ class OfficePages:
         return ""
 
     def office_new_html(self, rt, rec: dict, files: list[dict]) -> str:
-        """New document: a blank text document, spreadsheet or presentation in an attachment field, opened to edit.
+        """New document: a blank Word document, text document, spreadsheet or presentation in an attachment field, opened to edit.
         Offered for a list field, or a single field that holds no file yet."""
         if not self.wopi or not self.office_ready():
             return ""
@@ -220,7 +220,7 @@ class OfficePages:
         field = str(form.get("field") or field)
         kind = str(form.get("kind") or "")
         if kind not in cool.BLANK_KINDS:
-            raise Invalid("pick a text document, a spreadsheet or a presentation")
+            raise Invalid("pick a Word document, a text document, a spreadsheet or a presentation")
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         f = rt.field(field) if rt else None

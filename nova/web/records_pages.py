@@ -17,6 +17,7 @@ from .. import definitions, markup
 from .. import pack as packmod
 from .. import export as exportmod
 from .. import defaults, keep, listing, schema, visibility
+from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
@@ -3071,7 +3072,8 @@ class RecordPages:
         # a part's actions are addressed under its owner, like its page
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
-        editable = may_write and not locked and bool(self._editable(rt)) and not (gone and gone.get("whole"))
+        held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
+        editable = may_write and not locked and held is None and bool(self._editable(rt)) and not (gone and gone.get("whole"))
         # one place for a record: it is read, and an Edit button turns it into its form where it stood (?edit=1)
         editing = tab == "details" and editable and bool(req["query"].get("edit"))
         typed = (kept or {}).get("_typed") if editing else None  # a refused edit: what was typed, not what is saved
@@ -3116,13 +3118,15 @@ class RecordPages:
             notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
                          f'<b>{e(rt.status_label(st))}</b> is not edited. {e(how)}</p></div>')  # the status's words
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
+        if held is not None and not locked and not editing:   # one banner, in the words of its own lock: what it offers, it would refuse
+            said = hub.package_lock_words(held)
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')
         read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                  and f.get("show", True) is not False and f.get("attach", True)]  # (``attach = false``: its workflow's)
-        if may_write and not locked and files and not editing:
+        if may_write and not locked and held is None and files and not editing:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
             attach = (f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
                       f'enctype="multipart/form-data" class="card stack">'
@@ -3156,7 +3160,9 @@ class RecordPages:
                         f'<li>{self.key_tag_of(k, hub.title(k))}<a href="{e(self.record_href(f"{k["resourceType"]}/{k["id"]}"))}">{e(hub.title(k))}</a>'
                         f'{self._kind_badge(rtype, k)}</li>'
                         for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
-            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked))
+            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
+            if drawn and (rtype in hub.space_types() or rt.package or hub.is_a(rtype, "Folder")):
+                belongs.insert(1, self.contents_html(me, ref))   # the tree beside it draws what it holds; the page says it too
             sections, rail, hidden = self.owner_sections(me, ref, drawn) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
@@ -3198,7 +3204,7 @@ class RecordPages:
                     f'<a class="btn secondary" href="{url}">Cancel</a></div></form>')
             return self.layout(req, title, body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
                                status="")
-        lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked) if is_page and not editing else {}
+        lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked or held is not None) if is_page and not editing else {}
         body_rec = lp.get("rec", rec)  # a page being revised: the version in use, for who only reads
         if is_page and editing:
             body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn)
@@ -3417,9 +3423,11 @@ class RecordPages:
 
     def open_to_add(self, rt, rec: dict) -> bool:
         """Whether a record takes new work under it or in it: not a sealed one (final, or closing a period), nor one its
-        type's ``adds_when`` says is closed. The record page's own buttons and every "+" of a tree ask this."""
+        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this."""
         lc = rt.lifecycle
         if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
+            return False
+        if self.hub.package_lock(rec, rt, itself=True) is not None:   # a package holding what is below it, or what it holds
             return False
         return not rt.doc.get("adds_when") or schema.expr.holds(
             rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
@@ -3578,6 +3586,19 @@ class RecordPages:
                    f'record changes, the signature stays but no longer covers it.</p>{self._sign_prompt(me)}'
                    f'<button class="primary">Sign</button></form>')
         return "".join(out)
+
+    def contents_html(self, me, ref: str) -> str:
+        """What a space, a folder or a package holds, as a plain list: its folders first, then its documents, each by name
+        and kind, only what the reader may see. The tree beside the page draws the same; this is the page's own words."""
+        hub = self.hub
+        held = [r for r in (self._seen(me, x) for x in hub.owned_directly(ref)) if r]
+        held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
+        rows = "".join(
+            f'<li>{self.key_tag_of(r, hub.title(r))}<a href="{e(self.record_href(f"{r["resourceType"]}/{r["id"]}"))}">'
+            f'{e(hub.title(r))}</a>{self._kind_badge("", r)}</li>' for r in held[:200])
+        return (f"<section class='children contents'><h2>Holds</h2>"
+                + (f"<ul class='plain'>{rows}</ul>" + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
+                   if held else "<p class='muted'>Nothing yet.</p>") + "</section>")
 
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
         """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to,
