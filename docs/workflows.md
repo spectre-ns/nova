@@ -21,7 +21,7 @@ depends on who holds the role and on the rules below.
 {
   "id": "contract-renewal",
   "title": "Contract renewal",
-  "record": "MedicationRequest",
+  "record": "Contract",
   "summary": "A client asks for a renewal...",
   "trigger": {
     "starters": ["front-desk", "client-portal"],
@@ -29,11 +29,11 @@ depends on who holds the role and on the rules below.
   },
   "new_record": {
     "status": "draft",
-    "medication_text": "{{input.medication}}"
+    "service_text": "{{input.service}}"
   },
   "input": [
     {
-      "name": "medication",
+      "name": "service",
       "type": "string",
       "required": true
     }
@@ -913,7 +913,7 @@ A deterministic action. No model runs in an automation. It is an automated state
           "id": "write",
           "action": "record.create",
           "params": {
-            "type": "MedicationRequest",
+            "type": "Contract",
             "data": {
               "subject": {
                 "reference": "{{run.subject}}"

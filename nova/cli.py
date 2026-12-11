@@ -7,20 +7,20 @@
                                                         a client of the hub on 8200 (docs/portal.md)
     nova serve --dev --agents                    serve, and let the agents work as soon as work appears
     nova agents run                              every active agent works its inbox (in-process)
-    nova agents run --agent scribe-agent --url http://127.0.0.1:8200 --token-file agent.token
-    nova token scribe-agent --as dr-amara        issue an API token (an agent's comes from its sponsor)
+    nova agents run --agent sbir-analyst --url http://127.0.0.1:8200 --token-file agent.token
+    nova token sbir-analyst --as sophie          issue an API token (an agent's comes from its sponsor)
     nova verify                                  check the hash chain and signatures of the track
-    nova member set-passphrase --every-person --as rana < words.txt   a demo hub only: every person's
+    nova member set-passphrase --every-person --as daniel < words.txt  a demo hub only: every person's
                                                         passphrase (or NOVA_PASSPHRASE), to sign with it
-    nova analytics --as rana --days 30          where time goes in each workflow (a policy owner)
+    nova analytics --as daniel --days 30        where time goes in each workflow (a policy owner)
     nova backup /backups/2026-11-21              a consistent copy of the database, its files and the anchors (not the secret)
     nova restore /backups/2026-11-21 --force     put a backup back; then `track restored` records what was lost
-    nova export --as rana --type Client --format csv --out clients.csv   every record of a type (a policy owner)
-    nova export --as rana --all --out /exports/2026-11-21    the whole hub: one .ndjson per type and a manifest
-    nova owners recover --grant dr-amara         the server holder grants policy_owner when too few are left
-    nova owners approve-switch-off --member rana the server holder approves a switch-off nobody else can
+    nova export --as daniel --type Client --format csv --out clients.csv  every record of a type (a policy owner)
+    nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
+    nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
+    nova owners approve-switch-off --member daniel the server holder approves a switch-off nobody else can
     nova workflow export-bpmn referral > referral.bpmn   a workflow as BPMN 2.0, for BPMN tools
-    nova workflow import-bpmn referral.bpmn --propose --as rana   a BPMN file as a proposed workflow change
+    nova workflow import-bpmn referral.bpmn --propose --as daniel  a BPMN file as a proposed workflow change
     nova openfga init --url http://localhost:8081
     nova keycloak realm > realm.json
 

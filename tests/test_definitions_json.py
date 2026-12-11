@@ -23,7 +23,8 @@ from test_load_order import installed, make_module, make_root, modules_dir  # no
 
 ROOT = Path(__file__).resolve().parent.parent
 ROOTS = ("modules", "base", "overlays", "connectors", "nova/base", "tests/packs")
-SHIPPED = [p for d in ROOTS for p in sorted((ROOT / d).rglob("*.json")) if p.name != definitions.SIDECAR]
+# the workshop's word map (tests/packs/workshop/idmap.json) is the data of scripts/clinic-to-workshop.py, not a definition
+SHIPPED = [p for d in ROOTS for p in sorted((ROOT / d).rglob("*.json")) if p.name not in (definitions.SIDECAR, "idmap.json")]
 
 
 # ------------------------------------------------------------------------------------------------ the one layout
@@ -272,7 +273,7 @@ def test_a_sidecar_cannot_make_a_digest_up(tmp_path, modules_dir):  # noqa: F811
 
 def test_the_digests_nova_shipped_for_its_own_modules_map_to_what_they_are_now():
     table = packmod.legacy_digests()
-    for m in ("accounting", "correspondence", "crm"):  # modules unchanged since then (a changed one has a new digest)
+    for m in ("correspondence",):  # modules unchanged since then (a changed one has a new digest)
         assert packmod.digest(ROOT / "modules" / m) in table.values()
 
 

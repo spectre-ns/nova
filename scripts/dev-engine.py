@@ -8,8 +8,8 @@ webhook call and does the block's work with a local model through Ollama.
 
 The hub's webhook engine (nova/backends.py) posts ``{block, version, target, input, run, step}`` and checks
 the answer against the block's outputs, like any answer. Here a block's ``target`` names a **flow**: what the model is
-asked to do with the inputs, and the shape its answer must have. One flow is built in, for the block the
-clinic module ships (``clinic-post-claim-to-erp``, target ``erpnext/claim``); ``--flows flows.json`` adds yours::
+asked to do with the inputs, and the shape its answer must have. One flow is built in, ``erpnext/claim`` (a claim
+posted to a back office); ``--flows flows.json`` adds yours::
 
     {"lab/second-opinion": {"ask": "Say whether this value is inside its range.",
                             "output": {"type": "object", "properties": {"inside": {"type": "boolean"}},

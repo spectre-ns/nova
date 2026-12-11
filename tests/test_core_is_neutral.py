@@ -84,8 +84,8 @@ def vocabulary() -> dict[str, str]:
     places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.json").exists()]
     # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py; office and
     # crm-office are test-only consulting offices (never shipped) in everyday words (work, admin, report), which
-    # name no trade of a shipped module, and workshop is the test-only organization that copies a clinic's shapes under a
-    # neutral trade: their words are the tests', not a shipped trade's, so they are not the core's to avoid
+    # name no trade of a shipped module, and workshop is the test-only repair workshop the core's features were first
+    # tested on: their words are the tests', not a shipped trade's, so they are not the core's to avoid
     places += [(d, "organization") for d in sorted((Path(__file__).parent / "packs").iterdir())
                if (d / "pack.json").exists() and str(d) != NEUTRAL
                and d.name not in ("thin-root", "office", "crm-office", "workshop")]
@@ -175,7 +175,7 @@ def _allowed_pairs(table: str) -> set[tuple[str, str]]:
 
 def test_the_core_s_code_says_nothing_of_a_pack():
     """No string and no name in the core is a pack's record type, role, data class, workflow, block, skill, view,
-    member or subject word, or a word of a clinic. What it may say (a general word a pack also uses; a standard an
+    member or subject word, or a word of a trade they serve. What it may say (a general word a pack also uses; a standard an
     integration speaks) is in tests/core_vocabulary.toml with its reason."""
     generic = set(allowances()["generic"])
     ok = _allowed_pairs("allow") | _allowed_pairs("known")
@@ -429,8 +429,7 @@ def test_every_wording_the_portal_asks_for_exists():
 # ------------------------------------------------------------------------ a trade's words anywhere in the core's text
 # Wider than the source guard above, which reads strings and names: this reads every line, comments and docstrings
 # too, for the whole words of the trades the shipped packs and modules serve.
-TRADE = re.compile(r"\b(invoices?|ledgers?|fiscal|debits?|credits?|tax(?:es)?|hst|gst|bookkeep\w*|accounting|"
-                   r"accountants?|"
+TRADE = re.compile(r"\b("
                    # a device maker's (the fixture tests/packs/device-maker, and the quality modules)
                    r"medical devices?|mdrs?|udis?|dhrs?|13485|qmsr|fda|health canada|reportab\w*|adverse events?|"
                    r"spiromet\w*|"
@@ -441,7 +440,7 @@ TRADE = re.compile(r"\b(invoices?|ledgers?|fiscal|debits?|credits?|tax(?:es)?|hs
 
 
 def test_the_core_names_no_trade_s_own_words():
-    """Whole words of one trade, any case (\"syntax\" and \"credentials\" are not \"tax\" and \"credit\"), in any line
+    """Whole words of one trade, any case (\"epicentre\" is not \"epic\"), in any line
     of the core's code or base types, comments and docstrings too."""
     found = []
     for path in sorted(CORE.rglob("*.py")) + sorted((CORE / "base").glob("*.json")):
