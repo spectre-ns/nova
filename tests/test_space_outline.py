@@ -91,7 +91,7 @@ def test_the_sidebar_entries_open_the_trees_with_spaces_folded_and_what_they_hol
     key = hub.key_shown(hub.records.read("Document", doc["id"]))
     assert f'<span class="key">{key}</span>' in html
     assert f'ot-document" href="/records/{ref_of(doc)}"' in html
-    assert 'class="loz' in html   # a document not yet in force says so
+    assert 'class="ot-dot' in html   # a document not yet in force says so, as a dot
     books = _page(server, hub, "rana", "/records/Notebook")
     assert 'data-tree="Notebook"' in books and "Quality manual" not in books and "Supplier checklist" not in books
     here = _page(server, hub, "rana", "/records/DocumentSpace", f"?at={ref_of(doc)}")
@@ -151,7 +151,7 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
         href = f"/records/{ref_of(rec)}"
         assert href in drawn and href in beside, href
         assert _same(drawn[href]).replace(" aria-current=page", "") == _same(beside[href]).replace(" aria-current=page", ""), href
-    assert 'class="loz' in beside[f"/records/{ref_of(doc)}"] and 'class="ot-n"' in beside[f"/records/{ref_of(procedures)}"]
+    assert 'class="ot-dot' in beside[f"/records/{ref_of(doc)}"] and 'class="ot-n"' in beside[f"/records/{ref_of(procedures)}"]
     # the column opens the way to the current record, and the current folder itself, since it holds some; another folded
     assert f'<details data-id="{ref_of(space)}" open>' in column and f'<details data-id="{ref_of(procedures)}" open>' in column
     assert f'<details data-id="{ref_of(nested)}">' in column and f'<details data-id="{ref_of(other)}">' in column
@@ -168,14 +168,16 @@ def test_the_navigator_and_the_outline_draw_the_same_row_and_the_navigator_opens
     assert 'class="nav on" href="/records"' not in side
 
 
-def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_trees_share_one_indent(dms, server):
+def test_a_folder_in_a_space_lists_its_children_once_in_its_contents_and_the_two_trees_share_one_indent(dms, server):
     from nova.web.assets import COLS_BOOT, COLS_CSS
     from nova.web.outline_assets import OUTLINE_CSS
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     html = _page(server, hub, "rana", f"/records/{ref_of(procedures)}")
     body = re.sub(r'<nav class="subnav".*?</nav>', "", html, flags=re.S)
-    assert "Supplier controls" not in body and "Under this" not in body and "Linked here" not in body   # the column draws them
+    contents = re.search(r"<section class='children contents'.*?</section>", body, re.S).group(0)   # the page's own table of what it holds
+    assert "Supplier controls" in contents and "Supplier controls" not in body.replace(contents, "")   # listed once there, not again
+    assert "Under this" not in body and "Linked here" not in body
     assert f'href="/records/DocumentFolder/new?owned_by={ref_of(procedures)}" data-modal' in html   # and its "+" makes them
     assert "Supplier controls" in re.search(r'<nav class="subnav".*?</nav>', html, re.S).group(0)
     tabs = lambda h: re.search(r'<nav class="tabs".*?</nav>', h, re.S).group(0)
@@ -188,12 +190,63 @@ def test_a_folder_in_a_space_does_not_list_its_children_in_its_body_and_the_two_
     assert "--nav-w,340px" in COLS_CSS and "def:340" in COLS_BOOT
 
 
-def test_a_long_state_in_the_tree_gives_way_to_the_title():
-    """Walk 4: "DRAFT · COLLECTING TOPICS" took the row and left the batch's title as "SB / I...". The state shrinks
-    (it is cut, with its whole text in the tooltip) and never takes more than two fifths of the row."""
+def test_the_tree_title_wins_and_breaks_at_word_ends():
+    """UI 1.6: a title takes one or two lines, is cut with an ellipsis and never breaks mid-word; the state is a dot."""
     from nova.web.outline_assets import OUTLINE_CSS
-    rule = re.search(r"\.ot-row \.loz\{([^}]*)\}", OUTLINE_CSS).group(1)
-    assert "flex:0 1 auto" in rule and "min-width:0" in rule and "max-width:40%" in rule and "flex:none" not in rule
+    rule = re.search(r"\.ot-title\{(min-width[^}]*)\}", OUTLINE_CSS).group(1)
+    assert "line-clamp:2" in rule and "text-overflow:ellipsis" in rule and "anywhere" not in rule
+    assert "max-width:40%" not in OUTLINE_CSS and ".ot-dot{" in OUTLINE_CSS
+
+
+def test_the_tree_is_nested_lists_with_native_open_and_shut_and_no_half_made_tree_roles(dms, server):
+    hub = dms
+    space, other, procedures, nested, doc, top = _tree(hub)
+    html = _page(server, hub, "rana", "/records/DocumentSpace")
+    # the focus moves between the links inside a row, so a tree role on the list item would announce the wrong thing:
+    # the lists and the <details> carry the structure, named once at the top
+    assert not re.search(r'role="(tree|treeitem|group)"', html) and "aria-expanded" not in re.search(
+        r'<div class="otree.*?</ul></div>', html, re.S).group(0)
+    assert re.search(r'<ul class="ot-list ot-top" aria-label="Document spaces">', html)
+    assert re.search(r'<li class="ot-node ot-space"><details data-id="DocumentSpace/[^"]+">', html)
+    assert re.search(r'<li class="ot-node ot-leaf"><div class="ot-row">', html)
+    # a state is a dot named by its words, for the eye and for a screen reader; no state text on the row
+    dot = re.search(r'<span class="ot-dot [a-z]+" role="img" title="([^"]+)" aria-label="\1"></span>', html)
+    assert dot and "FROZEN" not in html and "frozen" not in re.sub(r"<script.*?</script>|<style.*?</style>", "", html, flags=re.S)
+    # a count says what it counts
+    assert re.search(r'<span class="ot-n" title="4 (items|[a-z ]+)" aria-label="4 [a-z ]+">4</span>', html)
+    assert 'title="1 below"' not in html
+    from nova.web.outline_assets import OUTLINE_JS
+    assert "ArrowRight" in OUTLINE_JS and "Home" in OUTLINE_JS and "aria-expanded" not in OUTLINE_JS
+
+
+def test_a_count_says_what_it_counts_keeping_acronyms_and_counts_each_tree_once(dms, server):
+    from nova.web import outline
+    hub = dms
+    space, other, procedures, nested, doc, top = _tree(hub)
+    nodes = hub.outline(M(hub, "rana"), "DocumentSpace")
+    below = outline._kinds_below(nodes)
+    q = next(n for n in nodes if n["ref"] == ref_of(space))
+    assert below[ref_of(space)] == {"DocumentFolder": 2, "Document": 2} and below[ref_of(nested)] == {"Document": 1}
+    assert outline._counted_noun(hub, q, below) == "4 records"
+    n_nested = next(k for p in q["kids"] for k in p["kids"])
+    assert outline._counted_noun(hub, n_nested, below) == "1 controlled document"
+    # a label that is an acronym is kept as written, not lower-cased
+    rt = hub.record_type("Document")
+    saved = (rt.label, rt.plural)
+    rt.label, rt.plural = "SBIR proposal", "SBIR proposals"
+    try:
+        assert outline._counted_noun(hub, {"ref": "x", "n": 3}, {"x": {"Document": 3}}) == "3 SBIR proposals"
+        assert outline._counted_noun(hub, {"ref": "x", "n": 1}, {"x": {"Document": 1}}) == "1 SBIR proposal"
+    finally:
+        rt.label, rt.plural = saved
+
+
+def test_a_package_hold_is_marked_locked_for_now_or_for_good(dms):
+    from nova.web.outline import _hold_mark
+    assert "Locked for good" in _hold_mark(("TPL-1", "frozen", True)) and "for good" in _hold_mark(("TPL-1", "frozen", True))
+    now = _hold_mark(("TPL-1", "locked", True))
+    assert ">Locked</span>" in now and "locked for now" in now and "for good" not in now
+    assert _hold_mark(("TPL-1", "frozen", False)) == _hold_mark(("TPL-1", "editable", True)) == _hold_mark(None) == ""
 
 
 def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):
@@ -215,6 +268,6 @@ def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empt
     main = page[page.index('<main id="main"'):]
     assert "Pick something in the tree" in main and "<table" not in main
     assert 'href="/records/DocumentSpace?as=list"' in main and "<table" in _page(server, hub, "rana", "/records/DocumentSpace", "?as=list")
-    assert "Document spaces" in re.search(r'<h1 class=visually-hidden>(.*?)</h1>', main).group(1)   # titled for readers of screens, not drawn
+    assert "Document spaces" in re.search(r'<h1>(.*?)</h1>', main).group(1)   # the landing is titled, in view
     folders = _page(server, hub, "rana", "/records/DocumentFolder")   # a type inside the tree: the same layout, and may make its own
     assert nav(folders) and "Pick something in the tree" in folders and "<table" not in folders

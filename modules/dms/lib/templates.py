@@ -16,7 +16,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import filetext
+from nova import filetext, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 KINDS = {"plain-text": "text", "rich-text": "text (its words only, no formatting)", "drop-down-list": "one of its choices",
@@ -36,7 +36,7 @@ def _cool():
 
 
 def _ref(v) -> str:
-    return str(v.get("reference") or "") if isinstance(v, dict) else str(v or "")
+    return schema.ref_text(v)
 
 
 def template_problems(hub, doc: dict | None) -> list[str]:
@@ -68,7 +68,7 @@ def _ext(att: dict) -> str:
 def start_guard(values, ctx, hub=None) -> list[str]:
     """``trigger.start_guard`` of dms-template-fill: said in words before anything is made."""
     ref = str((ctx.get("run") or {}).get("record") or "")
-    doc = hub.records.read(*ref.split("/", 1)) if hub is not None and ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     if hub is None:
         return []
     if not str(values.get("title") or "").strip():
@@ -76,10 +76,17 @@ def start_guard(values, ctx, hub=None) -> list[str]:
     return template_problems(hub, doc)
 
 
+def _document(hub, ref: str) -> dict | None:
+    """The document ``ref`` names (any kind of document), or None: it names none, or something else."""
+    if hub is None or "/" not in ref or not hub.is_a(ref.split("/", 1)[0], "Document"):
+        return None
+    return hub.records.read(*ref.split("/", 1))
+
+
 def _template(hub, ref: str) -> tuple[dict, bytes, str]:
     """The released template, its file's bytes and the file's extension (``docx`` or ``dotx``), or a ValueError in words."""
     ref = _ref(ref)
-    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     problems = template_problems(hub, doc)
     if problems:
         raise ValueError(problems[0])
@@ -101,6 +108,20 @@ def _paragraph_tags(xml_data: bytes) -> dict[str, bool]:
     return {c.tag: True for c in lib.word_controls.scan(text or "") if c.block and c.tag}   # noqa: F821
 
 
+def _held_words(data: bytes) -> dict[str, str]:
+    """What each fill-in field of a Word document holds now (its words, by tag): only a field with words of its own, not one that
+    shows the template's guidance, is empty or is marked {REQUIRES INPUT}."""
+    try:
+        flat = lib.office_flip   # noqa: F821
+        wc = lib.word_controls   # noqa: F821
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            text = flat.xml_text(zf, flat.main_part(zf, "word/document.xml"))
+        return {c.tag: " ".join(unescape(c.shown).split()) for c in wc.scan(text or "")
+                if wc.is_field(c) and wc.state(c) == "filled"}
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError):
+        return {}
+
+
 def form_names(tags: list[str]) -> list[str]:
     """The name each tag is asked under, in order: a form's field is named in lower-case letters, digits and ``_`` (a tag
     is free words), so ``Project title`` is ``project_title``; one that would start with a digit, be empty or be a name the
@@ -119,27 +140,42 @@ def form_names(tags: list[str]) -> list[str]:
     return out
 
 
-def _form(fields: list[dict], controls: dict[str, str]) -> list[dict]:
+def field_title(tag: str) -> str:
+    """A field's title when its author gave it none: its tag in words (``proposal_key`` is "Proposal key")."""
+    words = " ".join(re.sub(r"[_\-]+", " ", str(tag)).split())
+    return (words[:1].upper() + words[1:])[:200]
+
+
+def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None = None) -> list[dict]:
     """The form a person fills (``fields_from`` of the step that asks): a field for each fill-in field, labelled by its
-    title in Word (its tag when it has none), the tag and what the template shows in it as the field's help. Words for
-    a text field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a
-    field stays as it is, still to fill)."""
+    title in Word (its tag in words when it has none), what it holds or shows now and the words it takes as the field's
+    help, said in plain words and never as the tag. A field Nova filled when the document was made (``prefilled``: tag ->
+    ``{"from", "words"}``) holds those words and says where they came from (``Filled from SBIR-12``). Words for a text
+    field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a field
+    stays as it is, still to fill)."""
     out = []
     for f in fields:
         multi = controls.get(f["tag"]) in ("plain-text", "rich-text")
-        said = [f"Tag {f['tag']}."]
-        if f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
+        pre = (prefilled or {}).get(f["tag"])
+        said = []
+        if pre:
+            said.append(f"Filled from {pre['from']}: change it here if it is not right." if pre.get("from")
+                        else "Filled when the document was made: change it here if it is not right.")
+        elif f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
             g = f["guidance"].rstrip()
-            said.append(f"It says now: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))
+            said.append(f"The template shows: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))
         if f.get("times", 1) > 1:
             said.append(f"It appears {f['times']} times; each gets these words.")
         said.append(f"It takes {f['kind']}.")
-        out.append({"name": f["name"], "label": (f.get("alias") or f["tag"])[:200], "type": "text" if multi else "string",
-                    "help": " ".join(said), "max_length": MAX_FIELD if multi else 500})
+        spec = {"name": f["name"], "label": (f.get("alias") or field_title(f["tag"]))[:200], "type": "text" if multi else "string",
+                "help": " ".join(said), "max_length": MAX_FIELD if multi else 500}
+        if pre and pre.get("words"):
+            spec["default"] = pre["words"][:MAX_FIELD if multi else 500]
+        out.append(spec)
     return out
 
 
-def read_fields(data: bytes, ext: str = "docx") -> dict:
+def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None) -> dict:
     """What a doer is told of a template (a ``.docx``, or a ``.dotx``, read as the document it makes): ``fields`` (one per
     tag: ``tag``, ``name``: what the form asks it as (:func:`form_names`), ``alias``, ``kind``, ``times`` it appears,
     ``guidance``: the placeholder text the template shows in it, ``around``: the template's own words by it), ``form``:
@@ -181,7 +217,9 @@ def read_fields(data: bytes, ext: str = "docx") -> dict:
     found = list(fields.values())
     for f, name in zip(found, form_names([f["tag"] for f in found])):
         f["name"] = name
-    return {"fields": found, "form": _form(found, kinds), "skipped": list(dict.fromkeys(skipped)),
+    now = _held_words(data) if prefilled else {}
+    known = {t: {"from": src, "words": now[t]} for t, src in (prefilled or {}).items() if now.get(t)}
+    return {"fields": found, "form": _form(found, kinds, known), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
@@ -336,19 +374,19 @@ def act_fill(engine, run, step, params, actor):
     if problems:
         raise ValueError(" ".join(problems))
     made = _fill_controls(flipped, controls, values)
-    att = hub.add_file(actor, "Document", made, f"{title}.docx", DOCX)
+    att = hub.add_file(actor, doc["resourceType"], made, f"{title}.docx", DOCX)   # what is made is the template's own kind of document
     about = _ref(params.get("record"))
     target = hub.records.read(*about.split("/", 1)) if "/" in about else None
-    lines = [f"Filled from the template [[Document/{doc['id']}|{hub.short_title(doc)}]] on {engine.now().date().isoformat()}."]
+    lines = [f"Filled from the template [[{doc['resourceType']}/{doc['id']}|{hub.short_title(doc)}]] on {engine.now().date().isoformat()}."]
     if target is not None:
         lines.append(f"It is for [[{about}|{hub.short_title(target)}]].")
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
-    new = hub.create_record(actor, "Document", {
+    new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
         "change_summary": f"First issue, filled from the template {hub.short_title(doc)}.",
         "body": "\n\n".join(lines),
     }, run_id=run["id"])
-    ref = f"Document/{new['id']}"
+    ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],
             "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft."}
 
@@ -379,7 +417,7 @@ def document_problems(hub, doc: dict | None) -> list[str]:
 def _own(hub, ref: str) -> tuple[dict, bytes]:
     """The draft (a Document) and its file's bytes, or a ValueError in words."""
     ref = _ref(ref)
-    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     problems = document_problems(hub, doc)
     if problems:
         raise ValueError(problems[0])
@@ -410,7 +448,7 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     if hub is None:
         return []
     ref = str((ctx.get("run") or {}).get("record") or "")
-    doc = hub.records.read(*ref.split("/", 1)) if ref.startswith("Document/") else None
+    doc = _document(hub, ref)
     problems = document_problems(hub, doc)
     if problems:
         return problems
@@ -427,7 +465,7 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     except Exception:  # noqa: BLE001 - nobody: refused below
         member = None
     if member is None or not (doc.get("keeper") == who or hub.may_write(member, "Document")):
-        return [f"Only the keeper of {name}, or someone who may write documents, fills in its fields."]
+        return [f"Only the owner of {name}, or someone who may write documents, fills in its fields."]
     return []
 
 
@@ -463,7 +501,7 @@ def _unmarked(data: bytes, tags: list) -> bytes:
 def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
-    got = read_fields(data, "docx")
+    got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data))   # noqa: F821
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got
@@ -486,10 +524,12 @@ def act_fill_document(engine, run, step, params, actor):
     made = _fill_controls(data, controls, values)
     made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
     att = doc["file"]
-    new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
+    new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
     left = fields_left(made)
-    ref = f"Document/{doc['id']}"
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left)}, run_id=run.get("id"),
+    ref = f"{doc['resourceType']}/{doc['id']}"
+    lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
+    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {})},
+                      run_id=run.get("id"),
                       comment="Filled in its fields" + (f"; still to fill: {', '.join(left)}." if left else "."))
     return {"reference": ref, "blob": new["blob"], "left": left,
             "summary": f"Filled in {hub.short_title(doc)}"

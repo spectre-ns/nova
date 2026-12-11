@@ -46,8 +46,10 @@ def narrowed_words(cfg: dict) -> str:
     def part(label, words, every, most=8):
         shown = ", ".join(words[:most]) + (f" and {len(words) - most} more" if len(words) > most else "")
         return f"{label}: {shown or every}"
-    return " · ".join([part("Agencies", cfg["agencies"], "all"), part("Programs", cfg["programs"], "all"),
-                       part("Keywords", cfg["keywords"], "any")])[:400]
+    parts = [part("Agencies", cfg["agencies"], "all"), part("Programs", cfg["programs"], "all"), part("Keywords", cfg["keywords"], "any")]
+    if cfg.get("agencies_skipped"):   # no code to ask SBIR.gov for: it is left out, said here, never asked by its full name
+        parts.append("Not asked, no code: " + ", ".join(cfg["agencies_skipped"][:6]) + (" and more" if len(cfg["agencies_skipped"]) > 6 else ""))
+    return " · ".join(parts)[:400]
 
 
 def build(hub, cfg: dict, batch: dict, solicitations: list[dict], *, by_agency: bool) -> dict:
@@ -261,19 +263,22 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 def collect(hub, now) -> dict:
     """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
     SBIR.gov, or (a demo's ``stand_in``) the invented topics at once."""
-    try:
-        cfg = _lb().config.settings(hub)
-    except ValueError:
-        return {}   # the settings say what is wrong where they are used; a tick with nothing to do stays quiet
     waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None)
                       if b.get("status") == "draft" and not b.get("snapshot") and not b.get("fetch_error")),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
-        return {}
+        return {}   # nothing to collect: the settings are not read, so a tick with nothing to do stays quiet
+    try:
+        cfg = _lb().config.settings(hub)
+    except ValueError as exc:
+        # a batch is waiting for topics and the settings cannot ask for any (every agency retired, none with a code, a bad address):
+        # the tick fails in words, and the engine (``Engine._tick_failed``) tells the escalation role once it has failed three times
+        # running, until the settings are mended; never a silent skip that leaves the month's batch with no topics
+        raise ValueError(f"The month's topics cannot be collected: {exc}") from None
     batch = waiting[0]
     if cfg["stand_in"]:
         today = hub.engine.now().date()
-        built = build(hub, cfg, batch, _lb().standin.solicitations(today), by_agency=False)
+        built = build(hub, cfg, batch, _lb().standin.solicitations(today), by_agency=True)   # the stand-in honours the agencies chosen
         return {"batch": f"SbirBatch/{batch['id']}", **write(hub, ACTOR, f"SbirBatch/{batch['id']}", built)}
     return _step(hub, cfg, batch, now)
 
@@ -297,7 +302,7 @@ def act_open_batch(engine, run, step, params, actor):
     owner = next((w for w in (cfg["lead"], started) if w in leads), None) or (sorted(leads)[0] if leads else None)
     if owner is None:
         raise ValueError("no one holds the SBIR lead role, so there is no one to review the month's topics: give someone the "
-                         "role (and name them as lead in [organization.sbir])")
+                         "role (and name them as the default lead under Settings)")
     space = _lb().pages.ensure_space(hub, actor, cfg, owner)
     month = _lb().pages.month_folders(hub, actor, f"DocumentSpace/{space['id']}", period, run.get("id"))
     made = hub.create_record(actor, "SbirBatch", {"title": f"{cfg['name']} topics: {cf.month_words(period)}", "period": period, "keeper": owner,

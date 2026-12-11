@@ -11,6 +11,8 @@ Folder base, a page that holds a file, a page) and its words from the record.
 
 from __future__ import annotations
 
+import html
+import re
 import urllib.parse
 from html import escape as e
 
@@ -39,12 +41,15 @@ def _kind(pages, spaces: set[str], t: str, cache: dict) -> str:
     return cache[t]
 
 
-def _lozenge(pages, rec: dict, rt, stop: str | None = None) -> str:
-    """The state, only where it helps: a record that is not yet what its readers may rely on. A type that says which
-    state is in use (``in_use``) shows every other state; any other type shows what is not settled (done). ``stop``:
-    the lozenge of a stop only the record's own run keeps (``RecordPages.stop_loz``), shown as its page shows it."""
+def _dot(pages, rec: dict, rt, stop: str | None = None, always: bool = False) -> str:
+    """The state as a small coloured dot, its name in the tooltip and for screen readers (the words the record's own page
+    gives it). Only where it helps: a record that is not yet what its readers may rely on. A type that says which state is
+    in use (``in_use``) shows every other state; any other type shows what is not settled (done). ``stop``: the lozenge of
+    a stop only the record's own run keeps (``RecordPages.stop_loz``), shown as its page shows it. ``always``: a package
+    shows its own status whatever it is, the word its page shows."""
     if stop:
-        return stop
+        m = re.search(r'class="loz ([a-z]+)[^"]*">(.*?)</span>', stop, re.S)
+        return _dot_html(m.group(1), html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))) if m else ""
     lc = getattr(rt, "lifecycle", None)
     if not lc:
         return ""
@@ -52,22 +57,65 @@ def _lozenge(pages, rec: dict, rt, stop: str | None = None) -> str:
     if st in (None, ""):
         return ""
     live = lc.get("in_use")
-    if live:
+    if always:
+        pass
+    elif live:
         if st in ([live] if isinstance(live, str) else live):
             return ""
     elif pages._state_tone(st, rt) == "success":
         return ""
-    return pages._state_loz(st, rt)
+    loz = pages._state_loz(st, rt)
+    m = re.search(r'class="loz ([a-z]+)">(.*?)</span>', loz, re.S)
+    return _dot_html(m.group(1), html.unescape(m.group(2))) if m else ""
+
+
+def _dot_html(tone: str, name: str) -> str:
+    return (f'<span class="ot-dot {e(tone)}" role="img" title="{e(name)}" aria-label="{e(name)}"></span>')
 
 
 def _hold_mark(gov) -> str:
-    """A short mark on a package's node and on the nodes it governs, where the package limits what may be done there:
-    ``locked`` or ``frozen`` (``gov``: ``(the package's title, its hold, whether this node is the package)``). Where it
-    has let go, or is editable, nothing is said: the node is as any other."""
-    if not gov or gov[1] not in ("locked", "frozen"):
+    """"Locked", once, on the package that limits what may be done below it (``gov``: ``(the package's title, its hold,
+    whether this node is the package)``): "Locked" for a hold that ends (only its own run may change what is below it
+    now), "Locked for good" for a hold that does not (nothing may). The rows inside it say nothing: they are under the
+    package's hold, not each a lock of their own. Where it has let go, or is editable, nothing is said."""
+    if not gov or gov[1] not in ("locked", "frozen") or not gov[2]:
         return ""
-    title = f"{gov[0]} is {gov[1]}" if gov[2] else f"Part of {gov[0]}, which is {gov[1]}"
-    return f'<span class="loz moved" title="{e(title)}">{e(gov[1])}</span>'
+    word, why = ("Locked", "locked for now: it is changed again once it is moved on or back") if gov[1] == "locked" else \
+        ("Locked for good", "locked for good: nothing below it can be changed")
+    return f'<span class="loz moved ot-lock" title="{e(gov[0])} is {why}">{word}</span>'
+
+
+def _kinds_below(nodes: list[dict], out: dict[str, dict[str, int]] | None = None) -> dict[str, dict[str, int]]:
+    """For each node of the tree (by reference), how many records of each type are below it: one walk for the whole tree,
+    not one for each row."""
+    out = {} if out is None else out
+
+    def walk(node: dict) -> dict[str, int]:
+        kinds: dict[str, int] = {}
+        for k in node["kids"]:
+            rt = k["rec"]["resourceType"]
+            kinds[rt] = kinds.get(rt, 0) + 1
+            for t, c in walk(k).items():
+                kinds[t] = kinds.get(t, 0) + c
+        out[node["ref"]] = kinds
+        return kinds
+    for n in nodes:
+        walk(n)
+    return out
+
+
+def _counted_noun(hub, node: dict, below: dict[str, dict[str, int]]) -> str:
+    """What a node's count counts, in words: "3 documents" where everything below is of one kind, else "3 records".
+    ``below``: ``_kinds_below`` of the tree. Acronyms keep their capitals ("3 SBIR proposals")."""
+    kinds = below.get(node["ref"], {})
+    n = node["n"]
+    if len(kinds) == 1:
+        rt = hub.record_type(next(iter(kinds)))
+        if rt is not None:
+            word = (rt.label if n == 1 else (rt.plural or rt.label)) or ""
+            if word:
+                return f"{n} {schema.mid_sentence(word)}"
+    return f"{n} {'record' if n == 1 else 'records'}"
 
 
 class Tree:
@@ -87,9 +135,12 @@ class Tree:
             for n in ns:
                 yield n["rec"]
                 yield from flat(n["kids"])
+        self.hub.db.records.prefetch(f"{r['resourceType']}/{r['id']}" for r in flat(nodes))   # the owners a row asks for: one read
+        self.hub.prefetch_run_versions(list(flat(nodes)))  # each row's run version in one read, for the moves the row names
         # the stops only a record's own run keeps, for the rows that have one (one read, for the types that can)
         self.stops = pages.stop_lozenges(me, list(flat(nodes))) if me is not None else {}
         self.spaces, self.kinds = set(self.hub.space_types()), {}
+        self.below = _kinds_below(nodes)   # what is under each node, counted once for the tree
         self.current, self.adds = current, adds
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
@@ -124,12 +175,13 @@ class Tree:
         shown = "" if kind == "space" else (hub.key_shown(rec) or "")
         tip = pages._tree_tip(rec, kind=True, key="" if title.startswith(shown) else shown)   # a narrow column cuts the title (and may leave the key out): all of it, its state and its kind are here
         here = node["ref"] == self.current
-        count = f'<span class="ot-n" title="{node["n"]} below">{node["n"]}</span>' if node["n"] else ""
+        said = _counted_noun(hub, node, self.below) if node["n"] else ""
+        count = f'<span class="ot-n" title="{e(said)}" aria-label="{e(said)}">{node["n"]}</span>' if said else ""
         return (f'<{tag} class="ot-row{" on" if here else ""}"><span class="ot-chev" aria-hidden="true"></span>'
                 f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(title)}</span></a>'
-                f'{_lozenge(pages, rec, rt, self.stops.get(node['ref']))}{_hold_mark(gov)}{count}</{tag}>')
+                f'{_dot(pages, rec, rt, self.stops.get(node['ref']), always=bool(rt is not None and rt.package))}{_hold_mark(gov)}{count}</{tag}>')
 
     def plus(self, node: dict) -> str:
         """The row's "+": one small menu of what may be made in this node, beside (not inside) the row, so the row's own
@@ -148,8 +200,10 @@ class Tree:
         kind = self.kind(node["rec"])
         gov = self.governs(node, above) if self.held else None
         if not node["kids"] and kind not in ("space", "folder"):   # nothing under it: no toggle
-            return f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}{self.plus(node)}</li>'
-        inner = "".join(self.draw(k, gov or above) for k in node["kids"]) or '<li class="ot-empty">Nothing here yet</li>'
+            return (f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}'
+                    f'{self.plus(node)}</li>')
+        inner = "".join(self.draw(k, gov or above) for k in node["kids"]) or \
+            '<li class="ot-empty">Nothing here yet</li>'
         opened = " open" if node["ref"] in self.keep else ""
         return (f'<li class="ot-node ot-{kind}"><details data-id="{e(node["ref"])}"{opened}>'
                 f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details>{self.plus(node)}</li>')
@@ -162,11 +216,22 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
     the record page's own buttons make."""
     hub = pages.hub
     makers: dict[str, bool] = {}   # whether the member may make a record of a type, asked once
+    locks: dict[tuple, object] = {}   # the package that locks what is below an owner, asked once for each owner and type
+
+    def lock_of(host, rec: dict):
+        """``Hub.package_lock(rec, host, itself=True)``: a record's own package state is read for it, but the package
+        it is below is found by climbing its owners, which siblings under one owner share (one climb for them all)."""
+        if host.package:
+            return hub.package_lock(rec, host, itself=True)
+        key = (hub.direct_owner(rec, host), host.id)
+        if key not in locks:
+            locks[key] = hub.package_lock(rec, host, itself=True)
+        return locks[key]
 
     def adds(node: dict) -> list[tuple[str, str]]:
         out = []
         host = hub.type_for(hub.record_type(node["rec"]["resourceType"]), node["rec"])
-        if host is not None and not pages.open_to_add(host, node["rec"]):  # a sealed or closed record takes nothing new
+        if host is not None and not pages.open_to_add(host, node["rec"], lock=lock_of(host, node["rec"])):  # a sealed or closed record takes nothing new
             return out
         for t in kinds:
             rt = hub.record_type(t)
@@ -216,7 +281,8 @@ def outline_html(pages, me, nodes: list[dict], space_type: str, *, current: str 
     hub = pages.hub
     label = hub.record_type(space_type).plural or space_type
     if not nodes:
-        return f'<p class="muted">No {e(pages._lower(label))} yet.</p>'
+        make = " Use New above to make the first." if pages._may_create(me, space_type) else ""
+        return f'<p class="muted">No {e(pages._lower(label))} yet.{make}</p>'
     tree = Tree(pages, nodes, current=current, adds=adder(pages, me, hub.outline_kinds(space_type)), me=me)
     some = any(n["kids"] or tree.kind(n["rec"]) in ("space", "folder") for n in nodes)
     bar = ('<div class="ot-bar"><span class="ot-sum">'

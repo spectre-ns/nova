@@ -37,19 +37,22 @@ color:var(--fg);text-decoration:none;outline:none}
 /* the key, smaller and muted (the same in both places; the column drops it when it is narrow, below); the title may take
    two lines before it is cut, its whole text in the tooltip */
 .ot-name .key{flex:none;font-size:11px;line-height:16px;font-weight:500;color:var(--subtle)}
-.ot-title{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:18px}
+.ot-title{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal;line-height:18px}
 .ot-ico{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ot-space .ot-ico{color:var(--brand)}.ot-folder .ot-ico{color:var(--warning-icon)}
 .ot-page .ot-ico{color:var(--subtlest)}.ot-document .ot-ico{color:var(--discovery)}
 .ot-node.ot-space>details>summary .ot-title{font-weight:600}
 .ot-space>details>summary.ot-row{min-height:36px}
-/* a long state ("Draft · collecting topics") gives way to the title, cut to at most two fifths of the row: its whole text
-   is in the row's tooltip */
-.ot-row .loz{flex:0 1 auto;min-width:0;max-width:40%;margin-left:4px}
+/* a state is a small coloured dot (its name is its tooltip and its accessible name); a package's "Locked" shows once, on it */
+.ot-dot{flex:none;width:9px;height:9px;border-radius:50%;margin:0 4px;background:var(--loz-default-fg,var(--subtle))}
+.ot-dot.inprogress,.ot-dot.prog{background:var(--loz-inprogress-fg)}.ot-dot.success,.ot-dot.done{background:var(--loz-success-fg)}
+.ot-dot.removed,.ot-dot.bad{background:var(--loz-removed-fg)}.ot-dot.moved,.ot-dot.wait{background:var(--loz-moved-fg)}
+.ot-dot.new{background:var(--loz-new-fg)}
+.ot-row .ot-lock{flex:none;margin-left:4px}
 .ot-n{flex:none;margin-left:auto;min-width:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:var(--neutral);
 color:var(--subtle);font-size:11px;line-height:18px;font-weight:600;text-align:center}
-.ot-row .loz+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
-.ot-row:has(.loz) .ot-n{margin-left:8px}.ot-row .ot-name+.loz{margin-right:auto}
+.ot-row .ot-dot+.ot-n,.ot-row .ot-name+.ot-n{margin-left:auto}
+.ot-row:has(.ot-dot,.ot-lock) .ot-n{margin-left:8px}.ot-row .ot-name+.ot-dot{margin-right:auto}
 .ot-empty{padding:6px 8px 6px 4px;color:var(--subtlest);font-size:13px;line-height:20px;font-style:italic}
 /* the "+" of a row: one menu of what may be made in it, over the end of the row where its count is (the count steps aside) */
 .otree .ot-add{position:absolute;top:0;right:4px;height:30px;display:flex;align-items:center;opacity:0}
@@ -76,7 +79,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 /* ---- the column beside a record: the same tree, narrower (nova/web/records_pages.py navigator) */
 .subnav:has(.otree){padding-top:0}
 .otree.ot-nav{max-width:none;border:0;border-radius:0;background:transparent}
-.ot-nav .ot-bar{position:sticky;top:0;z-index:4;padding:12px 0 6px;border-bottom:0;border-radius:0;background:var(--header);justify-content:flex-start}
+.ot-nav .ot-bar{position:sticky;top:0;z-index:4;padding:12px 0 6px 8px;border-bottom:0;border-radius:0;background:var(--header);justify-content:flex-start}
 .ot-nav .ot-bar .ot-ctl .btn{padding:0 6px}
 .ot-nav .ot-bar details.nav-new{margin-left:auto;flex:none}
 .ot-nav .ot-bar details.nav-new>summary.btn{height:28px;padding:0 8px;font-size:13px;white-space:nowrap}
@@ -97,7 +100,7 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 OUTLINE_JS = r"""
 // The folded tree (outline.py; the outline of spaces and the column beside a record): what is open is kept in the browser for each tree, Expand all and Collapse all, and
 // the arrow keys (Up and Down move, Right opens or goes in, Left closes or goes out, Home and End). The server draws it
-// folded with <details>, so it also works without this; here the links alone take the Tab key (one stop, then the arrows).
+// folded with <details> inside nested lists (native semantics, no tree roles: the focus moves between the links, which a tree role would not hold), so it also works without this; here the links alone take the Tab key (one stop, then the arrows).
 (function () {
   function init(tree) {
     const key = "nova.tree:" + (NovaPfx.prefix || "") + ":" + (tree.dataset.tree || "");
@@ -147,7 +150,7 @@ OUTLINE_JS = r"""
       if (r.top < b.top + 56 || r.bottom > b.bottom - 16) box.scrollTop += r.top - b.top - box.clientHeight / 3;
     }
     requestAnimationFrame(() => requestAnimationFrame(() => tree.classList.remove("ot-still")));   // what was restored does not animate
-    tree.addEventListener("toggle", fit, true);
+    tree.addEventListener("toggle", fit, true);   // open or shut is the <details>' own state: no tree roles to keep in step
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
     tree.addEventListener("keydown", (ev) => {
       const a = ev.target;

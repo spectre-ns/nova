@@ -65,6 +65,9 @@ answer that becomes a record, an engine calling the API.
                                   #   seen by its members and the override roles only (a family of scope types is allowed)
     override = ["auditor"]
     restricted = "private"
+    # roles = "reach_roles"       # a field (a list, ``people = true``) of each scope record naming roles that reach that
+                                  #   record alone, and what falls under it: the override of one record, where
+                                  #   ``override`` is the override of every record of the type
     [access]                      # optional, on a type that is not a scope: the required reference (one value, not a list)
     scope = "client"              #   that names the scope record its records fall under (one hop: a scope is never itself
                                   #   under [access], and a part takes its owner's scope with no [access] of its own)
@@ -132,6 +135,18 @@ answer that becomes a record, an engine calling the API.
     followers = ["owner", "reviewer"]   # member fields: the people in them follow its records without asking
                                   #   (nova/following.py): a move, a comment or a change by someone else sends each
                                   #   one notice, counting repeats, naming the record by its key and never the values
+    change_kind_by = { fields = ["keeper"], roles = ["admin"] }   # only a member named in one of these member fields
+                                  #   (as the record stands) or holding one of these roles changes a record's kind
+                                  #   (``Hub.change_kind``, to another kind of its family with the same lifecycle,
+                                  #   while no run is open on it); a type that says nothing leaves it to whoever writes
+                                  #   it. A type under it keeps the rule
+    made_by = { workflow = "monthly-check", says = "the monthly check makes each month's batch" }   # JSON: a table of two strings
+                                  # only that workflow makes a record of it: no page offers New for it (Start, a
+                                  #   folder's "+", a list's Create), its create form says who makes one, and a person
+                                  #   or an agent outside a run makes none (``Hub.create_record``). Not inherited
+    pattern_field = "blank"       # a yes/no field: a record of it with the box ticked is only a pattern to make others from,
+                                  #   so a step's broad source (``type:Type``) leaves it out (``record:`` and ``tree:`` still
+                                  #   read it); a type under it keeps the rule (core 1.37)
     [keep]                        # an agent's answer is kept as a record of this type (nova/keep.py): the markdown
     text = "body"                 #   or text field the answer goes in, and the text an agent is given framed,
     title = "title"               #   the string field its first heading names, and (optional) the member field
@@ -235,6 +250,8 @@ answer that becomes a record, an engine calling the API.
                                   #   file in an attachment field without it opens to read only
     # attach = false              # its file is not attached, or made blank, by hand on the record's page: its workflow
                                   #   makes it (it is still edited in the office suite, with office)
+    # accept = ["docx", "pdf"]    # the kinds of file it takes, by extension: a write that names a new file of another
+                                  #   kind is refused, in words (a file kept from before still saves)
 
     [[field]]
     name = "amount"
@@ -518,12 +535,15 @@ class Members(NamedTuple):
     """``[members]`` of a scope type: the member field listing who is in a record (``field``, a list of members), the
     roles that reach every record of the type (``override``) and the optional boolean field that limits a record
     (``restricted``: only a record with it true is limited; None: every record is). ``path`` and ``restricted_path``:
-    where those fields are in a record."""
+    where those fields are in a record. ``roles``: the optional field of a record listing roles that reach that record
+    alone (``roles_path``: where it is)."""
     field: str
     override: tuple = ()
     restricted: str | None = None
     path: str = ""
     restricted_path: str | None = None
+    roles: str | None = None
+    roles_path: str | None = None
 
 
 @dataclass
@@ -567,12 +587,17 @@ class RecordType:
     consent: dict | None = None  # {"kind", "date", "source", "withdrawn": paths, "lasts": {kind: "2y" or ""}}
     contact: dict = field(default_factory=dict)  # {channel or "*": path}: where a message to a record of it goes
     followers: list[str] = field(default_factory=list)  # paths of the member fields whose people follow its records
+    change_kind_by: dict | None = None  # {"fields": paths, "roles": role ids}: who changes a record's kind (``Hub.change_kind``)
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
+    made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
+    pattern_field: str | None = None  # the path of the yes/no field that marks a record as a pattern (``_check_pattern_field``)
     booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
     #   follows the one its scope record chooses (``Hub.type_for``)
     bare_lifecycle: dict | None = None  # its lifecycle before its workflow's moves were merged in (``_with_workflow_moves``)
+    on_version: int | None = None  # the version of its workflow whose moves it has, when that is not the one in force: a record's
+    #   run finishes on the version it started on (``Hub.type_for``)
     unique: list[list[str]] = field(default_factory=list)  # keys (field names) no two of its records share (_check_unique)
     number: dict | None = None  # [number]: {field, path, pattern, date (a field's name, or None), when, scope,
     #   scope_path}: _check_number
@@ -699,6 +724,12 @@ class RecordType:
                 return t
         return None
 
+    def base_field(self, name: str) -> dict | None:
+        """The type's own field that holds its core base's field ``name`` (a page's title, its keeper): what the type
+        maps it to, which need not be called the same. None when the type has no base or holds it nowhere."""
+        got = (self.base_map.get(name) or {}).get("fields") or []
+        return self.field(got[0]) if got else None
+
     def is_final(self, st) -> bool:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])
@@ -718,30 +749,30 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "keep", "adds", "adds_when", "members", "access", "also"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "members", "access", "also"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "data_class", "pin",
               "roles", "required_unless", "scale", "unit", "column", "min_rows", "max_rows", "from_file", "graph",
               "identifier", "agents", "people", "empty", "note", "key_code", "rank", "same", "default", "change_by",
-              "back", "row_key", "office", "attach"},
+              "back", "row_key", "office", "attach", "accept"},
     "lifecycle": {"field", "states", "initial", "starts", "transition", "locked", "final", "gone", "abandoned", "in_use",
-                  "labels", "tones"},
+                  "labels", "tones", "edit_by", "obsolete"},
     "transition": {"from", "to", "by", "label", "screen", "comment", "asks", "requires", "sign", "opens", "confirm",
                    "check", "stamp", "today", "writes", "only_by", "drop"},
     "check": {"when", "must", "message", "code"},
-    "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by"},
-    "link": {"rel", "label", "to", "many", "help", "back"},
+    "signature": {"meaning", "roles", "states", "moves_to", "readers", "not_by", "drop"},
+    "link": {"rel", "label", "to", "many", "help", "back", "same_owner", "refuse_states"},
     "screen": {"id", "on", "tab", "fields", "label"},
     "tab": {"label", "fields"},
     "navigator": {"tops", "hide"},
     "consent": {"kind", "date", "source", "withdrawn", "lasts"},
     "number": {"field", "pattern", "date", "when", "scope"},
     "key": {"from"},
-    "members": {"field", "override", "restricted"},
+    "members": {"field", "override", "restricted", "roles"},
     "access": {"scope"},
     "period": {"closed_by", "date", "scope"},
-    "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before"},
+    "package": {"contents", "editable", "locked", "frozen", "let_go", "signed", "sign_before", "pattern"},
     "closing": {"through", "states", "scope"},
     "keep": {"text", "title", "by"},
     "booking": {"marked", "overbook", "overbook_label", "overbook_reason", "overbook_priority", "request",
@@ -849,7 +880,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems += [f"{where}: {k} is said of the table, not of a column" for k in
                      ("path", "list", "data_class", "pin", "column", "min_rows", "max_rows", "live", "fact",
                       "match", "advanced", "required_unless", "with", "from_file", "identifier", "key_code", "rank", "same",
-                      "default", "change_by", "back", "office", "attach")
+                      "default", "change_by", "back", "office", "attach", "accept")
                      if k in raw]
     scale = raw.get("scale")
     if typ == "decimal":
@@ -989,6 +1020,13 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if "attach" in raw and typ != "attachment":
         problems.append(f"{where}: attach is for an attachment field (whether a person attaches its file on the "
                         f"record's page)")
+    if "accept" in raw:
+        acc = raw["accept"]
+        if typ != "attachment":
+            problems.append(f"{where}: accept is for an attachment field (the kinds of file it takes)")
+        elif not (isinstance(acc, list) and acc and all(isinstance(x, str) and re.fullmatch(r"\.?[A-Za-z0-9]{1,10}", x)
+                                                         for x in acc)):
+            problems.append(f"{where}: accept is a list of file extensions, e.g. [\"docx\", \"odt\", \"pdf\"]")
     if raw.get("identifier") is True and (typ != "string" or raw.get("list") or "*" in str(raw.get("path") or "")):
         problems.append(f"{where}: identifier is for a string field of one value: what people name a record by "
                         f"(a document's number, SOP-014)")
@@ -1004,10 +1042,11 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
                         f"(a record not yet placed comes last)")
     if "default" in raw and not (
             (typ in ("date", "datetime") and raw["default"] == "today") or (typ == "member" and raw["default"] == "me")
-            or (typ == "boolean" and isinstance(raw["default"], bool))):
-        problems.append(f"{where}: default is for a date field (default = \"today\") or a member field "
-                        f"(default = \"me\", whoever is making the record, when a person) or a yes-or-no field "
-                        f"(default = true or false): what a new record's form starts with")
+            or (typ == "boolean" and isinstance(raw["default"], bool))
+            or (typ == "choice" and isinstance(raw["default"], str) and raw["default"] in (choices or []))):
+        problems.append(f"{where}: default is for a date field (today) or a member field "
+                        f"(me: whoever is making the record, when a person) or a yes-or-no field "
+                        f"(yes or no) or a choice field (one of its choices): what a new record's form starts with")
     if "change_by" in raw and not _change_by_shape(raw["change_by"]):
         problems.append(f"{where}: change_by is a table of who may change the field once the record exists: "
                         f"{{ fields = [\"lead\"], roles = [\"admin\"] }} (fields: member fields of the record, "
@@ -1044,7 +1083,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
         problems.append(f"{where}: by is 'anyone', 'workflow' (only a workflow step changes it, like stock on hand) "
                         f"or 'move' (only the lifecycle move that asks for it)")
     elif by in ("workflow", "move") and raw.get("required") is True:
-        problems.append(f"{where}: a field only a {by} sets cannot be required: a person creating the record "
+        problems.append(f"{where}: a field only {a_an(by)} sets cannot be required: a person creating the record "
                         f"could never give it, so every new record would fail")
     if raw.get("note") is True and table is None and (by != "workflow" or raw.get("pin") is True
                                                       or "*" in str(raw.get("path") or "")):
@@ -1091,6 +1130,8 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
          "graph": dict(graph) if graph else None, "identifier": raw.get("identifier") is True,
          "office": raw.get("office") is True and typ == "attachment",
          "attach": raw.get("attach") is not False,
+         "accept": (sorted({x.lower().lstrip(".") for x in raw["accept"]})
+                    if typ == "attachment" and isinstance(raw.get("accept"), list) else []),
          "key_code": raw.get("key_code") is True, "row_key": raw.get("row_key") is True and table is not None,
          "agents": raw.get("agents") is True, "people": raw.get("people") is True, "rank": raw.get("rank") is True,
          "same": raw["same"].strip() if isinstance(raw.get("same"), str) and raw["same"].strip() else None,
@@ -1315,12 +1356,14 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
     if not doc.get("data_class") and not base_ok and not unresolved:  # unresolved: its parent's, when it is read
         problems.append("data_class: say which data class the records belong to (permissions are per class)")
     owners = _owner_decl(doc, problems)  # the types that may own a record of it, or None
-    fields, names, paths = [], set(), set()
+    fields, names, paths, refused = [], set(), set(), set()
     for i, raw in enumerate(_tables(doc, "field", problems, "field")):
         if owners and isinstance(raw, dict) and raw.get("name") == OWNER_FIELD:  # the core's field: only its words are its own
             raw = _owner_field_raw(raw, owners, problems)
         f, ps = _spec(raw, i)
         problems += ps
+        if not f and isinstance(raw, dict) and isinstance(raw.get("name"), str):
+            refused.add(raw["name"])  # what refers to it says nothing more of it (see the end of this function)
         if f:
             if f["name"] in names:
                 problems.append(f"field {f['name']}: two fields share this name")
@@ -1398,6 +1441,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if fd and fd.get("tones"):  # and its tone, likewise
             problems.append(f"field {lf}: a state's tone is lifecycle.tones (its workflow gives its own states "
                             f"theirs), not the field's tones")
+        if fd and fd.get("form_default") is not None:
+            problems.append(f"field {lf}: a lifecycle's state field takes no default: lifecycle.initial says where a "
+                            f"record starts")
         states = lc.get("states") or (fd or {}).get("choices") or []
         if not _strings(states):
             problems.append("lifecycle.states: a list of words")
@@ -1535,6 +1581,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     problems.append(f"lifecycle.transition to {t['to']!r}: nothing moves a record out of {st!r}, "
                                     f"which is gone (put aside)")
         locked = list(dict.fromkeys([*locked, *gone]))
+        edit_by = _edit_by(lc.get("edit_by"), states, problems)
+        obsolete = _obsolete(lc.get("obsolete"), states, problems)
         # Where a record goes when the work that was moving it is cancelled: a state that only workflows leave
         # would otherwise strand the record for good. It is a move of its own, which the engine makes
         # (``Engine._abandon``): no transition is written for it. A state named as its own target stays where it is.
@@ -1572,7 +1620,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         tones = _lifecycle_tones(lc.get("tones"), states, problems)
         lc = {"field": lf, "path": (fd or {}).get("path", lf), "states": states, "initial": initial, "tones": tones,
               "starts": list(starts), "transition": trans, "locked": locked, "final": final, "gone": gone,
-              "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels}
+              "abandoned": abandoned, "in_use": in_use, "revising": revising, "labels": labels,
+              "edit_by": edit_by, "obsolete": obsolete}
     flag_tones = _flag_tones(doc.get("flag_tones"), bool(doc.get("flag")), problems)
     for key in ("date", "flag", "version"):
         p = doc.get(key)
@@ -1591,6 +1640,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _unknown(f"signature {meaning or len(sigs) + 1!r}", g, "signature")
         if not meaning:
             problems.append("signature: say what signing means, e.g. 'Approved for release'")
+            continue
+        if "drop" in g:  # a type under another drops its parent's signature (``_merge``): none is left to drop here
+            problems.append(f"signature {meaning!r}: drop is for a type under another, which has none of that meaning")
             continue
         states = g.get("states", []) or []
         states = [states] if isinstance(states, str) else states
@@ -1612,9 +1664,11 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if g.get("moves_to") and not g.get("roles"):
             problems.append(f"signature {meaning!r}: a signature that moves the record says which roles may sign it")
     for t in (lc or {}).get("transition", []):
-        if t.get("sign") and sigs and not any(g["meaning"] == t["sign"] for g in sigs):
+        # a type that lists no signature at all lets whoever may write it sign with the meaning of the move (a training record's own);
+        # one under another, or one that lists some, names the signature its move signs
+        if t.get("sign") and (sigs or parent is not None) and not any(g["meaning"] == t["sign"] for g in sigs):
             problems.append(f"lifecycle.transition to {t['to']!r}: sign {t['sign']!r} is not one of its signatures' "
-                            f"meanings ({', '.join(repr(g['meaning']) for g in sigs)})")
+                            f"meanings ({', '.join(repr(g['meaning']) for g in sigs) or 'none'})")
     screens = _screens(doc, fields, base_map, lc, problems)
     moved = {f["name"] for f in fields if f.get("by") == "move"}  # a later step's: given only by its move
     asked = {n for t in (lc or {}).get("transition", []) for n in t["asks"]}
@@ -1733,6 +1787,12 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_contact(rt, doc["contact"])
     if doc.get("followers") is not None:
         problems += _check_followers(rt, doc["followers"])
+    if doc.get("change_kind_by") is not None:
+        problems += _check_change_kind_by(rt, doc["change_kind_by"])
+    if doc.get("made_by") is not None:
+        problems += _check_made_by(rt, doc["made_by"])
+    if doc.get("pattern_field") is not None:
+        problems += _check_pattern_field(rt, doc["pattern_field"])
     adds = doc.get("adds")
     if adds is not None and not (isinstance(adds, list) and all(isinstance(x, str) and x for x in adds)):
         problems.append('adds: a list of record type ids, as in adds = ["Page", "Procedure"]: the kinds its page offers '
@@ -1770,6 +1830,16 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                 f"lifecycle.transition to {t['to']!r}: only_by")
             if why:
                 problems.append(why)
+    for name in ((rt.lifecycle or {}).get("edit_by") or {}).get("fields", []):
+        _, why = _one_field(rt, name, "a member field of one value", ("member",), "lifecycle.edit_by")
+        if why:
+            problems.append(why)
+    for key, types in (("on", ("date", "datetime")), ("by", ("reference",))):
+        name = ((rt.lifecycle or {}).get("obsolete") or {}).get(key)
+        if name:
+            _, why = _one_field(rt, name, f"a {'/'.join(types)} field of one value", types, f"lifecycle.obsolete: {key}")
+            if why:
+                problems.append(why)
     if sum(1 for f in rt.fields if f.get("rank")) > 1:
         problems.append("rank: a type keeps one manual order: only one of its fields has rank = true")
     if doc.get("unique") is not None:
@@ -1801,9 +1871,27 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             problems += [p for p in catalog.check_type(rt) if p not in problems]
         except Exception:  # noqa: BLE001 - the type's own problems say why
             pass
+    if refused:
+        problems = _without_echoes(problems, refused, lc)
     if problems:
         raise DefinitionError(problems)
     return rt
+
+
+def _without_echoes(problems: list[str], refused: set[str], lc) -> list[str]:
+    """A field refused for its own reason (a choice with no choices) is said once: what then fails only for want of
+    the field ("there is no field 'status'", and, when it is the lifecycle's field, "'x' is not one of its states") is
+    left out, and comes back as a real problem if the field is fixed and the rest still fails."""
+    states_lost = isinstance(lc, dict) and str(lc.get("field", "status")) in refused and not lc.get("states")
+    out = []
+    for p in problems:
+        m = re.search(r"there is no field '([^']*)'", p)
+        if m and m.group(1) in refused:
+            continue
+        if states_lost and ("is not one of its states" in p or "list its states" in p):
+            continue
+        out.append(p)
+    return out
 
 
 OWNER_FIELD = "owned_by"  # the reference field the core gives a type that says ``owner = ...``
@@ -1839,7 +1927,7 @@ def _owner_field_raw(raw: dict, owners: list[str], problems: list) -> dict:
         problems.append(f"field {OWNER_FIELD}: it points at the owner ({', '.join(owners)}), as owner says; say none of its own")
     if raw.get("type", "reference") != "reference" or raw.get("list") or "path" in raw or raw.get("required") is False:
         problems.append(f"field {OWNER_FIELD}: the reference to the owner is required and one record; a type gives only its label and help")
-    return {"label": "Owner", "help": "the record this one belongs to", **raw, "name": OWNER_FIELD, "type": "reference",
+    return {"label": "Belongs to", "help": "the record this one belongs to", **raw, "name": OWNER_FIELD, "type": "reference",
             "target": list(owners), "required": True, "rel": raw.get("rel") or OWNER_FIELD}
 
 
@@ -2030,7 +2118,8 @@ def _check_unique(rt: RecordType, raw) -> list[str]:
 def _check_members(rt: RecordType, raw) -> list[str]:
     """``[members]``: the type is a scope. Its records list who is in them in ``field`` (a member field that holds a
     list); ``override`` names roles that reach every record of the type (the catalog checks they exist);
-    ``restricted`` names a boolean field: only a record with it true is limited. Sets ``rt.members`` when sound."""
+    ``restricted`` names a boolean field: only a record with it true is limited; ``roles`` names a field listing
+    the roles that reach that record alone. Sets ``rt.members`` when sound."""
     if not isinstance(raw, dict):
         return ['members: a table naming its field, e.g. [members] field = "members"']
     out = _unknown("members", raw, "members")
@@ -2053,9 +2142,17 @@ def _check_members(rt: RecordType, raw) -> list[str]:
         rf, why = _one_field(rt, raw["restricted"], "a yes or no (boolean) of one value", ("boolean",), "members.restricted")
         if why:
             out.append(why)
+    lf = None
+    if raw.get("roles") is not None:
+        lf = rt.field(raw["roles"]) if isinstance(raw["roles"], str) else None
+        if lf is None or lf["type"] not in ("string", "choice") or "*" in lf["path"] or not (
+                lf.get("list") or lf["type"] == "string"):
+            out.append("members.roles: name a field (a list of words, with people = true) that lists the roles "
+                       "that reach a record of the type")
+            lf = None
     if not out:
         rt.members = Members(f["name"], tuple(override), rf["name"] if rf else None, f["path"],
-                             rf["path"] if rf else None)
+                             rf["path"] if rf else None, lf["name"] if lf else None, lf["path"] if lf else None)
     return out
 
 
@@ -2091,7 +2188,7 @@ def _check_number(rt: RecordType, raw) -> list[str]:
     if f is None:
         out.append(f"number.field: name the string field that holds it ({raw.get('field')!r} is not one of its fields)")
     elif f["type"] != "string" or f.get("list") or "*" in f["path"]:
-        out.append(f"number.field: {f['name']} is a {f['type']} field{' of several values' if f.get('list') else ''}"
+        out.append(f"number.field: {f['name']} is {a_an(f['type'])} field{' of several values' if f.get('list') else ''}"
                    f"; a number is held in a string field, one per record")
     elif f.get("required"):
         out.append(f"number.field: {f['name']} is not required: Nova writes it, when the record is numbered")
@@ -2144,11 +2241,71 @@ def _check_number(rt: RecordType, raw) -> list[str]:
     return out
 
 
+def clip(text: str, limit: int) -> str:
+    """``text`` cut at a word end, with an ellipsis, when it is longer than ``limit``; whole otherwise."""
+    text = str(text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if not text[limit].isspace():
+        cut = cut.rsplit(None, 1)[0] if len(cut.split()) > 1 else cut
+    return cut.rstrip(" ,;:.") + "…"
+
+
+def counted(n: int, noun: str, plural: str | None = None) -> str:
+    """``n`` with its noun in the right number: "1 signature", "2 signatures", "0 agencies"."""
+    return f"{n} {noun if n == 1 else plural or plural_of(noun)}"
+
+
 def plural_of(label: str) -> str:
     """A label's plural when the type gives none: Entry, Entries; Box, Boxes; Visit, Visits."""
     if re.search(r"[^aeiou]y$", label):
         return label[:-1] + "ies"
     return label + ("es" if re.search(r"(s|x|z|ch|sh)$", label) else "s")
+
+
+def _edit_by(v, states: list, problems: list) -> dict | None:
+    """A lifecycle's ``edit_by``: ``{ states, fields, roles, authors }``. While a record is in one of ``states``, a person
+    edits it only if a member field in ``fields`` names them (as it stands), they hold one of ``roles``, or (``authors``)
+    they wrote what it says now. Others comment. None when the lifecycle says nothing."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and set(v) <= {"states", "fields", "roles", "authors"} and _strings(v.get("states") or [])
+          and v.get("states") and _strings(v.get("fields") or []) and _strings(v.get("roles") or [])
+          and isinstance(v.get("authors", False), bool)
+          and (v.get("fields") or v.get("roles") or v.get("authors")))
+    if not ok:
+        problems.append("lifecycle.edit_by: a table of who edits a record in some states: { states = [\"draft\"], "
+                        "fields = [\"keeper\"], roles = [\"editor\"], authors = true } (fields: member fields of the "
+                        "record; roles: role ids; authors: whoever wrote it so far); others comment")
+        return None
+    bad = [st for st in v["states"] if st not in states]
+    for st in bad:
+        problems.append(f"lifecycle.edit_by: {st!r} is not one of its states")
+    if bad:
+        return None
+    return {"states": list(v["states"]), "fields": list(v.get("fields") or []), "roles": list(v.get("roles") or []),
+            "authors": v.get("authors") is True}
+
+
+def _obsolete(v, states: list, problems: list) -> dict | None:
+    """A lifecycle's ``obsolete``: ``{ states, on, by }``. A record in one of ``states`` is out of use: its page says so (when,
+    and by what, from the date field ``on`` and the reference field ``by``), its muted badge shows no review date, and its
+    files are downloaded and printed marked OBSOLETE. None when the lifecycle says nothing."""
+    if v is None:
+        return None
+    ok = (isinstance(v, dict) and set(v) <= {"states", "on", "by"} and _strings(v.get("states") or []) and v.get("states")
+          and all(isinstance(v.get(k, ""), str) for k in ("on", "by")))
+    if not ok:
+        problems.append("lifecycle.obsolete: a table of the states a record is out of use in: { states = [\"superseded\"], "
+                        "on = \"superseded_on\", by = \"replaced_by\" } (on: a date field, by: a reference field; both optional)")
+        return None
+    bad = [st for st in v["states"] if st not in states]
+    for st in bad:
+        problems.append(f"lifecycle.obsolete: {st!r} is not one of its states")
+    if bad:
+        return None
+    return {"states": list(v["states"]), "on": v.get("on") or "", "by": v.get("by") or ""}
 
 
 def _change_by_shape(v) -> bool:
@@ -2269,11 +2426,15 @@ def _check_package(rt: RecordType, raw) -> list[str]:
                            f"into needs the signature")
         if before and signed is None:
             out.append("package.sign_before: name the signature it needs (package.signed)")
+    pattern = raw.get("pattern", False)
+    if not isinstance(pattern, bool):
+        out.append("package.pattern: true or false (true: the package is only a pattern to make others from, and what it "
+                   "holds is left out of the lists and views of its contents' types)")
     if out:
         return out
     rt.package = {"contents": list(contents), "editable": lists["editable"], "locked": lists["locked"],
                   "frozen": lists["frozen"], "let_go": lists["let_go"], "signed": signed,
-                  "sign_before": list(before), "hold": hold}
+                  "sign_before": list(before), "hold": hold, "pattern": pattern}
     # the package itself is edited only while what it holds is: in a state that locks, freezes or lets go of its
     # contents (sent for review, withdrawn, released) its own fields (title, folder, keeper) are written by its
     # workflow alone, as a locked state's are, and a person still moves it on
@@ -2702,12 +2863,54 @@ def _check_followers(rt: RecordType, names) -> list[str]:
             near = difflib.get_close_matches(n, [g["name"] for g in rt.fields if g["type"] == "member"], n=1)
             out.append(f"followers: {n!r} is not a field of {rt.label}" + (f" (did you mean {near[0]!r}?)" if near else ""))
         elif f["type"] != "member" or "*" in f["path"]:
-            out.append(f"followers: {n!r} is a {f['type']} field; a follower is named by a member field")
+            out.append(f"followers: {n!r} is {a_an(f['type'])} field; a follower is named by a member field")
         elif f["path"] not in paths:
             paths.append(f["path"])
     if not out:
         rt.followers = paths
     return out
+
+
+def _check_change_kind_by(rt: RecordType, raw) -> list[str]:
+    """``change_kind_by``: who changes a record's kind, as a move's ``only_by`` says who makes it: ``fields`` (member
+    fields of the record, whoever they name) and ``roles`` (role ids), at least one. Sets ``rt.change_kind_by`` (the
+    fields as paths)."""
+    if not _change_by_shape(raw):
+        return ['change_kind_by: a table of who may change a record\'s kind: { fields = ["keeper"], roles = '
+                '["admin"] } (fields: member fields of the record, whoever they name; roles: role ids)']
+    out, paths = [], []
+    for name in raw.get("fields") or []:
+        f, why = _one_field(rt, name, "a member field of one value", ("member",), "change_kind_by")
+        if why:
+            out.append(why)
+        elif f["path"] not in paths:
+            paths.append(f["path"])
+    if not out:
+        rt.change_kind_by = {"fields": paths, "roles": list(raw.get("roles") or [])}
+    return out
+
+
+def _check_made_by(rt: RecordType, raw) -> list[str]:
+    """``made_by``: the one workflow that makes a record of the type, so no page offers a person New for it (Start, a
+    folder's "+", a list's Create) and no person makes one by hand: ``workflow`` (its id) and ``says`` (the words that
+    tell a person who makes one, as ``made_only_by_workflow`` gives them). Sets ``rt.made_by``."""
+    if not isinstance(raw, dict) or set(raw) - {"workflow", "says"} or not all(
+            isinstance(raw.get(k), str) and raw[k].strip() for k in ("workflow", "says")):
+        return ['made_by: the workflow that makes it and what to tell a person, as in "made_by": {"workflow": '
+                '"monthly-check", "says": "the monthly check makes each month\'s batch"}']
+    rt.made_by = {"workflow": raw["workflow"].strip(), "says": raw["says"].strip()}
+    return []
+
+
+def _check_pattern_field(rt: RecordType, raw) -> list[str]:
+    """``pattern_field = "<field>"``: the yes/no field that marks a record of the type as only a pattern to make others
+    from (a blank form kept to copy): a broad source of a step (``type:Type``) leaves such a record out, while a
+    source that names it still reads it. Sets ``rt.pattern_field`` (the field's path)."""
+    f, why = _one_field(rt, raw, "a yes/no field of one value", ("boolean",), "pattern_field")
+    if why:
+        return [why]
+    rt.pattern_field = f["path"]
+    return []
 
 
 def _check_keep(rt: RecordType, raw) -> list[str]:
@@ -2736,7 +2939,7 @@ def _check_keep(rt: RecordType, raw) -> list[str]:
         if f is None and name is None:
             why = f'keep: say which field takes the {key}, as in {key} = "{"body" if key == "text" else key}"'
         if why is None and written_by(rt, f) != "anyone":
-            why = (f"keep.{key}: {f['name']} is written by a {written_by(rt, f)}, not by whoever makes the "
+            why = (f"keep.{key}: {f['name']} is written by {a_an(written_by(rt, f))}, not by whoever makes the "
                    f"{mid_sentence(rt.label)}; name one a person may write")
         if why:
             out.append(why)
@@ -3107,6 +3310,15 @@ def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:
     return out
 
 
+def _signing_moves(lifecycle, meaning) -> list[str]:
+    """The labels of the moves of a (raw) lifecycle that sign ``meaning`` (``sign``), as its page names them."""
+    if not isinstance(lifecycle, dict):
+        return []
+    labels = lifecycle.get("labels") if isinstance(lifecycle.get("labels"), dict) else {}
+    return [str(t.get("label") or labels.get(t.get("to")) or state_words(t.get("to")))
+            for t in lifecycle.get("transition") or [] if isinstance(t, dict) and t.get("sign") == meaning]
+
+
 def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]]:
     """A type's definition under ``parent``: its parent's (as merged with its own parents'), with what it says itself
     merged in, and what it says that would change its parent's. ``extends`` becomes the core base at the root, if
@@ -3142,7 +3354,9 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             i = at.get(x.get(name)) if name and isinstance(x, dict) else None
             if k == "unique" and x in merged:
                 continue
-            if i is None:
+            if i is None and k == "signature" and isinstance(x, dict) and x.get("drop"):
+                problems.append(f"signature {x.get(name)!r}: {parent.id} has no signature of that meaning to drop")
+            elif i is None:
                 merged.append(x)
             elif k == "field":  # a field it narrows: its parent's, with what it changes
                 old, new = merged[i], {**merged[i], **x}
@@ -3153,6 +3367,15 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 merged[i] = new
             elif k == "screen":  # a screen of the same id is its own
                 merged[i] = x
+            elif k == "signature" and isinstance(x, dict) and x.get("drop") is True:  # a meaning its kind never signs
+                if set(x) - {"meaning", "drop"}:
+                    problems.append(f"signature {x.get(name)!r}: a type under {parent.id} drops a signature by its meaning "
+                                    f"alone ({{\"meaning\": \"...\", \"drop\": true}})")
+                for move in _signing_moves(out.get("lifecycle"), x.get(name)):   # a move it still has that signs it
+                    problems.append(f"{own.get('id') or 'a type'} drops the signature {x.get(name)!r} that its move {move!r} signs: "
+                                    f"drop the move too (a move that signs a meaning its type cannot sign would leave out the "
+                                    f"roles and the separation of duties that meaning carries)")
+                merged[i] = None
             elif k == "link" and isinstance(x, dict) and isinstance(merged[i], dict):  # a link it narrows
                 old, new = merged[i], {**merged[i], **x}
                 problems += _link_narrowing(parent, own, old, x, catalog)
@@ -3160,7 +3383,7 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
             else:
                 what = {"signature": "signatures", "link": "links"}[k]
                 problems.append(f"{k} {x.get(name)!r} is {parent.id}'s: a type under it adds {what}, never changes one")
-        out[k] = merged
+        out[k] = [m for m in merged if m is not None]
     added = [x["name"] for x in own.get("field") or [] if isinstance(x, dict) and isinstance(x.get("name"), str)
              and parent.field(x["name"]) is None and not x.get("advanced")]
     if added and isinstance(out.get("screen"), list):  # a screen it takes from its parent shows its own fields too
@@ -3230,7 +3453,15 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
                             f"label, e.g. {{\"label\": \"Revise\", \"drop\": true}}")
             continue
         where = f"lifecycle.transition {x['label']!r}"
-        i = next((j for j, t in enumerate(rows) if t is not None and named(t) == x["label"]), None)
+        # a label names every move of the parent's that is called so (a move the parent makes from different states
+        # in different ways is written once for each). A move's own label is its name; the words a move without one is
+        # shown by (its state's) name it only when no move is labelled so, so two unlabelled moves into one state are not
+        # taken for one move
+        at = [j for j, t in enumerate(rows) if isinstance(t, dict) and t.get("label") == x["label"]]
+        derived = not at
+        if derived:
+            at = [j for j, t in enumerate(rows) if isinstance(t, dict) and not t.get("label") and named(t) == x["label"]]
+        i = at[0] if at else None
         if i is None and x.get("by") == "workflow" and "to" in x:  # its workflow's move, with checks of its own
             bad = _workflow_move_checked(parent, where, x)
             problems += bad
@@ -3248,23 +3479,34 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
         if "drop" in x and x["drop"] is not True:
             problems.append(f"{where}: drop is true (the move is not made of it), or left out")
         if x.get("drop") is True:
-            rows[i] = None
+            for j in at:
+                rows[j] = None
             continue
         if "by" in x:
             if x["by"] != "workflow":
                 problems.append(f"{where}: by is \"workflow\" (a type under {who} leaves a move to its workflow), never "
                                 f"a move made by more")
             else:
-                rows[i]["by"] = "workflow"
+                for j in at:
+                    rows[j]["by"] = "workflow"
         if "from" in x:
             frm = [x["from"]] if isinstance(x["from"], str) else x["from"]
-            was = rows[i].get("from", ["*"])
-            was = [was] if isinstance(was, str) else was
-            if not _strings(frm) or not frm or "*" in frm or ("*" not in was and not set(frm) <= set(was)):
+            wases = []
+            for j in at:
+                w = rows[j].get("from", ["*"])
+                wases.append([w] if isinstance(w, str) else w)
+            # the moves of that name, together, are made from every state it says (one move need not cover them all)
+            if not _strings(frm) or not frm or "*" in frm or not (
+                    any("*" in w for w in wases) or set(frm) <= {s for w in wases for s in w}):
                 problems.append(f"{where}: from is some of the states {who}'s move is made from "
-                                f"({', '.join(map(str, was))}), never others")
+                                f"({', '.join(dict.fromkeys(str(s) for w in wases for s in w))}), never others")
             else:
-                rows[i]["from"] = list(frm)
+                for j, w in zip(at, wases):
+                    kept = list(frm) if "*" in w else [s for s in frm if s in w]
+                    if kept:
+                        rows[j]["from"] = kept
+                    elif not derived:
+                        rows[j] = None   # the move the parent makes from other states only is not this kind's
     out = {**theirs, "transition": [t for t in rows if t is not None]}
     ab = mine.get("abandoned")
     if ab is not None:
@@ -3345,6 +3587,8 @@ def _narrows(pf: dict, f: dict, who: str, lf: str | None, catalog) -> list[str]:
         old, new = pf.get(k), f.get(k)
         if old is not None and (new is None or (new < old if tighter else new > old)):
             out.append(f"{where}: {k} is {old} at {who}: a type under it keeps it or makes it tighter")
+    if pf.get("accept") and not (f.get("accept") and set(f["accept"]) <= set(pf["accept"])):
+        out.append(f"{where}: {who} takes files of {', '.join(pf['accept'])}: a type under it takes some of them")
     if pf["roles"] and not (f["roles"] and set(f["roles"]) <= set(pf["roles"])):
         out.append(f"{where}: {who} lets members of {', '.join(pf['roles'])} be picked: a type under it lets some "
                    f"of them")
@@ -3352,7 +3596,7 @@ def _narrows(pf: dict, f: dict, who: str, lf: str | None, catalog) -> list[str]:
         wider = [t for t in f["target"]
                  if not any(t == o or o in ("*", ROOT) or catalog.is_a(t, o) for o in pf["target"])]
         if wider:
-            out.append(f"{where}: {who}'s refers to a {' or '.join(pf['target'])}: a type under it refers to the "
+            out.append(f"{where}: {who}'s refers to {a_an(' or '.join(pf['target']))}: a type under it refers to the "
                        f"types under that, and {', '.join(wider)} is not one")
     return out
 
@@ -3411,6 +3655,27 @@ def provided_problems(rt: RecordType, rec: dict, before: dict | None) -> list[st
         for x in values(rec):
             if x not in had and x not in offered:
                 out.append(f"{f['label']}: {x[:30]!r} is not one of {', '.join(offered)}")
+    return out
+
+
+def accept_problems(rt: RecordType, rec: dict, before: dict | None) -> list[str]:
+    """A file an attachment field names is of a kind the field takes (``accept``, a list of extensions) when a write gives
+    the field one it did not have: a file kept from before (a field that came to take fewer kinds) still saves."""
+    out = []
+    for f in rt.fields:
+        if f["type"] != "attachment" or not f.get("accept"):
+            continue
+
+        def files(r):
+            return [x for v in (get(r, f["path"]) if r else []) for x in (v if isinstance(v, list) else [v])
+                    if isinstance(x, dict) and x.get("blob")]
+        had = {x["blob"] for x in files(before)}
+        for a in files(rec):
+            name = str(a.get("name") or "")
+            ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+            if a["blob"] not in had and ext not in f["accept"]:
+                out.append(f"{f['label']}: {name[:60] or 'this file'} is not a kind of file it takes "
+                           f"({', '.join('.' + x for x in f['accept'])})")
     return out
 
 
@@ -3702,6 +3967,26 @@ def ref_of(v) -> str | None:
     return v if isinstance(v, str) and "/" in v else None
 
 
+def ref_text(v) -> str:
+    """A record named either way, as its text: ``"Type/id"`` or a reference field's value (``{"reference": "Type/id"}``);
+    "" when nothing is named. Nothing is checked: ``record_named`` is the reader that refuses what names no record."""
+    if isinstance(v, dict):
+        v = v.get("reference")
+    return v.strip() if isinstance(v, str) else ("" if v is None else str(v).strip())
+
+
+def record_named(v, who: str, what: str = "ref") -> str:
+    """The record an action's parameter names, as ``"Type/id"``: written as text or taken from a reference field (``{{record.owned_by}}``
+    holds ``{"reference": ...}``). One reader for every action parameter that names a record. Refused in words, led by
+    ``who`` (the action) and ``what`` (the parameter): none named, or something that is not a record's name."""
+    text = ref_text(v)
+    if not text:
+        raise ValueError(f"{who}: no record is named (\"{what}\" is empty)")
+    if "/" not in text or text.startswith("/") or text.endswith("/"):
+        raise ValueError(f"{who}: {text!r} does not name a record; name it as Type/id, or give a reference field's value")
+    return text
+
+
 # ----------------------------------------------------------------------------------------------- validation
 def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
     t, label = f["type"], f["label"]
@@ -3773,7 +4058,7 @@ def _check_value(f: dict, v, members=None, is_a=None) -> str | None:
         t = ref.split("/")[0]
         if f["target"] and "*" not in f["target"] and t not in f["target"] and not (
                 is_a and any(is_a(t, x) for x in f["target"])):
-            return f"{label}: {ref} is not a {' or '.join(f['target'])}"
+            return f"{label}: {ref} is not {a_an(' or '.join(f['target']))}"
     elif t == "attachment":
         if not isinstance(v, dict) or not (v.get("blob") or v.get("url") or v.get("data")):
             return f"{label}: an attachment is {{blob: <sha256>, name, contentType}} or {{url}}"
@@ -3802,7 +4087,7 @@ def _check_table(f: dict, rows, members=None, is_a=None) -> str | None:
             return f"{label}, row {i}: {', '.join(extra)} {'is not a column' if len(extra) == 1 else 'are not columns'}"
         for c in f["columns"]:
             v = row.get(c["name"])
-            if v in (None, ""):
+            if (v.strip() if isinstance(v, str) else v) in (None, ""):
                 if c.get("required"):
                     return f"{label}, row {i}: {c['label']} is required"
                 continue
@@ -3895,7 +4180,7 @@ def is_required(f: dict, rec: dict | None) -> bool:
 
 def _field_problem(rt: RecordType, f: dict, rec: dict, partial_ok: bool, members, is_a) -> str | None:
     """The first problem with field ``f`` of ``rec``: missing when required, or a value its rules refuse."""
-    vals = [v for v in get(rec, f["path"]) if v not in (None, "", [], {})]
+    vals = [v for v in get(rec, f["path"]) if (v.strip() if isinstance(v, str) else v) not in (None, "", [], {})]
     if not vals:
         return f"{rt.label}: {f['label']} is required" if is_required(f, rec) and not partial_ok else None
     for v in vals:
@@ -3993,11 +4278,16 @@ def _check_links(raw, rt: RecordType) -> tuple[list[dict], list[str]]:
         for k in ("label", "help", "back"):
             if k in x and not isinstance(x[k], str):
                 problems.append(f"{where}: {k} is text")
-        if "many" in x and not isinstance(x["many"], bool):
-            problems.append(f"{where}: many is true or false")
+        for k in ("many", "same_owner"):
+            if k in x and not isinstance(x[k], bool):
+                problems.append(f"{where}: {k} is true or false")
+        refuse = x.get("refuse_states", [])
+        if not isinstance(refuse, list) or not all(isinstance(s, str) and s for s in refuse):
+            problems.append(f"{where}: refuse_states is the list of states a record it points at may not be in")
+            refuse = []
         out.append({"rel": rel, "label": str(x.get("label") or state_words(rel).capitalize()), "to": list(to),
                     "many": bool(x.get("many", True)), "help": str(x.get("help") or ""), "back": str(x.get("back") or ""),
-                    "field": None})
+                    "same_owner": x.get("same_owner") is True, "refuse_states": list(refuse), "field": None})
     return out, problems
 
 
@@ -4104,7 +4394,9 @@ def made_only_by_workflow(rt: RecordType) -> str | None:
     ``[[check]]`` that reads only fields a person never gives (a workflow's or a move's: its stamps and its number
     too) and does not hold of a record without them refuses every record a person could make, so only a workflow or
     another automation makes one, and nothing offers a person New for it. Any other check may hold of what a person
-    gives: it is left to the write itself (``Hub._check_record``)."""
+    gives: it is left to the write itself (``Hub._check_record``). A type that names its ``made_by`` workflow is one too."""
+    if rt.made_by:
+        return rt.made_by["says"]
     def nobodys(p: str) -> bool:  # a path a record made by hand has nothing at
         head = p.split(".")[1] if p.startswith("record.") and p.count(".") else None
         fs = [f for f in rt.fields if head and (f["name"] == head or f["path"].split(".", 1)[0] == head)]

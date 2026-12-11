@@ -18,6 +18,10 @@ collides with the source's. Whoever holds the new package keeps what is made in 
 
 The words never say "copy": a document is *made from* TPL-3 revision 2.
 
+What is made is made into a package or a template, which governs what is below it (``Package.governs``) while it is
+drafting: a document of a kind that starts a workflow of its own when it is made (``workflow`` on its type) starts
+nothing here, so a copy never starts a kind's creation workflow once for each document.
+
 A retry makes nothing twice: what is already there under ``into``, made from the same source record, is found, not made
 again. (The package or template itself is found only by the run that made it: a package of the same title someone else's run
 made is refused in words, never reused.) Nothing here raises for the tree it was given: a file that is not there or cannot be read, a limit reached (500
@@ -159,15 +163,24 @@ def _read_folder(hub, actor, folder: str, gaps: list[str]):
 
 def _children(hub, nodes: dict, root: str) -> dict[str, list[str]]:
     """The nodes by the record that owns them, folders first and each by title, as the outline lists them. A record put
-    aside (``Hub.is_gone``: a document discarded) is left out."""
+    aside (``Hub.is_gone``: a document discarded) or out of use (``Hub.obsolete_state``: a document superseded, as it is now,
+    whatever it was when the template was released) is left out."""
     out: dict[str, list[str]] = {}
     for ref, data in nodes.items():
-        if hub.is_gone(data):   # put aside (a draft discarded): never made again, in either mode
+        if hub.is_gone(data) or _superseded(hub, ref, data):   # put aside, or out of use: never made again, in either mode
             continue
         out.setdefault(hub.direct_owner(data) or "", []).append(ref)
     for owner, kids in out.items():
         kids.sort(key=lambda r: (not hub.is_a(r.split("/", 1)[0], "Folder"), natural_key(_title(nodes[r])), r))
     return out
+
+
+def _superseded(hub, ref: str, data: dict) -> bool:
+    """Whether the record is out of use now (a document superseded after the template held it, or before a folder was made one)."""
+    rtype, _, rid = ref.partition("/")
+    rt = hub.record_type_for_reading(rtype)
+    now = hub.records.read(rtype, rid) or data
+    return rt is not None and hub.obsolete_state(rt, now)
 
 
 def _existing(hub, container: str) -> dict[str, str]:
@@ -187,6 +200,20 @@ def _in(container: str) -> dict:
     owner and its parent."""
     link = _link(container)
     return {"owned_by": link} if container.startswith("DocumentSpace/") else {"owned_by": link, "parent": link}
+
+
+def _made_as(hub, kind: str, base: str) -> str:
+    """The type a copy of a ``kind`` of folder or document is made as: the kind itself, unless it is one only its own workflow
+    makes (``made_by``: an SBIR proposal), which is then made as the nearest type it is a kind of that anyone may make (a plain
+    Document), keeping its file and the fields that type has. A folder that is not a kind of ``base`` is made as ``base``."""
+    rt = hub.record_type(kind)
+    if rt is None or not hub.is_a(kind, base):
+        return base
+    for t in (kind, *rt.ancestors):
+        up = hub.record_type(t)
+        if up is not None and not up.abstract and not up.made_by and hub.is_a(t, base):
+            return t
+    return base
 
 
 def copy_tree(hub, actor, source: str, into: str, *, keeper: str | None = None, mode: str = "use",
@@ -253,14 +280,15 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                 if new:
                     result["found"] += 1
                 else:
+                    kind = _made_as(hub, ref.split("/", 1)[0], "DocumentFolder")   # a kind of folder is made again as that kind
                     try:
-                        made = hub.create_record(actor, "DocumentFolder", {
+                        made = hub.create_record(actor, kind, {
                             "title": _title(data), **_in(here), "made_from": _link(ref)},
                             run_id=run_id, authors=wrote(ref))
                     except (Invalid, Denied, NotFound) as exc:
                         gaps.append(f"The folder {_title(data)} was not made: {exc}")
                         continue
-                    new = f"DocumentFolder/{made['id']}"
+                    new = f"{made['resourceType']}/{made['id']}"
                     result["made"].append(new)
                     result["folders"] += 1
                 mapped[ref] = new
@@ -275,6 +303,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if state["documents"] >= MAX_FILES:
             state["left"] += 1
             return
+        kind = _made_as(hub, ref.split("/", 1)[0], "Document")   # a kind of document is made again as that kind
         att = data.get("file") if isinstance(data.get("file"), dict) else None
         flip = False
         if att and att.get("blob"):
@@ -293,7 +322,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                     if made_bytes is bytes_:
                         raise ValueError("it is not a Word or Excel file that can be read as a template")
                     ctype = FLIPS[ext][1]
-                    att = hub.add_file(actor, "Document", made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
+                    att = hub.add_file(actor, kind, made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
                     flip = True
                 except (ValueError, Invalid, Denied) as exc:
                     gaps.append(f"{_title(data)}: its file could not be made a .{FLIPS[ext][0]} ({exc}), so it was made as it is.")
@@ -308,11 +337,11 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         if flip:
             body["to_fill"] = True
         try:
-            made = hub.create_record(actor, "Document", body, run_id=run_id, authors=wrote(ref))
+            made = hub.create_record(actor, kind, body, run_id=run_id, authors=wrote(ref))
         except (Invalid, Denied, NotFound) as exc:
             gaps.append(f"The document {_title(data)} was not made: {exc}")
             return
-        new = f"Document/{made['id']}"
+        new = f"{kind}/{made['id']}"
         state["documents"] += 1
         state["bytes"] += int((att or {}).get("size") or 0)
         result["made"].append(new)
@@ -371,6 +400,17 @@ def _taken_words(hub, rtype: str, where: str, title: str, source: str, what: str
             f"another place.") if _same_name(hub, rtype, where, title, source) else ""
 
 
+def _place_words(hub, where: str, source: str, what: str, rtype: str) -> str:
+    """Words when a new ``what`` (a record of the type ``rtype``) may not be kept in ``where`` (a space or a folder), else ``""``.
+    It is the hub's one question (``Hub.places().problem``) that the Location picker asks of each place it offers, so a place
+    refused here is one the picker never offered, and one offered is one the server takes: a start is refused in its dialog and
+    never fails later."""
+    if "/" not in where or hub.records.read(*where.split("/", 1)) is None:
+        return ""   # the action's own words say so
+    why = hub.places().problem(hub.record_type(rtype), where, source=source)
+    return f"The new {what} cannot be kept in {_name(hub, where)}. {why} Pick another location." if why else ""
+
+
 def _make_or_find(hub, actor, rtype: str, where: str, title: str, source: str, data: dict, run_id, what: str) -> tuple[str, bool]:
     """What this run made already in ``where`` as ``title`` from ``source`` (a retry of the run finds it), else a new one:
     ``(ref, made now)``. A record of that name that another run made is refused in words, never reused."""
@@ -404,20 +444,23 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     hub = engine.hub
     tpl = _ref(params.get("template") or run.get("record"))
     where, title = _where(hub, params.get("where")), str(params.get("title") or "").strip()
-    keeper = _member(params.get("keeper")) or actor["id"]
+    keeper = _member(params.get("keeper")) or str(run.get("started_by") or "") or actor["id"]   # left empty: whoever started it
     if "/" not in tpl or not hub.is_a(tpl.split("/", 1)[0], "Template"):
         raise ValueError("dms.use-template: it is made from a template")
     if not title:
         raise ValueError("Give the new package a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
         raise ValueError("Say where the new package is kept: a document space or a folder.")
+    if (why := _place_words(hub, where, tpl, "package", "DocumentPackage")):
+        raise ValueError(why)
     reader = _starter(hub, run, actor)
     if not _may_read(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
         raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
     info = released or released_revision(hub, reader, tpl)[0]
     package, made_now = _make_or_find(hub, actor, "DocumentPackage", where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
-        **({"every_field_required": True} if params.get("every_field_required") is True else {})},
+        **({"every_field_required": True} if params.get("every_field_required") is True else {}),
+        **({"no_task": True} if params.get("no_task") is True else {})},
         run["id"], "package")
     result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
                        released=info)
@@ -442,8 +485,10 @@ def _known_values(hub, actor, package: str, made_now: bool, params: dict, run_id
     values = {k: v for k, v in values.items() if v not in (None, "", []) and not isinstance(v, (dict, bool))}
     if not values:
         return 0
+    source = " ".join(str(params.get("values_from") or "").split())[:80]   # where the words came from: "SBIR-12"
     return lib.package_fields.fill_package(hub, actor, package, values, run_id=run_id,   # noqa: F821
-                                           said="Filled from what was known when it was made")["filled"]
+                                           said=f"Filled from {source}" if source else "Filled from what was known when it was made",
+                                           source=source)["filled"]
 
 
 def act_template_from_folder(engine, run, step, params, actor):
@@ -463,6 +508,8 @@ def act_template_from_folder(engine, run, step, params, actor):
         raise ValueError("Say where the new template is kept: a document space or a folder.")
     if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
         raise ValueError("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
+    if (why := _place_words(hub, where, folder, "template", "Template")):
+        raise ValueError(why)
     template, _ = _make_or_find(hub, actor, "Template", where, title, folder, {"keeper": keeper}, run["id"], "template")
     result = copy_tree(hub, actor, folder, template, keeper=keeper, mode="from-folder", run_id=run["id"],
                        reader=_starter(hub, run, actor))
@@ -607,7 +654,7 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     if found:
         return found, []
     made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper,
-                                                      **{k: params[k] for k in ("values", "every_field_required") if k in params}},
+                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task") if k in params}},
                             actor, released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])
 
@@ -667,7 +714,10 @@ def start_guard_use(values, ctx, hub=None) -> list[str]:
                 out.append(why)
             where = _ref(values.get("where"))
             title = str(values.get("title") or "").strip()
-            taken = _taken_words(hub, "DocumentPackage", where, title, ref, "package") if where and title else ""
+            place = _place_words(hub, where, ref, "package", "DocumentPackage") if where else ""
+            if place:
+                out.append(place)
+            taken = _taken_words(hub, "DocumentPackage", where, title, ref, "package") if where and title and not place else ""
             if taken:
                 out.append(taken)
     return out
@@ -680,12 +730,18 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
         out.append("Give the new template a title.")
     where = _ref(values.get("where"))
     folder = str((ctx.get("run") or {}).get("record") or "")
+    place = ""
     if hub is not None and where and folder:
         rec = hub.records.read(*where.split("/", 1)) if "/" in where else None
         if rec is not None and (where == folder or folder in hub.owner_chain(rec)):
-            out.append("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
+            place = "The template cannot be kept in the folder it is made from: pick a space or a folder outside it."
+        else:
+            place = _place_words(hub, where, folder, "template", "Template")
+        if place:
+            out.append(place)
     title = str(values.get("title") or "").strip()
-    taken = _taken_words(hub, "Template", where, title, folder, "template") if hub is not None and where and folder and title else ""
+    taken = _taken_words(hub, "Template", where, title, folder, "template") if hub is not None and where and folder and title \
+        and not place else ""
     if taken:
         out.append(taken)
     return out

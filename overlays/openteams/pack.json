@@ -1,6 +1,7 @@
 {
+  "version": "7",
   "base": "base",
-  "requires": ["dms>=27"],
+  "requires": ["dms>=44"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -36,7 +37,7 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.25",
+    "requires_core": "1.38",
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",
@@ -59,9 +60,70 @@
       ],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR documents"
+      "space": "SBIR documents",
+      "topics_folder": "Topics",
+      "proposals_folder": "Proposals",
+      "submissions_folder": "Submissions"
     }
   },
+  "settings": [
+    {
+      "key": "sbir",
+      "label": "SBIR work",
+      "description": "How the monthly SBIR review is run: who leads it, where its documents are kept, and what each month's folders are called. A change is proposed by one policy owner and approved by another.",
+      "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics) stays as this overlay writes it.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "What the organization calls this work",
+          "kind": "text",
+          "help": "It begins each batch's title, as in SBIR topics: December 2026."
+        },
+        {
+          "name": "lead",
+          "label": "Default owner",
+          "kind": "person",
+          "help": "Owns each month's batch and leads its review. They hold the SBIR lead role."
+        },
+        {
+          "name": "space",
+          "label": "Document space",
+          "kind": "text",
+          "help": "The private space each month's batch and its proposals' packages are kept in. It is made when it is not there."
+        },
+        {
+          "name": "topics_folder",
+          "label": "Name of the Topics folder",
+          "kind": "text",
+          "help": "Holds the month's batch. Topics when left empty."
+        },
+        {
+          "name": "proposals_folder",
+          "label": "Name of the Proposals folder",
+          "kind": "text",
+          "help": "Holds the proposals picked from the batch. Proposals when left empty."
+        },
+        {
+          "name": "submissions_folder",
+          "label": "Name of the Submissions folder",
+          "kind": "text",
+          "help": "Holds each proposal's package of documents. Submissions when left empty."
+        },
+        {
+          "name": "summary_template",
+          "label": "Title of the monthly summary template",
+          "kind": "text",
+          "help": "The controlled Word template a batch's Word document is made from: its latest released revision. SBIR monthly summary template when left empty."
+        },
+        {
+          "name": "proposal_template",
+          "label": "Title of the proposal document template",
+          "kind": "text",
+          "help": "The controlled Word template a proposal's Word document is made from: its latest released revision. SBIR proposal document template when left empty."
+        }
+      ]
+    }
+  ],
   "internet": {
     "agents": ["sbir-analyst"],
     "allow_domains": [],
@@ -76,27 +138,30 @@
     {
       "id": "director",
       "name": "Director",
-      "description": "Owns the organisation's procedures and approves changes to them."
+      "description": "Owns the organization's procedures and approves changes to them."
     },
     {
       "id": "sbir-lead",
+      "people_only": true,
       "name": "SBIR lead",
       "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the batch's topics workbook), and releases the batch (accepts it, or rejects it). Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document and its topics workbook."
     },
     {
       "id": "sbir-manager",
+      "people_only": true,
       "name": "SBIR manager",
       "description": "Reviews a proposal after its SME and submits it to the agency (which releases it, signed), or sends it back with a note. Reaches the private SBIR document space and everything in it. Give it to people only."
     },
     {
       "id": "sbir-sme",
+      "people_only": true,
       "name": "SBIR subject-matter expert",
       "description": "Keeps the application the analyst drafted, reviews and improves it, and records the agency's answer on the released proposal. Reaches the private SBIR document space and everything in it. Give it to people only, with document-author as well (which is what lets a person edit the proposal's Word document and prepare its package)."
     },
     {
       "id": "sbir-analyst",
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, searched through the step's sources, as the person the step is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a proposal needs, and because SBIR batches and proposals are kinds of Document its sources (type:Document@in_use) feed it the released ones as company documents, past proposals among them. It writes nothing: a person reads each draft and decides. Give it only to an agent that is listed in [internet] agents (a role whose steps read an OUTSIDE provider's words may be held only by a web agent: nova/web_access.py plain_role_problems), never to a person's account. [internet.only] limits its tools to fetch: it cannot search with words from the company's documents."
+      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, searched through the step's sources, as the person the step is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a proposal needs, and because SBIR batches and proposals are kinds of Document its sources (type:Document@in_use) feed it the released ones as company documents, past proposals among them. It writes nothing: a person reads each draft and decides. Give it only to an agent that has internet access (a role whose steps read words from outside the company may be held only by such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
     }
   ],
   "grants": {

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.25"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.38"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -72,6 +72,19 @@ CORE_CONTRACT = "1.25"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.23: a task's ``fields_from`` (its answer asked field by field from field specs the run holds, ``<work>.<field>``) and a person's step's ``warn`` (a data provider whose words warn whoever does it, in its dialog; it refuses nothing)
 # 1.24: a gate's ``unsigned`` (its own outcomes decided without a signature: a decline, a send-back, a return; no passphrase, kept in the history with who and the comment)
 # 1.25: a type under another may hold back a move its own workflow makes (a lifecycle row by "workflow", in the edge's words, with from, to and its check or requires), and a decision whose move would be refused is refused before it is signed
+# 1.26: a ``[[link]]``'s ``same_owner`` (the picker and the link offer only records of the same owner, as before a link offered every record of its types) and ``refuse_states`` (states a record it points at may not be in); a widget's ``via`` and a check's ``linked.<Type>.<rel>`` (and a ``for_each``) also read the links made by hand
+# 1.27: a record type's ``change_kind_by`` (who changes a record's kind: a member named in one of its fields, or one holding a role), and a kind change keeps the record's comments, followers, history and links
+# 1.28: a choice field's ``default`` (one of its choices: what a new record's form starts with)
+# 1.29: the workflow action ``notice.send`` (a notice in the app for members or a role, from the workflow and not from a person); prompt block parameters read ``{{record.x}}``
+# 1.30: a scope type's ``[members] roles``: a field of each scope record listing the roles that reach that record alone (the override of one record, where ``override`` is the override of every record of the type)
+# 1.31: an overlay's ``settings`` (groups of its own organization settings with a schema: key, label, fields; Settings shows and proposes them), and a role's ``people_only`` (an agent or a service is refused it, enforced)
+# 1.32: a lifecycle's ``edit_by`` (in some states only the people a field names, a role and, with ``authors``, whoever wrote the record so far edit it; others comment), its ``obsolete`` (states a record is out of use in: its page says since when and by what, its files are marked OBSOLETE as they are downloaded and printed), and a person's step's ``reassign_by`` (the roles that move its work to someone else)
+# 1.33: a type under another may drop a signature meaning of its parent's ({"meaning": "...", "drop": true}): a kind that is never signed that way
+# 1.34: an edge automation's ``run_anyway`` (it runs even when an earlier automation of the edge failed; without it an automation waits for every earlier one, so a failed one stops the edge and the record does not move), and one reader for an action's parameter that names a record, from text or a reference field's value
+# 1.35: a record type's ``made_by`` (the one workflow that makes a record of it: no page offers New for it, and no person makes one by hand); a workflow's ``[start] open`` may name any start automation whose answer holds the ``reference`` of the record it made (not only ``record.create``); a start input's ``makes`` (the type of record kept in the place a reference input names, so the picker offers only places it may be kept in)
+# 1.36: a package's ``pattern`` (true: it is only a pattern to make others from: what it holds is left out of the lists and views of its contents' types)
+# 1.37: a record type's ``pattern_field`` (a yes/no field marking a record of it as only a pattern to make others from: a step's ``type:`` source leaves it out, a source that names the record still reads it); and a ``type:`` source leaves out what a pattern package holds
+# 1.38: an attachment field's ``accept`` (the kinds of file it takes, by extension: a write that names a new file of another kind is refused, in words); the organization setting ``office_format`` (word, the default, or opendocument: what a new document and an export are made as)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -348,7 +348,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     named_by = None
     if w.get("via") and about_set:  # the records whose field named the viewed record, as each version had it
         try:
-            named_by = via_field(rt, w["via"])
+            named_by = via_field(rt, w["via"], hand=False)  # its versions hold fields, not links
         except ValueError as exc:
             return empty(f"it cannot be worked out: {exc}"), []
         hidden = visibility.hides_path(hub, member, rt.id, named_by["path"])

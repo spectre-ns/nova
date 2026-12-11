@@ -84,8 +84,14 @@ SHAPES = {
     "access_requests": ("the Tapas name", "id username email display groups at seen_at"),
     "access_invites": ("the email, lower-cased", "email roles invited_by at"),
     "demo_picks": ("the Tapas name", "id member at"),
-    "roles": ("id", "id name description module"),
-    "data_classes": ("id", "id name description module"),
+    # people_only: 1 when only a person may hold the role (an agent or service is refused it); made_by: the person who proposed
+    # a role or data class made under Settings (approved by another): None for one a pack or module brought
+    "roles": ("id", "id name description module people_only made_by"),
+    "data_classes": ("id", "id name description module made_by"),
+    # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
+    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted or internet; key says which
+    # (the class or role id, the setting's key, "agent|model", "allow_domains"); payload is what it would put in force
+    "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),
     "passphrases": ("member", "member hash set_at set_by issued_by"),
@@ -94,20 +100,21 @@ SHAPES = {
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
     # definitions under change control: one document per version
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
-                                                   "approved_by approved_at module"),
+                                                   "approved_by approved_at module based_on replaced_by"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
-                                             "approved_at module"),
+                                             "approved_at module based_on replaced_by"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
-                                           "approved_at module"),
+                                           "approved_at module based_on replaced_by"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
-                                           "approved_at module"),
+                                           "approved_at module based_on replaced_by"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
-                                             "approved_at module"),
+                                             "approved_at module based_on replaced_by"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
                                                      "approved_by approved_at based_on reduction"),
     # the models off the premises the organization listed for an agent itself: one policy owner's proposal of the agent's
     # profile and another's approval of it (Hub.organization_hosted), beside the pack's [[models.hosted]]
-    "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at"),
+    # files: 1 when the approval also lets the agent be given files on that model (a change of settings, ``policy_changes``)
+    "hosted_listings": ('"agent_id|spec"', "agent_id spec provider region version author approved_by approved_at files"),
     # custom agents on chosen documents (removed with Nova's own chat; what they left stays here, shown by nothing): one
     # document per version of an agent's instructions and sources. ``source_docs`` and ``source_passages`` are the index
     # of a workflow step's documents (nova/sources.py), rebuilt by content hash
@@ -118,7 +125,7 @@ SHAPES = {
                                                                  "total pages cut note at"),
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
-    "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_closed data "
+    "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix"),
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id at comment authors"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
@@ -130,7 +137,7 @@ SHAPES = {
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined updated_at"),
+                                                        "editors lock joined was refused updated_at in_force"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
@@ -153,7 +160,7 @@ SHAPES = {
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen "
-                    "asked_again"),
+                    "asked_again agent_draft"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
@@ -183,6 +190,7 @@ INDEXES = {
     "records": [("type", "updated_at"), ("subject", "updated_at"), "updated_at", ("type", "ix"),
                 ("scope", "updated_at"),   # what falls under a scope record (nova/reach.py): a list a member reaches
                 "scope_members",           # the scope records a member is in: one indexed read per scope type
+                "scope_roles",             # the scope records that list a role of the member's
                 ("type", "workflow"),   # the workflows a type's records follow: a list's status picker (list_states)
                 "words",
                 ("search_parts.c", "search_parts.w"),
@@ -196,6 +204,7 @@ INDEXES = {
     "skill_versions": [("skill_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
+    "policy_changes": [("kind", "key", "status"), "status"],
     "agent_source_versions": [("agent_id", "status"), "status"],
     "source_docs": ["ref"],
     "source_passages": ["doc", "terms"],

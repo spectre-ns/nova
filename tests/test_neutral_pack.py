@@ -16,13 +16,13 @@ def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # no
     hears when work is stuck and the subject's data class, and it is a workflow the hub accepts as written."""
     boatyard, _ = yard
     source = _app(boatyard)._new_workflow(boatyard.member("mel"))
-    for said in ('record = "Holder"', 'starters = ["dock-office"]', 'role = "dock-office"', 'role = "yard-lead"',
+    for said in ('"record": "Holder"', '"starters": ["dock-office"]', '"role": "dock-office"', '"role": "yard-lead"',
                  '"record:berths"'):
         assert said in source, said
     wf = boatyard.check_workflow(source)
     assert wf.record == "Holder" and {s.role for s in wf.steps if s.role} == {"dock-office", "yard-lead"}
     workshop = _app(hub)._new_workflow(hub.member("jo"))
-    assert 'record = "Customer"' in workshop and hub.check_workflow(workshop).record == "Customer"
+    assert '"record": "Customer"' in workshop and hub.check_workflow(workshop).record == "Customer"
     for other in ("workshop-front-desk", "workshop-manager", "workshop-demographics"):   # the workshop's words stay in the workshop
         assert other not in source
 
@@ -63,7 +63,7 @@ def test_each_subject_has_its_own_pages_under_its_own_path(yard):  # noqa: F811
     page = body.decode()
     assert code == 200 and "Ida Rafuse" in page and "Register a berth holder" in page
     assert 'href="/holders"' in page and 'href="/vessels"' in page and ">Vessels<" in page   # both in the sidebar
-    assert 'action="/holders" method="get"' in page and 'placeholder="Search records or open a key"' in page
+    assert 'action="/search" method="get"' in page and 'placeholder="Search people, records and work"' in page
     assert "Search berth holders" not in page      # the top bar searches the first subject, in no pack's nouns
     assert "Start a new berth holder" in page                                                 # its intake box
     code, _, body = app.handle("GET", "/vessels", mel, b"")
@@ -95,7 +95,8 @@ def test_a_part_lives_under_whichever_subject_owns_it(yard):  # noqa: F811
     page = body.decode()
     assert code == 200 and "Rudder bearing worn" in page and "Marguerite" in page       # under its vessel's banner
     code, headers, _ = app.handle("GET", f"/items/{ids['items'][0]}", {"cookie": "nova_as=bo"}, b"")
-    assert code == 303 and headers["Location"] == app.record_href(job) + "#work"
+    run_item = hub.engine.run(hub.engine.item(ids["items"][0])["run_id"])["item"]
+    assert code == 303 and headers["Location"] == app.record_href(job) + f"?tab=work#work-{run_item}"
     assert hub.subject_word(f"Vessel/{ids['Vessel']}") == "vessel"
     assert hub.subject_word() == "berth holder" and hub.subject_of(hub.records.read("Survey", ids["Survey"])) == \
         f"Vessel/{ids['Vessel']}"

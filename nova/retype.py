@@ -19,7 +19,10 @@ read of an old ref, and a second rename of the same type, find their way."""
 from __future__ import annotations
 
 import re
+import threading
+from contextlib import contextmanager
 
+from . import schema
 from .store import utcnow
 
 
@@ -64,12 +67,68 @@ class RetypeMixin:
         return [o for o, n in self.type_renames().items() if n == tid]
 
     def refs_of(self, ref: str) -> list[str]:
-        """The refs a record has had: itself, then the ones from before its type was renamed. A query of the track by a
-        record asks for all of them."""
-        if "/" not in (ref or "") or not self.type_renames():
+        """The refs a record has had: itself, then the ones from before its type was renamed, then the ones it had
+        before its kind was changed (``Hub.change_kind``: the same id under another type, each change on the track
+        naming the ref it came from). A query of the track by a record asks for all of them."""
+        if "/" not in (ref or ""):
             return [ref]
         t, rid = ref.split("/", 1)
-        return [ref, *(f"{o}/{rid}" for o in self.former_types(t))]
+        names = [ref, *(f"{o}/{rid}" for o in self.former_types(t))] if self.type_renames() else [ref]
+        changes = self._kind_changes()
+        if not changes:  # no record's kind was ever changed: nothing more to look up (the usual case, asked per record)
+            return names
+        frontier = list(names)
+        while frontier and len(names) < 32:  # a kind changed, and again: each change names where it came from
+            came, frontier = [o for n in frontier for o in changes.get(n, [])], []
+            for old in came:
+                if old not in names:
+                    names.append(old)
+                    frontier.append(old)
+        return names
+
+    def _kind_scope(self):
+        """This thread's memo of the kind changes: ``[depth, the map or None]``."""
+        local = self.__dict__.get("_kind_local")
+        if local is None:
+            local = self.__dict__.setdefault("_kind_local", threading.local())
+        if not hasattr(local, "scope"):
+            local.scope = [0, None]
+        return local.scope
+
+    @contextmanager
+    def kind_changes_kept(self):
+        """One look at the track's kind changes for everything asked inside (a request, a batch of records): ``refs_of``
+        is asked for each record a page lists, and one query serves them all. Nothing is kept past it, nor between
+        threads, so a kind changed by another process is seen by the next request."""
+        scope = self._kind_scope()
+        scope[0] += 1
+        try:
+            yield
+        finally:
+            scope[0] -= 1
+            if scope[0] == 0:
+                scope[1] = None
+
+    def _kind_changes(self) -> dict[str, list[str]]:
+        """``{the ref a record has now: the refs it came from}``, one for each kind change on the track
+        (``Hub.change_kind``). Read from the track each time it is asked, except inside ``kind_changes_kept`` (one
+        request, or one batch of records), where it is read once."""
+        scope = self._kind_scope()
+        if scope[0] and scope[1] is not None:
+            return scope[1]
+        seen: dict[str, list[str]] = {}
+        for ev in self.db.events.find({"action": "record.converted", "data.kind_change": True},
+                                      fields=["subject", "data.from"]):
+            old = (ev.get("data") or {}).get("from")
+            if old and old not in seen.setdefault(ev["subject"], []):
+                seen[ev["subject"]].append(old)
+        if scope[0]:
+            scope[1] = seen
+        return seen
+
+    def _forget_kind_changes(self) -> None:
+        """Called once a kind change is committed: what a memo of this thread read before it is read again."""
+        self._kind_scope()[1] = None
 
     def _first_named(self, v):
         """A record's contents, or what a signature covers, with each renamed type read by the id it had first: a
@@ -132,7 +191,7 @@ class RetypeMixin:
                 old_ref, new_ref = f"{old}/{rid}", f"{new}/{rid}"
                 if self.db.records.exists({"_id": new_ref}):
                     from .hub import Invalid
-                    raise Invalid(f"there is a {new_ref} already: {old_ref} cannot take its id")
+                    raise Invalid(f"there is {schema.a_an(new_ref)} already: {old_ref} cannot take its id")
                 data = swap({**row["data"], "resourceType": new})
                 fresh = {**swap({k: v for k, v in row.items() if k != "data"}), "_id": new_ref, "type": new, "data": data}
                 if row.get("number_of") == old:
@@ -152,7 +211,7 @@ class RetypeMixin:
                 key = (row.get("data") or {}).get("meta", {}).get("key")
                 self.track.append(actor, "record.retyped", new_ref, cause=cause,
                                   data={"from": old_ref, **({"key": key} if key else {}),
-                                        "summary": self.title(data)})
+                                        "summary": self.title_for_the_record(data)})
         self.repoint_work(moved)
         return len(moved)
 

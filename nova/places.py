@@ -1,0 +1,213 @@
+"""Places: where a record may be kept. A record that is owned (a document, a folder, a template, a package) is kept in a place, a
+space or a folder, and not every place takes it: not the record itself or what is inside it, not a folder a package locks or
+keeps as it was, not a closed one, and a package never below another. One function, ``Places.problem``, says why a place
+refuses a record of a type, in words, and every page that offers a place (the Location field, a start form's place), every
+start guard that checks one before anything is made, and the server's own check that a record stays in its space ask it, so what is
+offered is what the server accepts.
+
+A ``Places`` index reads what it needs once and works from memory: ``load`` reads the organization's places (one search
+for each type, and one more as the member for what they reach) and the owner, the chain up, the package a place is in and its
+path follow from those, with no read for each place or each ancestor. A place not loaded is read once when it is asked for."""
+from __future__ import annotations
+
+from . import schema
+from .owners import MAX_OWNER_DEPTH, Package
+
+
+class Places:
+    """An index of the places a record may be kept in. ``me``: the member the paths and the offer are for (what they may read);
+    None: everything (the server's own checks)."""
+
+    def __init__(self, hub, me: dict | None = None):
+        self.hub, self.me = hub, me
+        self.recs: dict[str, dict | None] = {}     # every place read: ref -> record (None: not there)
+        self.seen: set[str] | None = None            # the refs ``me`` reaches among those loaded (None: no member: all)
+        self._chain: dict[str, list[str]] = {}
+        self._holds_package: dict[str, bool] = {}
+
+    # ------------------------------------------------------------------ reading
+    def load(self, kinds) -> "Places":
+        """Read every record of the types ``kinds`` (and the types of packages, which hold places) once."""
+        hub = self.hub
+        types = list(dict.fromkeys([*hub.concrete(list(kinds)), *hub.package_types()]))
+        if self.me is not None and self.seen is None:
+            self.seen = set()
+        for t in types:
+            if hub.record_type(t) is None:
+                continue
+            for r in hub.records.search(t, limit=None):
+                self.recs[f"{t}/{r['id']}"] = r
+            if self.me is not None and hub.may_read(self.me, t):
+                for r in hub.records.search(t, limit=None, **hub._reach_arg(self.me, [t])):
+                    self.seen.add(f"{t}/{r['id']}")
+        return self
+
+    def get(self, ref: str | None) -> dict | None:
+        """The record ``ref`` names, read once (in the type it is stored as: a reference may name a type above it)."""
+        if not isinstance(ref, str) or "/" not in ref:
+            return None
+        if ref not in self.recs:
+            self.recs[ref] = self.hub.records.read(*ref.split("/", 1))
+        return self.recs[ref]
+
+    def reaches(self, ref: str) -> bool:
+        """Whether ``me`` may read this place (no member: yes)."""
+        if self.me is None:
+            return True
+        return ref in (self.seen or ()) and self.hub.may_read(self.me, ref.split("/", 1)[0])
+
+    def type_of(self, ref: str):
+        rec = self.get(ref)
+        return self.hub.record_type_for_reading((rec or {}).get("resourceType") or ref.split("/", 1)[0]) if rec else None
+
+    def owner(self, ref: str) -> str | None:
+        """The place that owns this one, as it is stored, or None."""
+        rec, rt = self.get(ref), self.type_of(ref)
+        if rec is None or rt is None or not rt.owner:
+            return None
+        up = schema.ref_of(schema.first(rec, rt.owner["path"]))
+        return up if isinstance(up, str) and "/" in up else None
+
+    def chain(self, ref: str) -> list[str]:
+        """The places above ``ref``, its owner first and the root last."""
+        if ref not in self._chain:
+            out, seen, cur = [], {ref}, self.owner(ref)
+            while cur and cur not in seen and len(out) < MAX_OWNER_DEPTH and self.get(cur) is not None:
+                out.append(cur)
+                seen.add(cur)
+                cur = self.owner(cur)
+            self._chain[ref] = out
+        return self._chain[ref]
+
+    def root(self, ref: str) -> str | None:
+        """The space a place is in: the top of its chain (the place itself when it has no owner)."""
+        up = self.chain(ref)
+        return up[-1] if up else ref
+
+    def label(self, ref: str) -> str:
+        """A place named by where it is: its owners' titles from the root down, then its own key and title (Space › Folder ›
+        DFOLD-3 Folder). An owner ``me`` may not read is not named: it is left as "…"."""
+        hub = self.hub
+        rec = self.get(ref)
+        if rec is None:
+            return ref
+        names = []
+        for up in reversed(self.chain(ref)):
+            names.append(hub.title(self.get(up)) if self.reaches(up) else "…")
+        flat = [n for i, n in enumerate(names) if not (n == "…" and i and names[i - 1] == "…")]
+        return " › ".join([*flat, hub.labelled(rec)])
+
+    # ------------------------------------------------------------------ packages
+    def package_at(self, ref: str, *, itself: bool = True) -> Package | None:
+        """The package that governs what is kept at ``ref``: ``ref`` itself when it is one (``itself``), else the nearest package
+        above it when that one governs a place of its type (``Hub.package_lock`` asks the same)."""
+        hub = self.hub
+        packages = hub.package_types()
+        if not packages:
+            return None
+        rt = self.type_of(ref)
+        for i, r in enumerate([ref, *self.chain(ref)]):
+            rec = self.get(r)
+            prt = packages.get((rec or {}).get("resourceType") or "")
+            if prt is None:
+                continue
+            if i == 0 and not itself:
+                continue
+            if i > 0 and not (rt is not None and any(rt.is_a(c) for c in prt.package["contents"])):
+                return None
+            state = schema.first(rec, prt.lifecycle["path"]) if prt.lifecycle else None
+            return Package(hub, r, prt, state, hub.package_hold(prt, state))
+        return None
+
+    def any_package_at(self, ref: str) -> Package | None:
+        """The nearest package at or above ``ref``, whatever it governs (a package is never kept below one)."""
+        hub = self.hub
+        packages = hub.package_types()
+        for r in [ref, *self.chain(ref)] if packages else []:
+            rec = self.get(r)
+            prt = packages.get((rec or {}).get("resourceType") or "")
+            if prt is not None:
+                state = schema.first(rec, prt.lifecycle["path"]) if prt.lifecycle else None
+                return Package(hub, r, prt, state, hub.package_hold(prt, state))
+        return None
+
+    def closed(self, ref: str) -> bool:
+        """Whether the place takes nothing new: sealed in its lifecycle, or closed by its type's ``adds_when``."""
+        hub = self.hub
+        rec = self.get(ref)
+        rt = hub.type_for(self.type_of(ref), rec) if rec else None
+        if rt is None:
+            return False
+        lc = rt.lifecycle
+        if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
+            return True
+        when = rt.doc.get("adds_when")
+        return bool(when) and not schema.expr.holds(
+            when, schema.check_context(rt, rec, hub.engine.now().date().isoformat()))
+
+    # ------------------------------------------------------------------ the one question
+    def problem(self, rt, ref: str, *, source: str | None = None, rec: dict | None = None) -> str:
+        """Why a record of the type ``rt`` may not be kept at ``ref``, in words, or "" when it may. ``source``: a record that
+        stays where it is (what a start is about): the place may not be it or inside it. ``rec``: a record already made that
+        would be moved (a record is not kept in itself or what is inside it). The same words go to the picker (which leaves the
+        place out), the start guard (which refuses before anything runs) and the server."""
+        hub = self.hub
+        place = self.get(ref)
+        pt = self.type_of(ref)
+        if place is None or pt is None:
+            return "There is no such place."
+        name = hub.key_of(ref) or hub.title(place) or ref
+        if rt is not None and rt.owner and not any(pt.is_a(x) for x in rt.owner["target"]):
+            return f"{name} is not a place {schema.a_an(schema.mid_sentence(rt.label))} may be kept in."
+        mine = f"{rec['resourceType']}/{rec['id']}" if rec and rec.get("id") and rec.get("resourceType") else None
+        for src in (s for s in (source, mine) if s):
+            if ref == src or src in self.chain(ref):
+                return f"{name} is {hub.key_of(src) or src} itself, or inside it."
+        pkg = self.package_at(ref, itself=True)
+        if pkg is not None and pkg.hold in ("locked", "frozen"):
+            return hub.package_lock_words(pkg)
+        if self.closed(ref):
+            return f"{name} takes nothing new: it is closed."
+        if rt is not None and rt.package:
+            inside = self.any_package_at(ref)
+            if inside is not None:
+                return (f"{name} is in {hub._package_name(inside)}: a package holds documents and folders, never another "
+                        f"template or document package.")
+        elif rt is not None and mine and self.any_package_at(ref) is not None and self._holds_a_package(mine):
+            return (f"{hub.key_of(mine) or mine} holds a template or document package, so it is not kept in "
+                    f"{hub._package_name(self.any_package_at(ref))}: a package never holds another.")
+        return ""
+
+    def _holds_a_package(self, ref: str) -> bool:
+        if ref not in self._holds_package:
+            self._holds_package[ref] = any(
+                (t := self.hub.record_type_for_reading(r.split("/", 1)[0])) is not None and t.package
+                for r in self.hub.owned_below(ref))
+        return self._holds_package[ref]
+
+    def kept_in_words(self, rt, before: dict, after: dict) -> str:
+        """Why a record already made (``before``) may not be kept where ``after`` puts it, in words, or "": a record stays in the
+        space it is kept in (a private space's record is never put where another space's readers read it); it moves
+        within it."""
+        if not (rt.owner and rt.parent):
+            return ""
+        old = schema.ref_of(schema.first(before, rt.owner["path"]))
+        new = schema.ref_of(schema.first(after, rt.owner["path"]))
+        if not old or not new or old == new:
+            return ""
+        was, now = self.root(old), self.root(new)
+        if was == now:
+            return ""
+        hub = self.hub
+        who = hub.short_title(before) or "It"
+        return f"{who} is kept in {hub.title(self.get(was)) or was}: it moves only within it."
+
+
+def is_folder_tree(hub, rt) -> bool:
+    """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its parent
+    field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``)."""
+    if rt is None or not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"]:
+        return False
+    kinds = hub.concrete((rt.field(rt.parent) or {}).get("target") or [])
+    return bool(kinds) and all((k := hub.record_type(t)) is not None and k.is_a("Folder") for t in kinds) \
+        and bool(set(kinds) & set(hub.concrete(rt.owner["target"])))

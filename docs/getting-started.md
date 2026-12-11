@@ -167,7 +167,9 @@ To change what is installed once the organization is running (a newer overlay or
 "Change what is already installed" in [Customizing Nova](customizing.md): an overlay upgrade adds no member and installs no module.
 
 The first member admin issues their own one-time setup code from the command line, and sets a passphrase with it at
-`/setup`. After that, they issue codes for everyone else from the Team page:
+`/setup`. After that, they issue codes for everyone else from the Team page (a member's page also offers **Issue a passphrase**: Nova
+makes a few random words, shows them once to the admin on the page, never writes them to the track or a log, and the admin hands them
+over privately; the person changes them for their own under Your passphrase):
 
 ```sh
 docker compose -f deploy/docker-compose.yml run --rm hub member passphrase-link priya --as sophie

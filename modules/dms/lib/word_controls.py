@@ -4,7 +4,7 @@ A part is edited as text, never parsed and written back, so its namespaces, ``mc
 Word wrote them. The text is checked first (``office_flip.xml_root``): it is well-formed, declares no DTD or entity, and
 is within the size bound, so the scan here sees real markup. What this file does that Collabora does not: it tells a
 **block-level** rich-text field (its content is paragraphs of its own) from an inline one, and it fills one with one
-paragraph for each line given."""
+paragraph for each line given, or with paragraphs and tables of its own (``put_block``)."""
 
 import re
 from html import unescape
@@ -147,6 +147,35 @@ def fill_one(xml: str, c: Control, text: str) -> str | None:
     props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", re.sub(r"<w:text(?:\s[^>]*)?/>", "", c.props.replace("<w:showingPlcHdr/>", ""))))
     body = "".join(_paragraph(l, ppr_text, rpr) for l in lines_of(text))
     new = f"{xml[c.start:c.open_end]}{props}<w:sdtContent>{body}</w:sdtContent></w:sdt>"
+    return xml[:ps] + new + xml[pe + 6:]
+
+
+def put_block(xml: str, c: Control, content: str) -> str | None:
+    """``xml`` with the control ``c`` (found by :func:`scan` of this same text) holding ``content`` (block-level XML: paragraphs,
+    tables) in place of what it held, its placeholder's look left off; None when it cannot be done to it. A block-level rich-text
+    field is rewritten in place. A control that Collabora has written as a plain-text field alone in its paragraph (which is how
+    it hands back a rich-text field on a line of its own) is made a block-level rich-text field again, in that paragraph's place.
+    One that shares its paragraph with other words, holds other fields or holds table cells is left as it is."""
+    if c.kids or not content.strip() or c.inner[1] < c.inner[0] or xml[:c.inner[0]].endswith("/>"):
+        return None
+    if c.block:
+        props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", xml[c.open_end:c.open_end + len(c.props)].replace("<w:showingPlcHdr/>", "")))
+        return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+    opens = [m for m in re.finditer(r"<w:p[\s>]", xml[:c.start])]
+    if not opens:
+        return None
+    ps = opens[-1].start()
+    pe = xml.find("</w:p>", c.end)
+    if pe < 0 or "</w:p>" in xml[ps:c.start] or re.search(r"<w:p[\s>]", xml[c.end:pe]):
+        return None
+    para = xml[ps:pe + 6]
+    ppr = re.search(r"<w:pPr>.*?</w:pPr>", para, re.S)
+    rest = para[:c.start - ps] + para[c.end - ps:]
+    rest = re.sub(r"^<w:p(?:\s[^>]*)?>|</w:p>$", "", rest.strip())
+    if rest.replace(ppr.group(0) if ppr else "", "", 1).strip():
+        return None
+    props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", re.sub(r"<w:text(?:\s[^>]*)?/>", "", c.props.replace("<w:showingPlcHdr/>", ""))))
+    new = f"{xml[c.start:c.open_end]}{props}<w:sdtContent>{content}</w:sdtContent></w:sdt>"
     return xml[:ps] + new + xml[pe + 6:]
 
 

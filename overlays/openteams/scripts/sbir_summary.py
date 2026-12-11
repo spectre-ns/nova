@@ -1,11 +1,14 @@
 """The batch's summary of the month: when a batch closes, its Word document opens with the month's summary.
 
-The batch is a controlled document whose text is its own Word file. At each edge of its workflow that closes it (accepted, rejected,
-no new topics found, closed without topics; ``openteams.sbir-write-summary``), a section, "Monthly summary", is put into that file
-right after its note: the month, how many new topics there are, their programs, and two or three plain sentences about what people
-decided. The analyst's review, as the lead kept it (or the month's topics, when the lead dropped it), follows as it was. A batch with
-no Word file (no topics were found, so there was nothing to review) gets one that holds the summary alone. The month's programs are
-also written on the batch's Programs field.
+The batch is a controlled document whose text is its own Word file, made from the monthly summary template (``sbir_templates.py``).
+At each edge of its workflow that closes it (accepted, rejected, no new topics found, closed without topics;
+``openteams.sbir-write-summary``), the template's summary fields are filled: the month, how many new topics there are, their programs,
+the lead, the date and two or three plain sentences about what people decided. The analyst's review, as the lead kept it (or the
+month's topics, when the lead dropped it), is in the template's own place for it and stays as it was. A file that has no such fields
+(a plain document: there was no released template when it was written) has a section, "Monthly summary", put right after its note,
+as before. A batch with no Word file (no topics were found, so there was nothing to review) gets the template with those fields
+filled and a body saying no topics were reviewed, or, with no released template, a plain document that holds the summary alone, and
+says so. The month's programs are also written on the batch's Programs field.
 
 The words of the summary are made only of what people decided on the batch (who kept or dropped the review and what they wrote
 when they did, who was given which topic, who rejected the batch and why) and of counts and keys the hub wrote. The analyst
@@ -137,10 +140,14 @@ def section(values: dict) -> str:
 
 
 def act_write_summary(engine, run, step, params, actor):
-    """``openteams.sbir-write-summary``: on each edge that closes the batch, put the month's summary into its Word document, right after
-    the note (or, for a batch with no Word document, make one that holds the summary alone). ``how`` says which edge: ``accepted``,
-    ``rejected``, ``nothing`` (no topics found) or ``closed`` (closed without topics); ``by`` is the name of the person who decided it,
-    ``reason`` the reason they gave. It never fails: what stopped it is said in the answer."""
+    """``openteams.sbir-write-summary``: on each edge that closes the batch, put the month's summary into its Word document. A file
+    made from the monthly summary template has its summary fields (the month, the number of new topics, the programs, the lead, the
+    date and the summary) filled: a field a person wrote in stays. A file that has none (a plain document, or one whose fields were
+    taken out) has a section put right after its note, as before. A batch with no Word document gets the template with those
+    fields filled and a body saying no topics were reviewed, or, with no released template, a plain document that holds the summary
+    alone, said in words. ``how`` says which edge: ``accepted``, ``rejected``, ``nothing`` (no topics found) or ``closed`` (closed
+    without topics); ``by`` is the name of the person who decided it, ``reason`` the reason they gave. It never fails: what stopped
+    it is said in the answer."""
     hub, pages = engine.hub, _lb().pages
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
@@ -150,21 +157,29 @@ def act_write_summary(engine, run, step, params, actor):
         return {"written": False, "summary": "The month's summary is already in the batch's Word document."}
     try:
         values = values_for(hub, batch, str(params.get("how") or "accepted"), params, run.get("ctx") or {})
-        text = section(values)
-        word = pages._word(hub)
+        t, word = _lb().templates, pages._word(hub)
+        fields = {**values, "date": pages._today(engine), "lead": t.lead_of(hub, batch)}
         batch, data = pages._now_file(hub, ref, batch)
         title = " ".join(str(batch.get("title") or "").split()) or "SBIR batch"
-        if data is not None:
-            data = word.insert_after_note(data, text, link=pages._link(hub))
+        comment, said = "The month's summary, written when the batch closed.", ""
+        if data is not None and t.has_places(hub, data, "summary"):
+            data = t.fill(hub, data, fields)   # the template's own fields: what a person wrote in one stays
+        elif data is not None:
+            data = word.insert_after_note(data, section(values), link=pages._link(hub))
         else:
             note = [f"Written by Nova on {pages._today(engine)} when the batch closed."]
-            data = word.document(f"# {title}\n\n{text}", title=title, note=note)
+            body = ("No topics were reviewed this month." if not int(batch.get("topic_count") or 0)
+                    else "No review of the month's topics is kept in this document.")
+            data, said = t.compose(hub, t.titles(hub)["summary"], "summary", fields, {"review": body}, note, link=pages._link(hub),
+                                   doc_title=title)
+            if data is None:
+                data = word.document(f"# {title}\n\n{section(values)}", title=title, note=note)
+            comment += f" {said}"
         att = hub.add_file(actor, "SbirBatch", data, pages.file_name(title), word.DOCX)
         with hub.db:   # a write refused halfway leaves nothing behind
-            hub.update_record(actor, ref, {"file": att, "programs": values["programs"][:120]}, run_id=run.get("id"),
-                              comment="The month's summary, written when the batch closed.")
+            hub.update_record(actor, ref, {"file": att, "programs": values["programs"][:120]}, run_id=run.get("id"), comment=comment)
         return {"written": True, "summary": f"Wrote the month's summary into the batch's Word document: {values['topic_count']} new "
-                                            f"topics, programs {values['programs']}."}
+                                            f"topics, programs {values['programs']}." + (f" {said}" if said else "")}
     except Exception as exc:  # noqa: BLE001 - the batch closes whatever happens here
         why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
         return {"written": False, "summary": f"The month's summary was not written: {why[:300]}"}

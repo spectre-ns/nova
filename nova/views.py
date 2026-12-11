@@ -1,168 +1,204 @@
-"""Views and dashboards: screens an organization or a module defines as data, under change control (``kind = "view"``).
+"""Views and dashboards: screens an organization or a module defines as data, under change control (a definition of kind
+"view"). A view is a JSON file (``views/<id>.json``): ``id``, ``title``, ``summary``, ``nav`` (show it in the sidebar),
+``roles`` (who sees it and may open it; empty: everyone; a policy owner always may; records still need read access) and
+``widget``, a list of widgets::
 
-    id = "results-today"
-    title = "Results to review"
-    nav = true                     # show it in the sidebar
-    roles = ["manager"]          # who sees it and may open it (empty: everyone; a policy owner always may);
-                                   #   records still need read access
-    summary = "What the lab sent today"
+    {
+      "id": "results-today",
+      "title": "Results to review",
+      "nav": true,
+      "roles": ["manager"],
+      "summary": "What the lab sent today",
+      "widget": [
+        {
+          "kind": "count",
+          "title": "Waiting for a manager",
+          "source": "items",
+          "workflow": "lab-result-review",
+          "status": ["open", "claimed"],
+          "role": "manager"
+        },
+        {
+          "kind": "table",
+          "source": "items",
+          "workflow": "lab-result-review",
+          "columns": ["record", "held_by", "due_at"]
+        },
+        {
+          "kind": "table",
+          "source": "records",
+          "type": "Observation",
+          "where": "record.status == 'final'",
+          "columns": [{"label": "Test", "path": "code.text"}, {"label": "Value", "path": "valueQuantity.value"}],
+          "sort": "valueQuantity.value",
+          "descending": true,
+          "limit": 25,
+          "grid": {"x": 0, "y": 2, "w": 8, "h": 4}
+        }
+      ]
+    }
 
-    [[widget]]
-    kind = "count"                 # count | table | list | board | chart | tree (records of a type with a parent) |
-                                   # timeline (records as bars over time)
-    title = "Waiting for a manager"
-    source = "items"               # items | runs | records
-    workflow = "lab-result-review" # items and runs: of this workflow
-    status = ["open", "claimed"]   # items: open claimed held done; runs: running completed cancelled
-    role = "manager"             # items: for this role
+JSON has no comments, so the keys of a widget are listed here (a definition may carry ``"remark"`` on any object for its
+own notes):
 
-    [[widget]]
-    kind = "table"
-    source = "items"
-    workflow = "lab-result-review"
-    columns = ["record", "held_by", "due_at"]  # items: the record the work walks (by its key and title), who holds
-                                   # it (by name, else "anyone in" its role), when it is due (in the organization's
-                                   # zone); work is the step it is at. None given: work, record, held_by
+- ``kind``: ``count``, ``table``, ``list``, ``board``, ``chart``, ``line``, ``history``, ``tree`` (records of a type with
+  a parent), ``timeline`` (records as bars over time) or ``links``.
+- ``source``: ``items``, ``runs`` or ``records`` (``signatures``: sign-offs, below). Items and runs are of a ``workflow``;
+  ``status`` is, for items, open claimed waiting held done cancelled, and for runs running completed cancelled; ``role``
+  (items) limits them to work for that role.
+- ``columns`` (a table): for items, ``record`` (the record the work walks, by its key and title), ``held_by`` (by name,
+  else "anyone in" its role) and ``due_at`` (in the organization's zone); ``work`` is the step it is at. None given:
+  work, record, held_by. For records, field paths or ``{"label", "path"}`` objects.
+- ``where``: a condition over ``record`` (records) or ``row`` (items and runs), and ``today`` (the organization's date:
+  ``record.due <= today + 7d``).
+- ``group_by``: board and chart, one column or bar per value; ``lanes`` (board): a row of columns for each value of a
+  field (none last), as written.
+- ``sort`` and ``descending`` (table and list): the field the rows are ordered by (else newest first), largest or latest
+  first.
+- ``order`` (list and board of records): the order people gave them by dragging (the type's field with ``rank``: true; a
+  record not yet placed comes last); a row is dragged to a place by those who may edit it
+  (``POST /records/<Type>/<id>/place``). A board keeps its cards in order within each column.
+- ``sections`` (a list with ``order``): a reference field, a section for each record it may point at (those not in a final
+  state, or with rows), and a last one for rows that point at none; dropping a row into another sets the field with its
+  place. It may also be ``{"field": "crate", "where": "record.owner == of and record.status != 'closed'"}``: only the
+  records that hold the condition (read as a widget's ``where`` is, over the section's record: ``of`` the record the view
+  is of, ``me``) become sections, and a row is not dropped into one the list does not offer. ``unsectioned`` is what that
+  last section is called.
+- ``limit``, and ``grid`` (where it sits on a 12-column grid: ``x`` and ``w`` are columns, ``y`` and ``h`` rows).
 
-    [[widget]]
-    kind = "table"
-    source = "records"
-    type = "Observation"
-    where = "record.status == 'final'"     # a condition over ``record`` (records) or ``row`` (items and runs), and
-                                           # ``today`` (the organization's date: ``record.due <= today + 7d``)
-    columns = [{ label = "Test", path = "code.text" }, { label = "Value", path = "valueQuantity.value" }]
-    group_by = "status"            # board and chart: one column or bar per value
-    lanes = "assignee"             # board: a row of columns for each value of this field (none last), as written
-    sort = "valueQuantity.value"   # table and list: the field the rows are ordered by (else newest first)
-    descending = true              # with sort: largest or latest first
-    order = "rank"                 # list and board of records: in the order people gave them by dragging (the type's
-                                   # field with rank = true; a record not yet placed comes last); a row is dragged to
-                                   # a place, by those who may edit it (``POST /records/<Type>/<id>/place``). A board
-                                   # keeps its cards in order within each column
-    sections = "crate"             # a list with order: split by a reference field, a section for each record it may
-                                   # point at (those not in a final state, or with rows), and a last one for rows
-                                   # that point at none; dropping a row into another sets the field with its place
-    # sections = { field = "crate", where = "record.owner == of and record.status != 'closed'" }
-    #                              # or only the records that hold the condition (read as a widget's where is, over the
-    #                              # section's record: ``of`` the record the view is of, ``me``) become sections, and a
-    #                              # row is not dropped into one the list does not offer
-    unsectioned = "Loose"          # with sections: what that last section is called
-    limit = 25
-    grid = { x = 0, y = 2, w = 8, h = 4 }  # where it sits on a 12-column grid (x, w: columns; y, h: rows)
+A board's columns are the states of the workflows its cards follow (``card_states``). It may name them itself, and add
+chips above it::
 
-    [[widget]]
-    kind = "board"
-    type = "Task"
-    group_by = "status"            # a board's columns are the states of the workflows its cards follow (``card_states``)
-    [[widget.column]]              # optional: name the columns yourself (else one for each state, in the lifecycle's order)
-    label = "Doing"                #   what the column is called (else its state, or its states, in words)
-    states = ["in-progress", "in-review"]   # the states whose cards it holds; none in two columns
-    wip = 3                        #   optional: the most cards it should hold, a positive whole number. Said, never
-                                   #   enforced: the header reads "4 of 3" and marks the column over, and a card is
-                                   #   still dragged in. A card in a state no column names is under "Other"
-    [[widget.quick]]               # optional: a toggle chip above the board for each; the chips switched on combine
-    label = "Due this week"        #   with AND (and with the widget's own where), and which are on is in the address
-    where = "record.due <= today + 7d"   #   (/views/<id>?quick1=0,2: the widget's place in the view, the chips' places);
-                                   #   a condition as a widget's where reads (at most 8 chips)
+    {
+      "kind": "board",
+      "type": "Task",
+      "group_by": "status",
+      "column": [
+        {"label": "Doing", "states": ["in-progress", "in-review"], "wip": 3}
+      ],
+      "quick": [
+        {"label": "Due this week", "where": "record.due <= today + 7d"}
+      ]
+    }
 
-    [[widget]]
-    kind = "chart"
-    type = "Task"
-    via = "parent"
-    group_by = "status"
-    stack = true                   # one bar split into its groups (a lifecycle's in its order), each group's words and
-    [[widget.column]]              #   number under it; optional parts as a board's columns (label, states; no wip),
-    label = "Done"                 #   a lifecycle's part in its first state's tone
-    states = ["done"]
+- ``column``: optional; ``label`` is what the column is called (else its state, or its states, in words), ``states`` the
+  states whose cards it holds (none in two columns), ``wip`` the most cards it should hold, a positive whole number. It is
+  said, never enforced: the header reads "4 of 3" and marks the column over, and a card is still dragged in. A card in a
+  state no column names is under "Other".
+- ``quick``: optional, at most 8: a toggle chip above the board for each; the chips switched on combine with AND (and
+  with the widget's own ``where``), and which are on is in the address (``/views/<id>?quick1=0,2``: the widget's place in
+  the view, the chips' places). Each is a ``label`` and a ``where``, a condition as a widget's reads.
 
-    [[widget]]
-    kind = "tree"
-    type = "Task"
-    via = "parent"
-    columns = ["status", "assignee"]   # lined up on the right of each row, under their names; a state as its lozenge
-    add = "Task"                   # "Add a task": that type's create screen, its via field naming the viewed record
-    empty = "No tasks yet."        # what a widget with nothing to show says (else "Nothing yet.")
+Other widgets, each shown as the widget object only::
 
-    [[widget]]
-    kind = "timeline"
-    type = "Milestone"
-    start = "starts"
-    end = "due"
-    progress = { type = "Task", via = "milestone", done = "record.status == 'done'", where = "record.status != 'dropped'" }
-                                   # each bar: how many of the records of type whose via names it (and hold where)
-                                   # hold done, "4 of 9 done", its done share drawn solid
+    {
+      "kind": "chart", "type": "Task", "via": "parent", "group_by": "status", "stack": true,
+      "column": [{"label": "Done", "states": ["done"]}]
+    }
 
-    [[widget]]
-    kind = "links"                 # links: places to go, not records
-    title = "Shortcuts"
-    links = [{ label = "Results", href = "/records/Observation" }]
+``stack`` makes one bar split into its groups (a lifecycle's in its order), each group's words and number under it;
+``column`` is optional, as a board's (``label``, ``states``; no ``wip``), a lifecycle's part in its first state's tone.
+::
 
-    [[widget]]
-    kind = "line"                  # line: a number over time
-    type = "Order"
-    measure = "sum(total)"         # count, chart and line, of records: sum | avg | min | max of a number or decimal
-                                   # field (min and max: a date too); none: how many
-    x = "placed_on:month"          # line: a date or time field by month, quarter or year
-    series = "customer.owner"      # line, optional: a line per value (the 8 largest; the rest as "Other")
+    {
+      "kind": "tree", "type": "Task", "via": "parent", "columns": ["status", "assignee"],
+      "add": "Task", "empty": "No tasks yet."
+    }
 
-    [[widget]]
-    kind = "chart"
-    type = "Entry"
-    rows = "lines"                 # count, chart and line, of records: each row of a table once, not each record
-    group_by = "lines.*.account.group"     # a column of the rows, or one reference followed from it
-    measure = "sum(lines.*.amount_in - lines.*.amount_out)"   # a column, or a net of two (a missing side as 0)
-    where = "it.memo != 'opening'"         # ``it``: the row; ``record``: the record it is in
+``columns`` are lined up on the right of each row, under their names (a state as its lozenge); ``add`` gives "Add a task":
+that type's create screen, its ``via`` field naming the viewed record; ``empty`` is what a widget with nothing to show
+says (else "Nothing yet.")::
 
-    [[widget]]
-    kind = "table"
-    source = "signatures"          # sign-offs: who signed what, and when (type: of that type; else of every type
-    columns = ["at", "by", "meaning", "record", "current"]  # they read); a condition reads ``row``
+    {
+      "kind": "timeline", "type": "Milestone", "start": "starts", "end": "due",
+      "progress": {"type": "Task", "via": "milestone", "done": "record.status == 'done'", "where": "record.status != 'dropped'"}
+    }
+
+``progress`` puts on each bar how many of the records of ``type`` whose ``via`` names it (and hold ``where``) hold
+``done``, "4 of 9 done", its done share drawn solid::
+
+    {"kind": "links", "title": "Shortcuts", "links": [{"label": "Results", "href": "/records/Observation"}]}
+
+A ``links`` widget is places to go, not records::
+
+    {
+      "kind": "line", "type": "Order", "measure": "sum(total)", "x": "placed_on:month", "series": "customer.owner"
+    }
+
+``measure`` (count, chart and line, of records) is ``sum``, ``avg``, ``min`` or ``max`` of a number or decimal field
+(``min`` and ``max``: a date too); none: how many. ``x`` (line) is a date or time field by month, quarter or year;
+``series`` (line, optional) gives a line per value (the 8 largest; the rest as "Other")::
+
+    {
+      "kind": "chart", "type": "Entry", "rows": "lines",
+      "group_by": "lines.*.account.group",
+      "measure": "sum(lines.*.amount_in - lines.*.amount_out)",
+      "where": "it.memo != 'opening'"
+    }
+
+``rows`` (count, chart and line, of records) counts each row of a table once, not each record; ``group_by`` is a column
+of the rows, or one reference followed from it; ``measure`` a column, or a net of two (a missing side as 0); in ``where``,
+``it`` is the row and ``record`` the record it is in::
+
+    {"kind": "table", "source": "signatures", "columns": ["at", "by", "meaning", "record", "current"]}
+
+``signatures`` are sign-offs: who signed what, and when (with ``type``, of that type; else of every type they read); a
+condition reads ``row``.
 
 A timeline draws each record as a bar from one date field to another, in rows grouped by a field, with a line for
 today across it. It only shows: nothing on it moves a record, and each bar opens its record::
 
-    [[widget]]
-    kind = "timeline"
-    type = "Release"
-    start = "starts_on"            # a date or time field of the type: where the bar begins
-    end = "ships_on"               # a date or time field of the type: where it ends
-    group_by = "team"              # a field of its own records, one band of bars for each value (left out: one band)
-    where = "record.status != 'dropped'"   # a record with one of the two dates is drawn as a point; one with neither is
-                                   # not drawn, and is counted in a line under the chart
-    limit = 500                    # the most bars drawn (the rest are counted, not drawn)
+    {
+      "kind": "timeline", "type": "Release", "start": "starts_on", "end": "ships_on", "group_by": "team",
+      "where": "record.status != 'dropped'", "limit": 500
+    }
+
+``start`` and ``end`` are date or time fields of the type: where the bar begins and ends. ``group_by`` is a field of its
+own records, one band of bars for each value (left out: one band). A record with one of the two dates is drawn as a
+point; one with neither is not drawn, and is counted in a line under the chart. ``limit`` is the most bars drawn (the
+rest are counted, not drawn).
 
 A view may be of one record (``of``), over a period: it opens as a tab on that record's page, or at
 ``/views/<id>?of=Client/7f3a&from=2026-01-01&through=2026-03-31``, and is in no sidebar::
 
-    id = "client-books"
-    of = "Client"                  # a type work is about (a subject type): records widgets count only the records
-                                   # about the one it is opened on, sign-offs only those on them
-    period = true                  # it asks for a period (left out: the year so far)
-    lead = true                    # the record's page opens on this view, its first tab; the details are the next
-                                   # (left out: the page opens on the details; of the views that lead, the first by title)
+    {
+      "id": "client-books",
+      "of": "Client",
+      "period": true,
+      "lead": true,
+      "widget": [
+        {
+          "kind": "chart", "type": "Entry",
+          "where": "record.on >= period.from and record.on <= period.through"
+        }
+      ]
+    }
 
-    [[widget]]
-    kind = "chart"
-    type = "Entry"
-    where = "record.on >= period.from and record.on <= period.through"   # period.before: the day before it;
-                                   # of.<field>: the record it is of, as the member may read it
+``of`` is a type work is about (a subject type): records widgets count only the records about the one it is opened on,
+sign-offs only those on them. ``period`` asks for a period (left out: the year so far). ``lead`` makes the record's page
+open on this view, its first tab; the details are the next (left out: the page opens on the details; of the views that
+lead, the first by title). In a condition ``period.from`` and ``period.through`` are the period, ``period.before`` the day
+before it, and ``of.<field>`` the record it is of, as the member may read it.
 
 A view of one record shows records and sign-offs, never work items or runs.
 
 A view may be of a record of any type, not only one work is about: a widget of records says which field of them points
-at it (``via``), and lists the records whose reference field names the viewed one (read from the links index, by the
-record's own type or one above it). It works for every kind of records widget, a board too::
+at it (``via``), and lists the records whose reference field names the viewed one (or that were linked to it by hand,
+for a link the type allows), read from the links index, by the record's own type or one above it. It works for every kind
+of records widget, a board too::
 
-    id = "client-work"
-    of = "Client"                  # any type: the page of one client has a tab for it
+    {
+      "id": "client-work",
+      "of": "Client",
+      "widget": [
+        {"kind": "board", "type": "Engagement", "via": "client", "group_by": "status"}
+      ]
+    }
 
-    [[widget]]
-    kind = "board"
-    type = "Engagement"            # the records listed ...
-    via = "client"                 # ... whose client is the one the view is of (a reference field of Engagement
-    group_by = "status"            #   that points at a Client)
+The view is of any type (the page of one client has a tab for it); the board lists the ``Engagement`` records whose
+``client`` is the one the view is of (a reference field of Engagement that points at a Client).
 
-A tree widget whose ``via`` is its type's own tree field (``via = "parent"``) lists the viewed record's whole
+A tree widget whose ``via`` is its type's own tree field (``"via": "parent"``) lists the viewed record's whole
 subtree, every level below it, nested; at most its ``limit`` (it says so when there are more).
 
 ``me`` in a view's condition is the member looking at it, as their id (``record.assignee == me``), so one view is
@@ -171,24 +207,23 @@ each reader's own. A check or a workflow's condition that says ``me`` is refused
 A history chart is how many records, or a total, stood under a condition on each day of a window, read from each
 record's versions (``nova/views_history.py``)::
 
-    [[widget]]
-    kind = "history"               # history: how many records, or a total, stood under a condition on each day
-    type = "Parcel"                # of a window, from each record's versions (``nova/views_history.py``)
-    where = "record.status != 'delivered'"
-    measure = "sum(weight)"        # sum of a number or decimal field; none: how many
-    group_by = "status"            # optional: a band or line per value; with stack = true, piled up (cumulative flow)
-    days = 30                      # the last 30 days (1 to 366), or window = { from = "of.starts", to = "of.ends" }:
-                                   # a day, today, or a date of the record a view is of
-    guide = true                   # a dashed line from what stood as the window opened (else on the first day with
-                                   # anything) down to zero on its last day
+    {
+      "kind": "history", "type": "Parcel", "where": "record.status != 'delivered'", "measure": "sum(weight)",
+      "group_by": "status", "days": 30, "guide": true
+    }
 
-A window's end may be several, the first that the record has set (``from = ["of.started", "of.starts"]``). With ``via``,
-``kept = "carried"`` names a list of the viewed record's own that says which records left it: they stay counted, as
+``measure`` is a sum of a number or decimal field (none: how many). ``group_by`` is optional: a band or line per value;
+with ``"stack": true`` they are piled up (cumulative flow). ``days`` is the last 30 days (1 to 366), or ``window`` is
+``{"from": "of.starts", "to": "of.ends"}``: a day, today, or a date of the record a view is of. ``guide`` draws a dashed
+line from what stood as the window opened (else on the first day with anything) down to zero on its last day.
+
+A window's end may be several, the first that the record has set (``"from": ["of.started", "of.starts"]``). With ``via``,
+``"kept": "carried"`` names a list of the viewed record's own that says which records left it: they stay counted, as
 they stood when they left, so a finished stretch of work reads as it stood when it ended.
 
 A path (``group_by``, ``x``, ``series``, ``measure``) is a field by its name or path, or one reference followed to a
 field of the record it names (``customer.owner``). A date or time grouped by ``:day``, ``:week`` (Monday to Sunday), ``:month``, ``:quarter`` or ``:year``
-(``group_by = "placed_on:quarter"``), a reference followed, a measure, a series or a line are worked out in the
+(``"group_by": "placed_on:quarter"``), a reference followed, a measure, a series or a line are worked out in the
 database (``nova/views_query.py`` says how, and what they may hold); a board groups by a field of its own
 records as they are.
 
@@ -219,7 +254,7 @@ from . import decimals
 ID = re.compile(r"[a-z][a-z0-9\-]*")
 WIDGETS = ("count", "table", "list", "board", "chart", "line", "history", "tree", "timeline", "links")
 SOURCES = ("items", "runs", "records", "signatures")
-ITEM_STATUS = ("open", "claimed", "held", "done", "cancelled")
+ITEM_STATUS = ("open", "claimed", "waiting", "held", "done", "cancelled")
 RUN_STATUS = ("running", "completed", "cancelled")
 RESERVED = {"new"}
 COLUMNS = 12          # the grid's columns
@@ -253,7 +288,7 @@ KINDS = {
     "links": {"label": "Links", "about": "Places to go: other views, lists, pages", "sources": (),
               "options": ["links"], "size": [4, 3]},
 }
-SOURCE_LABELS = {"records": "Records", "items": "Work items", "runs": "Workflow runs", "signatures": "Sign-offs"}
+SOURCE_LABELS = {"records": "Records", "items": "Tasks", "runs": "Workflows", "signatures": "Sign-offs"}
 # What a filter over work items or runs may look at (records: the fields of their type).
 ROW_FIELDS = {
     "items": [{"name": "title", "path": "title", "label": "Title", "type": "string"},
@@ -265,7 +300,7 @@ ROW_FIELDS = {
               {"name": "priority", "path": "priority", "label": "Priority", "type": "string"},
               {"name": "claimed_by", "path": "claimed_by", "label": "Claimed by", "type": "string"},
               # who holds it: who took it, else whom it was given to (shown by name; with neither, its role)
-              {"name": "held_by", "path": "held_by", "label": "Held by", "type": "string"},
+              {"name": "held_by", "path": "held_by", "label": "Assignee", "type": "string"},
               {"name": "run_title", "path": "run_title", "label": "About", "type": "string"},
               # the record the work walks (Type/id; shown by its key and title: JOB-4 Fix the autoclave)
               {"name": "record", "path": "record", "label": "Record", "type": "reference"},
@@ -292,7 +327,7 @@ ROW_FIELDS = {
 # What a table, list or board of work shows when it names no columns: what the work is (the step it is at), the
 # record it is on (its key and title) and who holds it; never the workflow's name alone, which every row shares.
 ITEM_COLUMNS = [{"label": "Work", "path": "work"}, {"label": "Record", "path": "record"},
-                {"label": "Held by", "path": "held_by"}]
+                {"label": "Assignee", "path": "held_by"}]
 
 
 def shown_columns(w: dict) -> list[dict]:
@@ -372,7 +407,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     if kind != "links" and src not in SOURCES:
         problems.append(f"{where}: source is one of {', '.join(SOURCES)}")
     elif kind in KINDS and kind != "links" and src not in KINDS[kind]["sources"]:
-        problems.append(f"{where}: a {KINDS[kind]['label'].lower()} shows "
+        problems.append(f"{where}: {schema.a_an(KINDS[kind]['label'].lower())} shows "
                         + " or ".join(SOURCE_LABELS[x].lower() for x in KINDS[kind]["sources"]))
     if src == "records" and not w.get("type"):
         problems.append(f"{where}: say which record type it shows")
@@ -406,7 +441,7 @@ def widget(w, i: int) -> tuple[dict | None, list[str]]:
     elif rows is not None and (kind not in ("count", "chart", "line") or src != "records"):
         problems.append(f"{where}: rows is for a number, a bar chart or a line chart of records")
     if kind in ("board", "chart") and not w.get("group_by"):
-        problems.append(f"{where}: a {kind} needs group_by: the path whose values make its columns")
+        problems.append(f"{where}: {schema.a_an(kind)} needs group_by: the path whose values make its columns")
     problems += _timeline_problems(w, kind, where)
     problems += _numbers_problems(w, kind, src, where)
     problems += _lanes_problems(w, kind, where)
@@ -576,6 +611,7 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     lc = rt.lifecycle
     chosen = bool(rt.workflow.get("from"))
     by_flow: dict = {}  # each workflow the cards follow, with the type as its first card has it
+    hub.prefetch_run_versions(cards if chosen else ())
     for r in cards if chosen else ():
         trt = hub.type_for(rt, r)
         by_flow.setdefault((trt.workflow or {}).get("id"), trt)
@@ -610,19 +646,28 @@ def card_states(hub, rt, cards, scope: dict | None = None, *, outcomes: bool = F
     return [x for s in order if s in keep for x in (s, *rests.get(s, ()))]
 
 
-def board_key(hub, member: dict, w: dict, rows: list):
-    """What puts a record on a board of its type's states in its column: its state, or, when its own work ended at
-    an outcome that is no state (``Hub.stops_of``: Selected for award, while it stays Released), that outcome, so the
-    card is where its page and every list say it is. A board by any other field groups by the field as it is."""
+def board_key(hub, member: dict, w: dict, rows: list, stops: dict | None = None):
+    """What puts a record on a board of its type's states in its column: its state, or, when its own work is at a stop
+    that is no state (Collecting topics, while the batch is a Draft) or ended at an outcome that is none (``Hub.stops_of``:
+    Selected for award, while it stays Released), that stage, so the card is where its page and every list say it is. A board by any other field groups by the field as it is."""
     def plain(r):
         return str(_value(r, w["group_by"]) or "none")
     rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
     if not (rt and rt.lifecycle and w["group_by"] in (rt.lifecycle["path"], rt.lifecycle.get("field"))):
         return plain
-    ended = {ref: s["at"] for ref, s in hub.stops_of(member, rows).items() if s["ended"]}
-    if not ended:
+    stops = hub.stops_of(member, rows) if stops is None else stops  # worked out once for a board (``compute``)
+    ended = {ref: s["at"] for ref, s in stops.items() if s["ended"]}
+    waiting = {ref: s["at"] for ref, s in stops.items() if not s["ended"]}  # a stop it waits at, as the strip names it
+    # a record being revised while a version of it is in use (a released document with a draft revision) is counted
+    # where it is in use, as its page says it is: the revision in force, not the draft beside it
+    in_force = hub.in_force_states(rows) if rt.lifecycle.get("in_use") else {}
+    if not (ended or in_force or waiting):
         return plain
-    return lambda r: ended.get(f"{r.get('resourceType') or w['type']}/{r.get('id')}") or plain(r)
+
+    def key(r):
+        ref = f"{r.get('resourceType') or w['type']}/{r.get('id')}"
+        return ended.get(ref) or in_force.get(ref) or waiting.get(ref) or plain(r)
+    return key
 
 
 def list_states(hub, rt, member) -> list[str]:
@@ -873,7 +918,7 @@ def _numbers_problems(w: dict, kind: str, src, where: str) -> list[str]:
         if k == "group_by" and bucket and kind == "history":
             out.append(f"{where}: group_by: a history chart groups by a field's value; a date by {bucket} is not one")
         elif k == "group_by" and bucket and (kind in ("board", "timeline") or src not in ("records", "signatures")):
-            out.append(f"{where}: group_by: a {'timeline' if kind == 'timeline' else 'board'} groups by a field as it is; a date by {bucket} is for a number, "
+            out.append(f"{where}: group_by: {schema.a_an('timeline' if kind == 'timeline' else 'board')} groups by a field as it is; a date by {bucket} is for a number, "
                        f"a bar chart or a line chart of records or sign-offs")
     return out
 
@@ -1140,7 +1185,9 @@ def where_of(f: dict, source: str | None = "records") -> str:
         if op == "set":
             parts.append(f"{left} != null")
             continue
-        if "today" in r:
+        if r.get("me") and op in ("==", "!="):  # the member reading the view, not the text 'me'
+            right = "me"
+        elif "today" in r:
             shift = str(r.get("today") or "").replace(" ", "")
             m = SHIFT.fullmatch(shift)
             if shift and not m:
@@ -1170,6 +1217,8 @@ def _rule(node, pre: str) -> dict | None:
     if node[0] != "cmp" or node[2][0] != "path" or not node[2][1].startswith(pre):
         return None
     op, path, right = node[1], node[2][1][len(pre):], node[3]
+    if right == ("path", "me") and op in ("==", "!="):  # the reader's own: it is written back as ``me``
+        return {"path": path, "op": op, "me": True}
     if right[0] == "lit":
         if right[1] is None and op in ("==", "!="):
             return {"path": path, "op": "empty" if op == "==" else "set"}
@@ -1310,6 +1359,18 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
             return _value(row, f["path"])
         return one(f, _value(row, f["path"]) if f["type"] == "choice" else raw)
     return value
+
+
+def _in_force_value(hub, value, held: dict[str, str], rtype: str):
+    """``value`` (a records widget's cell) reading the state a record is in force in (``Hub.in_force_states``: ``held``,
+    by ref) wherever its status is asked for, and as it stands for every other field."""
+    def in_force(row: dict, path: str):
+        st = held.get(f"{row.get('resourceType') or rtype}/{row.get('id')}")
+        rt = hub.record_type(row.get("resourceType") or rtype) if st else None
+        if st and rt is not None and rt.lifecycle and path in (rt.lifecycle["path"], rt.lifecycle.get("field")):
+            row = schema.put(row, rt.lifecycle["path"], st)
+        return value(row, path)
+    return in_force
 
 
 SIGNED_LIMIT = 5000  # the newest sign-offs a widget reads
@@ -1481,10 +1542,14 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
             rows = hub.search_records(member, kinds_base(hub, w["type"]), limit=None)
         else:
             rows = hub.search_records(member, w["type"], limit=None)  # a filter sees only what the member sees
+        rows = hub.without_patterns(rows)  # what a pattern package holds is its own: not among the records in use
         today = hub.engine.now().date().isoformat()
-        rows = [r for r in rows if not w["where"] or expr.holds(w["where"], {"record": r, "row": r, "today": today,
-                                                                             **scope(ctx)})]
         rt = hub.record_type(w["type"])
+        if w["where"]:  # a reference compared with a key or a title (``owner == 'ENX-12'``) matches the record it names
+            node = views_query.reference_words(hub, member, rt, expr.Parser(w["where"]).parse()) if rt else None
+            rows = [r for r in rows if (expr.evaluate(node, {"record": r, "row": r, "today": today, **scope(ctx)})
+                                        if node is not None else
+                                        expr.holds(w["where"], {"record": r, "row": r, "today": today, **scope(ctx)}))]
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         if member.get("kind") == "agent":  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
@@ -1499,8 +1564,13 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
         # widget that asks for notices by name (its where reads row.kind)
         kinds = {"kind": {"$ne": "notice"}} if "row.kind" not in (expr.paths(w["where"]) if w["where"] else []) \
             else {}
-        for r in hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1)],
-                                   limit=1000, fields=["id"]):
+        found = hub.db.items.find({"status": {"$in": list(statuses)}, **kinds}, sort=[("created_at", -1)],
+                                  limit=1000, fields=["id", "run_id"])
+        hub.db.items.prefetch(r["id"] for r in found)   # each item, run and record these name: one read each, not one a row
+        hub.db.runs.prefetch(r["run_id"] for r in found)
+        hub.db.records.prefetch(x["record"] for x in (hub.db.runs.get(i) for i in dict.fromkeys(r["run_id"] for r in found))
+                                if x and x.get("record"))
+        for r in found:
             it = hub.engine.item(r["id"])
             run = hub.engine.run(it["run_id"])
             if kept_by_reach(hub, member, run.get("record")):
@@ -1606,6 +1676,24 @@ def _mark_current(hub, rows: list[dict], member: dict) -> None:
             r["covers"] = hub.signed_covers(member, r["record"], sig)
 
 
+def choice_rank(hub, rtype: str | None, path: str | None) -> dict | None:
+    """The place of each value of a choice field in its own order (the order its field lists them, a lifecycle's states in
+    the lifecycle's order), by the field's ``path`` or name; None when the path is no choice of the type. A board's columns,
+    a list's sort and a chart's bars follow it, not the alphabet."""
+    rt = hub.record_type(rtype) if rtype and path else None
+    f = (rt.field(path) or next((g for g in rt.fields if g["path"] == path), None)) if rt else None
+    if f is None or f["type"] != "choice" or f.get("list"):
+        return None
+    seq = rt.states() if rt.lifecycle and f["path"] == rt.lifecycle["path"] else f.get("choices") or []
+    return {str(c): i for i, c in enumerate(seq)} or None
+
+
+def _by_rank(rank: dict | None):
+    """The sort key of a group's name: its place in the choice's order, a value the field does not list (and "none") after
+    them, by name."""
+    return (lambda k: ((rank.get(k, len(rank)) if k != "none" else len(rank) + 1), k)) if rank else (lambda k: (0, k))
+
+
 def _sort_key(v):
     """Rows by a value: numbers as numbers, the rest as text (the numbers in it by value: Stage 2 before Stage 10), the
     empty ones last."""
@@ -1655,6 +1743,21 @@ def context(hub, member: dict, view: View, of: str | None = None, start: str | N
                              f"{b.isoformat()})")
         out["period"] = {"from": a.isoformat(), "through": b.isoformat(), "before": (a - timedelta(days=1)).isoformat()}
     return out
+
+
+def _labelled(hub, w: dict) -> dict:
+    """The widget with each column that has no label of its own headed by its field's label (``Topic count`` of
+    ``topic_count`` is the field's "Topics found"), not by its path put into words. A path the type has no field for keeps
+    the words made of it."""
+    rt = hub.record_type(w["type"]) if w.get("source") == "records" and w.get("type") else None
+    if rt is None or not w.get("columns"):
+        return w
+    out = []
+    for c in w["columns"]:
+        f = rt.field(c["path"]) or next((g for g in rt.fields if g["path"] == c["path"]), None)
+        made = c["path"].split(".")[-1].replace("_", " ").capitalize()
+        out.append({**c, "label": f["label"]} if f and f.get("label") and c["label"] == made else c)
+    return {**w, "columns": out}
 
 
 def _rank_of(hub, w: dict) -> dict | None:
@@ -1751,7 +1854,7 @@ def scope(ctx: dict | None) -> dict:
     return {k: ctx[k] for k in ("of", "period", "me") if k in (ctx or {})}
 
 
-def _reach(hub, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
+def _reach(hub, member: dict, w: dict, rows: list, ctx: dict | None, stops: dict | None = None) -> list[str] | None:
     """The states a board's cards can be in or be moved to (``card_states``), when it is of a lifecycle's states; its
     own columns for states none of them can reach are not drawn. A board of the records of the one a view is of, by
     the field that chooses their workflow, has that record's choice too, with no card yet."""
@@ -1760,10 +1863,39 @@ def _reach(hub, w: dict, rows: list, ctx: dict | None) -> list[str] | None:
         return None
     scope_field = schema.scope_of(rt) if rt.workflow else None
     scope = (ctx or {}).get("of") if scope_field and w.get("via") == scope_field[0] else None
-    return card_states(hub, rt, rows, scope, outcomes=True)
+    states = card_states(hub, rt, rows, scope, outcomes=True)
+    placed: dict[str, list[str]] = {}
+    for stop in _running_stops(hub, member, rt, rows, stops):  # a stage a card waits at: after the status it is in
+        if stop["at"] in states:
+            continue
+        near = [states.index(x) for x in ([stop["status"]] if stop["status"] in states else []) + placed.get(stop["status"], [])]
+        states.insert(max(near, default=len(states) - 1) + 1, stop["at"])
+        placed.setdefault(stop["status"], []).append(stop["at"])
+    return states
 
 
-def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None) -> None:
+def _running_stops(hub, member: dict, rt, rows: list, stops: dict | None = None) -> list[dict]:
+    """The stops (``Hub.stops_of``) the cards of a board wait at while their own work is at one its status has no value
+    for (Collecting topics, while the batch is a Draft), each once, in the workflow's order: ``at`` and the ``status``
+    they are in."""
+    out: dict = {}
+    for s in (hub.stops_of(member, rows) if stops is None else stops).values():
+        if not s["ended"]:
+            out.setdefault(s["at"], {"at": s["at"], "status": s["status"], "order": [
+                x["id"] for x in (s["wf"].shape or {}).get("states") or []]})
+    return sorted(out.values(), key=lambda x: x["order"].index(x["at"]) if x["at"] in x["order"] else len(x["order"]))
+
+
+def _stage_words(hub, member: dict, w: dict, rows: list, stops: dict | None = None) -> dict:
+    """The words of each stop a board's cards are at, as the workflow strip names them (the stop's label)."""
+    out: dict = {}
+    for s in (hub.stops_of(member, rows) if stops is None else stops).values():
+        here = next((x for x in (s["wf"].shape or {}).get("states") or [] if x["id"] == s["at"]), None)
+        out[s["at"]] = (here or {}).get("label") or s["at"]
+    return out
+
+
+def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, key=None, places=None) -> None:
     """A board's lanes: ``d["lanes_of"]`` is each value of the ``lanes`` field (none last) with its own columns, a
     column's rows at most ``limit``, and ``d["lane_counts"]`` how many rows each holds; ``d["groups"]`` is then what
     is shown, a column's rows from every lane, as one column without lanes shows them. ``d["lane_names"]``: each
@@ -1790,13 +1922,15 @@ def _lanes(d: dict, rows: list, w: dict, hub=None, member: dict | None = None, k
     order = sorted((k for k in by if k != "none"), key=lambda k: (names.get(k, k).casefold(), k)) + \
         (["none"] if "none" in by else [])
     d["lane_names"] = names
-    d["lanes_of"] = {k: {c: v[: w["limit"]] for c, v in sorted(by[k].items())} for k in order}
+    by_place = _by_rank(places)  # the columns in the board's order (a choice's own, a lifecycle's)
+    d["lanes_of"] = {k: {c: v[: w["limit"]] for c, v in sorted(by[k].items(), key=lambda kv: by_place(kv[0]))}
+                     for k in order}
     d["lane_counts"] = {k: sum(len(v) for v in by[k].values()) for k in order}
     shown: dict = {}
     for lane in d["lanes_of"].values():
         for c, v in lane.items():
             shown.setdefault(c, []).extend(v)
-    d["groups"] = dict(sorted(shown.items()))
+    d["groups"] = dict(sorted(shown.items(), key=lambda kv: by_place(kv[0])))
 
 
 def quick_chosen(query: dict | None, view: View) -> dict[int, list[int]]:
@@ -1839,7 +1973,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 {**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value} for w in view.widgets]
     out = []
     for n, w in enumerate(view.widgets, 1):
-        w = _with_quick(w, n, quick)
+        w = _labelled(hub, _with_quick(w, n, quick))
         if w["kind"] == "links":
             out.append({**w, "note": None, "total": len(w["links"]), "rows": [], "value": _value})
             continue
@@ -1867,6 +2001,11 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         value = (_words_value(hub, member, w["type"], w.get("every_kind", False)) if w["source"] == "records"
                  else _signature_value(hub) if w["source"] == "signatures"
                  else _item_value(hub, member) if w["source"] == "items" else _value)
+        # a record being revised while a version of it is in use (a released document with a draft revision) reads in
+        # the state in use, in a table's status column, a sort by it and a tree's lozenge, as its page and board say
+        held = hub.in_force_states(rows) if w["source"] == "records" and w.get("type") else {}
+        if held:
+            value = _in_force_value(hub, value, held, w["type"])
         rank = _rank_of(hub, w)
         if rank:  # in the order people dragged them to: those not yet placed last, as they were
             placed = [r for r in rows if schema.first(r, rank["path"]) not in (None, "")]
@@ -1875,9 +2014,15 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         if w.get("sort"):
             filled = [r for r in rows if value(r, w["sort"]) not in (None, "")]
             empty = [r for r in rows if value(r, w["sort"]) in (None, "")]
-            rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
+            order_of = choice_rank(hub, w.get("type"), w["sort"]) if w["source"] == "records" else None
+            if order_of:  # a choice sorts in its own order, not by the words
+                raw = lambda r: _value(r, (hub.record_type(w["type"]).field(w["sort"]) or {"path": w["sort"]})["path"])
+                rows = sorted(filled, key=lambda r: order_of.get(str(raw(r)), len(order_of)),
+                              reverse=w.get("descending", False))
+            else:
+                rows = sorted(filled, key=lambda r: _sort_key(value(r, w["sort"])), reverse=w.get("descending", False))
             rows += empty
-        d = {**w, "note": note, "total": len(rows)}
+        d = {**w, "note": note, "total": len(rows), **({"in_force": held} if held else {})}
         if w["kind"] == "tree":
             keep = {r["id"] for r in rows}
             if len(rows) > w["limit"] and views_query.subtree_via(hub, w):  # the walk stops one past it
@@ -1893,16 +2038,22 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             d.update(timeline_of(hub, member, w, rows, value, ctx))
         elif w["kind"] in ("board", "chart"):
             groups: dict = {}
-            key = board_key(hub, member, w, rows) if w["kind"] == "board" else \
+            stops = hub.stops_of(member, rows) if w["kind"] == "board" and w["source"] == "records" else None  # once
+            key = board_key(hub, member, w, rows, stops) if w["kind"] == "board" else \
                 (lambda r: str(_value(r, w["group_by"]) or "none"))
             for r in rows:
                 groups.setdefault(key(r), []).append(r)
-            d["groups"] = {k: v[: w["limit"]] for k, v in sorted(groups.items())}
-            d["counts"] = {k: len(v) for k, v in sorted(groups.items())}
+            reach = _reach(hub, member, w, rows, ctx, stops) if w["kind"] == "board" and w["source"] == "records" else None
+            places = {s: i for i, s in enumerate(reach)} if reach else \
+                choice_rank(hub, w.get("type"), w["group_by"]) if w["source"] == "records" else None
+            ordered = sorted(groups.items(), key=lambda kv: _by_rank(places)(kv[0]))  # a choice in its own order
+            d["groups"] = {k: v[: w["limit"]] for k, v in ordered}
+            d["counts"] = {k: len(v) for k, v in ordered}
             if w["kind"] == "board" and w.get("lanes"):
-                _lanes(d, rows, w, hub, member, key)
+                _lanes(d, rows, w, hub, member, key, places)
             if w["kind"] == "board" and w["source"] == "records":
-                d["reach"] = _reach(hub, w, rows, ctx)
+                d["reach"] = reach
+                d["stage_words"] = _stage_words(hub, member, w, rows, stops)
         else:
             d["rows"] = rows[: w["limit"]]
             if w.get("sections") and rank:

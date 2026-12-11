@@ -1,10 +1,16 @@
 """Records out of the hub, in standard formats: what another system, a spreadsheet or a word processor reads.
 
-    one record      JSON in the hub's own shape; an OpenDocument text (.odt) of its fields as a labelled table; a print
-                    view (the browser saves PDF)
-    a list          CSV and an OpenDocument spreadsheet (.ods) of the columns the list shows; a print view
+    one record      JSON in the hub's own shape; a Word document (.docx; OpenDocument text, .odt, when the
+                    organization chose it) of its fields as a labelled table; its own file, as it is kept, when it
+                    holds one; a print view (the browser saves PDF), marked "Uncontrolled copy" for a record that is
+                    revised (its type numbers its revisions)
+    a list          CSV and an Excel spreadsheet (.xlsx; OpenDocument, .ods, when chosen) of the columns the list
+                    shows; a print view
     a subject's     JSON of the subject, its parts and the records linked to it: the access-request and transfer
-    file            export; the same as a document (.odt) or a print view
+    file            export; the same as a document (.docx or .odt) or a print view
+
+Which kind of office file is made is the organization's setting ``office_format`` (``Hub.office_format``: ``word``, the
+default, or ``opendocument``); both kinds are always taken by name (``accepted``).
 
 The rules are the hub's, whatever the format:
 
@@ -24,11 +30,12 @@ import html
 import io
 import json
 import re
+import urllib.parse
 import zipfile
 from dataclasses import dataclass
 from xml.sax.saxutils import escape as _xml_escape
 
-from . import schema, visibility
+from . import office_write, schema, visibility
 from .db import utcnow
 from .hub import Invalid, NotFound
 from . import decimals
@@ -42,20 +49,52 @@ FORMATS = {
     "csv": ("CSV", "text/csv; charset=utf-8", "csv", "Plain rows and columns, for any spreadsheet"),
     "ods": ("Spreadsheet (.ods)", ODS, "ods", "Opens in LibreOffice, Excel or Google Sheets"),
     "odt": ("Document (.odt)", ODT, "odt", "Opens in LibreOffice, Word or Google Docs"),
+    "xlsx": ("Spreadsheet (.xlsx)", office_write.XLSX, "xlsx", "Opens in Excel, LibreOffice or Google Sheets"),
+    "docx": ("Document (.docx)", office_write.DOCX, "docx", "Opens in Word, LibreOffice or Google Docs"),
+    "file": ("The document's own file", "application/octet-stream", "", "The file as it is kept, to open in its own program"),
     "print": ("Print / save as PDF", "text/html; charset=utf-8", "html",
               "A page to print; choose Save as PDF in the print dialog"),
 }
 
 
-def offered(hub, rtype: str, scope: str) -> list[str]:
-    """The formats a record (``record``), a list (``list``) or a subject's file (``file``) of this type exports to."""
+# the document and the spreadsheet format of each choice of the organization's (``Hub.office_format``): U3
+DOCUMENT = {"word": "docx", "opendocument": "odt"}
+SHEET = {"word": "xlsx", "opendocument": "ods"}
+
+
+def offered(hub, rtype: str, scope: str, rec: dict | None = None) -> list[str]:
+    """The formats a record (``record``), a list (``list``) or a subject's file (``file``) of this type exports to, in the
+    kind of office file the organization works in (Word and Excel, unless it chose OpenDocument). ``rec``: the record
+    itself, which adds its own file (``own_file``) when it holds one."""
+    mode = hub.office_format()
     if scope == "record":
-        return ["json", "odt", "print"]
+        own = ["file"] if rec is not None and own_file_of(hub.record_type_for_reading(rtype), rec) else []
+        return own + ["json", DOCUMENT[mode], "print"]
     if scope == "list":
-        return ["csv", "ods", "print"]
+        return ["csv", SHEET[mode], "print"]
     if scope == "file":
-        return ["json", "odt", "print"]
+        return ["json", DOCUMENT[mode], "print"]
     raise ValueError(scope)
+
+
+def accepted(hub, rtype: str, scope: str) -> list[str]:
+    """What an export of this scope takes when it is asked for by name (a link, the API, the command line): what is
+    offered, and the other kind of office file too, so an address written for one never stops working."""
+    got = offered(hub, rtype, scope)
+    other = SHEET if scope == "list" else DOCUMENT
+    return got + [f for f in other.values() if f not in got] + (["file"] if scope == "record" and "file" not in got else [])
+
+
+def own_file_of(rt, rec: dict) -> dict | None:
+    """The attachment of a record's main file: its first attachment field that holds a file (and is shown), or None."""
+    for f in (rt.fields if rt else []):
+        if f["type"] != "attachment" or f.get("show", True) is False:
+            continue
+        for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
+            for a in (v if isinstance(v, list) else [v]):
+                if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
+                    return a
+    return None
 
 
 @dataclass
@@ -65,14 +104,18 @@ class Export:
     filename: str
     count: int        # records in it
     left_out: int     # records the member may not read, left out
+    ctype: str = ""   # the file's own type, for a document's own file
 
     @property
     def content_type(self) -> str:
-        return FORMATS[self.format][1]
+        return self.ctype or FORMATS[self.format][1]
 
     def headers(self) -> dict:
         how = "inline" if self.format == "print" else "attachment"
-        h = {"Content-Type": self.content_type, "Content-Disposition": f'{how}; filename="{self.filename}"',
+        ascii_name = re.sub(r'[^A-Za-z0-9._ -]', "_", self.filename)[:100] or "file"
+        h = {"Content-Type": self.content_type,
+             "Content-Disposition": f'{how}; filename="{ascii_name}"' + (
+                 f"; filename*=UTF-8''{urllib.parse.quote(self.filename)}" if ascii_name != self.filename else ""),
              "X-Records": str(self.count), "X-Left-Out": str(self.left_out)}
         if self.format == "print":  # the record's words, escaped; a style and the Print button, nothing fetched
             h["Content-Security-Policy"] = ("default-src 'none'; style-src 'unsafe-inline'; "
@@ -352,13 +395,33 @@ th{background:var(--head);font-weight:600}table.kv th{width:30%}
 tr{break-inside:avoid}.bar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:16px}
 .bar button{font:inherit;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:#375bfa;
 color:#fff;cursor:pointer}
-@media print{.bar{display:none}body{padding:0;max-width:none;font-size:11pt}@page{margin:18mm 15mm}
+.uncontrolled{border:2px solid #b3261e;color:#b3261e;padding:6px 10px;margin:0 0 12px;border-radius:6px}
+.uncontrolled-foot{display:none}
+@media print{.uncontrolled-foot{display:block;position:fixed;bottom:0;left:0;right:0;text-align:center;
+color:#b3261e;font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:9pt}
+.bar{display:none}body{padding:0;max-width:none;font-size:11pt}@page{margin:18mm 15mm}
 thead{display:table-header-group}}
 """
 
 
-def print_html(title: str, blocks: list[tuple]) -> str:
-    """A page made to print: the browser's print dialog saves it as a PDF. No script but the Print button's."""
+def word_document(fmt: str, title: str, blocks: list[tuple]) -> bytes:
+    """The blocks as the kind of document asked for: Word (``docx``) or OpenDocument text (``odt``)."""
+    return office_write.docx(title, blocks) if fmt == "docx" else odt(title, blocks)
+
+
+def _uncontrolled(rt, hub, member) -> str:
+    """The words marking a printed copy of a controlled record (one whose type numbers its revisions) as uncontrolled: a
+    paper copy is not the one in force, and does not change when it does. Empty for a record that is not controlled."""
+    if not getattr(rt, "version", None):
+        return ""
+    return (f"Uncontrolled copy: printed {utcnow()[:10]} by {member.get('name') or member['id']}. Check "
+            f"{hub.organization.get('name') or 'Nova'} for the revision in force before relying on it.")
+
+
+def print_html(title: str, blocks: list[tuple], uncontrolled: str = "") -> str:
+    """A page made to print: the browser's print dialog saves it as a PDF. No script but the Print button's.
+    ``uncontrolled``: the words marking it an uncontrolled copy (``_uncontrolled``), at the top and on the foot of every
+    printed page."""
     e = html.escape
     out = []
     for b in blocks:
@@ -379,7 +442,10 @@ def print_html(title: str, blocks: list[tuple]) -> str:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{e(title)}</title><style>{PRINT_CSS}</style>'
             f'</head><body><div class="bar"><button type="button" onclick="window.print()">Print or save as PDF'
-            f'</button></div>{"".join(out)}</body></html>')
+            f'</button></div>'
+            + (f'<p class="uncontrolled" role="note"><b>Uncontrolled copy</b>{e(uncontrolled.removeprefix("Uncontrolled copy"))}'
+               f'</p><p class="uncontrolled-foot" aria-hidden="true">Uncontrolled copy</p>' if uncontrolled else "")
+            + f'{"".join(out)}</body></html>')
 
 
 # ================================================================================================ the rules
@@ -427,17 +493,27 @@ def record(hub, member, ref: str, fmt: str) -> Export:
     rt = hub.record_type_for_reading(rtype)
     if rt is None or rtype in hub.member_types():
         raise NotFound(f"there is no {ref}")
-    _check_format(fmt, offered(hub, rtype, "record"), f"{a_label(rt)}")
+    _check_format(fmt, accepted(hub, rtype, "record"), f"{a_label(rt)}")
     hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
     rec = hub.read_record(member, ref)  # without the fields they may not read; refused when out of their reach
     rec = _framed(hub, member, [rec])[0]
     base = f"{rtype}-{rid}"
+    if fmt == "file":  # the document's own file, as it is kept (and marked OBSOLETE when it is out of use)
+        att = own_file_of(rt, rec)
+        if att is None:
+            raise Invalid(f"{hub.title(rec)} holds no file to export: choose another format")
+        body, meta = hub.read_file(member, ref, att["blob"])
+        body, meta = hub.mark_obsolete(ref, body, meta)
+        _log(hub, member, [ref], fmt)
+        return Export(body, fmt, meta.get("name") or safe_filename(base, "bin"), 1, 0,
+                      ctype=meta.get("contentType") or "application/octet-stream")
     if fmt == "json":
         body = json.dumps(plain_json(rec), indent=1, ensure_ascii=False, default=decimals.jsonable).encode()
     else:
         title = hub.title(rec)
         blocks = [("h1", title), ("note", f"{rt.label} · {_stamp(hub, member)}"), ("kv", record_rows(hub, member, rt, rec))]
-        body = odt(title, blocks) if fmt == "odt" else print_html(title, blocks).encode()
+        body = (word_document(fmt, title, blocks) if fmt in DOCUMENT.values()
+                else print_html(title, blocks, uncontrolled=_uncontrolled(rt, hub, member)).encode())
     _log(hub, member, [ref], fmt)
     return Export(body, fmt, safe_filename(base, FORMATS[fmt][2]), 1, 0)
 
@@ -504,7 +580,7 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     rt = hub.record_type_for_reading(rtype)
     if rt is None or rtype in hub.member_types():
         raise NotFound(f"there is no record type {rtype}")
-    _check_format(fmt, offered(hub, rtype, "list"), a_label(rt))
+    _check_format(fmt, accepted(hub, rtype, "list"), a_label(rt))
     if every:
         hub.require(member, "policy_owner", "organization:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
     hub.require(member, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
@@ -519,10 +595,12 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
         body = csv_bytes(header, rows)
     elif fmt == "ods":
         body = ods(rt.plural, header, rows)
+    elif fmt == "xlsx":
+        body = office_write.xlsx(rt.plural, header, rows)
     else:
         what = rt.plural + (f' matching "{text}"' if text and not every else "")
         body = print_html(rt.plural, [("h1", what), ("note", f"{len(recs)} records. {_stamp(hub, member)}"),
-                                      ("table", header, rows)]).encode()
+                                      ("table", header, rows)], uncontrolled=_uncontrolled(rt, hub, member)).encode()
     _log(hub, member, refs, fmt, what=f"records:{rtype}",
          data={"type": rtype, "bulk": every, **({"search": text} if text and not every else {}), "left_out": left})
     return Export(body, fmt, safe_filename(f"{rtype}-{'all' if every else 'list'}-{stamp}", FORMATS[fmt][2]),
@@ -597,7 +675,7 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
     rt = hub.record_type_for_reading(rtype)
     if rt is None:
         raise NotFound(f"there is no {ref}")
-    _check_format(fmt, offered(hub, rtype, "file"), f"{a_label(rt)}'s file")
+    _check_format(fmt, accepted(hub, rtype, "file"), f"{a_label(rt)}'s file")
     recs, hidden = gather(hub, member, ref)
     recs = _framed(hub, member, recs)
     if fmt == "json":
@@ -618,7 +696,7 @@ def subject_file(hub, member, ref: str, fmt: str) -> Export:
             t = hub.record_type_for_reading(r["resourceType"])
             blocks += [("h2", f"{t.label}: {hub.title(r)}" if r is not recs[0] else f"{t.label}"),
                        ("kv", record_rows(hub, member, t, r))]
-        body = odt(title, blocks) if fmt == "odt" else print_html(title, blocks).encode()
+        body = word_document(fmt, title, blocks) if fmt in DOCUMENT.values() else print_html(title, blocks).encode()
     _log(hub, member, kept, fmt, what=ref, data={"type": rtype, "scope": "file", "left_out": hidden,
                                                  "withheld": sum(1 for r in recs if visibility.withheld(r))})
     return Export(body, fmt, safe_filename(f"{rtype}-{rid}-file", FORMATS[fmt][2]), len(kept), hidden)

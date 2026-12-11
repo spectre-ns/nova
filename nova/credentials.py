@@ -27,6 +27,12 @@ WINDOW = timedelta(minutes=15)
 LOCKOUT = timedelta(minutes=15)
 SESSION_LIFETIME = timedelta(hours=12)
 SETUP_LIFETIME = timedelta(hours=72)
+PASSPHRASE_LIST = ("amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "harbor", "island", "juniper", "kettle",
+                   "lantern", "meadow", "nectar", "orchard", "pebble", "quartz", "ripple", "summit", "thistle", "upland",
+                   "velvet", "willow", "yarrow", "zephyr", "anchor", "basalt", "canyon", "dune", "estuary", "falcon",
+                   "glacier", "heron", "ivory", "jasper", "kelp", "lagoon", "maple", "nimbus", "otter", "prairie",
+                   "quill", "reef", "sparrow", "tundra", "umber", "violet", "walnut", "yonder", "zinnia", "aspen",
+                   "bramble", "clover", "driftwood", "elm", "fern", "granite", "hazel", "iris", "jade", "lichen", "moss")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I: read aloud or copied by hand
 SIGN_IN = {"id": "sign-in", "kind": "automation", "name": "Sign-in"}  # who records an attempt nobody is signed in for
 ACCOUNT_WORKFLOW = "account-notice"  # the home of a notice to a member about their own account
@@ -296,14 +302,22 @@ class CredentialsMixin:
         person = target["kind"] == "person"
         waiting = set((self.role_request(mid) or {}).get("roles") or []) if person else set()
         beyond = self.reach_beyond(actor, mid, set(target["roles"]) | waiting) if person else []
+        # a power the member holds that the issuer lacks (a member admin who is not a policy owner may not issue a
+        # policy owner a passphrase: they would sign in as someone who approves what they cannot)
+        powers = [words for rel, words in (("policy_owner", "approves changes as a policy owner"),
+                                           ("member_admin", "manages members"))
+                  if person and self.can(target, rel, "organization:main") and not self.can(actor, rel, "organization:main")]
         privileged = bool(set(target["roles"]) & self.privileged_roles())
-        if not beyond and (admin or (person and not privileged)):
+        if not beyond and not powers and (admin or (person and not privileged)):
             return None
         who = [m["name"] for m in self.members("person") if m["status"] == "active" and m["id"] not in (mid, actor["id"])
                and self.setup_code_refusal(m, mid, _who=False) is None] if _who else []
         if beyond:
             why = (f"{target['name']} reaches information {actor['name']} does not ({', '.join(beyond)}): someone "
                    f"who does issues their setup code")
+        elif powers:
+            why = (f"{target['name']} {' and '.join(powers)} and {actor['name']} does not: someone who does issues "
+                   f"their setup code")
         else:
             why = f"{target['name']} approves changes or manages members: a member admin issues their setup code"
         why += (f" ({', '.join(who)})" if who else
@@ -345,6 +359,48 @@ class CredentialsMixin:
             if actor.get("kind") != "installer":  # a first code from the command line is the member's own start
                 self._tell_member(actor, target, seq)
         return {"member": mid, "code": code, "expires_at": expires}
+
+    PASSPHRASE_WORDS = 6
+
+    def issue_passphrase(self, actor: dict, mid: str) -> dict:
+        """A member admin gives a person a passphrase of the hub's making (a few random words), for a hub where nobody
+        goes to a setup page: it is returned once, to the admin, to hand over privately. Only its hash is kept, it is never put on
+        the track or in a log, and the member is told at once (a notice on their work) that one was issued, as with a setup
+        code. The same rule as a setup code decides who may: whoever issues it can sign in as the person, so they reach as far
+        as the person does. The person's other sessions end, and they change it for their own with the one they were given."""
+        with self.reach_memo():
+            return self._issue_passphrase(actor, mid)
+
+    def _issue_passphrase(self, actor: dict, mid: str) -> dict:
+        from .hub import Denied, Invalid
+        target = self.member(mid)
+        refusal = self.setup_code_refusal(actor, mid)
+        if refusal:
+            if refusal["reach"]:
+                self.track.append(actor, "access.denied", f"member:{mid}",
+                                  data={"relation": "member_admin", "what": "issue a passphrase"})
+            if refusal["reach"] or actor["id"] == mid:
+                raise Denied(refusal["why"].replace("setup code", "passphrase"))
+            self.require(actor, "member_admin", "organization:main", "issue a passphrase")
+        if target["kind"] != "person":
+            raise Invalid(f"{target['name']} is not a person: agents and services use tokens")
+        if target["status"] != "active":
+            raise Invalid(f"{target['name']} is switched off")
+        words = [secrets.choice(PASSPHRASE_LIST) for _ in range(self.PASSPHRASE_WORDS)]
+        passphrase = "-".join(words)
+        with self.db:
+            self.db.setup_codes.update({"member": mid, "used_at": None}, {"$set": {"used_at": "superseded " + utcnow()}},
+                                       many=True)
+            self._store_passphrase(actor, mid, passphrase, how=f"issued by {actor['id']} to hand over",
+                                   issued_by=actor["id"])
+            seq = self.track.append(actor, "credential.passphrase_issued", f"member:{mid}", data={})
+            self._account_notice(
+                actor, target, seq, f"A passphrase for your account was issued by {actor.get('name') or actor['id']}",
+                f"{actor.get('name') or actor['id']} issued a passphrase for your account and knows it: it ended your "
+                f"other sessions. Change it for one only you know (your name at the top, then Your passphrase). If you "
+                f"did not ask for it, tell a policy owner now.", {"issued_by": actor["id"]}, "passphrase issued",
+                run_title="A passphrase for your account", ctx={"passphrase_issued": seq})
+        return {"member": mid, "passphrase": passphrase}
 
     def _tell_member(self, actor: dict, target: dict, cause: int) -> str:
         """A notice to the member that a setup code for their account was issued, and by whom: whoever holds it can

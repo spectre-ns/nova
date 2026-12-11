@@ -130,7 +130,7 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
     if doc is None:
         return {}
     if not isinstance(doc, dict) or set(doc) - TOP_KEYS:
-        raise ValueError(f"{where}: [internet] holds {', '.join(sorted(TOP_KEYS))}, nothing else")
+        raise ValueError(f"{where}: the internet settings hold {', '.join(sorted(TOP_KEYS))}, nothing else")
     agents = doc.get("agents") or []
     if not isinstance(agents, list) or not all(isinstance(a, str) and a.strip() for a in agents):
         raise ValueError(f"{where}: internet.agents is a list of the agents (member ids) that have internet access")
@@ -152,7 +152,7 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
     servers, seen = [], set()
     entries = doc.get("mcp") or []
     if not isinstance(entries, list):
-        raise ValueError(f"{where}: internet.mcp is a list of [[internet.mcp]] tables")
+        raise ValueError(f"{where}: the outside servers (internet.mcp) are a list of tables")
     for n, e in enumerate(entries, 1):
         at = f"{where}: internet.mcp entry {n}"
         if not isinstance(e, dict) or set(e) - MCP_KEYS:
@@ -178,7 +178,7 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
         outside = sorted({a.strip() for a in who} - set(agents))
         if outside:
             raise ValueError(f"{at}: {', '.join(outside)} {'is' if len(outside) == 1 else 'are'} not in "
-                             f"[internet] agents: only an agent with internet access may use an outside MCP server")
+                             f"the agents with internet access: only an agent with internet access may use an outside MCP server")
         tools = e.get("tools") or []
         if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools) or not (tools or in_force):
             raise ValueError(f"{at}: tools is the list of the tool names allowed, and is never empty: an outside "
@@ -225,7 +225,7 @@ def _only(table, where: str, agents: list, servers: list) -> dict:
     for aid, names in table.items():
         at = f"{where}: internet.only {aid}"
         if aid not in agents:
-            raise ValueError(f"{at}: {aid} is not in [internet] agents: only an agent with internet access is limited here")
+            raise ValueError(f"{at}: {aid} is not among the agents with internet access: only such an agent is limited here")
         if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
             raise ValueError(f"{at}: is the list of the tools it is given, never empty: \"search\", \"fetch\" or "
                              f"\"mcp:<server id>\"")
@@ -257,7 +257,7 @@ def _comments(table, where: str, agents: list) -> list:
     outside = [a for a in named if a not in agents]
     if outside:
         raise ValueError(f"{where}: internet.comments names {', '.join(outside)}, which {'is' if len(outside) == 1 else 'are'} "
-                         f"not in [internet] agents: only an agent with internet access is listed here, and only it "
+                         f"not among the agents with internet access: only an agent with internet access is listed here, and only it "
                          f"needs to be (any other agent may comment already)")
     return named
 
@@ -271,7 +271,7 @@ def no_tools(table) -> list[str]:
     """The outside servers of an ``[internet]`` table that name no tool: each gives a web agent none (an old pack
     allowed the empty list as "every tool"; now each tool is named, so it fails closed). In words, for the owners."""
     return [f"outside server {m.get('id')}: no tools are named, so it gives none. Name the tools it may use in "
-            f"[[internet.mcp]] tools and upgrade the pack"
+            f"the tools of each outside server and upgrade the pack"
             for m in (table or {}).get("mcp") or [] if not m.get("tools")]
 
 
@@ -500,7 +500,7 @@ def check_pack(pack) -> None:
     for aid in sorted(web):
         m = members.get(aid)
         if m is None or m.get("kind") != "agent":
-            raise ValueError(f"{where}: [internet] agents names {aid}, which is not an agent of the organization: only "
+            raise ValueError(f"{where}: the agents with internet access include {aid}, which is not an agent of the organization: only "
                              f"an agent has internet access")
     if cfg:
         workflows = _workflows(pack)
@@ -519,9 +519,9 @@ def check_pack(pack) -> None:
         if m.get("kind") == "agent" and aid not in web:
             bad = plain_role_problems(pack, m.get("roles") or [], workflows, roles)
             if bad:
-                raise ValueError(f"{where}: the agent {aid} is not in [internet] agents, and it holds a role whose work "
+                raise ValueError(f"{where}: the agent {aid} is not among the agents with internet access, and it holds a role whose work "
                                  f"is outside work ({'; '.join(bad[:3])}): among agents only one with internet access "
-                                 f"(which writes nothing) may do it. List it in [internet] agents, or give it another role")
+                                 f"(which writes nothing) may do it. List it among the agents with internet access, or give it another role")
     types = None   # the record types, read once and only if some workflow has outside work
     problems = []
     no_web = "no agent with internet access holds the role"   # an organization with no web agent at all (no [internet]) may run a
@@ -562,17 +562,14 @@ def check_roles(pack, member: dict, roles, *, why: str | None = None) -> None:
 # a task with a role and no skill that no agent could take today is not person-only, because the workflow's own words
 # do not say so.
 def person_only(s) -> bool:
-    return s.kind in ("task", "gate") and bool(s.persons_only or (s.kind == "gate" and s.signer == "person")
-                                              or (not s.role and s.assign_to))
+    return s.kind in ("task", "gate") and bool(s.persons_only or s.kind == "gate" or (not s.role and s.assign_to))
 
 
 def agent_may(s) -> bool:
     """A task or decision an agent could take, by the workflow's words (``Engine._agent_capability``'s test without the
     lookups of a prompt block: any block counts as a capability here, so the check errs toward more work being
     outside work)."""
-    return bool(s.kind in ("task", "gate") and s.agents_may and s.role
-                and not (s.kind == "gate" and (s.signer == "person" or not s.agent_criteria))
-                and (s.skill or s.block))
+    return bool(s.kind == "task" and s.agents_may and s.role and (s.skill or s.block))
 
 
 def outside_kind(s, web_roles, outside) -> str | None:
@@ -1441,6 +1438,7 @@ def run(hub, agent: dict, person: dict, cid: str, spec: dict, args: dict, cause,
     in parts (``start``) is fetched once."""
     limit = max(LIMIT, room or 0)
     kind, asked = spec["kind"], _asked(spec, args)
+    getattr(hub, "refresh_internet", lambda: None)()  # the addresses a policy owner approved in another process
     cfg = config(hub.pack)
     if not server_allows():
         return refused(hub, agent, person, cid, spec["name"], args, cause,

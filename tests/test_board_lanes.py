@@ -86,12 +86,12 @@ def test_a_board_with_lanes_has_a_row_of_columns_for_each_value_and_none_last(jo
     w, page = _page(hub, M(hub, "amara"), lanes="owner")
     assert list(w["lanes_of"]) == ["ada", "bo", "none"] and w["lane_counts"] == {"ada": 2, "bo": 2, "none": 1}
     lanes = _lanes(page)
-    assert list(lanes) == ["Ada Lovelace", "Bo Peep", "None"]
+    assert list(lanes) == ["Ada Lovelace", "Bo Peep", "Not set"]
     every = ["todo", "doing", "done"]  # a lifecycle's every state is a column, in each lane, so a card can go to one
     assert all(list(cols) == every for cols in lanes.values())
     assert lanes["Ada Lovelace"] == {"todo": ["five"], "doing": ["two"], "done": []}
     assert lanes["Bo Peep"] == {"todo": ["one"], "doing": ["three"], "done": []}
-    assert lanes["None"] == {"todo": ["four"], "doing": [], "done": []}
+    assert lanes["Not set"] == {"todo": ["four"], "doing": [], "done": []}
     assert page.count("<div class='board'>") == 3  # a board a lane: a card is dragged to the columns of its own row
     assert "<h2>T <span class='badge'>5</span></h2>" in page
 
@@ -158,11 +158,11 @@ def test_a_boards_own_columns_are_in_every_lane(jobs):
         name = re.search(r"<h3 class='lane-name'>([^<]*) <span", lane).group(1)
         lanes[name] = {re.search(r'aria-label="([^"]*)"', c).group(1): re.findall(r'<div class="t">(?:<span class="key">[^<]*</span> )?([^<]*)</div>', c)
                        for c in lane.split('<section class="col')[1:]}
-    assert list(lanes) == ["Ada Lovelace", "Bo Peep", "None"]
+    assert list(lanes) == ["Ada Lovelace", "Bo Peep", "Not set"]
     assert all(list(cols) == ["To do", "Under way"] for cols in lanes.values())  # the same columns in each row
     assert lanes["Ada Lovelace"] == {"To do": ["five"], "Under way": ["two"]}
     assert lanes["Bo Peep"] == {"To do": ["one"], "Under way": ["three"]}
-    assert lanes["None"] == {"To do": ["four"], "Under way": []}
+    assert lanes["Not set"] == {"To do": ["four"], "Under way": []}
 
 
 def test_a_columns_limit_counts_it_over_all_the_lanes_and_is_said_once(jobs):

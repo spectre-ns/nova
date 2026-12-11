@@ -26,6 +26,7 @@
                 "params": {
                   "type": "object"
                 },
+                "run_anyway": {},
                 "title": {},
                 "to": {},
                 "unread": {},
@@ -99,6 +100,7 @@
               "params": {
                 "type": "object"
               },
+              "run_anyway": {},
               "title": {},
               "to": {},
               "unread": {},
@@ -211,6 +213,7 @@
                 "people_role": {},
                 "persons_only": {},
                 "priority": {},
+                "reassign_by": {},
                 "requires_links": {},
                 "review_of": {},
                 "risk": {},

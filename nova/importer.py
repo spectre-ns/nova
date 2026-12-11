@@ -610,7 +610,7 @@ def run(hub, member: dict, spec, data: bytes, *, name: str = "", dry_run: bool =
                         continue
                     ref = f"{there.get('resourceType') or m.rt.id}/{there['id']}"
                     if m.on_match == "refuse":
-                        raise Invalid(f"there is a {schema.mid_sentence(m.rt.label)} with that "
+                        raise Invalid(f"there is {schema.a_an(schema.mid_sentence(m.rt.label))} with that "
                                       f"{' and '.join(m.rt.field(k)['label'] if k != 'id' else 'id' for k in m.match)}"
                                       f" already ({hub.title(there) or ref}); on_match says skip or update for it")
                     if m.on_match == "skip":

@@ -16,6 +16,8 @@ from __future__ import annotations
 import re
 
 from . import expr, schema, visibility
+from . import fields as fieldmod
+from .journey import _Journey
 from .store import ASC, DESC
 
 
@@ -75,6 +77,9 @@ class MovesMixin:
             if actor.get("kind") != "person":
                 return f"moving it to {where} is signed {t['sign']!r}, and only a person signs (an agent never does)"
             kind = rt.signature(t["sign"])
+            if kind is None and rt.signatures:   # never a pass: a signature its type does not carry has no roles to check
+                return (f"moving it to {where} is signed {t['sign']!r}, which is not a signature "
+                        f"{schema.a_an(label)} carries: it cannot be signed")
             if kind and kind["roles"] and not set(kind["roles"]) & set(actor.get("roles") or []):
                 return f"signing {t['sign']!r} needs the {self.role_name(kind['roles'])}"
             why = self.not_by_refusal(kind.get("not_by"), actor, ref, rec) if kind else None
@@ -265,16 +270,38 @@ class MovesMixin:
 
     def move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                     comment: str | None = None, expected_version: str | None = None, assign: dict | None = None,
-                    assign_required: bool = False) -> dict:
+                    assign_required: bool = False, answer: dict | None = None) -> dict:
         """``assign``: who does each piece of people's work the move sets going (``move_assignments``); with
-        ``assign_required`` (a page's move) every one must be chosen. Then ``_move_record``."""
+        ``assign_required`` (a page's move) every one must be chosen. ``answer``: for a move that does the open step,
+        what the person wrote for that step's own fields (``move_answers``), so one submit answers the task and moves
+        the record. Then ``_move_record``."""
         picks = {}
         if assign is not None or assign_required:
             picks = self.engine.pick_problems(self.move_assignments(ref, to, actor, values), assign,
                                               required=assign_required)
-        with self.engine.holding(picks):
+        with self.engine.holding(picks), self.engine.answering(answer, ref):
             return self._move_record(actor, ref, to, values, signature, comment=comment,
                                      expected_version=expected_version)
+
+    def move_answers(self, actor: dict, ref: str, to: str, opened=None) -> list[dict]:
+        """The fields of the open step that a move to ``to`` does (``step_makes_move``), which the move itself does
+        not ask: the task's own answer, asked in the move's dialog beside the picks for the next work, so the person
+        answers and moves with one submit. Each is the field as the step's form shows it (``Engine.fields_for``),
+        less ``outcome`` and what the move already asks. Empty when the move does no step or the step has no more."""
+        rtype, _, rid = ref.partition("/")
+        rt = self._type(rtype)
+        raw = self.records.read(rtype, rid)
+        if not rt.lifecycle or not raw:
+            return []
+        rt = self.type_for(rt, raw)
+        opened = self.open_step(rt, ref) if opened is None else opened
+        if not opened or not self.step_makes_move(opened[2], to):
+            return []
+        run, _, step, item = opened
+        t = rt.transition(schema.first(raw, rt.lifecycle["path"]), to)
+        asked = set((t or {}).get("asks") or [])
+        return [f for f in self.engine.fields_for(step, run) if f["name"] != "outcome" and f["name"] not in asked
+                and fieldmod.asked(f, "")]
 
     def _move_record(self, actor: dict, ref: str, to: str, values: dict | None = None, signature=None, *,
                      comment: str | None = None, expected_version: str | None = None) -> dict:
@@ -346,7 +373,7 @@ class MovesMixin:
             return False
         run, wf, step, item = opened
         names = {f["name"] for f in self.engine.fields_for(step, run)}
-        answer = {}
+        answer = {k: v for k, v in self.engine.answer_for(run).items() if k in names and k != "outcome"}  # what the dialog asked for the step
         for n in t["asks"]:
             f = rt.field(n)
             if n in names and f:
@@ -367,7 +394,7 @@ class MovesMixin:
         out of where it is that they may not make, each with why in words."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
-        rec = self.read_record(actor, ref)
+        rec = self.read_record(actor, ref, stored=True)
         if not rt.lifecycle:
             return {"state": None, "state_label": "", "may": [], "may_not": []}
         raw = self.records.read(rtype, rid)
@@ -394,6 +421,8 @@ class MovesMixin:
                                  "required": f.get("required") is True or n in t["requires"]})
             may.append({**entry, "asks": asks, "requires": [rt.field(n)["label"] for n in t["requires"]],
                         "assign": self.move_assignments(ref, t["to"], actor),
+                        "answers": (self.move_answers(actor, ref, t["to"], opened)
+                                    if opened and self.step_makes_move(opened[2], t["to"]) else []),
                         "sign": t.get("sign"), "comment": t.get("comment", False), "forward": t["to"] == forward,
                         **({"does": opened[2].title} if opened and self.step_makes_move(opened[2], t["to"]) else {})})
         return {"state": cur, "state_label": rt.state_label(cur), "may": may, "may_not": may_not}
@@ -424,6 +453,8 @@ class MovesMixin:
         from .states import resting_stops
         kinds: dict = {}
         refs: dict[str, tuple[dict, object]] = {}
+        recs = list(recs)
+        self.prefetch_run_versions(recs)  # the version each one's run began on, together: not one query for each row
         for r in recs:
             t = r.get("resourceType")
             if t not in kinds:
@@ -462,6 +493,32 @@ class MovesMixin:
             elif run.get("status") == "completed" and st is not None \
                     and resting_stops(wf.shape or {}, rt.states()).get(at) == st:
                 out[ref] = {"at": at, "ended": True, "status": st, "run": run, "wf": wf}
+        return out
+
+    def stage_of(self, member: dict, recs) -> dict[str, str]:
+        """Where each of ``recs`` is, in the words the workflow strip says it (``Draft · Collecting topics``, ``Released ·
+        Selected for award``, or the status alone: ``Draft``), by reference: its status, after which the stop its own work is at
+        or ended at (``stops_of``, the one reading). A record out of ``member``'s reach, or of a type with no lifecycle, is
+        not in it. Every list, board and count that names where a record is reads it here."""
+        recs = [r for r in recs if r.get("resourceType") and r.get("id")]
+        stops = self.stops_of(member, recs)
+        reach = self.reach(member)
+        out: dict[str, str] = {}
+        for r in recs:
+            t, ref = r["resourceType"], f"{r['resourceType']}/{r['id']}"
+            rt = self.record_type(t)
+            if rt is None or not rt.lifecycle or reach.keeps_from(ref):
+                continue
+            rt = self.type_for(rt, r)
+            st = schema.first(r, rt.lifecycle["path"])
+            status = rt.status_label(st) if st is not None and st in rt.states() else None
+            stop = stops.get(ref)
+            if stop:
+                here = next((x for x in (stop["wf"].shape or {}).get("states") or [] if x["id"] == stop["at"]), None)
+                words = (here or {}).get("label") or stop["at"]
+                out[ref] = f"{status} · {words}" if status and status != words else words
+            elif status:
+                out[ref] = status
         return out
 
     def came_from(self, viewer: dict, ref: str) -> str | None:
@@ -521,8 +578,10 @@ class MovesMixin:
         fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc["path"])]
         versions = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)])
         events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.created", "record.updated",
-                                                                          "record.transitioned", "record.signed"]}},
+                                                                          "record.transitioned", "record.signed",
+                                                                          "record.converted"]}},
                                      sort=[("seq", ASC)])
+        events = [e for e in events if e["action"] != "record.converted" or (e.get("data") or {}).get("kind_change")]
         # what a restriction of its subject withholds from this viewer is not read here either: the whole record's
         # fields, or the ones it names
         kept = visibility.withheld(self.redact(viewer, versions[-1]["data"])) if versions else None
@@ -535,7 +594,7 @@ class MovesMixin:
             text = _item_words(self, viewer, f, v)
             return re.sub(r" \([A-Z][A-Za-z]*/[^)]+\)", "", text)
 
-        writes = [e for e in events if e["action"] in ("record.created", "record.updated")]
+        writes = [e for e in events if e["action"] in ("record.created", "record.updated", "record.converted")]
         # each version is written by the event of its write; versions written without one (seeded) come first
         lead = len(versions) - len(writes)
         at_seq = {e["seq"]: v for e, v in zip(writes[max(0, -lead):], versions[max(0, lead):])}
@@ -560,6 +619,14 @@ class MovesMixin:
             seen_ = [f for f in changed if top(f) not in gone]
             row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"),
                    "unread": len(seen_) < len(changed), "hide": None, "comment": v.get("comment") or None}
+            if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
+                was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])
+                row.update(kind="edit", comment=(e.get("data") or {}).get("comment") or row["comment"],
+                           changed=[f"its kind (from {was.label.lower() if was else 'another kind'} to {rt.label.lower()})",
+                                    *[f["label"] for f in seen_]])
+                out.append(row)
+                prev = data
+                continue
             if prev is None:
                 row.update(kind="created", state=schema.first(data, lc["path"]) if lc else None, unread=False,
                            run=e.get("run_id"))
@@ -686,6 +753,8 @@ class MovesMixin:
                 text = f"Moving on by “{label}”, under way"
             elif any(a.get("state") in ("failed", "held") for a in ran):
                 text = f"Moving on by “{label}” did not go through"
+                if any(a.get("state") == "failed" for a in ran) and not m.get("settled", True):
+                    text += ", so the record did not move"
             else:
                 text = f"Moved on by “{label}”"
             out.append((seq, {"at": m.get("at"), "who": who(m.get("who")) if m.get("after_person", True) else "",
@@ -697,7 +766,8 @@ class MovesMixin:
         if not runs:
             return []
         acts = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
-                "step.skipped", "step.waiting", "step.failed", "item.completed", "gate.decided", "action.ran"]
+                "step.skipped", "step.waiting", "step.failed", "item.completed", "gate.decided", "action.ran",
+                "item.claimed", "item.released", "item.escalated", "item.taken_over", "item.passed_on", "item.overdue"]
         out = []
         for e in self.db.events.find({"run_id": {"$in": list(runs)}, "action": {"$in": acts}}, sort=[("seq", ASC)]):
             run = runs[e["run_id"]]
@@ -732,6 +802,24 @@ class MovesMixin:
                 continue
             name = f"'{step.title}'"
             data = e.get("data") or {}
+            handover = _Journey.handover_of(e)
+            if handover:  # who has the work: taken, given back, given to someone, passed up, switched off, late
+                actor, then = who(e["actor"]), who(data.get("to")) if data.get("to") else "the queue"
+                text = {"claimed": f"{name} taken by {actor}", "released": f"{name} given back by {actor}",
+                        "passed": f"{name} passed up to people",
+                        "reassigned": f"{name} given to {then} by {actor}",
+                        "switched-off": f"{name} went to {then} when {who(data.get('from')) if data.get('from') else 'its holder'} "
+                                        f"was switched off",
+                        "passed-on": f"{name} passed on to {then}", "late": f"{name} missed its deadline"}[handover]
+                note = data.get("note")
+                if isinstance(note, str) and note and handover in ("released", "reassigned", "passed") \
+                        and self.engine.may_read_handoff_note(viewer, e):
+                    text += f": {note}"  # (a hand-off's note is for its parties; a switch-off's reason, for no one)
+                out.append((e["seq"], {"at": e["at"], "who": "" if handover in ("late", "switched-off") else actor,
+                                       "text": text}))
+                continue
+            if act.startswith("item.") and act != "item.completed":
+                continue  # (taking it by finishing it is not told: the answer says it)
             if act == "step.activated":
                 text = f"{name} started" + (f", for the {self.role_name(step.role)}" if step.role else "")
                 actor = ""

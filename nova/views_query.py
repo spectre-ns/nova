@@ -161,7 +161,7 @@ def _row_col(type_of, rt, rows: dict, path: str) -> Col:
         return Col(text=path, path=cell["path"], label=cell["label"], owner=rt.id, type=cell["type"], field=cell,
                    row=True)
     if cell["type"] != "reference":
-        raise ValueError(f"{path!r}: {cell['label']} is a {cell['type']} column, not a reference to follow")
+        raise ValueError(f"{path!r}: {cell['label']} is {schema.a_an(cell['type'])} column, not a reference to follow")
     target = type_of(cell["target"][0]) if len(cell.get("target") or []) == 1 else None
     if target is None:
         raise ValueError(f"{path!r}: {cell['label']} is followed only when it names one type")
@@ -245,7 +245,7 @@ def columns_of(type_of, rt, w: dict) -> dict:
         ok = NUMERIC + (DATES if fn in ("min", "max") else ())
         for c in parts:
             if c.type not in ok:
-                raise ValueError(f"measure: {fn}() reads a {' or '.join(ok)} field; {c.label} is "
+                raise ValueError(f"measure: {fn}() reads {schema.a_an(' or '.join(ok))} field; {c.label} is "
                                  f"{c.type or 'no field of ' + rt.label}")
             if c.many and not c.table:
                 raise ValueError(f"measure: {c.label} holds a list; a measure reads one value of each record, or a "
@@ -406,16 +406,23 @@ def fill(keys, unit: str) -> list[str]:
 
 
 # ============================================================================================ via
-def via_field(rt, name: str) -> dict:
-    """The reference field of ``rt`` a widget's ``via`` names. Raises ValueError, in words (the checks and the
-    page say it as it is)."""
+def via_field(rt, name: str, hand: bool = True) -> dict:
+    """The reference field of ``rt`` a widget's ``via`` names, or (``hand``) the link made by hand that ``rt`` allows
+    (its ``[[link]]``, by its rel): read as a field with ``hand`` set and no path. Raises ValueError, in words (the
+    checks and the page say it as it is)."""
     f = next((f for f in rt.fields if name in (f["name"], f["path"])), None)
     refs = [x["name"] for x in rt.fields if x["type"] == "reference"]
+    if f is None and hand:
+        x = next((x for x in rt.links if x["rel"] == name), None)
+        if x:
+            return {"name": x["rel"], "rel": x["rel"], "path": None, "type": "reference", "target": list(x["to"]),
+                    "label": x["label"], "hand": True}
+    refs += [x["rel"] for x in rt.links] if hand else []
     if f is None:
         raise ValueError(f"via: {rt.label} has no field {name!r}"
                          + (f" (its references: {', '.join(refs)})" if refs else " (it has no reference field)"))
     if f["type"] != "reference":
-        raise ValueError(f"via: {rt.label}'s {f['label'].lower()} is a {f['type']} field, not a reference to a record"
+        raise ValueError(f"via: {rt.label}'s {f['label'].lower()} is {schema.a_an(f['type'])} field, not a reference to a record"
                          + (f" (its references: {', '.join(refs)})" if refs else ""))
     return f
 
@@ -442,8 +449,9 @@ def via_ids(hub, rt, f: dict, refs: list[str]) -> list[str]:
 
 
 def _names(rec: dict, f: dict, refs) -> bool:
-    """Whether the record's field ``f`` names one of ``refs`` (a rel can be shared by two of a type's fields)."""
-    return any(schema.ref_of(x) in refs for v in schema.get(rec, f["path"]) for x in (v if isinstance(v, list) else [v]))
+    """Whether the record's field ``f`` names one of ``refs`` (a rel can be shared by two of a type's fields); a link
+    made by hand is in the links index only, which has said so already."""
+    return f.get("hand") or any(schema.ref_of(x) in refs for v in schema.get(rec, f["path"]) for x in (v if isinstance(v, list) else [v]))
 
 
 def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | None]:
@@ -459,7 +467,7 @@ def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | 
         f = via_field(rt, w["via"])
     except ValueError as exc:
         return [], f"it cannot be worked out: {exc}"
-    hidden = hides_path(hub, member, rt.id, f["path"])
+    hidden = hides_path(hub, member, rt.id, f["path"]) if f.get("path") else None
     if hidden:
         return [], f"needs access to {hidden.get('data_class')} records"
     got = hub.records.read_many(via_ids(hub, rt, f, refs))
@@ -473,7 +481,7 @@ def subtree_via(hub, w: dict) -> bool:
     rt = hub.record_type(w.get("type") or "") if w.get("via") and w.get("source", "records") == "records" else None
     f = rt.field(rt.parent) if rt and rt.parent else None
     try:
-        return bool(f) and via_field(rt, w["via"])["path"] == f["path"]
+        return bool(f) and via_field(rt, w["via"], hand=False)["path"] == f["path"]
     except ValueError:
         return False
 
@@ -590,6 +598,83 @@ def _reads_record(n) -> bool:
     return any(p.split(".")[0] in ("record", "row", "it") for p in _paths_in(n))
 
 
+# ---------------------------------------------------------------------------------------- a reference named in words
+def _reference_field(rt, path: str) -> dict | None:
+    """The one reference field of ``rt`` that ``path`` (of ``record.<path>`` or ``row.<path>``) names, else None."""
+    return next((f for f in rt.fields if f["type"] == "reference" and not f.get("list") and path in (f["name"], f["path"])),
+                None)
+
+
+def named_refs(hub, member, f: dict, text: str) -> list[str]:
+    """The records a reference field ``f`` may point at that ``text`` names, as ``Type/id``: the one whose key it is
+    (``T1-12``, in any case) and those whose title it is (case and accents aside), among the types the field targets,
+    as ``member`` reaches them. A title is matched only among the types the member may read (a type whose class they
+    cannot read does not answer to its titles: that a record of that name exists is not for them to learn), and a field
+    that may point at any record (``*``) names by key only. A condition on a reference reads a key or a title, not only
+    the record's address."""
+    from .records import fold
+    targets = f.get("target") or []
+    kin = None if not targets or any(x in ("*", schema.ROOT) for x in targets) else \
+        {k for t in targets for k in hub.family(t)}
+    readable = sorted(t for t in (kin or ()) if hub.record_type(t) is not None and hub.may_read(member, t))
+    for t in readable:  # the titles of each type are indexed the first time they are asked for
+        hub._index_titles(hub.record_type(t))
+    refs: list[str] = []
+    found = hub.find_key(member, text)
+    if found and found.get("ref"):
+        refs.append(found["ref"])
+    key = fold(text).strip()
+    if key and readable:
+        refs += [r["_id"] for r in hub.db.titles.find({"key": key, "type": {"$in": readable}})]
+    reach = hub.reach(member)
+    return [r for r in dict.fromkeys(refs) if (kin is None or r.partition("/")[0] in kin) and not reach.keeps_from(r)]
+
+
+def reference_words(hub, member, rt, node):
+    """``node`` (a parsed condition over records of ``rt``) with each comparison of a reference field to a text that is
+    no address (``owner == 'ENX-12'``, ``parent in ['Spring batch']``) made over the references that text names
+    (:func:`named_refs`): ``==`` and ``in`` hold for any of them, ``!=`` for none. A text that names nothing is left as it
+    was, so it matches nothing, as before. Each comparison with an address (``Batch/7f3a``) is untouched."""
+    def field_of(n):
+        if isinstance(n, tuple) and n and n[0] == "path":
+            root, _, rest = n[1].partition(".")
+            if root in ("record", "row") and rest:
+                return _reference_field(rt, rest)
+        return None
+
+    def wordy(n):
+        return isinstance(n, tuple) and n and n[0] == "lit" and isinstance(n[1], str) and n[1].strip() \
+            and not schema.REF_TEXT.fullmatch(n[1].strip())
+
+    def pick(f, lits):
+        refs = []
+        for lit in lits:
+            refs += named_refs(hub, member, f, lit[1].strip()) if wordy(lit) else [lit[1]]
+        return ("list", [("lit", r) for r in dict.fromkeys(refs)])
+
+    def walk(n):
+        if not isinstance(n, tuple) or not n:
+            return n
+        if n[0] == "cmp" and n[1] in ("==", "!=", "in"):
+            sym, a, b = n[1], n[2], n[3]
+            f = field_of(a)
+            if f is not None and sym in ("==", "!=") and wordy(b):
+                hit = pick(f, [b])
+                if hit[1]:
+                    node_in = ("cmp", "in", a, hit)
+                    return node_in if sym == "==" else ("not", node_in)
+            elif f is not None and sym == "in" and isinstance(b, tuple) and b[0] == "list" \
+                    and all(x[0] == "lit" for x in b[1]) and any(wordy(x) for x in b[1]):
+                return ("cmp", "in", a, pick(f, b[1]))
+            return n
+        if n[0] in ("and", "or"):
+            return (n[0], walk(n[1]), walk(n[2]))
+        if n[0] in ("not", "truthy"):
+            return (n[0], walk(n[1]))
+        return n
+    return walk(node)
+
+
 class Where:
     """A view's condition as a database expression that holds exactly where ``expr.holds`` would over the
     member's records: ``column(path)`` gives the expression of ``record.<path>``, ``it(path)`` of ``it.<path>`` (a
@@ -684,7 +769,7 @@ class Pipeline:
         elif about:  # ... or the records about it, by its reference under any type it is
             first["subject"] = {"$in": list(about)}
         self.stages: list[dict] = [{"$match": {"$and": [first, self.reach_cond]} if self.reach_cond else first}]
-        if via:  # the field is read, to be sure of what a rel shared by two fields of a type says
+        if via and via.get("path"):  # the field is read, to be sure of what a rel shared by two fields of a type says
             held = _walk("$data", via["path"].removesuffix(".*"))
             named = {"$in": [_ref("$$v"), {"$literal": list(about or [])}]}
             self.stages.append({"$match": {"$expr": {"$let": {"vars": {"v": held}, "in": {"$cond": [
@@ -1026,7 +1111,7 @@ class Labels:
 
 
 def order(hub, col: Col, keys, names: dict) -> list:
-    """A chart's bars: a bucket's in time, a lifecycle's in its order, others by their words; none last."""
+    """A chart's bars: a bucket's in time, a choice's (a lifecycle's too) in its own order, others by their words; none last."""
     if col.bucket:
         return sorted(keys, key=lambda k: (k is None, str(k or "")))
     rank: dict = {}
@@ -1034,6 +1119,8 @@ def order(hub, col: Col, keys, names: dict) -> list:
         rt = hub.record_type(col.owner)
         if rt is not None and rt.lifecycle and (col.field or {}).get("path") == rt.lifecycle["path"]:
             rank = {s: i for i, s in enumerate(rt.states())}
+        elif col.field is not None and not col.field.get("list"):  # a choice in the order its field lists them
+            rank = {str(c): i for i, c in enumerate(col.field.get("choices") or [])}
     return sorted(keys, key=lambda k: (k is None, rank.get(k, len(rank)), names[k].casefold()))
 
 
@@ -1152,6 +1239,8 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
         node = expr.Parser(w["where"]).parse() if w.get("where") else None
     except (ValueError, expr.ExprError) as exc:
         return empty(f"it cannot be worked out: {exc}"), []
+    if node is not None:
+        node = reference_words(hub, member, rt, node)  # a reference compared with a key or a title
     wpaths = [p.split(".", 1)[1] for p in (_paths_in(node) if node else [])
               if p.split(".")[0] in ("record", "row") and "." in p]
     if cols["rows"]:
@@ -1172,7 +1261,8 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
             via = via_field(rt, w["via"])
         except ValueError as exc:
             return empty(f"it cannot be worked out: {exc}"), []
-        hidden = _rights(hub, member, rt, {"m": None, "g": None, "s": None, "x": None}, [via["path"]])
+        hidden = _rights(hub, member, rt, {"m": None, "g": None, "s": None, "x": None}, [via["path"]]) \
+            if via.get("path") else None
         if hidden:
             return empty(hidden), []
         if not (ctx or {}).get("about"):

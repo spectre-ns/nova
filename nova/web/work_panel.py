@@ -272,7 +272,9 @@ class WorkPanel:
                 name = self.hub.role(item["role"]).get("name") or item["role"]
             except Exception:  # noqa: BLE001 - a role since removed
                 name = item["role"]
-            return f'<span class="muted">waiting for someone in</span> {e(name)}'
+            agent = self._agent_of_role(item["role"])
+            return (f'<span class="muted">waiting for</span> {e(agent)}' if agent else
+                    f'<span class="muted">waiting for someone in</span> {e(name)}')
         return '<span class="muted">unassigned</span>'
 
     def _role_name(self, role: str | None) -> str:
@@ -419,7 +421,19 @@ class WorkPanel:
                 bits.append('<span class="muted">waiting</span>')
             elif sst.get("state") in ("queued", "running"):
                 bits.append(f'<span class="loz inprogress">{e(STEP_WORDS[sst["state"]])}</span>')
-            bits += self._step_facts(run, s, item, rt, shaped=shaped)
+            each = ([k for k in (self.hub.db.items.get(i) for i in sst.get("each") or []) if k]
+                    if s.for_each and sst.get("state") == "active" else [])
+            if each:  # done once per person: each person's piece, with them, not the role the step names
+                left = [k for k in each if k.get("status") in ("open", "claimed", "held")]
+                seen_left = [k for k in left if self.may_see_item(me, k, run)]  # the rest are counted, never named
+                unseen = len(left) - len(seen_left)
+                said = [self._holder(k) for k in seen_left]
+                if unseen:
+                    said.append(f'<span class="muted">{unseen} piece{"s" if unseen > 1 else ""} of work you may not '
+                                f'see</span>')
+                bits.append(f'<span class="muted">{len(left)} of {len(each)} still to do:</span> ' + ", ".join(said))
+            else:
+                bits += self._step_facts(run, s, item, rt, shaped=shaped)
             if sst.get("state") == "waiting":  # a wait over several records: each, where it is, who has it
                 bits.append(self._wait_records_html(me, run, s))
             elif item and item.get("step_id") == s.id:  # nobody may take it: who is kept out, and why
@@ -472,9 +486,9 @@ class WorkPanel:
             kids = list((self.hub.db.items.get(run["item"]) or {}).get("children") or [])
             left = self.hub.db.items.count({"_id": {"$in": kids}, "status": {"$in": ["open", "claimed", "held"]}}) \
                 if kids else 0
-            key = (f' <a class="key" href="/items/{e(run["item"])}">{e(self._key(run["item"]))}</a>'
+            key = (f' <a class="key" href="{e(self.item_href(run["item"], run))}">{e(self._key(run["item"]))}</a>'
                    + (f' <span class="muted">{left} of {len(kids)} parts open</span>' if left else ""))
-        act = "".join(f'<a class="btn primary wp-mine" href="/items/{e(item["id"])}">Your turn: {e(s.title)}</a>'
+        act = "".join(f'<a class="btn primary wp-mine" href="{e(self.item_href(item, run))}">Your turn: {e(s.title)}</a>'
                       for s, item in mine)
         state = self._record_state(me, run, rt, ref)
         return (f'<article class="wcard">'
@@ -494,7 +508,7 @@ class WorkPanel:
             raise Invalid(f"{rtype} records have no lifecycle")
         ref = f"{rtype}/{rid}"
         from .. import keep
-        rec = keep.framed_for(hub, me, hub.read_record(me, ref))  # an agent: a kept-outside page's text framed
+        rec = keep.framed_for(hub, me, hub.read_record(me, ref, stored=True))  # an agent: a kept-outside page's text framed
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         st = schema.first(rec, rt.lifecycle["path"])
         url = f"/records/{e(rtype)}/{e(rid)}"
@@ -503,15 +517,28 @@ class WorkPanel:
         came = (f' It has been through {len(been)} stages to get here; the way it came is numbered.'
                 if len(been) > 1 else "")
         wf = hub._own_workflow(rt)
-        outline = ""
+        outline, own = "", False
         if wf is not None and getattr(wf, "shape", None) and Viewer(hub, me).full(wf):
             taken = {m["edge"] for s in journey["stages"] for m in self._moves_of(s) if m.get("edge")}
             marks = {"visited": {s["state"] for s in journey["stages"]}, "current": st, "taken": taken}
-            outline = (f'<details class="lc-moves"><summary>Its workflow, stage by stage</summary>'
-                       f'{self._states_view(wf, marks)}</details>')
+            # a workflow whose stages are more than the lifecycle's statuses (a batch collecting, being reviewed, assigning) is what
+            # this record moves by: its stages come first, open; the document lifecycle is behind them, folded
+            own = any(x.get("id") not in rt.lifecycle["states"] for x in (wf.shape.get("states") or []))
+            outline = (f'<details class="lc-moves"{" open" if own else ""}><summary>Its workflow, stage by stage</summary>'
+                       f'{self._states_view(wf, marks, me)}</details>')
+        life = f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}'
+        if own:
+            life = f'<details class="lc-moves"><summary>Its status, as a document</summary>{life}</details>'
+        stop = hub.stops_of(me, [rec]).get(ref)
+        stages, here = self.workflow_stages(rt, st, stop["at"] if stop else None)
+        at = [x["id"] for x in stages].index(here) if here in [x["id"] for x in stages] else None
+        now_word = next((x["label"] for x in stages if x["id"] == here), rt.state_label(st))  # the stage, as the strip says it
+        stage_list = ('<ol class="wfs wfs-stages" aria-label="Its stages">' + "".join(
+            self.stage_html(x, "now" if n == at else "past" if at is not None and n < at else "future") + "</li>"
+            for n, x in enumerate(stages)) + "</ol>") if stages else ""
         body = (f'<div data-modal-body class="lc-modal"><h2>How {e(self._lower(rt.plural))} move</h2>'
-                f'<p class="muted">{e(hub.title(rec))} is <b>{e(rt.state_label(st))}</b>.{e(came)}</p>'
-                f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}{outline}'
+                f'<p class="muted">{e(hub.title(rec))} is <b>{e(now_word)}</b>.{e(came)}</p>'
+                f'{stage_list}{outline + life if own else life + outline}'
                 f'<div class="filters"><a class="btn secondary" href="{url}" data-modal-close>Close</a></div></div>')
         return self.layout(req, f"Workflow: {hub.title(rec)}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (url, hub.title(rec)),

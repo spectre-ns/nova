@@ -185,7 +185,7 @@ class FlowDetails:
         if role:
             holders = [m["name"] for m in hub.active_holders(w.role)]
             if holders:
-                out.append({"k": "Held by", "t": _list(holders[:8]) + (f" and {len(holders) - 8} more" if len(holders) > 8 else "")})
+                out.append({"k": "People in the role", "t": _list(holders[:8]) + (f" and {len(holders) - 8} more" if len(holders) > 8 else "")})
         return out
 
     def _wait_items(self, ctx, w) -> list:
@@ -220,12 +220,7 @@ class FlowDetails:
         if len(outs) > 1:
             out.append({"k": "Decides between", "t": _list([e["label"] for e in outs]),
                         "s": "each is a way out below"})
-        if w.signer == "person":
-            out.append({"k": "Signed by", "t": "A person, with their passphrase"})
-        else:
-            out.append({"k": "Signed by", "t": "A person, or an agent while its criteria hold"})
-        if w.agent_criteria:
-            out.append({"k": "An agent may decide it only while", "t": self._cond(ctx, w.agent_criteria, w)[5:]})
+        out.append({"k": "Signed by", "t": "A person, with their passphrase"})  # a decision is never offered to an agent
         if w.meaning:
             out.append({"k": "Signing says", "t": w.meaning})
         for outcome, said in (w.meanings or {}).items():
@@ -460,7 +455,7 @@ class FlowDetails:
             return f"Makes {'one ' if a.get('for_each') else 'a new '}{what}{each}{keep}."
         if act == "record.child":
             rt = hub.record_type(str(p.get("type") or ""))
-            return f"Makes a {rt.label if rt else 'sub-record'} under {ctx.ref_words(p.get('parent') or p.get('ref'))}{each}{keep}."
+            return f"Makes {a_an(rt.label if rt else 'sub-record')} under {ctx.ref_words(p.get('parent') or p.get('ref'))}{each}{keep}."
         if act == "record.update":
             return self._update_sentence(ctx, p, each, keep)
         if act == "record.advance":
@@ -477,6 +472,11 @@ class FlowDetails:
             how = {"page": "a page", "internal": "a message inside Nova", "email": "an email", "sms": "a text message",
                    "portal": "a message in the portal"}.get(str(p.get("channel", "message")), "a message")
             return f"Sends {how} to {to}{about}{each}{keep}."
+        if act == "notice.send":
+            to = p.get("to")
+            who = _list([ctx.recipient(t) for t in to]) if isinstance(to, list) else ctx.recipient(to)
+            text = str(p.get("text") or "")
+            return f"Tells {who} in the app" + (f": “{ctx.say(text)}”" if text else "") + f"{each}{keep}."
         if act == "context.set":
             return f"Keeps {_list([self.human(k) for k in p])} for the steps after it."
         if act == "booking.book":
@@ -530,7 +530,7 @@ class _Ctx:
         self.labels = {f["name"]: f["label"] for f in self.rt.fields} if self.rt else {}
         self.fields = {f["name"]: f for f in self.rt.fields} if self.rt else {}
         self._agents: dict = {}
-        self._blocks = self._workflows = None
+        self._blocks = self._workflows = self._skills = None
         shape = wf.shape
         self._states = {s["id"]: s for s in shape["states"]}
         self._edges = {e["id"]: e for e in shape["edges"]}
@@ -551,9 +551,10 @@ class _Ctx:
                 "ended": "ended"}.get(tone or "", tone or "")
 
     def skill_title(self, sid) -> str:
-        pack = self.hub.pack
-        sk = pack.all_skills().get(sid) if pack else None
-        return sk.title if sk else self.app.human(sid or "")
+        if self._skills is None:
+            self._skills = self.hub.skill_choices()
+        title = self._skills.get(sid)
+        return title or self.app.human(sid or "")
 
     def agents(self, w) -> list[dict]:
         """The agents that could take a step's work, with what the page says of each."""

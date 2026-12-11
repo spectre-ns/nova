@@ -13,7 +13,7 @@ import pytest
 
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
 from nova.agents.runner import AgentRunner, HttpClient, Refused
-from nova import decimals, remarks
+from nova import decimals, remarks, schema
 from nova.hub import Denied, Invalid
 from nova.web.server import App, Redirect, make_handler
 from notes import notes  # noqa: F401 - a fixture
@@ -174,7 +174,7 @@ def test_an_agent_cannot_sign(hub, server):
 
 def test_the_top_search_box_says_what_it_does_without_a_pack_s_nouns(hub, server):
     page = follow(server, "/", token(hub, "jo", by="jo"))[1]
-    assert 'placeholder="Search records or open a key"' in page and "Search clients" not in page
+    assert 'placeholder="Search people, records and work"' in page and "Search clients" not in page
 
 
 def test_front_desk_does_not_see_the_draft_note(hub, server):
@@ -275,6 +275,27 @@ def test_people_see_why_they_cannot_take_work(hub, server):
 
 
 # ------------------------------------------------------------------------------------------- records and modules
+def _file_doc(hub, title, **more):
+    """A controlled document that holds a Word file (it cannot be sent for review without one)."""
+    from dmstree import MIME, office
+    rana = M(hub, "rana")
+    return make_doc(hub, rana, {"title": title, "file": hub.add_file(rana, "Document", office("docx", title), f"{title}.docx",
+                                                                    MIME["docx"]), **more})
+
+
+def _revision(hub, title):
+    """The draft revision of a released document: it may be sent for review, proposed for superseding or discarded (a draft
+    never released has nothing to supersede)."""
+    from dmstree import decide
+    rana = M(hub, "rana")
+    doc = _file_doc(hub, title)
+    ref = f"Document/{doc['id']}"
+    hub.update_record(rana, ref, {"status": "review"})
+    decide(hub, ref, "approve", "amara", workflow="dms-document")
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Reviewed yearly"})
+    return hub.records.read("Document", doc["id"])
+
+
 def _modules(hub, server):
     rana, amara = token(hub, "rana"), token(hub, "amara")
     for name in ("dms",):
@@ -340,7 +361,11 @@ def test_a_policy_owner_installs_modules_from_the_modules_page(hub, server):
     code, page = call(server, "GET", "/modules/dms", token(hub, "rana"))
     assert code == 200 and "nothing to upgrade" in page
     code, _ = call(server, "POST", "/modules/dms/remove", token(hub, "rana"), form={"reason": "trial over"})
-    assert code == 303 and "dms" not in hub.installed_modules()
+    assert code == 303 and "dms" in hub.installed_modules() and hub.module_removal_request("dms")  # asked, not yet done
+    other = next(m["id"] for m in hub.members("person") if m["id"] != "rana" and m["status"] == "active"
+                 and hub.is_policy_owner(m))
+    code, _ = call(server, "POST", "/modules/dms/approve-removal", token(hub, other))
+    assert code == 303 and "dms" not in hub.installed_modules()  # a second policy owner approved it
 
 
 def test_the_words_a_module_lets_go_unread_are_shown_to_whoever_reviews_it_on_the_page_and_the_command_line(
@@ -432,7 +457,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     assert "Amara Okafor" in sigs and "current" in sigs
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
-    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft"})[0] == 303
+    assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised"})[0] == 303
     assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
     sigs = json.loads(call(server, "GET", f"/api/records/Document/{doc['id']}/signatures", amara)[1])
     assert sigs["signatures"][0]["current"] is False and len(sigs["seen"]) == 64
@@ -445,8 +470,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
 
 def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, server):
     rana = _modules(hub, server)
-    code, _ = call(server, "POST", "/records/Document", rana, form={"title": "Draft", "owned_by": a_document_space(hub)})
-    d = next(r for r in hub.records.search("Document") if r["title"] == "Draft")
+    d = _file_doc(hub, "Draft")  # a document is sent for review with its file
     page = call(server, "GET", f"/records/Document/{d['id']}", rana)[1]
     assert "Send for review" in page and ">Approve<" not in page
     assert call(server, "POST", f"/records/Document/{d['id']}/move", rana, form={"to": "review"})[0] == 422
@@ -487,6 +511,21 @@ def test_a_manager_changes_a_record_type_from_the_web(hub, server):
     assert any(f["name"] == "owner_note" for f in hub.record_type("Document").fields)
     assert call(server, "GET", "/define/views", rana)[0] == 200
     assert call(server, "GET", "/define/skills", rana)[0] == 200
+
+
+def test_a_proposal_made_before_another_version_came_into_force_offers_no_approve(hub, server):
+    rana = _modules(hub, server)
+    amara = token(hub, "amara", by="amara")
+    src = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
+    for name in ("first_note", "second_note"):
+        data = remarks.raw(src)
+        data["field"].append({"name": name, "label": name.replace("_", " ").title(), "type": "text"})
+        assert call(server, "POST", "/define/types/propose", rana, form={"source": remarks.dumps(data), "note": name})[0] == 303
+    first, second = sorted(v["version"] for v in hub.definition_versions("type", "Document") if v["status"] == "proposed")
+    assert "Approve and sign" in call(server, "GET", "/define/types/Document", amara)[1]
+    assert call(server, "POST", f"/define/types/Document/{second}/approve", amara)[0] == 303
+    page = call(server, "GET", "/define/types/Document", amara)[1]
+    assert f"Version {second} was approved after this was proposed" in page and "Approve and sign" not in page
 
 
 class _BuilderForm(__import__("html.parser").parser.HTMLParser):
@@ -548,7 +587,7 @@ def test_the_type_builder_round_trips_through_json(hub, server):
     source = _textarea(page, "source")
     doc = remarks.loads(source)
     assert doc["id"] == "Document" and doc["field"]
-    assert any(t.get("requires") == ["obsolete_reason"] == t.get("asks") for t in doc["lifecycle"]["transition"])
+    assert any(t.get("requires") == ["obsolete_reason"] and t.get("asks") == ["obsolete_reason", "replaced_by"] for t in doc["lifecycle"]["transition"])
     code, page = call(server, "POST", "/define/types/build", rana,
                       form=[("source", source), ("did", "Document"), ("note", ""), ("op", "form")])
     assert code == 200 and _BuilderForm(page).pairs == form
@@ -755,6 +794,7 @@ def test_what_a_signer_reads_is_in_words_not_keys(hub):
     out = app._values({"found_in_history": True, "by_kind": "agent", "review-flagged": False})
     assert "Found in history" in out and "Yes" in out and "No" in out and "True" not in out
     assert app.human("call-customer") == "Call customer" and app.human("valueQuantity") == "Value quantity"
+    assert app.human("Lab A") == "Lab A" and app.human("bay_b") == "Bay b"   # a name's own capital letter is kept
     page = app.page_access({"me": M(hub, "rana"), "query": {}, "path": "/access"})
     assert "<datalist" in page and hub.title(hub.records.search("Customer")[0]) in html.unescape(page)
 
@@ -947,7 +987,7 @@ def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     assert page.index("<legend>Who</legend>") < page.index("<legend>How to reach them</legend>") < \
         page.index("<legend>Care</legend>") and 'href="#register-customer-1"' in page
     assert 'name="contact_name"' not in page.split('id="register"')[1].split("</form>")[0]  # not on that screen
-    doc = make_doc(hub, hub.member("rana"), {"title": "Old form", "body": "B."})
+    doc = _revision(hub, "Old form")
     url = f"/records/Document/{doc['id']}"
     code, page = call(server, "GET", f"{url}/move?to=retiring", rana)
     assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
@@ -1000,6 +1040,18 @@ def test_a_person_sets_a_passphrase_with_a_setup_code_from_a_member_admin(hub, s
 def test_an_error_page_links_back_without_history(hub, server):
     code, page = call(server, "POST", "/team/liam/setup-code", token(hub, "jo"))
     assert code == 403 and "history.back" not in page and 'href="/"' in page
+
+
+def test_the_error_page_links_back_to_the_page_a_proxied_form_came_from():
+    from nova.web.server import PROXIED_HEADER
+    post = lambda **h: {"method": "POST", "headers": h}   # noqa: E731
+    back = App._back_link
+    assert back(post(host="nova.test", referer="http://nova.test/records/Job/7?tab=links")) == "/records/Job/7?tab=links"
+    assert back(post(host="127.0.0.1:8200", referer="https://nova.example/records/Job/7")) == "/"   # another address
+    via = {PROXIED_HEADER: "1", "x-forwarded-host": "nova.example, 10.0.0.2"}   # behind our own proxy: its address counts
+    assert back(post(host="127.0.0.1:8200", referer="https://nova.example/records/Job/7", **via)) == "/records/Job/7"
+    assert back(post(host="127.0.0.1:8200", referer="https://nova.example/records/Job/7",
+                     **{"x-forwarded-host": "nova.example"})) == "/"   # not believed from a client directly
 
 
 # ------------------------------------------------------------------------------------------- the outbox delivered
@@ -1131,11 +1183,18 @@ def test_a_file_is_attached_kept_in_the_database_and_read_only_through_its_recor
     assert hub.db.events.exists({"action": "file.added", "subject": f"file:{sha}"})
 
     # over the API: add the file, then name it in the record; a page the browser would run is only downloaded
-    page_bytes = b"<script>alert(1)</script>"
-    code, _, out = raw(server, "POST", "/api/files/Document", rana, page_bytes,
+    page_bytes = b"{\\rtf1 <script>alert(1)</script>}"
+    code, _, out = raw(server, "POST", "/api/files/Document", rana, b"<script>alert(1)</script>",
                        {"Content-Type": "text/html", "X-Filename": "x%20y.html"})
+    web_page = json.loads(out)
+    assert code == 200 and web_page["contentType"] == "text/html"
+    code, _ = call(server, "PATCH", f"/api/records/Document/{hub.records.search('Document')[0]['id']}", rana,
+                   {"file": web_page, "_version": hub.records.search("Document")[0]["meta"]["versionId"]})
+    assert code == 422  # a Document's file field lists the kinds it takes: a web page is not one
+    code, _, out = raw(server, "POST", "/api/files/Document", rana, page_bytes,
+                       {"Content-Type": "application/rtf", "X-Filename": "x%20y.rtf"})
     att = json.loads(out)
-    assert code == 200 and att["name"] == "x y.html" and att["contentType"] == "text/html"
+    assert code == 200 and att["name"] == "x y.rtf" and att["contentType"] == "application/rtf"
     other = hub.records.search("Document")[0]
     code, h, _ = raw(server, "GET", f"/api/records/Document/{other['id']}/files/{att['blob']}", rana, None, {})
     assert code == 404  # a file is read only through a record that names it
@@ -1197,7 +1256,8 @@ def test_a_page_reads_as_a_page_with_its_place_in_the_tree_and_its_links(notes):
     assert "<blockquote>" in page and 'class="mention"' in page          # the link to the controlled document
     assert f'href="/records/Note/{pages["Workshop handbook"]["id"]}"' in page  # its parent, in the breadcrumbs
     # a page: its text leads, under one bar of what it is and what can be done; no side column, no form until Edit
-    assert '<div class="page-bar">' in page and '<article class="page-body"' in page and 'class="issue-side"' not in page
+    assert '<article class="page-body"' in page and 'class="issue-side"' not in page
+    assert 'class="pagehead"' in page and '<div class="page-bar">' not in page  # the header holds Edit; the bar is only for a page with sections to list
     assert 'href="/records/Note/' + oncall["id"] + '?edit=1#edit"' in page and 'class="markdown"' not in page
     editing = call(server, "GET", f"/records/Note/{oncall['id']}?edit=1", sam)[1]
     assert '<form method="post" action="/records/Note/' + oncall["id"] + '/edit" class="page-edit" id="edit">' in editing
@@ -1391,6 +1451,18 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     assert code == 422 and 'role="alert"' in page and "A new account of it" in page
 
 
+def test_a_refused_form_marks_the_field_its_reason_names_and_only_that_one():
+    from types import SimpleNamespace
+    from nova.hub import Invalid
+    rt = SimpleNamespace(fields=[{"label": "Title", "path": "title"}, {"label": "Title page", "path": "page"},
+                                 {"label": "Amount", "path": "amount"}])
+    form = '<input name="title" value="x"><input name="page"><select name="amount"></select>'
+    out = App._mark_refused(rt, form, Invalid("the bug has problems", ["Title page is required", "Amount: must be a number"]))
+    assert '<input aria-invalid="true" name="page">' in out and '<select aria-invalid="true" name="amount">' in out
+    assert '<input name="title" value="x">' in out   # "Title page ..." names the longer label, not "Title"
+    assert App._mark_refused(rt, form, None) == form
+
+
 def test_forms_mark_required_fields_and_tie_help_to_its_control(hub):
     app = App(hub, dev=False)
     out = app._field({"name": "code", "type": "string", "label": "Code", "required": True, "help": "As printed"},
@@ -1401,6 +1473,8 @@ def test_forms_mark_required_fields_and_tie_help_to_its_control(hub):
     assert "<small" not in out.split("</label>")[0]
     plain = app._field({"name": "note", "type": "string", "label": "Note"}, None, None)
     assert plain.startswith("<label>Note<input") and "aria-describedby" not in plain
+    short = app._field({"name": "title", "type": "string", "label": "Title", "max_length": 120}, None, None)
+    assert 'maxlength="120"' in short and 'maxlength="500"' in plain   # the box stops where the hub would refuse
 
 
 def test_words_states_and_the_sidebar(hub):
@@ -1491,7 +1565,7 @@ def test_a_subject_type_with_kinds_asks_which_to_register_and_opens_each_at_the_
                    'label = "Farm"\n')
     jo = token(hub, "jo")
     page = call(server, "GET", "/customers", jo)[1]
-    assert "Which kind of customer?" in page and "/customers?kind=Resident#register" in page
+    assert "Which type of customer?" in page and "/customers?kind=Resident#register" in page
     assert "<th>Type</th>" in page
     page = call(server, "GET", "/customers?kind=Resident", jo)[1]
     assert '<input type="hidden" name="_kind" value="Resident">' in page and 'name="farm"' in page
@@ -1875,7 +1949,7 @@ def test_the_front_desk_red_flag_goes_to_a_assistant_not_the_calendar(hub, serve
     status, page = call(server, "POST", "/schedule/new", token(hub, "jo"), form={
         "with": "amara", "at": f"{DAY}T11:00", "subject": _ellen(hub), "req_kind": "new-concern",
         "req_reason": "smoke or fire and short of breath", "req_urgency": "routine"})
-    assert status == 200 and "Not booked yet" in page and "Assistant" in page and '#work">Open the ' in page
+    assert status == 200 and "Not booked yet" in page and "Assistant" in page and 'tab=work#work-item-' in page and ">Open the visit<" in page
     assert 'href="/runs/' not in page  # the request is worked on its record's page
     # the desk is still on the phone: the screen's advice is in front of them, first, not only sent to the portal
     tell = page.index("Tell the caller now:")
@@ -2136,12 +2210,12 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
     """A lifecycle board has a column per state; each card lists only the moves its page offers a person (none
     reserved to a workflow), and one that asks for fields or a comment opens its transition screen."""
     rana = _modules(hub, server)
-    doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
+    doc = _revision(hub, "Hand hygiene")
     page = call(server, "GET", "/views/dms-documents", rana)[1]
     assert all(f'data-col="{s}"' in page for s in ("draft", "review", "released", "superseded"))
     moves = _moves(page, f"Document/{doc['id']}")
-    assert set(moves) == {"review", "retiring", "discarded"} and moves["review"]["how"] == "post" \
-        and moves["retiring"]["how"] == "screen" and moves["discarded"]["how"] == "screen"  # released: a workflow's; retiring and discarding ask for their reason
+    assert set(moves) == {"review", "retiring", "discarded"} and moves["review"]["how"] == "screen" \
+        and moves["retiring"]["how"] == "screen" and moves["discarded"]["how"] == "screen"  # released: a workflow's; review asks who does the work, retiring and discarding their reason
     card = page.split(f'data-card="Document/{doc["id"]}"')[1].split("</form>")[0]
     assert f'action="/records/Document/{doc["id"]}/move"' in card and '<select name="to"' in card \
         and '<option value="review">' in card and 'value="released"' not in card and 'type="radio"' not in card
@@ -2158,7 +2232,7 @@ def test_a_board_marks_where_each_card_may_be_dropped_by_the_same_rules_as_its_m
 
 def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(hub, server):
     rana = _modules(hub, server)
-    doc = make_doc(hub, M(hub, "rana"), {"title": "Hand hygiene"})
+    doc = _file_doc(hub, "Hand hygiene")
     url, back = f"/records/Document/{doc['id']}/move", "/views/dms-documents"
     ver = str(doc["meta"]["versionId"])
     # refused: not a move a person may make from here; the reason, in the dialog, and nothing moved
@@ -2174,7 +2248,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
     code, _ = call(server, "POST", url, rana, form={"to": "review", "_version": ver, "_back": back, **picks})
     assert code == 303 and hub.records.read("Document", doc["id"])["status"] == "review"
     # changed since the board was drawn: refused as a conflict
-    other = make_doc(hub, M(hub, "rana"), {"title": "Sharps"})
+    other = _file_doc(hub, "Sharps")
     hub.update_record(M(hub, "rana"), f"Document/{other['id']}", {"title": "Sharps disposal"})
     code, page = call(server, "POST", f"/records/Document/{other['id']}/move", rana,
                       form={"to": "review", "_version": str(other["meta"]["versionId"]), "_back": back, **{
@@ -2182,7 +2256,7 @@ def test_a_move_from_a_board_applies_the_same_rules_and_a_refused_one_says_why(h
                           for n in hub.move_assignments(f"Document/{other['id']}", "review")}})
     assert code == 409 and "changed this record" in page and hub.records.read("Document", other["id"])["status"] == "draft"
     # a move that asks for fields: its screen first, which returns to the board once it is accepted
-    asked = make_doc(hub, M(hub, "rana"), {"title": "Old form"})
+    asked = _revision(hub, "Old form")
     curl = f"/records/Document/{asked['id']}/move"
     code, _ = call(server, "POST", curl, rana, form={"to": "retiring", "_back": back, "_ask": "1"})
     assert code == 303 and hub.records.read("Document", asked["id"])["status"] == "draft"
@@ -2263,7 +2337,7 @@ def test_a_record_exports_from_the_api_and_its_page(server, hub):
     assert f'href="{addr(hub, "PartsOrder/" + rec["id"])}/export" data-modal>Export</a>' in page
     st, dlg = call(server, "GET", f"/records/PartsOrder/{rec['id']}/export", tok)
     assert st == 200 and "data-modal-body" in dlg and 'type="radio"' not in dlg
-    for words in ("JSON (for another system)", "Document (.odt)", "Print / save as PDF"):
+    for words in ("JSON (for another system)", "Document (.docx)", "Print / save as PDF"):
         assert words in dlg
     reads = [x for x in hub.db.events.find({"action": "record.viewed", "subject": f"PartsOrder/{rec['id']}"})
              if (x.get("data") or {}).get("how") == "export"]
@@ -2457,8 +2531,7 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     visit = next(r for r in run["refs"] if r.startswith("Visit/"))
     page = call(server, "GET", f"/records/{visit}", token(hub, "amara"))[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    status = page.split('class="rec-status"', 1)[1].split("</div>", 1)[0]
-    assert "Note being drafted" in status and "Draft the note" in status and "Move to" not in page  # words, not codes
+    assert "Note being drafted" in strip and "Draft the note" in strip and "Move to" not in page  # words, not codes
     assert 'id="work"' in page and 'href="/runs/' not in page and "Open work" not in strip  # its work is above
     # being documented: its workflow waits on no pause now, so the page offers none (only its workflow moves it)
     assert ">Customer stepped out<" not in strip
@@ -2468,7 +2541,7 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     assert re.search(r'class="lc-node [a-z ]+ current"><title>Note being drafted', modal)
     # the chart of the customer lists the same run beside it
     chart = call(server, "GET", f"/customers/{run['subject'].split('/')[1]}", token(hub, "amara"))[1]
-    assert f'href="{addr(hub, visit)}#work"' in _panel(chart) and "On this customer" in chart
+    assert f'href="{addr(hub, visit)}?tab=work#work-item-' in _panel(chart) and "On this customer" in chart
 
 
 def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workflow(hub, server):
@@ -2482,11 +2555,10 @@ def test_where_cancelled_work_leaves_a_record_is_not_told_as_a_step_of_its_workf
                if schema.first(r, rt.lifecycle["path"]) == "received")
     amara = token(hub, "amara")
     page = call(server, "GET", addr(hub, f"QuestionnaireResponse/{reg['id']}"), amara)[1]
-    box = page.split('class="wfs-next"', 1)[1].split("</section>", 1)[0]
-    told = box.split("<details", 1)[0]  # the strip's Next: each state once (the box's closed note says what may not be done)
-    assert told.count(f">{rt.state_label('checked')}</span>") == 1 and "by its workflow" in told
-    assert rt.state_label("withdrawn") not in told
-    assert "if its work is cancelled" in box  # the note, not the Next list, says when that move is made
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    stages = strip.split("</ol>", 1)[0]  # the stages it is drawn as: each state once; where only cancelled work leads is not one
+    assert stages.count(f">{rt.state_label('checked')}</span>") == 1 and rt.state_label("withdrawn") not in stages
+    assert "only its workflow moves it to withdrawn, if its work is cancelled" in strip  # the note, not a stage, says when that move is made
     modal = call(server, "GET", f"/records/QuestionnaireResponse/{reg['id']}/workflow", amara)[1]
     assert (f'<td>{rt.state_label("received")}</td><td>{rt.state_label("withdrawn")}</td>'
             f'<td>{rt.state_label("withdrawn")}</td><td>only when its work is cancelled</td>') in modal
@@ -2648,10 +2720,11 @@ def test_the_board_links_only_items_the_member_may_open(hub, server):
         tok = token(hub, who)
         before = hub.db.events.count({"action": "access.denied", "actor": who})
         page = call(server, "GET", "/board", tok)[1]
-        ids = set(re.findall(r'href="/items/(item-[\w-]+)"', page))
-        assert ids or "you may not open" in page, who
-        for iid in ids:
-            assert call(server, "GET", f"/items/{iid}", tok)[0] == 200, (who, iid)
+        # a card opens the work on its record's Work tab (``?tab=work#work-<item>``), or, with no record, its own page
+        paths = set(re.findall(r'href="(/items/item-[\w-]+)"', page)) | set(re.findall(r'href="([^"#]*\?tab=work)#work-item-[\w-]+"', page))
+        assert paths or "you may not open" in page, who
+        for path in paths:
+            assert call(server, "GET", path, tok)[0] == 200, (who, path)
         assert hub.db.events.count({"action": "access.denied", "actor": who}) == before, who
     run = run_of(hub, "workshop-reading-review")
     hidden = [i for i in hub.db.items.find({"run_id": run["id"], "kind": {"$ne": "notice"}})
@@ -2694,7 +2767,7 @@ def test_role_editors_say_why_a_role_waits_and_lead_with_those_given_at_once(hub
         sp = M(hub, agent["sponsor"])
         page = html.unescape(app.page_member({"me": admin, "query": {}, "path": f"/team/{agent['id']}"}, agent["id"]))
         if hub.beyond_roles(sp) and "/roles" in page:
-            assert f"which {sp['name']} does not" in page and "its sponsor does not reach this" in page
+            assert f"which {sp['name']} does not" in page and "its owner does not reach this" in page
 
 
 def test_a_closed_scope_s_override_role_waits_unless_the_giver_reaches_the_whole_scope(hub, monkeypatch):
@@ -2854,7 +2927,7 @@ def test_signing_out_clears_the_demo_sign_in_as_cookie_too(server):
 
 def test_the_top_bar_names_organization_settings_and_my_settings_apart(hub, server):
     page = call(server, "GET", "/", token(hub, "rana"))[1]
-    assert ">Organization settings</a>" in page and ">My settings</a>" in page
+    assert ">Organization settings</a>" in page and ">Your settings</a>" in page
     assert ">Settings</a>" not in page
 
 
@@ -2880,6 +2953,10 @@ def test_your_work_lists_what_waits_for_a_second_policy_owner(hub, server):
     page = html.unescape(call(server, "GET", "/", token(hub, "amara"))[1])
     assert "Waiting for a second policy owner (1)" in page and 'href="/team/jo"' in page
     assert "Rana Haddad" in page.split("Waiting for a second policy owner", 1)[1]
+    hub._tell_approvers(M(hub, "rana"), 1, {"jo"}, "Jo Tremblay's roles wait for your approval", "Two roles", "/team/jo",
+                        waits="roles:jo")   # the notice the request sends its approvers (a policy owner who may approve it)
+    page = html.unescape(call(server, "GET", "/", token(hub, "amara"))[1])
+    assert page.count("wait for your approval") == 0 and "Notices (0)" in page   # listed once: not again as a notice
     assert "Waiting for a second policy owner" not in call(server, "GET", "/", token(hub, "rana"))[1]
     assert "Waiting for a second policy owner" not in call(server, "GET", "/", token(hub, "jo"))[1]
 
@@ -2931,9 +3008,9 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]  # (its record's page: the work is done there)
-    assert "Waiting for</span> Scheduler" in page and ">Assignee<" not in page
+    assert "Waiting for</span> Scheduler" in page and ">Held by<" not in page
     own = App(hub, dev=False).page_item({"me": M(hub, "jo"), "query": {}, "path": f"/items/{iid}"}, iid)
-    assert "Held by" in own and "Waiting for</span> Scheduler" in own and ">Assignee<" not in own
+    assert "Assignee" in own and "Waiting for</span> Scheduler" in own and "Held by" not in own
     hub.engine.claim(M(hub, "jo"), iid)
     for path in (f"/items/{iid}", "/board", "/"):
         page = call(server, "GET", path, token(hub, "jo"))[1]
@@ -2942,7 +3019,7 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
     app = App(hub, dev=True)
     words = app.holder_refusal(M(hub, "noor"), {**item, "status": "open", "claimed_by": None, "assignee": "jo"},
                                "it is assigned to someone else")
-    assert words == "it is assigned to someone else: it is held by Jo Tremblay (given to them, not yet taken)"
+    assert words == "it is assigned to someone else: its assignee is Jo Tremblay (given to them, not yet taken)"
     # a refusal from the engine that already names the holder is left as it is
     status, page = call(server, "POST", f"/items/{iid}/claim", token(hub, "scheduling-agent"))
     assert status in (403, 409, 422) and "Jo Tremblay" in page
@@ -2959,7 +3036,7 @@ def test_your_work_s_work_column_names_the_step_to_do_not_the_workflow(hub, serv
     wf_title = hub.workflow("workshop-appointment-request")[0].title
     page = call(server, "GET", "/", token(hub, "jo"))[1]
     ready = page.split("<h2>Ready for you", 1)[1].split("<h2>", 1)[0]
-    row = ready.split(f'<a href="/items/{iid}">', 1)[1].split("</tr>", 1)[0]
+    row = ready.split(f'#work-{iid}">', 1)[1].split("</tr>", 1)[0]  # the work opens on its record's Work tab
     work = row.split("</a>", 1)[0]
     about = html.unescape(row.split("</td><td>", 1)[1].split("</td>", 1)[0])
     assert work == "Propose a slot" and wf_title not in work
@@ -3012,7 +3089,7 @@ def test_urgent_work_comes_first_one_row_per_record_with_a_counter(hub, server):
     band = page.split('class="urgent-band"', 1)[1].split("</section>", 1)[0]
     assert page.index('class="urgent-band"') < page.index("In progress with you")
     assert band.count('class="u-row"') == 1 and f"Escalated {told}×" in band
-    assert "Voltage" in band and "Overdue" in band and f'href="/items/{call_}' in band
+    assert "Voltage" in band and "Overdue" in band and f'#work-{call_}' in band
     assert "Waiting for</span> Assistant" in band  # handed back: nobody holds it now
     notices = page.split("<h2>Notices", 1)[1]
     assert not any(n["id"] in notices for n in mine)  # counted on the row, not listed again
@@ -3505,3 +3582,98 @@ def test_pages_of_types_under_other_types_open_for_every_one_of_many_visitors_at
             t.join()
         failed += [r for r in results if r[1] != 200]
     assert failed == []
+
+
+def _hosted_entry(files):
+    return {"provider": "Anthropic", "region": "outside Canada", "models": ["anthropic/claude-opus-5-5"],
+            "agents": ["scribe-agent"], **({"files": True} if files else {})}
+
+
+def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(hub, server, monkeypatch):
+    rana = token(hub, "rana")
+    for files, said, not_said in ((True, "record text and the documents it reads",
+                                   "never a document"),
+                                  (False, "record text only, never a document", "documents it reads")):
+        monkeypatch.setattr(hub, "hosted_policy", lambda files=files: [_hosted_entry(files)])
+        name = hub.member("scribe-agent")["name"]
+        settings = call(server, "GET", "/settings", rana)[1]
+        the = f"The {html.escape(schema.mid_sentence(name))}"   # a sentence opens with "The", as the plan has it
+        assert f"{the} sends {said}, to Anthropic, outside Canada." in settings
+        assert not_said not in settings and "never a file, which is read here" not in settings
+        shell = call(server, "GET", "/records/Document", rana)[1]  # any page with the sidebar
+        assert 'Some data goes to Anthropic, outside Canada. <a href="/settings">See Settings.</a>' in shell
+        assert re.search(r"data is kept in [^<.]+\. Some data goes to", shell)   # the line and the notice are two sentences
+        banner = call(server, "GET", "/settings/connections", rana)[1]
+        assert "Data stays in" in banner and f"{the} sends {said}" in banner
+    monkeypatch.setattr(hub, "hosted_policy", lambda: [])
+    assert "Some data goes to" not in call(server, "GET", "/records/Document", rana)[1]
+
+
+def test_an_upload_over_the_limit_gets_a_page_in_words_with_the_way_back(hub, server):
+    import socket
+    from nova.web.server import MAX_BODY
+    host, port = server.removeprefix("http://").split(":")
+    size = MAX_BODY + 3 * 1024 * 1024
+    head = (f"POST /records/Document HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token(hub, 'rana')}\r\n"
+            f"Referer: http://{host}:{port}/records/Document/new\r\nContent-Type: multipart/form-data; boundary=x\r\n"
+            f"Content-Length: {size}\r\n\r\n").encode()
+    with socket.create_connection((host, int(port))) as s:
+        s.sendall(head)
+        for _ in range(size // (1 << 20)):
+            s.sendall(b"x" * (1 << 20))
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+    assert got.split(b"\r\n", 1)[0].split(b" ")[1] == b"413"
+    page = got.decode(errors="replace")
+    assert "This file is 29 MB; a file may be at most 25 MB." in page
+    assert 'href="/records/Document/new"' in page and "Back to the page you were on" in page
+
+
+def _chunked_refusal(server, hub, path):
+    """POST ``path`` as a chunked upload whose first chunk is declared far over the limit; the refusal, as (status, headers, body)."""
+    import socket
+    host, port = server.removeprefix("http://").split(":")
+    head = (f"POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nAuthorization: Bearer {token(hub, 'rana')}\r\n"
+            f"Referer: http://{host}:{port}/records/Document/new\r\nContent-Type: multipart/form-data; boundary=x\r\n"
+            f"Transfer-Encoding: chunked\r\n\r\n2000000\r\n").encode()   # 0x2000000: 32 MB, never sent
+    with socket.create_connection((host, int(port))) as s:
+        s.sendall(head)
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+    top, _, body = got.partition(b"\r\n\r\n")
+    lines = top.decode().split("\r\n")
+    return int(lines[0].split(" ")[1]), {k.lower(): v for k, v in (x.split(": ", 1) for x in lines[1:])}, body.decode(errors="replace")
+
+
+def test_a_chunked_upload_over_the_limit_is_refused_as_more_than_the_limit_not_as_a_made_up_size(hub, server):
+    status, headers, body = _chunked_refusal(server, hub, "/records/Document")
+    assert status == 413 and headers["content-type"].startswith("text/html")
+    assert "This file is more than 25 MB; a file may be at most 25 MB." in body and "26 MB" not in body
+
+
+def test_an_api_or_mcp_upload_over_the_limit_is_refused_in_json_not_a_page(hub, server):
+    status, headers, body = _chunked_refusal(server, hub, "/api/records/Document")
+    assert status == 413 and headers["content-type"] == "application/json" and "<" not in body
+    assert json.loads(body) == {"error": "This file is more than 25 MB; a file may be at most 25 MB."}
+    status, headers, body = _chunked_refusal(server, hub, "/mcp/practice")
+    assert status == 413 and headers["content-type"] == "application/json"
+    said = json.loads(body)
+    assert said["jsonrpc"] == "2.0" and "more than 25 MB" in said["error"]["message"]
+
+
+def test_file_boxes_carry_the_limit_and_the_page_script_refuses_a_larger_file(hub, server):
+    from nova.web.assets import JS
+    assert "input.dataset.maxBytes" in JS and "a file may be at most" in JS
+    logo = call(server, "GET", "/settings/organization", token(hub, "rana"))[1]
+    assert f'type="file" name="logo" required data-max-bytes="{hub.MAX_FILE}"' in logo
+
+
+def test_every_place_collabora_is_started_switches_its_welcome_dialog_off():
+    """CODE 26.04.5.2 turns the first-run dialog off with home mode (welcome.enable changes nothing: see
+    tests/test_tapas_image.py): the compose file, the Tapas start and the test Collabora's start all carry it."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    for path in ("deploy/docker-compose.yml", "scripts/tapas-start.sh", "scripts/test-collabora.sh"):
+        assert "--o:home_mode.enable=true" in (root / path).read_text(), path

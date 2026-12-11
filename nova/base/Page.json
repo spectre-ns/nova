@@ -35,9 +35,9 @@
     },
     {
       "name": "keeper",
-      "label": "Keeper",
+      "label": "Owner",
       "type": "member",
-      "help": "who keeps the page"
+      "help": "who answers for it"
     }
   ]
 }

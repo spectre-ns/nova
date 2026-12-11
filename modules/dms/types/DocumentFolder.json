@@ -33,17 +33,17 @@
     },
     {
       "name": "parent",
-      "label": "In folder",
+      "label": "Folder",
       "type": "reference",
       "target": ["DocumentFolder", "Template", "DocumentPackage"],
       "rel": "parent",
       "help": "the folder, template or document package this one is in (its owner); leave it empty for a folder at the top of its space"
     },
     {
-      "remark": "name: the core's reference to the owner: only its words are said here",
+      "remark": "name: the core's reference to the owner: only its words are said here. Its form asks one Location (this field: a space, or a folder shown by its path, only places the record may go) and not the parent, which follows it",
       "name": "owned_by",
-      "label": "Kept in",
-      "help": "the document space this folder is at the top of; a folder in another folder is kept in it"
+      "label": "Location",
+      "help": "where it is kept: a space, or a folder in it"
     },
     {
       "remark": "made_from: set when the folder was made from a template's folder or a folder's own subfolder was made into a template's; never typed",

@@ -435,9 +435,6 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
         parts.append("How to do it:\n" + skill["instructions"])
     if step.get("instructions"):
         parts.append("For this step:\n" + step["instructions"])
-    if step["kind"] == "gate":
-        parts.append(f"This is a decision. Choose one outcome of: {', '.join(step['outcomes'])}. "
-                     f"Your decision means: {step.get('meaning') or 'as stated'}.")
     fields = "\n".join((f"- {f['name']} ({f['type']}{', required' if f.get('required') else ''})"
                         if f.get("outcomes") is None else f"- {f['name']} ({f['type']}) {when_asked(f)}")
                        + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"])
@@ -743,7 +740,7 @@ class Standin:
         fn = (self.standins.get(f"block:{step.get('block')}") if step.get("block") else None) \
             or self.standins.get(step.get("skill") or "") or self.standins.get(f"{step['kind']}:{step['id']}")
         if fn is None:
-            return {"answer": {}, "escalate": True, "reason": "No agent can do this step; a person must"}
+            return {"answer": {}, "escalate": True, "reason": "The stand-in has no answer for this step; a person must"}
         from .pack import taken
         out = fn(ctx, **taken(fn, is_a=self.is_a, hub=self.hub))
         if "answer" not in out:
@@ -1063,7 +1060,7 @@ class Anthropic:
         """The Claude models the key may use, as the API lists them (every one takes pictures), each with the name
         the API gives it (``label``)."""
         if not self.api_key:
-            raise ModelError("ANTHROPIC_API_KEY is not set")
+            raise ModelError("this server has no key for Anthropic: whoever looks after the server adds it")
         got = _get(self.base + "/v1/models?limit=100", self._headers(), 5).get("data") or []
         self.windows.update({m["id"]: m["max_input_tokens"] for m in got
                              if m.get("id") and isinstance(m.get("max_input_tokens"), int) and m["max_input_tokens"] > 0})
@@ -1071,7 +1068,7 @@ class Anthropic:
 
     def _headers(self) -> dict:
         if not self.api_key:
-            raise ModelError("ANTHROPIC_API_KEY is not set")
+            raise ModelError("this server has no key for Anthropic: whoever looks after the server adds it")
         return {"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION}
 
     def effort_for(self, model: str) -> str:
@@ -1217,9 +1214,9 @@ class ModelGateway:
         self._asked: dict[str, tuple[float, tuple[list, str | None]]] = {}  # what each server last said of its models
 
     def spec_of(self, agent: dict | None) -> str:
-        """The model this agent answers with: its profile's, and a stand-in when the gateway is
-        scripted or the profile names none."""
-        return "standin" if self.scripted else (((agent or {}).get("profile") or {}).get("model") or "standin")
+        """The model this agent answers with: its profile's, Nova's default when the profile names none, and a
+        stand-in only when the gateway is scripted (or a profile names ``standin``)."""
+        return "standin" if self.scripted else (((agent or {}).get("profile") or {}).get("model") or default_model())
 
     def context_window(self, spec: str) -> int:
         """The tokens one request to a model may hold, input and answer together (its backend says, for that model:
@@ -1270,7 +1267,7 @@ class ModelGateway:
         not set. None when it can (the provider may still not answer)."""
         b = self.backends.get(name)
         if not self.allow_external:
-            return "Hosted models are turned off on this server (NOVA_ALLOW_EXTERNAL_MODELS)"
+            return "Hosted models are not allowed on this server: whoever looks after the server switches them on"
         key = getattr(b, "key_var", None)
         if key and not getattr(b, "api_key", ""):
             return f"No API key for {getattr(b, 'provider', name.capitalize())} on this server ({key})"
@@ -1369,15 +1366,16 @@ class ModelGateway:
         b = self.backends[name]
         if self.external(spec):
             if not self.allow_external:
-                raise NotAllowed(f"{spec} sends organization data off the premises; set "
-                                 "NOVA_ALLOW_EXTERNAL_MODELS=1 if the organization has decided that is allowed")
+                raise NotAllowed(f"{spec} sends organization data off the premises, and this server does not allow models "
+                                 "hosted outside: whoever looks after the server switches them on, if the organization "
+                                 "has decided that is allowed")
             if spec not in self.hosted(agent):
-                raise NotAllowed(f"{spec} sends organization data off the premises, and the organization's pack does not "
-                                 f"list it for {(agent or {}).get('id') or 'this agent'} ([[models.hosted]]); nor has "
-                                 "a second policy owner approved it for the agent")
+                raise NotAllowed(f"{spec} sends organization data off the premises, and the organization has not listed it "
+                                 f"for {(agent or {}).get('name') or (agent or {}).get('id') or 'this agent'} (Settings, hosted models); "
+                                 "nor has a second policy owner approved it for the agent")
             if not getattr(b, "api_key", "x"):
-                raise NotReady(f"{spec} needs a key, and this server has none; set ANTHROPIC_API_KEY in the "
-                               "server's environment")
+                raise NotReady(f"{spec} needs a key from its provider, and this server has none: whoever looks after the "
+                               "server adds it")   # no variable or file named: a person on screen has no use for either
         return b, model
 
     def _sent(self, spec: str, agent: dict | None, level: str | None = None) -> dict | None:
@@ -1472,8 +1470,8 @@ class ModelGateway:
         from a file: the step's files reach it as their names alone (:func:`files_withheld`), unless the pack lets it
         be given files (:meth:`files_allowed`)."""
         profile = agent.get("profile") or {}
-        # a profile that names no model is an agent added before the hub gave one: it answers as it always did
-        spec = profile.get("model") or "standin"
+        # a profile that names no model is an agent added before the hub gave one: it answers with Nova's default
+        spec = profile.get("model") or default_model()
         if self.external(spec) and not self.files_allowed(agent, spec):  # the hub gives such an agent no file's words;
             ctx, pictures = files_withheld(ctx), ()  # nor does the gateway, whatever it has
         shown, room = [], MAX_SHOWN
@@ -1524,7 +1522,7 @@ class ModelGateway:
               audit=None) -> dict:
         """``{"answer": {"body"}, "escalate", "reason", "model"}``: the agent's reply where it was mentioned. ``ctx``
         is what it was given (``Mentions.context``); its stand-in is the pack's ``mention``."""
-        spec = "standin" if self.scripted else ((agent.get("profile") or {}).get("model") or "standin")
+        spec = self.spec_of(agent)
         backend, model = self.backend(spec, agent)
         pack = getattr(self.hub, "pack", None)
         rules = list((pack.organization.get("agent_rules") if pack else None) or [])

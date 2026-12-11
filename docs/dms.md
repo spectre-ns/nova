@@ -4,9 +4,9 @@ Controlled documents (policies, procedures, forms) that are reviewed, released a
 
 ## A document is a page
 
-`Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper`, so it sits in the one page
+`Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
-is `DOC`, its data class `documents`. The keeper is the person who writes its revisions (before module version 11 this
+is `DOC`, its data class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
 was the document's own `owner` field; the module's upgrade carries each document across).
 
 ## Where documents are kept: document spaces and folders (version 13)
@@ -21,11 +21,74 @@ folders. Moving a document or a folder is a write like any other, on the track. 
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.
 
+A **document number** is unique among all controlled documents, of any kind (`"unique": [["number"]]` on `Document`): a second
+FRM-002 is refused, and the refusal names the document that holds it and its status ("FRM-002 is held by 'Pump manual', which is
+withdrawn"). A number is held until its document is discarded: a discarded draft was never released, so its number is free to use
+again, but a released number is never reused, as in document control, so a superseded or withdrawn document keeps it. Documents
+already sharing a number before this was said are not stopped from being edited otherwise.
+
+A kind of document (a type that extends `Document`) is a document throughout: it shows its document number in lists, a draft that
+was never released is discarded by its own kind's history, and a folder, a template or a document made from one is made as that
+kind (a folder as its own kind of document folder). A document made again from a template (or into a template from a folder) is held by the package or template it is made into, so it starts no workflow of its kind's own, once for each copy. A folder, a space, a template or a package page has a **Holds** list of the
+folders and documents directly in it, beside the tree.
+
+**Location** is the one choice that says where a document, a folder, a template or a package is kept (version 31, one question since 36): a space, or a
+folder shown by its path (*Quality manual › PRC-1 Procedures*). The form asks it once; the record's `parent` follows it, as the
+owner always did. It offers only places the record may go: not a space or a folder of another space (a record already made moves
+within the space it is kept in), not the record itself or a folder inside it, and not a folder a package locks or keeps as it was
+(a released template's own folders). Use this template and Make a template from this folder ask the same Location, and their
+start checks it before anything is made: a locked or kept-as-it-was place, or the source itself or inside it, is refused in the
+start dialog, in words, and no run is started (so no failed run is left on the template).
+
+It is one question, `Places.problem` (`nova/places.py`), that the picker asks of each place, the start guards ask before anything
+runs and the server's own checks agree with, so what is offered is what the server accepts: a folder inside a template or package
+still being drafted is not offered for a new template or package either ("a package never holds another"), nor a closed place.
+The server keeps a record in its space: a person, an agent or a tool that changes where a folder tree's record is kept to a place of
+another space is refused ("... is kept in <space>: it moves only within it"); a workflow's step may move one across. The places are
+read once for a form (not once for each place), a list of more than 300 is a search box that finds any place by its path, and a path
+leaves out the name of a place the person may not read. The start inputs of Use this template and Make a template from this folder
+say what they make (`makes`), which is how the picker knows the type that is to be kept there.
+
+Both also copy a kind of document or folder that only its own workflow makes (`made_by`: an SBIR proposal) as a plain document or
+folder, so a template made from a month's Proposals folder holds documents and starts no proposal workflow.
+
+A folder's, a space's, a template's and a package's page has a **Holds** list (folders and documents directly in it), beside the
+tree, and the tree's "+" offers the types that may be kept there and that a person may make by hand: a type a workflow makes
+(`made_by`, core 1.35: the SBIR batch and proposal in the OpenTeams overlay) is never offered by Start or a "+".
+
+What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
+kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
+TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
+
 ## Its content is an office file
 
-The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): an OpenDocument
-file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
-new version of the document. Once it is sent for review the file opens read-only. A PDF is kept as it was filed.
+The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
+(`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
+new version of the document. **New document** on a page makes a blank Word document, Excel workbook or presentation to
+write in (OpenDocument text and spreadsheet when the organization chose them, below). Once it is sent for review the file opens
+read-only. A PDF is kept as it was filed.
+
+**The kinds of file.** The `file` field takes Word, Excel, PowerPoint, OpenDocument, PDF, text and picture files (`accept`, core
+1.36: a list of extensions on an attachment field, docs/overlays.md); a write that names a new file of another kind is refused in
+words (a file already kept is never refused for it). **A document is its file:** it cannot be sent for review while it holds
+none (a check on the move: the page lists "Send for review" with the reason instead of offering it).
+
+**Export.** A document's Export offers *The document's own file* first: the file as it is kept (marked OBSOLETE once superseded),
+then its fields as a Word table, as JSON and as a print view. A list exports to CSV and an Excel workbook. **Print is marked
+"Uncontrolled copy"** (at the top and on the foot of every printed page): a paper copy is not the revision in force. It is said
+for any record whose type numbers its revisions (`version`), and Collabora's own print carries only the OBSOLETE watermark.
+
+**Word or OpenDocument.** What Nova makes for a person to open (New document, an exported record or list) is Word (`.docx`) and
+Excel (`.xlsx`) unless the organization chose OpenDocument: Settings > Organization > Office files (`office_format`, `word` or
+`opendocument`; a policy owner changes it, tracked). A file already made stays as it is, and both kinds are always taken by name
+(`?format=odt` and `?format=docx` both answer). A blank presentation is OpenDocument either way.
+
+Word files are written in the browser, with no download. Where Nova runs as a Tapas app, Collabora Online (the CODE
+edition) runs inside Nova's own pod and the browser reaches it through Nova (`<prefix>/cool/...`), so the document page
+shows a `.docx` or `.xlsx` live and a draft is edited in the same frame ([tapas.md](tapas.md#collabora-in-the-app)).
+Elsewhere `NOVA_COLLABORA_URL` names the Collabora server. With neither, the office buttons stay off and nothing else
+changes. A reader who may not edit sees the file read only, and a draft being revised shows everyone else the revision
+in force. CODE is a development edition, capped at 10 open documents; production needs a Collabora subscription build.
 
 ## Its workflow: `dms-document`
 
@@ -33,15 +96,37 @@ States: **draft**, **review**, **released**, **superseded**, and **retiring** (a
 document or a draft, decided by a document controller: superseding it is signed; kept, it goes back where it was, and
 keeping it, a decline of the proposal, is not signed).
 
-- draft: the keeper writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
-- review: a document controller who did not write it signs the release, or returns it with the reason (written on the
-  document as *Returned because*). A return is a decline: it is not signed, and the history keeps who returned it and
-  why. The same holds for returning a package or a template, and for asking for a revision at a periodic review.
+- draft: the owner writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller).
+  Only its owner, whoever has written it and a document controller edit a draft (`edit_by`, contract 1.32); anyone else is
+  refused in words and can comment instead. The owner starts as whoever makes the document (the form's default), so its
+  author can discard a draft never released, or is told why not. **Revise** is the owner's or a document controller's, and
+  asks *What changes, and why* (`revision_reason`, kept on the revision and shown to its reviewer); a revision a periodic
+  review asks for says so itself. **Send for review** asks *What changed since the last revision*, starting from that reason.
+  In the office suite a draft opens to edit only for those people; everyone else is given the read-only view (the page says they
+  can comment). Someone who only opens a draft to edit is no author of what is saved: only a person whose save changed the file
+  is. What Collabora has saved but nobody has made a version of is made one before any move of the document (and the page asks
+  Collabora to save first); a save that comes after the record locked is refused, and kept on the session and on the track
+  (`office.save_refused`) so it can be found.
+- review: a document controller signs the release, or returns it with the reason (written on the document as *Returned
+  because*). Not the owner, not anyone who wrote it, revised it (*Revised by*, stamped by Revise) or sent it for review. A
+  return needs its reason, which is shown as required in the dialog; it is a decline: it is not signed, and the history keeps
+  who returned it and why. The owner gets a notice with the reason. The same holds for returning a package or a template,
+  and for asking for a revision at a periodic review. An approval is given to someone else only by a document controller or
+  whoever it is with (`reassign_by`).
 - released: in force until it is revised (back to draft, the next revision) or superseded. The release sets *Effective
   from*, *Review by* (a year on) and asks each person the document names to read it (`dms-training`).
-- superseded: no longer in force; nothing walks it.
+  While a released document is revised everyone who only reads it sees the revision in force: its page and file, its status in
+  lists, tables, trees, the status filter and boards, and in the office suite (the draft's file does not open for them).
+  The draft is beside it; whoever writes it, or holds work on it (the approver at its review), is shown there what it changes,
+  each field as it was and as it is now.
+- superseded: no longer in force; nothing walks it. Its page says "Superseded on <date> by <key> <title>" (linked; *Superseded
+  on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
+  cleared, and what it holds is marked OBSOLETE (`obsolete`, contract 1.32): a PDF download is stamped on every page (a PDF of more than
+  2000 pages is not stamped, only named), any other download has OBSOLETE in its name, and the Collabora view, print and export of
+  a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its owner, get a notice (the action `dms.notify`).
+  Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
-  put aside by its keeper or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
+  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
   link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
@@ -50,7 +135,7 @@ keeping it, a decline of the proposal, is not signed).
   core's lifecycle key `gone` (contract 1.22).
 
 `dms-periodic-review` is a separate workflow started by the clock: a released document past its *Review by* date goes to
-its keeper to confirm it is still right, or to ask for a revision, which `dms-document` opens.
+its owner to confirm it is still right, or to ask for a revision, which `dms-document` opens.
 
 An organization that does not run some of this leaves it out in its overlay (`leave_out`, `docs/overlays.md`): the training
 workflows (`dms-training`, `dms-training-ask`, `dms-training-due`, `dms-read-signed`, with the `TrainingRecord` type and the
@@ -78,8 +163,8 @@ if Collabora is not set up: the start is refused in a sentence.
    (the run says so).
 2. **The values are supplied.** A document author, or an agent that holds `document-author` and the skill
    `dms-template-values`, gives the words for each field, each asked on its own (version 22): one box for each fill-in
-   field, labelled by its Title in Word (its tag when it has none), with its tag, what it shows now and the words it takes
-   below it (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
+   field, labelled by its Title in Word (its tag written as words when it has none), with what the template shows in it and the words it takes
+   below it, never its tag (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
    the template has it, and at least one must have words. The answer is held to the template: a value that is not text is
    named back and nothing is filled. (A workflow that asks the skill's own answer instead gives one JSON object keyed by each
    field's tag, a value for every one of them.)
@@ -101,7 +186,7 @@ written; Nova converts it once, which adds them, and fills it again.
 ## Fill in a draft's own fields (version 20)
 
 A document made from a Word template (by **Use this template**, or `dms.make-package` from a workflow) is a draft that keeps
-the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`). Its keeper, or anyone who may write
+the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`). Its owner, or anyone who may write
 documents, starts **Fill in its fields** (`dms-document-fill`) on its page; the button is offered only while the document is a
 draft with that mark. Nothing is made if the document is not a draft, is a template, has no `.docx` file, or Collabora is not
 set up: the start is refused in a sentence.
@@ -109,8 +194,8 @@ set up: the start is refused in a sentence.
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file.
 2. **The values are supplied**: a document author, or an agent that holds `document-author` and the skill
-   `dms-document-values`, gives the words for each field, each asked on its own by its Title with its tag below it, as for
-   a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
+   `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
+   from: "Filled from SBIR-12"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
    filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears
@@ -130,7 +215,7 @@ approval lists the documents in it still to fill, by key and title (the gate's `
 When the work a package was made for is withdrawn, the edge that withdraws it calls `dms.withdraw-package` with `package`
 (`{{record.<field>}}`, the field naming the package) and `reason` (written on the package as **Withdrawn because**). A package
 still drafting or in review is withdrawn by the calling run: any other workflow's work open on a document in it (a fill-in)
-is stopped first, and the package's own run stops with the move, so its keeper's task and its approval are closed and nobody
+is stopped first, and the package's own run stops with the move, so its owner's task and its approval are closed and nobody
 is left with work on it. A package already approved, released or withdrawn is left as it is, and the action's summary says
 so in the history of the work that called it. No package, or a move that is refused, is said in words too, and never fails
 the calling workflow. The approval of a package lets a package in review be withdrawn (its `moves`), as its lifecycle says.
@@ -168,7 +253,7 @@ by its key and title and each field by its title and how it is unfilled ("DOC-12
 {REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
 checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
 of the warning of version 22), and deciding **Approve** is refused at the call, so no signature is recorded, no step fails and
-the approval stays open; **Return to the keeper** still goes. (A package reaches review unfilled only if the option was set
+the approval stays open; **Return to the owner** still goes. (A package reaches review unfilled only if the option was set
 after it was sent.) The release is checked too. A package without the option keeps the warning of version 22 and is never
 stopped by it.
 
@@ -186,6 +271,16 @@ stopped by it.
 
 **Fill in its fields** counts a marked field as still to fill, so the button is offered for a document that holds a mark.
 Typing over a mark in the office editor fills the field, but the words keep the red until the person changes their colour.
+
+## Write a body into a template's place (version 40)
+
+`lib/word_write.py` `fill_place(data, tag, markdown, link=None)` writes a body into a Word file's place for one: a fill-in field tagged `tag`
+that is a rich-text field on a line of its own (or one Collabora handed back as plain text alone in its paragraph, which is made a rich-text field
+again). The markdown is headings, paragraphs, lists and tables, as `document` writes them, in the file's own styles (what it needs is added as for
+`insert_after_note`); the field stays, holding words, so it is found again by its tag, and its placeholder look is left off. A file with no such place,
+or one that shares its line with other words, is refused in words (`OfficeError`). It is for an overlay or module that makes a document from a released
+template with more than a line in a field; one line is `package_fields.fill_file`, and the two together fill a copy (`word_controls.put_block` is the
+field half). It is reached as `next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_write`.
 
 ## Version 11 (from 10)
 

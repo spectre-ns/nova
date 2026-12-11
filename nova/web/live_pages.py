@@ -98,7 +98,7 @@ class LivePages:
         session takes it in when it next saves). The hub checks the write, as for any edit."""
         rt = self.hub.record_type(rtype)
         if not rt or not self._title_field(rt):
-            raise NotFound(f"a {rtype} has no title to change here")
+            raise NotFound(f"{schema.a_an(rtype)} has no title to change here")
         v = " ".join(str(self.body_json(req).get("title", "")).split())
         if not v or len(v) > 200:
             raise Invalid("a title is 1 to 200 characters")

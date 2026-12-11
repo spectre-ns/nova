@@ -55,7 +55,9 @@ def test_a_controlled_document_s_body_is_edited_live_while_it_is_a_draft_and_is_
     def ins(text, words):
         return [ot.u16len(text), words]
 
-    d = make_doc(hub, rana, {"title": "Handwashing", "keeper": "rana", "body": "Wash."})
+    from dmstree import office, MIME
+    word = hub.add_file(rana, "Document", office("docx"), "Handwashing.docx", MIME["docx"])   # a document is its file: no review of an empty page
+    d = make_doc(hub, rana, {"title": "Handwashing", "keeper": "rana", "body": "Wash.", "file": word})
     ref = f"Document/{d['id']}"
     got = live.join(rana, ref, "body")
     assert got["mode"] == "edit" and not got.get("why")

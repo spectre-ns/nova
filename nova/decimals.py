@@ -83,15 +83,17 @@ def text(d: Decimal) -> str:
 
 
 def words(d: Decimal, unit: str | None = None) -> str:
-    """As a person writes it, for reading on a page or in a title: a value kept to two places (an amount of money)
-    keeps both, 12.30; any other drops the zeros that only pad its places, 200 (kept as 200.000), 2.5, 0.005. A value
-    in a ``unit`` (a field's) that is not a currency (three capitals, CAD) is a measure, not money: its padding zeros
-    drop at two places too, 0 % and 2.5 kg, not 0.00 %. What travels out of the hub (``text``) is still exact."""
+    """As a person writes it, for reading on a page or in a title: a value keeps its places, 12.30, 0.040, 200.000
+    (three places are a precision someone chose, not padding). The one exception is a measure kept to two places in
+    a ``unit`` that is not a currency (three capitals, CAD): its padding zeros drop, 0 % and 2.5 kg, not 0.00 %. What
+    travels out of the hub (``text``) is exact in every case."""
+    if not isinstance(d, Decimal) or not d.is_finite():
+        return str(d)
     measure = bool(unit) and not re.fullmatch(r"[A-Z]{3}", str(unit).strip())
-    if not isinstance(d, Decimal) or not d.is_finite() or (d.as_tuple().exponent == -2 and not measure):
-        return text(d) if isinstance(d, Decimal) else str(d)
     s = text(d)
-    return s.rstrip("0").rstrip(".") if "." in s else s
+    if measure and d.as_tuple().exponent == -2 and "." in s:
+        return s.rstrip("0").rstrip(".")
+    return s
 
 
 def example(scale: int) -> str:

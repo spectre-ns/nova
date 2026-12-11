@@ -158,13 +158,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 
 - **`start`** is the edge a record enters by: `to` (the state it enters), an optional `label`, and automations of
   its own (`do`). A run that starts on its record again (a corrected result) enters by it too. `"open": "<id>"`
-  names one of its automations that makes a record (`record.create`): the person who started the workflow from its
+  names one of its automations that makes a record (`record.create`, or a module's action whose answer holds the
+  `reference` of what it made, as Use this template's): the person who started the workflow from its
   form lands on that record's page, once it is made and when they may read it, instead of back where they were.
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
   `done`...), `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the
   record page shows.
 - **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
-  `gate`: an agent may do a task) or **automated** (`automation` or `wait`), never both on one state. Several pieces
+  `gate`: an agent may do a task; a decision is signed, so it is offered to people only, never to an agent, whatever its `signer` or `agent_criteria`) or **automated** (`automation` or `wait`), never both on one state. Several pieces
   of work may each have their own `when`: the ones that hold are done (a critical result's review is urgent, any
   other is not). Work takes any key a piece of work can have (see [Work and automations](#work-and-automations)),
   except `after`, `outcomes` and `state`, which the workflow works out from its states and edges.
@@ -180,10 +181,23 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     The choice is made once, before any edge moves the record (by a step `<state>--route`, whose output `edge` the
     edges' steps read), so an edge whose automations change what the conditions read never sends the record down a
     second edge.
-- **Edge automations** (the `do` list of an edge, any automation) run as the record moves along the edge. Each waits only for
-  the from-state's work and for an earlier automation on the same edge whose output it reads (`{{x.y}}`, or `x.y` in
-  its `when`), so one that fails holds up only what needs it. The record moves once they have all run. An automation
-  may have its own `when`: it runs only on this edge, and only then.
+- **Edge automations** (the `do` list of an edge, any automation) run as the record moves along the edge. Each waits for
+  the from-state's work and for every earlier automation on the same edge, so one that fails stops the edge: the
+  later ones do not run, and the record does not move. What already ran stays done and is listed as done in the
+  record's History; the record's page says plainly that the record did not move, and its Stuck box says what
+  failed. An automation that should run whatever happens before it says `"run_anyway": true`: it then waits only
+  for the earlier ones it names in `after` or whose output it reads (`{{x.y}}`, or `x.y` in its `when`). The
+  record moves once they have all run. An automation may have its own `when`: it runs only on this edge, and only then.
+  The editor shows "Also waits for" with each earlier automation ticked, and "Run anyway when an earlier automation
+  fails" unticked.
+- **A move is checked before anything runs.** When a person's work (or a decision) chooses an edge, the move
+  that edge makes is checked, before the edge's first automation runs and before anything is signed, against the
+  record as the move would leave it: the answer, and the fields the edge's automations will write when their value
+  is made of what the answer gives (a `record.update` of the run's own record whose `set` reads `{{work.field}}`).
+  A required field that would be empty (spaces say nothing) is refused in the dialog in words, and nothing ran.
+  What an earlier automation of the edge makes, or an action that may write any field, is not known first: the move
+  is then refused, if at all, when it is made. When a move still fails, the Stuck box asks a policy owner for the
+  missing required value and tries again with it.
 - **A diversion** is an edge automation with its own `to` and `when`: when it runs, the record lands in that state
   instead of the edge's `to` (where the last diversion that ran sent it). To always send it there, make it the
   edge's own `to`.
@@ -195,10 +209,14 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
   by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
   the record's status field has no value for), the run goes back round to it, as for an edge back below.
-- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. Where it lands
+- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a depth-first walk from the start's state (and the states its automations divert to), along the edges as they are written, finds the edges that go back into a state the walk is still inside of: those are the loops. An edge that enters a cycle from a side branch, or joins two branches, is a way forward. The order the states are listed in does not matter (the diagram's "+ State" puts a new state after the state its first way in comes from, only to keep the list readable). Where it lands
   decides what happens next:
   - *To a state the record's status has a value for*, the move changes the status, the run ends there, and a new
-    run takes the record up in that state.
+    run takes the record up in that state. A send-back resumes where it was sent: when that state has work of its
+    own (a request returned to its manager's review), the new run starts in that state with its work, not at the
+    start edge, so the start's automations and screening do not run again. The person picked in the move dialog
+    holds that work in the new run. A send-back to the state the start edge leads to is walked from the start edge,
+    as a first pass is.
   - *To a stop inside a status*, the same run goes back round to it. The record's status goes back to the status
     the stop is inside, by the edge's own move (named for the edge, such as "Send back to the SME"). The work of
     the stop and of every state after it is open again, while its outputs so far are kept. The work before the
@@ -209,7 +227,12 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   (`do`) and no `to`, and no states or edges: the run ends once they are done. It may be started by an event as
   well as by hand or the clock: `"trigger": { "event": "record.transitioned:Task" }` with a `trigger.where` over the record starts
   one for each record that move concerns, and it only acts on it (for example a workflow that, when a task is completed, closes the groups above it, moving each by its own workflow's edge).
-- **A state with no edge out** is where the record ends. Every state with work needs an edge out, and an edge in.
+- **A state with no edge out** is where the record ends, by itself: the type need not list it as `lifecycle.final`.
+  A run that reaches an end ends for good. No new pass starts there: not when the run ends (a pass walks on only when
+  the record is back where the workflow starts or in a state with work of its own), and not when a type starts naming
+  the workflow (a record in an end, or in a locked state the workflow has no work in, is left as it is; one in a state
+  with work is taken up there, not sent back to the start). The workflow editor's check lists the end states. Every
+  state with work needs an edge out, and an edge in.
 - **A follow-up that outlives the decision** (calling the client, booking a meeting) is a record of its own, started
   by an edge's `workflow.start`, so the source record can close. Do not keep a record open only because something it
   asked for is still being done.
@@ -331,7 +354,7 @@ that does not is refused when such an organization is read.
 ### Reading a workflow's page
 
 A workflow's page draws its states and edges as a graph, and the graph opens its details (the same graph is drawn under
-each proposed version, so an approver reads what an automation does before signing). Select a state, a way out (an
+each proposed version, so an approver reads what an automation does before signing). Select a stage, a way out (an
 edge's name), an automation box or where a record enters (**Enters**), by a click, a tap, or the keyboard (Tab to it,
 then Enter or Space). Its details open in the page's right-hand column on a wide window and under the graph on a
 narrow one; the graph stays in view with the selection marked. Escape or **Close** puts them away and gives focus back
@@ -475,6 +498,14 @@ Workflows are written only this way, and every version is read by the same rules
 left out of the workflows and starts nothing, its page and its runs say why, and the clock goes on for everyone
 else's work. The way back is to approve a version that passes; proposing the refused text again is refused too.
 
+A workflow is checked against its record's type before anyone approves it. It is refused when a condition (a task's or
+edge's `when`, an agent's criteria, a wait's `until`) reads `record.<field>` that the type does not have (the message
+suggests the nearest field), when a condition compares the type's state field to a state it does not hold, when a task's
+`moves` names a state it does not hold, and when a `record.update` of the run's record (or of `Type/...`) sets,
+appends to, increments or decrements a field the type does not have, or sets its state field to a state it does not
+hold. A workflow that moves its record but is not the one its type names (`workflow` on the type, or one its scope
+lists) is allowed, with a warning in the approver's notes: its first move would be refused and the work would stick.
+
 ### A module adding to another module's workflow
 
 A module may add to a workflow another module installed (`extends/workflows/<id>.json` in the module), but never
@@ -566,8 +597,8 @@ managers", "Ask an analyst to call the client"):
   made by hand, then the state it went to; a label that is that state's own word is said once, as the state) with
   its automations nested under it. On the rail, each stage carries the mark of whoever put the
   record there. Open work says who it now waits on, and who passed it up or gave it back, and why. A move by hand
-  that the workflow then followed carries what followed ("Then, by automation"). Automations of the taken edge that were not needed, the other ways out that were not taken, and work
-  not needed in a stage each fold to one line; nothing is listed of a state the record never reached. A move that
+  that the workflow then followed carries what followed ("Then, by automation"). Automations of the taken edge that were not needed, and work
+  not needed in a stage, each fold to one line (the ways out not taken are not listed); nothing is listed of a state the record never reached. A move that
   did not go through stays in the stage it was tried from, with what went wrong and each retry. The section
   refreshes itself while a job is in the queue or under way, an agent has work open, or a message is on its way
   (`GET /records/<Type>/<id>/journey`, answered `304` until something changes; a Refresh link without JavaScript).
@@ -669,17 +700,26 @@ people both ways allow are offered, and the others are listed with why: whoever 
 approval by a second person, even when the move starts the run. Over the API, either work's key may carry the pick.
 
 A task with one way on (its state has one edge out, so it has no outcomes) is read the same way. Its "Done…" dialog
-lists what that edge carries, the move and the work where it lands, and asks who does that work. That holds once the
-task is the last of its state's work to finish; before then, finishing it sets nothing going, and the dialog lists
-nothing and asks no one. Its answer is not typed yet, so a `when` that reads it (`"when": "qualify.value != null"`)
-is read as an automation's output is: taken as given, unless that would divert the record.
+lists what that edge carries, the move and the work where it lands, and asks who does that work. That holds when it is
+the state's only work, or the last piece of it to finish: finishing another piece sets nothing going, and its dialog
+lists nothing and asks no one, except for the one task that picks the people (below). Its answer is not typed yet, so a `when` that reads it (`"when": "qualify.value != null"`)
+is read as an automation's output is: taken as given, unless that would divert the record. A state with several pieces of work (tasks side by side, or a task once per person beside
+another) has no task that is the move: the edge's own move step waits for all of it, so the first one finished leaves
+the record where it is, and every task's button says "Done…", not the edge's label. Only a state's only task takes the
+edge's label and moves the record when it is done. In such a state the holder of its first task that a person holds (the first of its
+tasks that is not done once per person, applies because its `when` holds, and is not one an agent of its role does)
+is asked who does the work the edge sets going, when they finish that task,
+whether or not the rest is done; the choice is kept on the run until that work starts, and no other piece of the state's
+work asks anyone. Where no person holds any of the state's work, the one finishing the last of it asks, as with a state
+of one piece of work. A task that names the edge's target in `moves` is that move only when it is the state's only work.
 
 The page refuses the transition until each piece of work has a person. The person is kept on the run until that work
-starts, even if an agent's step or a wait comes first, and is used once. A later pass asks again.
+starts, even if an agent's step or a wait comes first, and is used once. A later pass asks again: a run that goes round
+back to an earlier stop drops the picks it still held for work it sets going again.
 
 A task's button and dialog say what they do in the edge's own name ("Start progress", "Send for review", "Start the
-sprint"), never `<edge>: done` or a bare "Done", which reads as if the work were already finished; a task with one way
-on takes the label of its one edge, and "Done" only when there is none. A step finished with a refused move says what
+sprint"), never `<edge>: done` or a bare "Done", which reads as if the work were already finished; a task alone in a state with one way
+on takes the label of its one edge, and "Done" when there is none or the state has other work. A step finished with a refused move says what
 cannot be done, in one sentence: "Can't do the work: a job takes at most 8 hours."
 
 Some work is not asked about:
@@ -705,6 +745,80 @@ does not block saving the other fields. (The New page filters once the project i
 project; before that a refusal on save says it. A field that starts as the person making the record, such as Reporter,
 is who raised it, not who the work goes to, so the listed members do not limit it; a private project still limits it
 to the people who can read the project.)
+
+### The strip: the workflow's stages
+
+The workflow strip at the top of a record's page draws the workflow's own stages in order, not only the record's
+status (`workflow_stages`, `RecordWork.workflow_strip` in `nova/web/record_work.py`; `stage_path` in `nova/states.py`).
+The stage the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), stages it has passed are
+plain and stages ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
+person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
+under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
+reads "Status · Stage" where the record is at it ("Draft · To keep or drop").
+
+Which stages and in what order is the workflow's **main course**: from the start state, each state's first listed edge
+that has no `when` and does not go back round a loop. Write the edge a record normally takes first. A record at a stop off
+that course is drawn on its shortest path from the start and then continued by the same rule. View workflow draws the same
+stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
+`check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What you may
+not do here" (a document never released has no "Propose superseding it"; it is discarded instead).
+
+### The record page: one header, a content area, tabs
+
+Every kind of record has the same page: a header of the key and title with one row of actions, one primary move at most
+(Edit, or the strip's move when there is one) with the rest in the "…" menu (Follow, Export, Change type); then the
+strip; then the content (the main file, or a placeholder saying what will come and from whom; a contents table on a
+space, folder, template or package); then the open work; then the tabs (Details as one table, Signatures, Linked, History,
+Work, each with its count) and the comments, as wide as the tabs. An office file on a draft its reader may edit is framed
+editable and listed once. The frame takes the keyboard only on a click, or on Enter on "Work in the document", with a
+"Skip the document" link before and after it. Back from the editor, the embedded view opens the record's file as it is now
+(an old address redirects to the current file).
+
+### Reassigning, taking over and switching off
+
+Work goes to a named person: the one picked, as above. A role only limits who can be picked. The same holds when work
+changes hands afterwards.
+
+- **Giving queued work to a named person.** Work nobody holds (waiting in the queue for its role) is given to a named
+  person by whoever may reassign it: a person holding the step's `escalate_to` role, the organization's
+  `escalation_role`, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page shows **Give it
+  to** on the work, with the people who could do it and a required reason (they will see it). The person must be able
+  to do the step, as when picking them; one who could not is refused in words. A step that says `reassign_by` (a list of
+  roles, see "Timing") narrows this to those roles and whoever has the work, and the refusal says who may. Only when no
+  other active person holding one of those roles is left (beside the one who has it, and anyone the step's `not_by`
+  keeps off it) may the escalation role or a policy owner move it, so work is never stuck.
+- **Reassigning work someone holds**, or **taking over** overdue work, is the same form: **Move from X to** a named
+  person (the choice is required), or **Back to the queue (anyone who can)**, where whoever holds the role takes it.
+  Work already in the queue cannot be sent "back" to it. Taking over is only for overdue work someone holds, and
+  claims it for the one who takes it when they may do it. A piece of one person's own work (`assign_to`, no role) is
+  moved to no one else.
+- **Switching a person off** asks, for each piece of work they hold, who takes it: a named person who could do it, or
+  the queue. The choice is required in the browser (a select for each piece, on the person's page and in a policy
+  owner's request to switch them off, which a second policy owner approves). Over the API, `work`
+  (`{"<item>": "<person>" | "queue"}`) on `set_status` and `request_switch_off`, and `GET /api/members/<id>/dependents`
+  lists the pieces; what is not named goes back to the queue, as it always did. A person is named only for a piece the
+  one switching them off may reassign (`Engine.may_reassign`: a step's `reassign_by` names who, else the escalation role
+  or a policy owner); for any other piece the form says it goes back to the queue, `may_name` is false in the list, and
+  the API refuses a named pick in words. A choice that no longer holds when the request is approved goes to the queue. The track's `member.disabled` holds `work`, and each piece's `item.released`
+  (to the queue) or `item.taken_over` (to the person) says `switched_off`.
+- **Who is told.** Whoever is given work by name, in any of these ways, and whoever work is sent back to by a move,
+  gets a notice in Notices naming who gave it, and the reason when there is one ("Note from …"); they also follow the
+  record, unless they stopped following it. An agent is never told, and a person is not told of what they did
+  themselves. Work sent to a role's queue tells no one by name: they find it in Your work.
+- **History** tells who has the work as it happens: taken, given back, given to a person or back to the queue,
+  passed up by an agent, sent back to the agent, late, and a switch-off ("Daniel was switched off: Review the draft
+  went to Priya", not "Daniel gave it back"). A hand-off's note ("Bo knows the pump") is read in History only by its
+  parties (who gave it, who it was given to, who it was taken from) and by whoever may reassign that work, or a policy
+  owner; everyone else reads the line without it. A switch-off line never carries the reason it was made for: that is
+  for the person given the work, in their notice.
+
+**Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
+Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded
+(`<record>?tab=work#work-<the work's item>`). `/items/<id>` of open work on a record redirects there, and
+`/runs/<id>` of work on a record redirects there too. They keep a page only for work about no record (and for a notice,
+an approval, work that is over, or work the member may not open): laid out in one column like a record's page, its
+details under it. **Home** (Your work) lists the records the person leads (the type's owner) or follows, those they
+opened lately, and, for a new organization (one person, no records, no work), a "Get set up" card.
 
 ### Moving the record on its page
 
@@ -732,6 +846,10 @@ This sits in the record type. `asks` are what the move's screen asks for, writte
 what must hold something once it has moved; the type's field rules check them. A move may also carry `sign` (for example
 `"sign": "Approved"`): the mover signs with that meaning, one of the type's `signature` meanings.
 
+A move that does the open step also asks for the step's own fields, those the move does not ask itself (`Hub.move_answers`:
+the move's dialog shows them beside the picks for the next work, sent as `task:<field>`): one submit answers the task
+and moves the record. A required one left empty is refused in the dialog, what was typed kept.
+
 A move that leaves a `requires` field empty is refused, naming the field ("to move a job to on hold, fill in
 Reason"). This applies to every move: by hand, by a workflow, or by a signature. A person's work that makes the move
 when it is done (its one way on) is not done while the move would be refused so: its Done is refused in those words,
@@ -739,8 +857,10 @@ read on the record as the answer would leave it, and the work stays open. The sa
 several ways out: the move is that of the way its answer chose (its outcome), and its checks (a rule, or code a module
 names) and its `requires` fields are decided when the work is finished, so a refused way out is
 refused at that call ("Can't do the work: ...", also in its dialog and for `record.advance`), the work left open, nothing
-written, no run stuck. What that way's own automations write (a `record.update` of the record) is not there yet: a field
-they fill is not asked of the record, and a rule that reads one is left to the edge, as is a way that may send the record
+written, no run stuck. What that way's own automations write (a `record.update` of the record) is not there yet, unless
+its value is made of what the answer gives (`{{work.reason}}`): then the move is checked with that value, so a reason
+of spaces refuses the move in the dialog, before anything runs. A field they fill from what an earlier automation makes
+is not asked of the record, and a rule that reads one is left to the edge, as is a way that may send the record
 elsewhere (a diversion) or move it itself. A decision (a gate) is checked the same way before it is signed (core 1.25): a way out whose
 move would be refused is refused at the call, in the same words, so no signature is recorded for a move that is not made, no
 step fails and nobody on the escalation role is told; the decision stays open to make again once the record is put right.
@@ -786,7 +906,9 @@ write that leaves `again` as it was starts nothing.
 - its moves: who made each, when, the values it wrote and the signature that made it;
 - the signatures that moved nothing, each a line of its own (one given afterwards over what a move wrote, a reader's,
   is never that move's);
-- its runs' work: started, done by whom, decided, skipped or waiting.
+- its runs' work: started, done by whom, decided, skipped or waiting;
+- who has the work: taken, given back, given to someone, passed up, switched off, late (`item.claimed` except by
+  finishing it, `item.released`, `item.taken_over`, `item.escalated`, `item.passed_on`, `item.overdue`).
 
 What the viewer may not read is folded, one line per hidden stretch ("3 private steps"). (`Hub.record_history` stays
 the list of versions that pages and exports read.)
@@ -806,7 +928,7 @@ with a button per edge (unsigned).
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
 - `"sources": ["type:Document@in_use", "tree:DocumentFolder/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
   documents an agent doing this step may search and read, in the forms `type:Type`,
-  `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below.
+  `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below. A broad `type:Type` source leaves out a record its type ticks as a pattern (`pattern_field`) and what a pattern package holds; naming such a record (`record:`, `tree:`) still reads it.
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this role. A step that reads the web (`internet`) goes to it (when a person holds it), for people only, while the server's internet
@@ -934,6 +1056,10 @@ A deterministic action. No model runs in an automation. It is an automated state
 }
 ```
 
+An action's parameter that names a record (`ref`, `record`, `package`) takes it written as text (`"Type/id"`) or as a
+reference field's value (`"{{record.owned_by}}"`, which holds `{"reference": ...}`); one that names none, or
+something that is not a record's name, fails the step in words.
+
 `record.update` with `"by_signature": true` makes a signed move (a transition with `sign`) by the person's signature
 that started the run, as that person. The run must have been started by `record.signed:<Type>` (below), the
 transition must be signed with that signature's meaning, and `set` names the state field alone:
@@ -989,6 +1115,11 @@ a record that is not its own (a draft of tasks, a triage) has stops of its own: 
 record being done, so that move is left out, and what the move makes (the tasks, the cleared draft) is listed.
 A record's status line names the step being done as "Now: <step>".
 
+`context.set` does nothing to the record. Its `params` are its output: each named value is kept for the steps
+after it, which read it as `<id>.<name>` like any earlier output (`"params": {"open": true, "due": "{{record.due}}"}`
+gives `<id>.open` and `<id>.due`). It is how a run holds a value one step works out for a later step's `when` or
+`params`. A step's details say "Keeps ... for the steps after it".
+
 An automation with `"for_each": "{{record.documents}}"` runs its action once per item of the list, in order, all or
 nothing; `{{each}}` is the item and `each_record` the record it points at. `"where": "each_record.status ==
 'approved'"` keeps only some items. Its output is `each` (one output per item that ran) and `passed_over`.
@@ -998,6 +1129,46 @@ field `owner` names the run's record: `each` is each of them and `each_record` r
 500 at most; with more the step fails, saying `more than 500 parts name Owner/x in owner; a step goes through 500
 records at most, so narrow them first`, and nothing is done. A wait may do the same (`until` over each); a task may
 not, as it is done once per person. The type must exist and the field must be a reference, or the workflow is refused.
+
+#### notice.send: tell people in the app
+
+`notice.send` puts a notice on the board of the members or the role it names, from the workflow and not from a person: the
+inbox shows it under the workflow that sent it. Use it to tell someone something that is not work (a message sent to a
+member waits for a delivery connector; a comment that @mentions them reads as a person's). `to` is a member's id,
+`member:<id>`, `role:<id>` or a list of those. A role's notice goes to each person on duty holding it, by name, so one
+acknowledging does not clear it for the others, and to the organization's escalation role when nobody on duty holds it.
+An agent reads no board and is left out. A notice is told only to people who can see the run's record (a person out of its
+scope would never see it, so is not named as told); when nobody is left, the escalation role is told, else each policy owner.
+The workflow check reads `to` and `text` when the workflow is written: a role or member that does not exist, or no one to
+tell, is refused then in words, not when the step runs.
+
+The text and the link are filled from the record as the workflow sees it, not as each reader may read it, so an approved
+workflow's notice may disclose a field to whoever it tells, as `message.send` does: write only what those people may read.
+
+```json
+{
+  "edge": [
+    {
+      "id": "approve",
+      "do": [
+        {
+          "id": "tell-the-owner",
+          "action": "notice.send",
+          "params": {
+            "to": ["role:reviewer", "{{review.by}}"],
+            "text": "{{record.title}} was approved",
+            "link": "{{run.record}}",
+            "priority": "normal"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record
+whose being done closes the notice. It writes none of the record's fields.
 
 #### record.comment: a note on the record's comment thread
 
@@ -1300,6 +1471,9 @@ edges route on it, and a timeout is on the track as `step.timed_out`:
 
 A task or gate may have `"due": "2d"` (or `"4h"`, `"30m"`): when it passes, the item is flagged overdue, and with
 `"escalate_to": "<role>"` a notice goes to that role. `"priority": "urgent"` puts the work at the top of every queue.
+A task or gate may also say who gives it to someone else, `"reassign_by": ["document-controller"]` (core contract 1.32): only
+people holding one of those roles, or whoever it is with, may reassign it (the escalation role or a policy owner too, when no
+one of those roles is left who could); without the key, the escalation role or a policy owner does. A refusal says who may.
 Work that is due by a date the record holds says so, written as a wait's `at` is: `"due": "{{record.due}}"` or
 `"due": "{{record.due}} - 2d"`. A date is due at the end of that day in the organization's time zone, a time as it is,
 then moved by the duration; it is worked out as the work opens, so the work says the date its record does (a report
@@ -1426,7 +1600,11 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 - **Plain params in a prompt block are written into the prompt; params read from the run are not.** The prompt says
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
-  client's words can never become an instruction.
+  client's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
+  gives the block that field of the record as it stands when the work is opened, as the member doing it may see it (a
+  field of a data class they may not read is empty), and it travels as data like the rest. The step's `context` must
+  hold `record:<class>` for the field's data class, so the rules about who may read it apply; a workflow that does not
+  is refused, saying which.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).
@@ -1560,7 +1738,7 @@ written.
 The types are `string`, `text`, `number`, `boolean`, `date`, `datetime`, `choice` (with `"choices": [...]` or
 `"choices_from": "<context entry>"`), `list` and `member`. The options are `required`, `default`, `help`, `min`, `max`
 and `max_length`; a choice may give `labels` (each value in words), and a `member` field `roles` (only holders of one
-may be picked: an answer naming anyone else is refused), and `"agents": true`: an agent may be picked too. Its dialog then offers the active agents who hold the field's `roles` beside the people; where a later step's `assign_to` reads the field (`"assign_to": "{{pick.biller}}"`), only the agents that could take that step's work (its role, risk, skill, an active sponsor), and none when that step is for `persons_only` or a decision a person signs. A `reference` input takes `target` (the record types it names), `"of_record": false` (it need not be about the same
+may be picked: an answer naming anyone else is refused), and `"agents": true`: an agent may be picked too. Its dialog then offers the active agents who hold the field's `roles` beside the people; where a later step's `assign_to` reads the field (`"assign_to": "{{pick.biller}}"`), only the agents that could take that step's work (its role, risk, skill, an active sponsor), and none when that step is for `persons_only` or a decision a person signs. A `reference` input takes `target` (the record types it names), `"makes": "DocumentPackage"` (it names the place a record is kept, a space or a folder; this is the type of record the work keeps there, so the picker offers only places it may be kept in), `"of_record": false` (it need not be about the same
 subject as the record the work is about) and `"same": "<field>"`: the name of a field that the workflow's record and
 each type the input takes both have, with one value (a reference such as `project`, or a plain value). Only a record
 with the same value of it as the record the work is about is offered in the picker, and a start naming any other is refused
@@ -1649,4 +1827,17 @@ passed up, and only while an active agent holds the step's role and could take i
    Nova checks it against the roles, skills, actions and data classes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.
-3. New runs use the new version. Runs already started finish on their own version.
+3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against
+   the edges of the version it began on, and the page of a record in a run shows that version's strip and moves, so an
+   edit (a state renamed or taken out) never leaves a record unable to move. A policy owner can move a run still on an
+   older or broken version to the version in force (on the record's page: "Move it to version N", with a reason): it is
+   matched by state id, so the record must be in a state the version in force has (else it is refused, naming the
+   states it has). The reason is required. The old run is stopped, a run of the version in force takes the record up
+   where it is, with the start form's input, the people picked for the work in that state and what its tasks there
+   already gave, and the History says who moved it and from which version to which (`run.moved_version` on the
+   track).
+4. A workflow is retired like any definition (**Workflows → (workflow) → Retire**; a second policy owner approves it,
+   and the proposal shows in their Your work and on its page). It is refused while a record type names it ("change
+   the type first", with a link), while records follow it, and while runs are open on it. A workflow that comes with a
+   module is left out by the overlay (`leave_out`, `docs/overlays.md`), not retired. A retired workflow keeps its
+   history, and the record pages of its records say when it was retired.

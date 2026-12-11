@@ -3,6 +3,7 @@ served from a thread), so no Collabora runs in the tests."""
 
 import base64
 import io
+import re
 import json
 import random
 import sys
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import M, snapshot_onto, make_doc
+from nova.hub import Denied
 from nova.integrations import collabora as cool
 from nova.integrations.wopi import EDITED_BY, Wopi
 from nova.web.server import App, make_handler
@@ -25,6 +27,8 @@ DISCOVERY = """<?xml version="1.0" encoding="utf-8"?>
 <action ext="odt" name="view" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="calc"><action ext="ods" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?&lt;ui=UI_LLCC&amp;&gt;"/></app>
 <app name="impress"><action ext="odp" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
+<app name="word"><action ext="docx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
+<app name="excel"><action ext="xlsx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 </net-zone>{proof}</wopi-discovery>"""
 
 
@@ -198,11 +202,11 @@ def _authors(hub, ref):
     return max(rows, key=lambda r: r["version"]).get("authors")
 
 
-def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_whoever_s_save_it_was(wopi):
+def test_everyone_whose_save_changed_the_document_is_an_author_of_the_version_whoever_s_save_it_was(wopi):
     """Collabora does not say who typed: a save comes with one person's token and carries everyone's changes (seen
     against a real Collabora: one person types and leaves, and the save arrives when the last one out leaves). So each
-    person who had it open to edit in that sitting is an author of the version; a reader is not; and the next sitting
-    starts with nobody."""
+    person whose save changed the file in that sitting is an author of the version; someone who only opened it, to edit
+    or to read, is not; and the next sitting starts with nobody."""
     w, hub, ref, blob = wopi
     fid, amara = _open(w, hub, ref, blob, "amara")
     _, rana = _open(w, hub, ref, blob, "rana")
@@ -210,8 +214,10 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     for token in (amara, rana, jo):  # Collabora's CheckFileInfo as each of them opens it
         assert _call(w, "GET", fid, token)[0] == 200
     assert _call(w, "POST", fid, amara, override="LOCK", x_wopi_lock="L1")[0] == 200
-    # Amara typed and left; her words reach the hub in the save Collabora makes as Rana, the last one out
-    assert _call(w, "POST", fid, rana, _odt("what Amara typed"), x_wopi_lock="L1",
+    # Amara typed and her save changed the file; Rana then typed too, and her save as the last one out changed it again
+    # (Jo only read it, whatever Collabora says of the sitting)
+    assert _call(w, "POST", fid, amara, _odt("what Amara typed"), x_wopi_lock="L1")[0] == 200
+    assert _call(w, "POST", fid, rana, _odt("what Amara and Rana typed"), x_wopi_lock="L1",
                  x_cool_wopi_isexitsave="true")[0] == 200
     assert _call(w, "POST", fid, rana, override="UNLOCK", x_wopi_lock="L1")[0] == 200
     assert _versions(hub, ref)[0]["comment"] == EDITED_BY + "Amara Okafor, Rana Haddad"
@@ -232,6 +238,8 @@ def test_everyone_who_had_the_document_open_to_edit_is_an_author_of_the_version_
     blob3 = hub.read_record(M(hub, "rana"), ref)["file"]["blob"]
     fid3, amara = _open(w, hub, ref, blob3, "amara")
     assert fid3 == fid2 and _call(w, "GET", fid3, amara)[0] == 200
+    assert w.db.get(fid3)["joined"] == ["rana"]   # opening it makes her no author, nor does it end the stale sitting
+    assert _call(w, "POST", fid3, amara, _odt("Amara's own words"), x_cool_wopi_isautosave="true")[0] == 200
     assert w.db.get(fid3)["joined"] == ["amara"]
 
 
@@ -423,7 +431,35 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     assert z.namelist()[0] == "mimetype" and z.read("mimetype") == cool.mime_of("ods").encode()
     assert z.infolist()[0].compress_type == zipfile.ZIP_STORED
     for kind in cool.BLANK_KINDS:
-        assert b"office:document-content" in zipfile.ZipFile(io.BytesIO(cool.blank_document(kind))).read("content.xml")
+        part, words = (("word/document.xml", b"<w:body>") if kind == "docx" else
+                       ("xl/worksheets/sheet1.xml", b"<worksheet") if kind == "xlsx" else
+                       ("content.xml", b"office:document-content"))
+        assert words in zipfile.ZipFile(io.BytesIO(cool.blank_document(kind))).read(part)
+
+
+def _new_document_kinds(page: str) -> list[str]:
+    box = page.split("data-office-new", 1)[1].split("</form>", 1)[0]
+    return re.findall(r'name="kind" value="(\w+)"', box)
+
+
+def test_new_document_offers_word_and_excel_unless_the_organization_chose_opendocument(docs, mock_cool, monkeypatch):
+    """U3: a new document is a Word file (and an Excel workbook, and an OpenDocument presentation) by default; the
+    organization setting makes it OpenDocument. A kind asked for by name still works, whichever is offered."""
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
+    path = f"/records/Document/{rec['id']}"
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]
+    hub.set_organization(M(hub, "rana"), {"office_format": "opendocument"})
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
+    hub.set_organization(M(hub, "rana"), {"office_format": "word"})
+    code, _, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=xlsx&name=Rota")
+    assert code == 303
+    att = hub.read_record(M(hub, "rana"), f"Document/{rec['id']}")["file"]
+    assert att["name"] == "Rota.xlsx" and att["contentType"] == cool.mime_of("xlsx")
+    z = zipfile.ZipFile(io.BytesIO(hub.read_file(M(hub, "rana"), f"Document/{rec['id']}", att["blob"])[0]))
+    assert b"<sheetData>" in z.read("xl/worksheets/sheet1.xml")
 
 
 def test_wopi_listener_serves_nothing_else(docs):
@@ -451,7 +487,7 @@ def test_a_signed_file_saved_again_is_said_to_be_unsigned(docs, mock_cool, monke
     ref, blob = f"Document/{make_doc(hub, installer, {'title': 'S', 'status': 'released', 'file': att})['id']}", att["blob"]
     hub.sign_record(M(hub, "amara"), ref, "I have read and understood this document")
     assert "Revise" in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # released: read-only, says why
-    hub.update_record(M(hub, "amara"), ref, {"status": "draft"})  # Revise: numbered as the next revision
+    hub.update_record(M(hub, "amara"), ref, {"status": "draft", "revision_reason": "Revised"})  # Revise: numbered as the next revision
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
     assert "This version is signed" not in _page(app, f"/records/{ref}/office/file/{blob}")[2].decode()  # the signature is the last revision's
     fid, token = _open(app.wopi, hub, ref, blob, "rana")
@@ -490,3 +526,71 @@ def test_the_pod_restricts_collaboras_own_comment_commands(tmp_path):
     mod.main(str(src), str(tmp_path / "out.xml"), "http://127.0.0.1:8200")
     cmds = ET.parse(tmp_path / "out.xml").getroot().findall("restricted_commands")
     assert len(cmds) == 1 and ".uno:InsertAnnotation" in cmds[0].text.split() and "old" not in cmds[0].text
+
+
+# ------------------------------------------------------------------------------------------ a draft beside the released file
+def _revised(hub, ref):
+    """The draft's author (rana, who made it and so keeps it) has it released, then revised: the draft starts on the file in force."""
+    from dmstree import decide
+    rana = M(hub, "rana")
+    hub.update_record(rana, ref, {"status": "review"})
+    decide(hub, ref, "approve", "amara", workflow="dms-document")
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Fix the wording"})   # Revise: the draft holds the same file as the one in force
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft"
+
+
+def _save(w, hub, ref, blob, words, who="rana", exit_save=True):
+    sess = w.open(M(hub, who), ref, "file", blob)
+    token, _ = w.issue(M(hub, who), sess["_id"], write=True, origin="http://hub.test")
+    claims = w.verify(token, sess["_id"])
+    w.check_file_info(M(hub, who), claims, sess)
+    return w.put_file(M(hub, who), claims, w.db.get(sess["_id"]),
+                      {"x-cool-wopi-isexitsave": "true"} if exit_save else {"x-cool-wopi-isautosave": "true"}, _odt(words))
+
+
+def test_after_the_author_saves_a_revision_the_file_in_force_still_opens_to_a_reader_and_the_writer(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    _revised(hub, ref)
+    assert _save(app.wopi, hub, ref, blob, "the revision")[0] == 200
+    now = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    assert now != blob   # the draft's file moved on; the released version still holds the first
+    for who, query in (("jo", "?view=1"), ("rana", "?view=1&embed=1"), ("rana", "?embed=1")):
+        code, headers, _ = _page(app, f"/records/{ref}/office/file/{blob}{query}", who)
+        assert code == 200 and "Location" not in headers, (who, query, code)   # not sent on to the draft's file
+    code, headers, _ = _page(app, f"/records/{ref}/office/file/{blob}?view=1", "jo")
+    assert code == 200
+
+
+def test_a_save_not_yet_a_version_is_made_one_before_the_record_moves_and_a_refused_save_is_not_lost(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    rana = M(hub, "rana")
+    assert _save(app.wopi, hub, ref, blob, "typed last", exit_save=False)[0] == 200   # kept as a working copy, no version yet
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == blob
+    hub.update_record(rana, ref, {"status": "review"})   # Send for review, from the same page
+    held = hub.records.read(*ref.split("/", 1))
+    assert held["status"] == "review" and held["file"]["blob"] != blob
+    assert b"typed last" in zipfile.ZipFile(io.BytesIO(hub.db.get_file(held["file"]["blob"])[0])).read("content.xml")
+    with pytest.raises(Denied):   # a save that comes after it locked is refused, and not dropped silently
+        _save(app.wopi, hub, ref, held["file"]["blob"], "too late")
+    assert hub.db.events.count({"action": "office.save_refused", "subject": ref}) == 1
+    assert any((s.get("refused") or {}).get("blob") for s in app.wopi.db.find({"ref": ref}))
+
+
+def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    hub.set_roles(M(hub, "rana"), "noor", [*M(hub, "noor")["roles"], "document-author"])   # writes documents, keeps and wrote none of this
+    if hub.role_request("noor"):
+        hub.approve_roles(M(hub, "amara"), "noor")
+    assert hub.may_write(M(hub, "noor"), "Document")
+    theirs = _page(app, f"/records/{ref}", "noor")[2].decode()
+    assert ">Edit together<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
+    mine = _page(app, f"/records/{ref}", "rana")[2].decode()
+    assert ">Edit together<" in mine and "view=1&amp;embed=1" not in mine

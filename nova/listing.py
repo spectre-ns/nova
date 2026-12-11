@@ -50,6 +50,8 @@ RANGE_TYPES = ("number", "decimal", "date", "datetime")
 SORT_TYPES = ("string", "choice", "boolean", "number", "decimal", "date", "datetime")
 ME = "me"
 TODAY = "today"
+REVISING = "__being_revised"  # the virtual column that tests a record is being revised (the status filter's value "revising")
+REVISING_WORDS = ("revising", "being revised")
 
 
 @dataclass
@@ -136,6 +138,9 @@ class _Reader:
         self.hub, self.member, self.rt, self.f, self.today = hub, member, rt, f, today
         self.t = f["type"]
         self.canon: str | None = None
+        lc = rt.lifecycle or {}
+        # the status of a type that has a revision in force: "being revised" is a value of it beside its states
+        self.revisable = bool(lc.get("in_use") and lc.get("revising") and f["path"] == lc.get("path"))
 
     def value(self, text: str):
         text, t, f = text.strip(), self.t, self.f
@@ -304,6 +309,10 @@ class _Reader:
                 pass
         nodes, shown, kept = [], [], []
         for r in raw:
+            if self.revisable and r.lower() in REVISING_WORDS:  # the records being revised, whose draft they are shown
+                nodes.append(("cmp", "==", ("path", "record." + REVISING), ("lit", True)))
+                shown.append("being revised")
+                continue
             v = self.value(r)
             kept.append(v)
             shown.append(ME if t == "member" and r.lower() == ME else self._words(v))
@@ -379,9 +388,31 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
             raise Invalid(why)
         out.problems.append(why)
 
+    held: list = []  # the records being revised, with the state each is in force in: read once, when it is first asked
+
+    def revised() -> dict[str, str]:
+        if not held:
+            held.append(hub.in_force_refs(rt.id))
+        return held[0]
+
+    def status(path: str):
+        """The value at ``path``: for the status of a record being revised, the state in use, as its page and board
+        say, not the draft's. That swap is made before the mask, so what a directive withholds stays null."""
+        v = vq._walk("$data", path, index=False)
+        if rt.lifecycle and path == rt.lifecycle["path"] and rt.lifecycle.get("in_use"):
+            by_state: dict[str, list[str]] = {}
+            for ref, st in revised().items():
+                by_state.setdefault(st, []).append(ref)
+            for st, refs in by_state.items():
+                v = {"$cond": [{"$in": ["$_id", sorted(refs)]}, st, v]}
+        return pipe.masked(v, rt, path, "$subject", "$_id")
+
     def column(f: dict):
         def col(path: str):
-            v = pipe.masked(vq._walk("$data", path, index=False), rt, path, "$subject", "$_id")
+            if path == REVISING:  # being revised, to a reader of the draft: never of a record whose status is withheld
+                shown = status(rt.lifecycle["path"])
+                return {"$and": [{"$ne": [shown, None]}, {"$in": ["$_id", hub.revising_refs(member, rt.id, revised())]}]}
+            v = status(path)
             return vq._ref(v) if f["type"] == "reference" else v
         return col
 

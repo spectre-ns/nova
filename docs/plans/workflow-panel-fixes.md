@@ -1,6 +1,6 @@
 # Plan: fixes from the workflow panel
 
-Status: planned 2026-12-10, not started (6.1 is under way in another session, see there). Written for whoever implements it; read `AGENTS.md` first.
+Status: implemented on branch `plans-int` on 2026-12-11, except 6.2; the end walk is pending. Written for whoever implements it; read `AGENTS.md` first.
 
 On 2026-12-10 a panel of 17 walkers took Nova's workflows the way a person would, in the browser, each on its own
 scratch database. The walk ran on main `adeefc94`. The causes in phase 1 were checked again on main `1c384e18`;
@@ -575,3 +575,60 @@ Smaller findings, in one or two lanes once the phases above are in:
 - "Lab A" shows as "Lab a" (`server.py:4040`).
 - A refused form reopens on the Details tab with no field marked.
 - History on a type with no lifecycle says "Before its first stage".
+
+## Progress
+
+One row per item, filled in as each one landed on `plans-int`.
+
+| Item | State | Commit on main | Notes |
+|---|---|---|---|
+| 1.1 | done | 1be0cfe6 | A state with no edge out is an end by itself (D1); no pass starts there, and a locked state the workflow has no work in is left alone; the check lists the end states |
+| 1.2 | done | 1be0cfe6 | Any pass that ends in a state with work resumes there, and the person picked in the move dialog holds that work |
+| 1.3 | done | 433c936e, 407c171b | The edge's own move waits for all of a state's work; each task's button says Done; a lone task still carries the move |
+| 1.4 | done | fe248ca4, f5b6ef53 | A run's moves, strip and page are those of the version it began on; a workflow is not retired while a type names it or runs are open; a policy owner moves a run to the version in force by state id, with a reason (D10) |
+| 1.5 | done | 8ded9500 | One reader (`schema.ref_text`, `record_named`) takes a record named as text or as a reference value, for every action that names a record; a bad name fails the step in words |
+| 1.6 | done | 8ded9500 | An edge automation waits for every earlier one unless it says `run_anyway` (D2); History says what ran stays done and the record did not move |
+| 2.1 | done | a1d0cf23 | The dialog of a step a move does asks the step's own fields beside the picks; one submit answers and moves |
+| 2.2 | done | 433c936e, 407c171b | The record page lists each piece of work done side by side, who holds it and its button; History names the people; "Waiting on n of m" counts only open work |
+| 2.3 | done | 433c936e | Where a state holds several pieces of work, the holder of the first task picks the people for the next work (D3) |
+| 2.4 | done | a1d0cf23, e0337759 | Whoever may reassign can give queued work to a named person; switching a person off asks who takes each piece, or the queue; the pick needs the right to reassign |
+| 2.5 | done | a1d0cf23, e0337759 | History and the record timeline tell claims, releases, reassignments, escalations, passing up and missed deadlines; a person given work gets a notice and follows the record; a switch-off reads as one |
+| 2.6 | done | bccc5f3c, 93cf9378 | Escalated work respects `not_by`, an escalating agent's draft stays for whoever takes over, refusals name people and the role, and the policy owners are told when no one may take it |
+| 2.7 | done | bccc5f3c, 93cf9378 | A gate is never offered to an agent and a task only when its step allows agents (D6); the agent decision paths and their tests are removed |
+| 3.1 | done | 08f3feb3, 447ee4e5 | Data classes and roles are proposed and approved under Settings (D8); the type form lists them; a people-only role is refused to agents and services |
+| 3.2 | done | 6e067fd1 | The About list offers every type the person may read and keeps a workflow's own; the new workflow and block starters open with no problems |
+| 3.3 | done | fe248ca4 | Workflows and blocks have a Retire section; a pending retirement shows on the page and in Your work; the record page and track name the retired workflow; a module's own workflow is left out through `leave_out` |
+| 3.4 | done | bccc5f3c, 93cf9378 | The agent page, workflow editor and step details list every skill and approved prompt block by title; saving a profile keeps skills the form did not list; an agent may not propose a change to a skill on its own profile; the sponsor is not offered Approve and sign |
+| 3.5 | done | b87c4794 | The type form shows end states, decimal places, units, identifiers, defaults, tables, unique keys and checks; types are named by label; Edit as JSON posts `json`; a choice with no choices is one problem |
+| 3.6 | done | 08f3feb3, a9514399 | An overlay's own settings (core 1.26), hosted models, internet addresses, file reading and the law are proposed and approved under Settings; pages say what the server's switch means in words |
+| 3.7 | done | 3c17ae74 | Checks refuse a condition, a move or a `record.update` that names a field or state the type lacks, and a skill with unknown keys; an approver is warned of a workflow the type does not name |
+| 3.8 | done | 3c17ae74, ec68d403 | A change built on a waiting proposal records which one (`based_on`) and closes it; pending changes reach the approver's Your work |
+| 3.9 | done | a900a6a4 | No TOML syntax, module paths, "None", class names or raw ids in messages; the `/team/new` pattern is valid; role names on approval pages |
+| 3.10 | done | 19fe28b6 | A type with no base finds duplicates by its match fields |
+| 4.1 | done | 3d717fa3, 2e2084ec, 55c52556 | The approval excludes the keeper and whoever revised or sent the document; the supersede decision excludes its proposer; a return needs a reason and stays unsigned; the keeper starts as the maker; chains of passes for `not_by` stop where a pass put the record in use |
+| 4.2 | done | 77918f1c | Removing a module needs a second policy owner (D4); people keep a removed module's roles; the refusal for running work names it |
+| 4.3 | done | 77918f1c, 447ee4e5 | A scope record may list the roles that reach it alone (`members.roles`); the SBIR documents space lists the four SBIR roles (D5), so another private space stays private; upgrade fills the roles in only when none are listed |
+| 4.4 | done | 08f3feb3 | Moving an agent from a hosted model back to one on the premises needs no second approval |
+| 5.1 | done | b37b9dc7, f0e4cb72 | The picker lists every readable record of the link's types with a search box and narrows to the same owner only when the link says `same_owner`; the empty picker names the owner type |
+| 5.2 | done | b37b9dc7 | Back words, the other record's state and `refuse_states`, Unlink from either side with a confirm, `via` and `for_each` read hand links, "Link a controlled document" (D9) |
+| 5.3 | done | 38fd1237 | Links made by hand, to and from the record, follow it to its new ref; the old key still opens it and the dialog says both (D7) |
+| 5.4 | done | 77918f1c | A removed module's record opens by its type's last version and says it was removed; writes are refused in words |
+| 5.5 | done | 19fe28b6 | A title names a reference by its record's title and a member by name |
+| 5.6 | done | b37b9dc7 | Back and part sections offer "+ New" with the reference filled in, never on an ended or locked owner |
+| 5.7 | done | 40c7003f | A kind of document shows its number and is checked by its own history; folders, templates and filled documents are made as the source's own kind; folders, spaces, templates and packages list what they hold; New document offers a blank Word file |
+| 5.8 | done | 77918f1c | The module pages say what an install does and needs, which roles no one holds, who installed and reviewed it, and when a module stopped; a definition retired in the browser stays retired. The project form and Tasks tab went with project management |
+| 5.9 | done | 5edd5b96 | `notice.send` tells members or a role in the app, worded as the workflow; later it tells only people in reach |
+| 5.10 | done | 5edd5b96 | A prompt block's parameters read `{{record.x}}` as the member doing the work may see it |
+| 5.11 | done | 5edd5b96 | A choice sorts in its own order, headings use field labels, a reference matches a key or title, board cards are headed by the title and an empty lane reads Not set |
+| 5.12 | done | 19fe28b6 | A decimal reads with its places (0.040) |
+| 6.1 | done | cb418b79 | Accounting, clinic, harbourview and tidewater, Medplum and the portal's 911 screen are gone, with their tests and docs; deploy defaults and CLI help use openteams; then inventory, plm, qms, crm, project management and the github connector went too, so only dms stays |
+| 6.2 | not done |  | Not found on plans-int: Subject is still a core base, `red_flag` and `say_now` are still in `calendar_pages.py`, booking defaults are still in `engine.py` and break-glass still names a privacy officer. Only the portal's red-flag screen went (6.1) |
+| 6.3 | done | 19fe28b6, 890392b7 | A source is retired by its lifecycle, not by English state names; the sources prompt names the source types; the default model replaces the stand-in, which says it is one; field roles are read through the base; the `[[known]]` list is empty |
+| 6.4 | done | cb418b79, 19fe28b6 | The inventory, plm and crm modules went with the module removal; the dms help example is neutral |
+| 7.1 | done | e70039cf, 8ddd14eb | A package made with every field required is not sent for review, approved or released while a field is empty, shows guidance or holds `{REQUIRES INPUT}`; "Submit it to the agency" is refused before signing while one is left (already on main when the lanes began) |
+| 7.2 | done | e70039cf, 8ddd14eb | What the analyst agent cannot answer is written as `{REQUIRES INPUT}` in red (Word) or a red font (Excel); a later fill takes the red off |
+| 7.3 | done | e70039cf | Each month gets Topics, Proposals and Submissions folders, found by reference (`sbir_months`), never by name |
+| 7.4 | done | e0ad0e91, 3d6658b8, e70039cf | Package fields are filled from the proposal; submitting asks for the portal confirmation and a document controller by name; Submitted only once the package is released; the batch page shows its own stages first |
+| 7.5 | done | e0ad0e91, a9514399 | Agency records drive collection and an agency can be retired; the space and folder names come from the SBIR settings; the hosted-model refusal is in words |
+| 8 | done | 1d9475bd | The docs say what the code does: what still needs a file, agents added in the browser, reassigning, `context.set`, hosted listings under Settings, a module that stops running, Word files in the browser, JSON view docstrings |
+| 9 | partly | 5fc9564c, 91d7d093, 6b7195e9 | Done: Collabora welcome dialog, required-field asterisk, sidebar grouping, grants in sentences, no link to itself, signature "Covers", "Lab A", marked fields on a refused form, History for a type with no lifecycle. Not found on plans-int: a fix for the batch's topics table running past the right edge |
