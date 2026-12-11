@@ -2078,6 +2078,34 @@ def test_the_deciding_step_does_not_say_no_person_has_checked_a_draft_a_person_w
     assert "Drafted by Chloe" in note_of(firm, ref) and "No person has checked it" not in note_of(firm, ref)
 
 
+def test_an_escalated_batch_review_goes_to_the_batch_s_lead_by_name_and_the_deciding_steps_do_not_say_no_person_checked_it(firm):
+    """The batch reads as the proposal does: the analyst agent's review, given up, goes to the batch's lead (its owner) by name, with
+    words for a person, and what the Deciding steps say is true whoever wrote the review."""
+    company_documents(firm)
+    ref = opened(firm)
+    run = run_of(firm, ref, "openteams-sbir-batch")
+    iid = item_for(firm, run, "review")
+    firm.engine.claim(firm.member(AGENT), iid)
+    firm.engine.release(firm.member(AGENT), iid, "I could not find the company's past work", escalate=True)
+    item = firm.engine.item(iid)
+    assert item["persons_only"] and item["assignee"] == "priya" and item["role"] == "sbir-lead"      # the lead named, the role only limits who
+    got = firm.engine.context(firm.member("priya"), iid)
+    fields = {f["name"]: f for f in got["fields"]}
+    assert {"title", "body", "assessments"} <= set(fields) and fields["body"]["required"]
+    words = " ".join(str(f.get("help", "")) + " " + str(f.get("label", "")) for f in got["fields"]) + " " + got["step"]["instructions"]
+    for agent_words in ("your context", "You are not shown", "you can answer", "you cannot", "you were not"):
+        assert agent_words not in words
+    wf = firm.workflow("openteams-sbir-batch")[0]
+    assert wf.step("redo").assign_to == "{{record.keeper}}"
+    for sid in ("look", "look-again"):
+        step = wf.step(sid)
+        assert "no person has checked" not in (step.context_note + " " + str(step.instructions)).lower()
+        assert "who drafted it" in step.context_note
+    edges = json.loads((OVERLAY / "workflows" / "openteams-sbir-batch.json").read_text())["edge"]
+    said = [a["title"] for e in edges if e["id"] in ("drafted", "redrafted") for a in e["do"]]
+    assert said and all("analyst agent" not in t for t in said)                      # what follows is true of a person's draft too
+
+
 def test_the_hard_rules_on_the_application(firm):
     proposed(firm)
     ref = pref(firm, "DEMO-C01-01")
@@ -3591,8 +3619,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert [edges[e]["label"] for e in ("keep", "keep-again")] == ["Keep it", "Keep it"]
     assert dos["keep"] == dos["keep-again"] == ["Say in the Word document who kept the review, and give each topic the analyst's fit and reason"]
     assert dos["drop"] == dos["drop-again"] == ["Make the batch's Word document the month's topics, in place of the review"]
-    assert dos["drafted"] == ["Write the analyst agent's review into the batch's Word document"]
-    assert dos["redrafted"] == ["Write the analyst agent's second review into the batch's Word document, in place of the first"]
+    assert dos["drafted"] == ["Write the draft review into the batch's Word document"]
+    assert dos["redrafted"] == ["Write the second draft review into the batch's Word document, in place of the first"]
     assert works["assign"]["title"] == "Assign the topics in the topics workbook, then accept the batch"
     assert dos["accept"] == [ACCEPT_MAKES, "Say what the batch came to", "Put the month's summary into the batch's Word document: "
                              "what the analyst recommended, what the lead kept, and who was given which topic"]

@@ -4,8 +4,8 @@
   "summary": [
     "A month's batch of new topics, from collected to released. The clock collects the topics (or, when SBIR.gov does not",
     "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
-    "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that no",
-    "person has checked it; the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
+    "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that says",
+    "who drafted it (an agent's is marked as not checked by a person); the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
     "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee of each topic to pursue, in",
     "the topics workbook (the batch's Excel file, under its Word document), and accepts the batch, which makes a proposal for each",
     "assigned topic and writes its key in the workbook; or rejects the whole batch. Every way the",
@@ -75,6 +75,7 @@
           "title": "Review the month's topics against what the company has done",
           "kind": "task",
           "role": "sbir-analyst",
+          "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "risk": "low",
           "sources": ["type:Document@in_use"],
@@ -83,6 +84,35 @@
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Headline",
+              "type": "string",
+              "required": true,
+              "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a proposal)"
+            },
+            {
+              "name": "body",
+              "label": "Review",
+              "type": "text",
+              "required": true,
+              "help": "the review in plain markdown: a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
+            },
+            {
+              "name": "assessments",
+              "label": "Topic by topic",
+              "type": "list",
+              "required": true,
+              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a proposal), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text",
+              "help": "what was not established or not shown, in a few sentences; empty only if nothing was missing"
+            }
+          ],
           "instructions": [
             "Measure each topic against what the company's own controlled documents say it has done (its capability statements, past",
             "performance, past proposals): search them for each topic, cite each document you rely on, and say plainly when they hold",
@@ -106,12 +136,12 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "context": ["review"],
-          "context_note": "The analyst agent's review is in this batch's Word document, under a note that no person has checked it.",
+          "context_note": "The draft review is in this batch's Word document, under a note that says who drafted it and whether a person has checked it.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
-            "Read the review in the batch's Word document: an agent wrote it after reading the agencies' words, and no person has",
-            "checked it. You may correct it there before you decide. Keep it (the topics workbook then shows the analyst's fit and",
+            "Read the review in the batch's Word document. The note at its top says who drafted it: a review the analyst agent wrote,",
+            "after reading the agencies' words, has not been checked by a person. You may correct it there before you decide. Keep it (the topics workbook then shows the analyst's fit and",
             "recommendation for each topic, and you assign the topics next), or ask for another draft (once) and say what to change,",
             "or drop it to go on with the topics alone."
           ],
@@ -143,6 +173,7 @@
           "title": "Review the month's topics again, with what the lead asked to change",
           "kind": "task",
           "role": "sbir-analyst",
+          "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "risk": "low",
           "sources": ["type:Document@in_use"],
@@ -151,9 +182,38 @@
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Headline",
+              "type": "string",
+              "required": true,
+              "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a proposal)"
+            },
+            {
+              "name": "body",
+              "label": "Review",
+              "type": "text",
+              "required": true,
+              "help": "the review in plain markdown: a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
+            },
+            {
+              "name": "assessments",
+              "label": "Topic by topic",
+              "type": "list",
+              "required": true,
+              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a proposal), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text",
+              "help": "what was not established or not shown, in a few sentences; empty only if nothing was missing"
+            }
+          ],
           "instructions": [
-            "The lead read a first review and asked for another. Their note is in your context (changes): write the review",
-            "again with it in mind. You are not shown the first draft."
+            "The lead read a first review and asked for another. What they asked to change is under What this step reads (changes):",
+            "write the review again with it in mind. The first draft is not shown with this work."
           ]
         }
       ]
@@ -172,7 +232,7 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "context": ["redo"],
-          "context_note": "The analyst agent's second review is in this batch's Word document, under a note that no person has checked it; the first is in its History.",
+          "context_note": "The second draft review is in this batch's Word document, under a note that says who drafted it and whether a person has checked it; the first is in its History.",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": "The second draft, in the batch's Word document: keep it (you may correct it there first), or drop it to go on with the topics alone. There is no third.",
@@ -325,7 +385,7 @@
       "do": [
         {
           "id": "write-draft",
-          "title": "Write the analyst agent's review into the batch's Word document",
+          "title": "Write the draft review into the batch's Word document",
           "action": "openteams.sbir-write-draft",
           "unread": true,
           "params": {
@@ -394,7 +454,7 @@
       "do": [
         {
           "id": "write-draft-again",
-          "title": "Write the analyst agent's second review into the batch's Word document, in place of the first",
+          "title": "Write the second draft review into the batch's Word document, in place of the first",
           "action": "openteams.sbir-write-draft",
           "unread": true,
           "params": {
