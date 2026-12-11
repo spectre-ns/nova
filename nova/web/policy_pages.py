@@ -88,7 +88,7 @@ class PolicyPages:
         raise Rendered(status, page(req, **kw))
 
     # ------------------------------------------------------------------------------------------ data classes
-    def _owner_label(self, row: dict) -> str:
+    def _made_under_label(self, row: dict) -> str:
         if row.get("made_by"):
             return f"made under Settings, proposed by {self.member_name(row['made_by'])}"
         return f"from the {row['module']} module" if row.get("module") else "from the organization's overlay"
@@ -123,7 +123,7 @@ class PolicyPages:
                         f'maxlength="300"></label>{NOTE}<button>Propose the change</button></form></details>')
             pend = hub.policy_pending("data_class", d["id"])
             rows.append(f'<tr><th scope="row">{e(row["name"])}</th><td>{e(row.get("description") or "")}</td>'
-                        f'<td>{e(self._owner_label(row))}</td><td>{e(who)}</td>'
+                        f'<td>{e(self._made_under_label(row))}</td><td>{e(who)}</td>'
                         f'<td>{"<span class=lozenge>a change is waiting</span>" if pend else ""}{edit}</td></tr>')
         form = ""
         if self._owner(me):
@@ -218,7 +218,7 @@ class PolicyPages:
             out.append(f'<tr><th scope="row">{e(row["name"])}</th><td>{e(row.get("description") or "")}</td>'
                        f'<td>{e(self._grant_words(grants))}</td>'
                        f'<td>{"People only" if row.get("people_only") else "People, agents and services"}</td>'
-                       f'<td>{len(holders)}</td><td>{e(self._owner_label(row) if row.get("made_by") else "")}'
+                       f'<td>{len(holders)}</td><td>{e(self._made_under_label(row) if row.get("made_by") else "")}'
                        f'{"<span class=lozenge>a change is waiting</span>" if pend else ""}{edit}</td></tr>')
         new = ""
         if self._owner(me):

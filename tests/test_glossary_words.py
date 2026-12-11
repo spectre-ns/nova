@@ -1,0 +1,160 @@
+"""One idea, one name (UI plan 6.2): the glossary's "Not" words are not on the pages people read.
+
+The main pages of the test-only neutral organization (a boatyard) and of the OpenTeams demo (its SBIR month, with a batch
+and two proposals) are drawn as each of a few members, and what a page says (its markup without scripts, styles, stored data shown as written
+and the builders' fold) is read for the words the glossary says not to use. The glossary is in docs/customizing.md.
+
+Words checked, because each means only the thing the glossary names it for: the person who answers for a record is its
+owner (not keeper, responsible member, who holds it, sponsor); a controlled issue is released on (not effective from,
+in use from); a status is not retiring or retirement (it is proposed for withdrawal); an assignee is not who "holds" a task;
+a move is not a transition; a read-only template is locked, not frozen; a count of records is not a count of items.
+
+Words not checked, and why: state, step, stop, run and work are said in ordinary sentences and by the navigation ("Your
+work", "Start work") as well as for what the glossary replaces; kind, page, item and package are ordinary words, and
+package is also the glossary's own word for what a template makes; version is the number of a workflow or a type as well
+as of a record; lead is a role's name (the SBIR lead); parent, kept in and owned by occur on no page (they are in the
+definitions' remarks, which no page shows); data class names a way access is granted, which the glossary has no word
+for; withdraw, supersede, discard and retire are the glossary's own statuses and verbs. One place keeps a checked word: a batch's
+and a proposal's page of its workflow, and the pages of the two workflows that only start or end one, whose table of statuses lists "Retiring", a status of the document lifecycle they inherit
+and never take, which a type under another cannot reword (see NEVER_TAKEN)."""
+
+import html
+import re
+
+import pytest
+
+from conftest import M
+from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
+from test_openteams_sbir import firm, proposed  # noqa: F401  (OpenTeams' SBIR month)
+
+NOT = [r"keepers?", r"responsible members?", r"who holds it", r"held by", r"effective from", r"in use from", r"frozen",
+       r"retiring", r"retirement", r"transitions?", r"sponsors?", r"sponsored", r"\d+ items?", r"change kind"]
+NOT_RX = re.compile(r"\b(" + "|".join(NOT) + r")\b", re.I)
+
+
+def visible(body: bytes) -> str:
+    """What a page says: the markup without scripts, styles and the builders' fold (a policy owner's raw text of a
+    condition), entities resolved; a page's own words in its attributes (titles, labels, placeholders) are said too."""
+    text = body.decode("utf-8", "replace")
+    text = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", text)
+    text = re.sub(r'(?s)<details class="builders">.*?</details>', " ", text)
+    text = re.sub(r"(?s)<pre\b.*?</pre>", " ", text)   # a record's stored data, as written (the History tab): its field names are keys
+    said = " ".join(re.findall(r'(?:title|placeholder|aria-label|alt)="([^"]*)"', text))
+    return html.unescape(re.sub(r"<[^>]+>", " ", text) + " " + said)
+
+
+# A batch's and a proposal's page of its workflow lists the statuses of the document lifecycle they inherit and never take, and
+# a type under another cannot word an inherited status (its lifecycle is Document's), so "Retiring" stays there.
+NEVER_TAKEN = re.compile(r"/records/Sbir(Batch|Proposal)/[^/?]+/workflow|/workflows/openteams-sbir-(monthly|withdraw-late)$")
+
+
+def leaks(app, members, urls) -> dict:
+    """{word: the places it was said (up to three)}, for every page of ``urls`` drawn as each of ``members``."""
+    found, bad = {}, []
+    for who in members:
+        for url in urls:
+            code, _headers, body = app.handle("GET", url, {"cookie": f"nova_as={who}"}, b"")
+            if code >= 500:
+                bad.append(f"{code} {url} as {who}")
+            for m in NOT_RX.finditer(visible(body)):
+                if m.group(1).lower() == "retiring" and NEVER_TAKEN.match(url):
+                    continue
+                places = found.setdefault(m.group(1).lower(), [])
+                if len(places) < 3 and f"{url} as {who}" not in places:
+                    places.append(f"{url} as {who}")
+    assert bad == []
+    return found
+
+
+MAIN = ["/", "/board", "/runs", "/start", "/workflows", "/records", "/team", "/settings", "/modules", "/define/types",
+        "/define/views", "/define/skills", "/create", "/me/settings"]
+
+
+def test_the_main_pages_of_the_boatyard_say_none_of_the_glossary_s_not_words(yard):  # noqa: F811
+    from nova.web.server import App
+    hub, ids = yard
+    app = App(hub, dev=True)
+    urls = list(MAIN) + ["/workflows/yard-job", "/views/yard-board"]
+    for rtype in ("Holder", "Job", "Haulout", "Vessel", "Survey"):
+        urls += [f"/records/{rtype}", f"/records/{rtype}/{ids[rtype]}", f"/records/{rtype}/{ids[rtype]}/workflow",
+                 f"/records/{rtype}/{ids[rtype]}/journey", f"/records/{rtype}/{ids[rtype]}?tab=signatures"]
+    urls += [f"/items/{i}" for i in ids["items"]] + [f"/runs/{ids['run']}"]
+    members = [m["id"] for m in hub.pack.members if m.get("kind", "person") == "person"]
+    assert leaks(app, members, urls) == {}
+
+
+def test_the_main_pages_of_the_openteams_demo_say_none_of_the_glossary_s_not_words(firm):  # noqa: F811
+    from nova.web.server import App
+    ref = proposed(firm)
+    app = App(firm, dev=True)
+    urls = list(MAIN) + ["/views/openteams-sbir-batches", "/views/openteams-sbir-proposals"]
+    for w in firm.workflows():
+        urls.append(f"/workflows/{w['row']['workflow_id']}")
+    for rtype in ("Document", "DocumentFolder", "DocumentSpace", "SbirBatch", "SbirProposal", "Agency"):
+        urls.append(f"/records/{rtype}")
+        for rec in firm.records.search(rtype, limit=3):
+            base = f"/records/{rtype}/{rec['id']}"
+            urls += [base, f"{base}/workflow", f"{base}/journey", f"{base}?tab=signatures", f"{base}?tab=history"]
+    assert ref and len(urls) > 60
+    assert leaks(app, ["priya", "ethan", "daniel", "jacob"], urls) == {}
+
+
+# ------------------------------------------------------------------------------------------------ UI plan 6.1
+def page(app, who, url):
+    code, _headers, body = app.handle("GET", url, {"cookie": f"nova_as={who}"}, b"")
+    assert code == 200, (code, url)
+    return body.decode()
+
+
+def test_a_workflow_page_says_a_condition_in_words_and_only_a_policy_owner_may_open_its_text_under_for_builders(firm):  # noqa: F811
+    from nova.web.server import App
+    app = App(firm, dev=True)
+    assert firm.is_policy_owner(firm.member("sophie")) and not firm.is_policy_owner(firm.member("ethan"))
+    for url in ("/workflows/dms-document", "/records/Document/" + firm.records.search("Document", limit=1)[0]["id"] + "/workflow"):
+        everyone = page(app, "ethan", url)
+        said = visible(everyone.encode())   # what is read: the page also carries the graph's data, as scripts do
+        assert "record.status" not in said and "run.start_state" not in said and "For builders" not in said, url
+        assert re.search(r"only when the controlled document is Proposed for withdrawal", re.sub(r"\s+", " ", said)), url   # in words, by the status's name
+        owner = page(app, "sophie", url)
+        folded = [html.unescape(f) for f in re.findall(r'(?s)<details class="builders">(.*?)</details>', owner)]
+        assert folded and any("record.status == 'retiring'" in f for f in folded), url
+        assert "For builders" in owner
+        assert "record.status ==" not in visible(owner.encode()), url   # outside the fold, even a policy owner reads words
+
+
+def test_a_signature_is_said_as_who_signs_what_and_when_in_words(firm):  # noqa: F811
+    from nova.web.server import App
+    app = App(firm, dev=True)
+    doc = firm.record_type("Document")
+    assert [app._signs_in_words(doc, g) for g in doc.signatures] == [
+        "Anyone signs “I have read and understood this document” while it is released"]
+    both = app._signs_in_words(doc, {"roles": ["sbir-lead", "document-controller"], "meaning": "I agree", "states": ["review", "released"]})
+    assert both == "An SBIR lead or a document controller signs “I agree” while it is in review or released"
+    # a batch is closed by its own signature (the lead's decision at its close), never read and understood by anyone
+    batch = firm.record_type("SbirBatch")
+    assert not any("read and understood" in app._signs_in_words(batch, g) for g in batch.signatures)
+    wf = firm.workflow("openteams-sbir-batch")[0]
+    assert {s.meaning for s in wf.steps if s.kind == "gate"} >= {"I close this month's batch"}
+
+
+def test_a_record_shows_one_number_for_its_issue_a_revision_where_its_type_has_them(firm):  # noqa: F811
+    from nova.web.server import App
+    proposed(firm)
+    app = App(firm, dev=True)
+    doc = firm.records.search("Document", limit=1)[0]
+    shown = page(app, "priya", f"/records/Document/{doc['id']}")
+    assert "<th>Revision</th>" in shown and "<th>Version</th>" not in shown
+    signed = page(app, "priya", f"/records/Document/{doc['id']}?tab=signatures")
+    assert "<th>Revision</th>" in signed and "<th>Version</th>" not in signed and not re.search(r"<td>v\d+</td>", signed)
+    batch = firm.records.search("SbirBatch", limit=1)[0]
+    assert "<th>Revision</th>" not in page(app, "priya", f"/records/SbirBatch/{batch['id']}")   # a batch is not numbered by revision
+
+
+def test_a_wait_for_the_analyst_reads_waiting_for_the_sbir_analyst_agent(firm):  # noqa: F811
+    from nova.web.server import App
+    from test_openteams_sbir import opened
+    ref = opened(firm)
+    app = App(firm, dev=True)
+    shown = page(app, "priya", f"/records/{ref}")
+    waits = html.unescape(re.sub(r"<[^>]+>", "", shown.split('class="wfs-waits">', 1)[1].split("</p>", 1)[0]))
+    assert "Waiting for the SBIR analyst agent" in waits, waits
