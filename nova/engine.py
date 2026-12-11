@@ -4784,6 +4784,7 @@ class Engine:
             seen = self._sources_state(item)
             out["sources"] = {
                 "of": [srcs.source_id(x) for x in step.sources],
+                "named": srcs.named(hub, step.sources),
                 "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in srcs.STEP_TOOLS]
                 if member.get("kind") == "agent" else [],
                 "calls": seen["calls"], "most": srcs.MAX_STEP_CALLS,

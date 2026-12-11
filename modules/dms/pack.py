@@ -575,7 +575,7 @@ ACTION_PARAMS = {
         {"name": "template", "label": "Template", "type": "string", "required": True,
          "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},
         {"name": "into", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "a document space or folder: its reference, key or name, or a path such as SBIR documents/Proposals (the space, then folders); or {{record.<field>}}"},
+         "help": "a document space or folder: its reference, key or name, or a path such as Quality manual/Procedures (the space, then folders); or {{record.<field>}}"},
         {"name": "make_folders", "label": "Make the folders of the path", "type": "boolean",
          "help": "make a folder of the path that is not there (never the space); without it the package is not made and the note says why"},
         {"name": "keeper", "label": "Who holds it", "type": "member",

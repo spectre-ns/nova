@@ -200,7 +200,7 @@ def test_start_work_has_no_implementation_language(hub, server):  # noqa: F811
 
 def test_plain_words_for_who_may_do_a_step(hub):
     out = Standin({})("m", "", "", {}, {"step": {"id": "draft", "kind": "task"}})
-    assert out["escalate"] and out["reason"] == "No agent can do this step; a person must"
+    assert out["escalate"] and out["reason"] == "The stand-in has no answer for this step; a person must"
     assert hub.subject_word() == hub.pack.subject["label"].lower()
 
 

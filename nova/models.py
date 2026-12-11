@@ -743,7 +743,7 @@ class Standin:
         fn = (self.standins.get(f"block:{step.get('block')}") if step.get("block") else None) \
             or self.standins.get(step.get("skill") or "") or self.standins.get(f"{step['kind']}:{step['id']}")
         if fn is None:
-            return {"answer": {}, "escalate": True, "reason": "No agent can do this step; a person must"}
+            return {"answer": {}, "escalate": True, "reason": "The stand-in has no answer for this step; a person must"}
         from .pack import taken
         out = fn(ctx, **taken(fn, is_a=self.is_a, hub=self.hub))
         if "answer" not in out:
@@ -1217,9 +1217,9 @@ class ModelGateway:
         self._asked: dict[str, tuple[float, tuple[list, str | None]]] = {}  # what each server last said of its models
 
     def spec_of(self, agent: dict | None) -> str:
-        """The model this agent answers with: its profile's, and a stand-in when the gateway is
-        scripted or the profile names none."""
-        return "standin" if self.scripted else (((agent or {}).get("profile") or {}).get("model") or "standin")
+        """The model this agent answers with: its profile's, Nova's default when the profile names none, and a
+        stand-in only when the gateway is scripted (or a profile names ``standin``)."""
+        return "standin" if self.scripted else (((agent or {}).get("profile") or {}).get("model") or default_model())
 
     def context_window(self, spec: str) -> int:
         """The tokens one request to a model may hold, input and answer together (its backend says, for that model:
@@ -1472,8 +1472,8 @@ class ModelGateway:
         from a file: the step's files reach it as their names alone (:func:`files_withheld`), unless the pack lets it
         be given files (:meth:`files_allowed`)."""
         profile = agent.get("profile") or {}
-        # a profile that names no model is an agent added before the hub gave one: it answers as it always did
-        spec = profile.get("model") or "standin"
+        # a profile that names no model is an agent added before the hub gave one: it answers with Nova's default
+        spec = profile.get("model") or default_model()
         if self.external(spec) and not self.files_allowed(agent, spec):  # the hub gives such an agent no file's words;
             ctx, pictures = files_withheld(ctx), ()  # nor does the gateway, whatever it has
         shown, room = [], MAX_SHOWN
@@ -1524,7 +1524,7 @@ class ModelGateway:
               audit=None) -> dict:
         """``{"answer": {"body"}, "escalate", "reason", "model"}``: the agent's reply where it was mentioned. ``ctx``
         is what it was given (``Mentions.context``); its stand-in is the pack's ``mention``."""
-        spec = "standin" if self.scripted else ((agent.get("profile") or {}).get("model") or "standin")
+        spec = self.spec_of(agent)
         backend, model = self.backend(spec, agent)
         pack = getattr(self.hub, "pack", None)
         rules = list((pack.organization.get("agent_rules") if pack else None) or [])

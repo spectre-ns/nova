@@ -701,6 +701,12 @@ class RecordType:
                 return t
         return None
 
+    def base_field(self, name: str) -> dict | None:
+        """The type's own field that holds its core base's field ``name`` (a page's title, its keeper): what the type
+        maps it to, which need not be called the same. None when the type has no base or holds it nowhere."""
+        got = (self.base_map.get(name) or {}).get("fields") or []
+        return self.field(got[0]) if got else None
+
     def is_final(self, st) -> bool:
         """Whether a record in state ``st`` is final (``lifecycle.final``): nothing changes it or moves it again."""
         return st is not None and st in ((self.lifecycle or {}).get("final") or [])

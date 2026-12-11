@@ -10398,8 +10398,7 @@ def test_nothing_written_over_nothing_is_no_change_and_the_history_tells_none(hu
 
 def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exact(hub):
     """Rule: a page says a value as a person writes it; what leaves the hub keeps it exact. ``decimals.words`` keeps
-    the two places of an amount (12.30) and drops the zeros that only pad any other (200.000 is 200, 2.500 is 2.5),
-    and those of a measure in a unit even at two places (a tolerance of 0.00 % is 0 %, of 2.50 % is 2.5 %; a
+    the places of a value (12.30, 0.040, 200.000) and drops only the zeros of a measure in a unit at two places (a tolerance of 0.00 % is 0 %, of 2.50 % is 2.5 %; a
     currency's three capitals, CAD, are money's),
     where ``decimals.text`` keeps every place; ``schema.words`` says a number so. A view's cell says a reference by
     its record's key and title (``views.ref_words``) to
@@ -10412,10 +10411,11 @@ def test_a_value_reads_as_a_person_writes_it_while_what_leaves_the_hub_stays_exa
     from nova.web.server import App
     from test_view_numbers import _sale, _show, _types
     assert [decimals.words(Decimal(x)) for x in ("12.30", "200.000", "2.500", "0.005", "100", "-1.50")] == \
-        ["12.30", "200", "2.5", "0.005", "100", "-1.50"]
+        ["12.30", "200.000", "2.500", "0.005", "100", "-1.50"]
+    assert decimals.words(Decimal("0.040")) == "0.040"  # three places keep their zero
     assert [decimals.words(Decimal(x), "%") for x in ("0.00", "2.50", "12.30")] == ["0", "2.5", "12.3"]
     assert decimals.words(Decimal("200.00"), "CAD") == "200.00"  # money in its currency keeps its cents
-    assert decimals.text(Decimal("200.000")) == "200.000" and schema.words(Decimal("200.000")) == "200"
+    assert decimals.text(Decimal("200.000")) == "200.000" and schema.words(Decimal("200.000")) == "200.000"
     _types(hub)
     acc = hub.create_record(M(hub, "sam"), "Account", {"name": "Front till"})  # billing writes accounts
     sale = _sale(hub, memo="Masks", account=f"Account/{acc['id']}", flag=True, amount="200.00")
