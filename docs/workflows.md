@@ -180,10 +180,23 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
     The choice is made once, before any edge moves the record (by a step `<state>--route`, whose output `edge` the
     edges' steps read), so an edge whose automations change what the conditions read never sends the record down a
     second edge.
-- **Edge automations** (the `do` list of an edge, any automation) run as the record moves along the edge. Each waits only for
-  the from-state's work and for an earlier automation on the same edge whose output it reads (`{{x.y}}`, or `x.y` in
-  its `when`), so one that fails holds up only what needs it. The record moves once they have all run. An automation
-  may have its own `when`: it runs only on this edge, and only then.
+- **Edge automations** (the `do` list of an edge, any automation) run as the record moves along the edge. Each waits for
+  the from-state's work and for every earlier automation on the same edge, so one that fails stops the edge: the
+  later ones do not run, and the record does not move. What already ran stays done and is listed as done in the
+  record's History; the record's page says plainly that the record did not move, and its Stuck box says what
+  failed. An automation that should run whatever happens before it says `"run_anyway": true`: it then waits only
+  for the earlier ones it names in `after` or whose output it reads (`{{x.y}}`, or `x.y` in its `when`). The
+  record moves once they have all run. An automation may have its own `when`: it runs only on this edge, and only then.
+  The editor shows "Also waits for" with each earlier automation ticked, and "Run anyway when an earlier automation
+  fails" unticked.
+- **A move is checked before anything runs.** When a person's work (or a decision) chooses an edge, the move
+  that edge makes is checked, before the edge's first automation runs and before anything is signed, against the
+  record as the move would leave it: the answer, and the fields the edge's automations will write when their value
+  is made of what the answer gives (a `record.update` of the run's own record whose `set` reads `{{work.field}}`).
+  A required field that would be empty (spaces say nothing) is refused in the dialog in words, and nothing ran.
+  What an earlier automation of the edge makes, or an action that may write any field, is not known first: the move
+  is then refused, if at all, when it is made. When a move still fails, the Stuck box asks a policy owner for the
+  missing required value and tries again with it.
 - **A diversion** is an edge automation with its own `to` and `when`: when it runs, the record lands in that state
   instead of the edge's `to` (where the last diversion that ran sent it). To always send it there, make it the
   edge's own `to`.
@@ -740,8 +753,10 @@ read on the record as the answer would leave it, and the work stays open. The sa
 several ways out: the move is that of the way its answer chose (its outcome), and its checks (a rule, or code a module
 names) and its `requires` fields are decided when the work is finished, so a refused way out is
 refused at that call ("Can't do the work: ...", also in its dialog and for `record.advance`), the work left open, nothing
-written, no run stuck. What that way's own automations write (a `record.update` of the record) is not there yet: a field
-they fill is not asked of the record, and a rule that reads one is left to the edge, as is a way that may send the record
+written, no run stuck. What that way's own automations write (a `record.update` of the record) is not there yet, unless
+its value is made of what the answer gives (`{{work.reason}}`): then the move is checked with that value, so a reason
+of spaces refuses the move in the dialog, before anything runs. A field they fill from what an earlier automation makes
+is not asked of the record, and a rule that reads one is left to the edge, as is a way that may send the record
 elsewhere (a diversion) or move it itself. A decision (a gate) is checked the same way before it is signed (core 1.25): a way out whose
 move would be refused is refused at the call, in the same words, so no signature is recorded for a move that is not made, no
 step fails and nobody on the escalation role is told; the decision stays open to make again once the record is put right.
@@ -934,6 +949,10 @@ A deterministic action. No model runs in an automation. It is an automated state
   ]
 }
 ```
+
+An action's parameter that names a record (`ref`, `record`, `package`) takes it written as text (`"Type/id"`) or as a
+reference field's value (`"{{record.owned_by}}"`, which holds `{"reference": ...}`); one that names none, or
+something that is not a record's name, fails the step in words.
 
 `record.update` with `"by_signature": true` makes a signed move (a transition with `sign`) by the person's signature
 that started the run, as that person. The run must have been started by `record.signed:<Type>` (below), the

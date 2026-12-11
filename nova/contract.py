@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.25"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.26"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -72,6 +72,7 @@ CORE_CONTRACT = "1.25"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.23: a task's ``fields_from`` (its answer asked field by field from field specs the run holds, ``<work>.<field>``) and a person's step's ``warn`` (a data provider whose words warn whoever does it, in its dialog; it refuses nothing)
 # 1.24: a gate's ``unsigned`` (its own outcomes decided without a signature: a decline, a send-back, a return; no passphrase, kept in the history with who and the comment)
 # 1.25: a type under another may hold back a move its own workflow makes (a lifecycle row by "workflow", in the edge's words, with from, to and its check or requires), and a decision whose move would be refused is refused before it is signed
+# 1.26: an edge automation's ``run_anyway`` (it runs even when an earlier automation of the edge failed; without it an automation waits for every earlier one, so a failed one stops the edge and the record does not move), and one reader for an action's parameter that names a record, from text or a reference field's value
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -160,7 +160,7 @@ KEYS = {
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "sources", "sources_for",
              "fields_from", "warn"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
-                   "after", "to", "on_fail", "unread"},
+                   "after", "to", "on_fail", "unread", "run_anyway"},
 }
 
 
@@ -184,7 +184,7 @@ def _either(parts) -> str | None:
 
 def _reads(step: dict, sid: str) -> bool:
     """Whether an automation reads what an earlier one on its edge produced (``{{sid.x}}``, or ``sid.x`` in its
-    condition): only then does it wait for it, so one that fails holds up only what needs it."""
+    condition): it waits for it even when it is marked ``run_anyway`` (what it reads is not there if that one failed)."""
     text = json.dumps({k: v for k, v in step.items() if k != "id"}, default=str)
     return re.search(rf"(?<![A-Za-z0-9_\-]){re.escape(sid)}\.", text) is not None
 
@@ -502,6 +502,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 if w not in done:
                     problems.append(f"{where}: after {w!r} is not an earlier automation of edge {e['id']}: an "
                                     f"automation waits only for one before it on its own edge")
+            anyway = a.pop("run_anyway", False)  # runs even if an earlier automation of the edge failed
+            if anyway not in (True, False):
+                problems.append(f"{where}: run_anyway is true or false")
+                anyway = False
             to = a.pop("to", None)
             on_fail = a.pop("on_fail", None)
             if on_fail is not None and on_fail not in known:
@@ -513,7 +517,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"{where}: a diversion says when it diverts the record (when = \"...\"); to always "
                                 f"send it there, make it the edge's own to")
             own = a.get("when")
-            a.update(kind="automation", after=first + [d for d in done if d in waits or _reads(a, d)], when=_cond(chosen, own),
+            a.update(kind="automation", after=first + [d for d in done if not anyway or d in waits or _reads(a, d)],
+                     when=_cond(chosen, own),
                      needs=list(anchors),
                      on_edge=e["id"])
             if to:

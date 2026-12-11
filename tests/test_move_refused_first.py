@@ -299,3 +299,117 @@ def test_an_epic_with_open_issues_under_it_is_refused_at_the_call_with_its_work_
         assert firm.db.events.count({"run_id": run["id"], "action": "item.completed", "data.step": "work"}) == 0
         assert firm.db.items.count({"kind": "notice"}) == notices
         assert state(firm, epic) == "in-progress"
+
+
+# ----------------------------------------------------------------------------------------------- a move whole or not at all
+def test_a_move_whose_required_value_the_edge_would_write_blank_is_refused_before_the_edge_runs(parcels):
+    """Ship requires a tag, and the edge writes it from the answer. A tag left out, or of only spaces, is known now:
+    the dialog refuses it in words, before the edge's automation runs and before anything is written."""
+    hub = parcels
+    amara = M(hub, "dr-amara")
+    ref, run, item = _parcel(hub)
+    before = _stuck(hub, run)
+    for answer in ({"outcome": "ship"}, {"outcome": "ship", "tag": "   "}):
+        with pytest.raises(Invalid) as e:
+            hub.engine.complete(amara, item, answer)
+        assert e.value.args[0] == "Can't pack it: fill in Tag."
+        assert hub.db.items.get(item)["status"] == "open"
+        assert _stuck(hub, run) == before  # no step failed, nothing ran, nobody was told
+        assert hub.engine.run(run["id"])["steps"]["keep-tag"]["state"] == "pending"
+        assert _row(hub, ref)["status"] == "open" and not _row(hub, ref).get("tag")
+    hub.engine.complete(amara, item, {"outcome": "ship", "tag": "T-5"})
+    assert _row(hub, ref)["status"] == "shipped" and _row(hub, ref)["tag"] == "T-5"
+
+
+def test_a_stuck_move_asks_the_policy_owner_for_the_missing_value_and_goes_on_with_it(parcels, monkeypatch):
+    """The pre-check let it through (as a value it could not know would): the move fails at the arrival. The Stuck box
+    asks for what the move required, a retry carrying it writes it first, and the move is made. The notice to the
+    person who made the move names no run page."""
+    from nova.states import ARRIVE
+    hub = parcels
+    amara = M(hub, "dr-amara")
+    ref, run, item = _parcel(hub)
+    monkeypatch.setattr(hub.engine, "_refused_move", lambda *a, **k: None)
+    hub.engine.complete(amara, item, {"outcome": "ship"})
+    arrive = ARRIVE.format(edge="ship")
+    now = hub.engine.run(run["id"])
+    assert now["steps"]["keep-tag"]["state"] == "done" and now["steps"][arrive]["state"] == "failed"
+    assert _row(hub, ref)["status"] == "open"
+    assert [f["label"] for f in hub.engine.missing_for_move(now, arrive)] == ["Tag"]
+    notices = [i["title"] for i in hub.db.items.find({"kind": "notice", "run_id": run["id"]})]
+    assert notices and not any("run's page" in t for t in notices) and all("did not move" in t for t in notices)
+    with pytest.raises(Invalid, match="fill in Tag"):
+        hub.engine.retry(amara, run["id"], arrive, "filled in", {"tag": "  "})
+    with pytest.raises(Invalid, match="not missing"):
+        hub.engine.retry(amara, run["id"], arrive, "filled in", {"reason": "x"})
+    hub.engine.retry(amara, run["id"], arrive, "filled in", {"tag": "T-7"})
+    assert _row(hub, ref)["status"] == "shipped" and _row(hub, ref)["tag"] == "T-7"
+    assert hub.engine.run(run["id"])["status"] == "completed"
+
+
+BOOM = '''[[edge.do]]
+id = "boom"
+title = "Fail on purpose"
+action = "record.update"
+[edge.do.params]
+ref = "Parcel/none"
+[edge.do.params.set]
+tag = "x"
+[[edge.do]]
+id = "after-boom"
+title = "Say it was shipped"
+action = "context.set"
+{anyway}[edge.do.params]
+said = "shipped"
+'''
+
+
+def _flow_with_boom(hub, anyway: str):
+    src = PARCEL_FLOW.replace('[[edge]]\nid = "drop"', BOOM.replace("{anyway}", anyway) + '[[edge]]\nid = "drop"')
+    hub.approve_workflow(M(hub, "dr-amara"), "parcel-flow", hub.propose_workflow(M(hub, "rana"), src, "boom")["version"])
+
+
+def test_a_failed_automation_stops_the_edge_and_the_record_does_not_move(parcels):
+    hub = parcels
+    _flow_with_boom(hub, "")
+    ref, run, item = _parcel(hub)
+    hub.engine.complete(M(hub, "dr-amara"), item, {"outcome": "ship", "tag": "T-3"})
+    steps = hub.engine.run(run["id"])["steps"]
+    assert steps["keep-tag"]["state"] == "done" and steps["boom"]["state"] == "failed"
+    assert steps["after-boom"]["state"] == "pending"  # it waits for the one before it: it did not run
+    assert steps["ship--to"]["state"] == "pending" and _row(hub, ref)["status"] == "open"
+    said = hub.record_activity(M(hub, "dr-amara"), ref)[-1]
+    assert [(r["step"], r["state"]) for r in said["ran"]] == [("keep-tag", "done"), ("boom", "failed"),
+                                                                ("after-boom", "held")]
+    told = [i["title"] for i in hub.db.items.find({"kind": "notice", "run_id": run["id"]})]
+    assert told and all("The record did not move." in t for t in told)
+
+
+def test_an_automation_marked_run_anyway_runs_though_an_earlier_one_failed(parcels):
+    hub = parcels
+    _flow_with_boom(hub, "run_anyway = true\n")
+    ref, run, item = _parcel(hub)
+    hub.engine.complete(M(hub, "dr-amara"), item, {"outcome": "ship", "tag": "T-4"})
+    steps = hub.engine.run(run["id"])["steps"]
+    assert steps["boom"]["state"] == "failed" and steps["after-boom"]["state"] == "done"
+    assert steps["ship--to"]["state"] == "pending" and _row(hub, ref)["status"] == "open"  # the record still did not move
+
+
+def test_an_action_names_its_record_as_text_or_as_a_reference_value(parcels):
+    """``record.update`` took a reference field's value (``{"reference": ...}``) for text and crashed; both ways name the
+    record, and one that names none, or a thing that is no record's name, fails in words."""
+    from types import SimpleNamespace
+    from nova.engine import act_record_update
+    hub = parcels
+    amara = M(hub, "dr-amara")
+    ref, run, item = _parcel(hub)
+    other = f"Parcel/{hub.create_record(amara, 'Parcel', {'title': 'Second'})['id']}"
+    step = SimpleNamespace(params={"ref": "x"}, id="s")
+    for named in (other, {"reference": other}):
+        act_record_update(hub.engine, run, step, {"ref": named, "set": {"hold": "no"}}, amara)
+        assert _row(hub, other)["hold"] == "no"
+        hub.update_record(amara, other, {"hold": ""})
+    for bad, words in (("", "no record is named"), ({"reference": ""}, "no record is named"),
+                       ("nobody", "does not name a record"), ({"reference": "nobody"}, "does not name a record")):
+        with pytest.raises(ValueError, match=words):
+            act_record_update(hub.engine, run, step, {"ref": bad, "set": {"hold": "x"}}, amara)

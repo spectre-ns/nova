@@ -3546,6 +3546,25 @@ def test_a_hand_discard_of_a_proposal_in_the_middle_of_its_run_is_refused_becaus
     assert read(firm, ref)["status"] == "discarded" and read(firm, ref)["discarded_because"] == "Not for us."
 
 
+def test_withdrawing_with_a_reason_of_only_spaces_is_refused_before_anything_runs(firm):
+    """The move to discarded needs a reason, and the edge writes it from the answer: spaces say nothing, so the dialog
+    refuses it in words, and none of the edge's automations (the note in the Word file, the package, telling the lead)
+    has run: the proposal is where it was and the run is not stuck."""
+    proposed(firm, ("DEMO-C01-01",), ("ethan",))
+    ref = pref(firm, "DEMO-C01-01")
+    run = run_of(firm, ref, "openteams-sbir-proposal", status="running")
+    item = item_for(firm, run, "read")
+    said = refused(lambda: firm.engine.complete(firm.member("ethan"), item,
+                                                 {"outcome": "withdraw-draft", "reason": "   "}))
+    assert " ".join(said).startswith("Can't ") and "fill in" in " ".join(said)
+    now = run_of(firm, ref, "openteams-sbir-proposal", status="running")
+    assert read(firm, ref)["status"] == "draft"
+    assert now["steps"]["unkept-draft"]["state"] == "pending"
+    assert not [s for s, v in now["steps"].items() if v["state"] == "failed"]
+    decide(firm, "ethan", ref, "openteams-sbir-proposal", "read", "withdraw-draft", reason="Not for us.")
+    assert read(firm, ref)["status"] == "discarded"
+
+
 def test_a_batch_discarded_by_hand_in_the_middle_of_its_run_is_refused_and_the_run_goes_on(firm):
     ref = kept(firm)
     assert refused(lambda: firm.update_record(firm.member("priya"), ref, {"status": "discarded"}), Exception)

@@ -238,9 +238,7 @@ def _record_update_append(rec: dict, params: dict) -> dict:
 
 def act_record_update(engine, run, step, params, actor):
     # a step that names its record must name one: an empty ref never falls back to the run's record
-    ref = params.get("ref") if "ref" in step.params else run["record"]
-    if not ref or "/" not in str(ref):
-        raise ValueError(f"record.update: no record to update (ref is {ref!r})")
+    ref = schema.record_named(params.get("ref") if "ref" in step.params else run["record"], "record.update")
     rtype, rid = ref.split("/", 1)
     rec = engine.hub.records.read(rtype, rid)
     if not rec:
@@ -333,7 +331,9 @@ def act_workflow_start(engine, run, step, params, actor):
     step says so, rather than failing."""
     if params.get("optional") is True and engine.hub._active_workflow(params["workflow"]) is None:
         return {"started": False, "summary": f"{params['workflow']} is not run in this organization: nothing was started."}
-    child = engine.start(actor, params["workflow"], record=params.get("record") or run["record"],
+    named = schema.ref_text(params.get("record"))
+    child = engine.start(actor, params["workflow"], record=schema.record_named(named, "workflow.start", "record")
+                         if named else run["record"],
                          inputs=params.get("input") or {}, via_automation=True, parent=run["id"],
                          origin=_origin(step))
     return {"run_id": child["id"]}
@@ -448,8 +448,7 @@ def act_record_advance(engine, run, step, params, actor):
     from types import SimpleNamespace
     from .hub import Invalid
     hub = engine.hub
-    ref = params.get("ref")
-    ref = str(ref.get("reference") if isinstance(ref, dict) else ref or "").strip()
+    ref = schema.ref_text(params.get("ref"))
     to = str(params.get("to") or "").strip()
     answer = params.get("answer") or {}
     assign = params.get("assign")
@@ -644,7 +643,7 @@ def act_booking_book(engine, run, step, params, actor):
     if rtype not in kinds:
         raise ValueError(f"booking.book: say which booking type ({', '.join(kinds) or 'the organization keeps none'})")
     minutes = int((hub.pack.calendar or {}).get("slot_minutes", 15)) if hub.pack else 15
-    ref = str(params.get("ref") or "")
+    ref = schema.ref_text(params.get("ref"))
     own = str(run.get("record") or "")
     if not ref and run.get("subject") not in (None, "", own) and own.split("/", 1)[0] in kinds:
         ref = own  # a run about its own booking (asked for, not yet booked) books that one, not another
@@ -1878,15 +1877,17 @@ class Engine:
         A person's work in a state with several ways out makes the move of the edge its outcome chose
         (``_edge_move``), after that edge's own automations, which write what is not known here: the answer's fields
         are not the move's (the edge moves the record, not the form), a field they write is not asked of the record
-        yet, and a rule that reads one is left to the edge. An edge that may send the record elsewhere, or move it
+        yet, and a rule that reads one is left to the edge, unless the value they will write is known now (it is
+        made of what the answer gives): then the move is checked with it, so a move that would fail for it is
+        refused here, before the edge's first automation runs. An edge that may send the record elsewhere, or move it
         itself, is not decided here: its move is refused, if at all, when it is made."""
         ref = run.get("record") or ""
-        written = None  # an edge's move: the record's paths its automations write first
+        written, known = None, {}  # an edge's move: the record's paths its automations write first, and those whose value is known
         if not step.state and getattr(step, "outcomes", None) and "/" in ref:
-            edge = self._edge_move(run, step, values)
+            edge = self._edge_move(run, step, values, member)
             if edge is None:
                 return None
-            step, written = edge
+            step, written, known = edge
         if not step.state or "/" not in ref:
             return None
         rt = self.hub.record_type(ref.split("/", 1)[0])
@@ -1898,13 +1899,19 @@ class Engine:
         t = rt.transition(now, step.state) if now != step.state else None
         if not t:
             return None
-        if written is not None:
-            t = {**t, "asks": [],
-                 "requires": [n for n in t.get("requires") or [] if not self._writes_field(rt, n, written)],
-                 "check": [c for c in t.get("check") or [] if not any(
-                     p.split(".")[0] == "record" and self._writes_field(rt, p.partition(".")[2].split(".")[0], written)
-                     for src in (c.get("must"), c.get("when")) if src for p in expr.paths(src))]}
         moved, given = schema.put(dict(rec), rt.lifecycle["path"], step.state), []
+        if written is not None:
+            # what an edge's automations write is left to the edge, unless the value is known now (it comes from what
+            # the person gave): then the move is checked with it, so one that would be refused for it is refused here,
+            # before the first automation runs, not after the edge has done half its work
+            unknown = lambda n: self._writes_field(rt, n, written) and not self._known_field(rt, n, known)  # noqa: E731
+            for path, value in known.items():
+                moved = schema.put(moved, path, value)
+            t = {**t, "asks": [],
+                 "requires": [n for n in t.get("requires") or [] if not unknown(n)],
+                 "check": [c for c in t.get("check") or [] if not any(
+                     p.split(".")[0] == "record" and unknown(p.partition(".")[2].split(".")[0])
+                     for src in (c.get("must"), c.get("when")) if src for p in expr.paths(src))]}
         for n in t.get("asks", []):
             f = rt.field(n)
             if f and values.get(n) not in (None, ""):
@@ -1920,13 +1927,17 @@ class Engine:
         moved = self.hub.stamped(rt, t, moved, member or {})  # as the move would stamp it, made by whoever does it
         return self.hub.move_check_refusal(rt, ref, t, schema.exact(rt, moved), bare=True)
 
-    def _edge_move(self, run: dict, step, values: dict):
+    def _edge_move(self, run: dict, step, values: dict, member: dict | None = None):
         """For a person's work in a state with several ways out, the move the way its answer chose makes: ``(a step
         standing for the edge's move, the record paths the edge's automations write before it)``, as ``_refused_move``
         reads a step; None when that cannot be told before the move is made: no such edge, or an edge whose
         automations may send the record elsewhere (a diversion, ``on_fail``) or move it themselves. Of the others,
         ``record.update`` of the run's own record writes the fields it names, the sending of a message and
-        ``context.set`` write none, and any other action may write any (``*``)."""
+        ``context.set`` write none, and any other action may write any (``*``). The third of the result is what is known
+        of the values written: the record's path to the value, for each ``set`` of a ``record.update`` of the run's own
+        record whose words read only the answer and the run (not what an earlier automation of the edge will make);
+        the same path written again by another ``record.update`` takes it back. An action of another kind is taken
+        not to write a field a ``set`` names."""
         from types import SimpleNamespace
         try:
             wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
@@ -1937,6 +1948,11 @@ class Engine:
         if edge is None:
             return None
         written: set = set()
+        known: dict = {}
+        mine = {s.id for s in wf.steps if s.on_edge == edge["id"]}  # what its own automations make is not there yet
+        answer = {**values, "by": (member or {}).get("id"), "by_kind": (member or {}).get("kind"),
+                  "by_name": (member or {}).get("name") or (member or {}).get("id")}
+        ctx = {**self._live_ctx(run), step.id: answer}
         for s in wf.steps:
             if s.on_edge != edge["id"] or s.id == ARRIVE.format(edge=edge["id"]):
                 continue
@@ -1946,11 +1962,32 @@ class Engine:
                 continue
             ref = re.sub(r"\s+", "", str(s.params.get("ref") or "{{run.record}}"))
             if s.action != "record.update" or ref != "{{run.record}}" or s.skill:
-                written.add("*")  # it may write any of the record's fields
+                written.add("*")  # it may write any of the record's fields (one a record.update wrote by name is taken as written)
                 continue
             for key in ("set", "append", "increment", "decrement"):
-                written |= {str(p) for p in (s.params.get(key) or [])}  # a table's names, or a list of them
-        return SimpleNamespace(state=edge["to"]), written
+                names = {str(p) for p in (s.params.get(key) or [])}  # a table's names, or a list of them
+                written |= names
+                for p in names:
+                    known.pop(p, None)  # written again another way: not what an earlier one said
+            sets = s.params.get("set") if isinstance(s.params.get("set"), dict) else {}
+            if not sets or (s.when and not self._holds_quietly(s.when, ctx)):
+                continue  # it may not run, or writes nothing known
+            for p, v in sets.items():
+                reads = {m.group(1).split(".")[0] for m in wfmod.TEMPLATE.finditer(json.dumps(v, default=str))}
+                if reads & (mine - {step.id}):
+                    continue  # made by an earlier automation of the edge: not known before it runs
+                try:
+                    known[str(p)] = self._render(v, ctx)
+                except Exception:  # noqa: BLE001 - what cannot be worked out now is left to the edge
+                    pass
+        return SimpleNamespace(state=edge["to"]), written, known
+
+    @staticmethod
+    def _known_field(rt, name: str, known: dict) -> bool:
+        """Whether the value an edge's automations write into the field ``name`` is known before they run
+        (``_edge_move``): written at the field's own path, and nowhere around it."""
+        f = rt.field(name)
+        return bool(f) and f["path"] in known
 
     @staticmethod
     def _writes_field(rt, name: str, written: set) -> bool:
@@ -2060,16 +2097,22 @@ class Engine:
             titles = [wf.step(s).title for s in sorted(self._waiting_on(wf, step.id))]
             if titles:
                 text += ". Waiting on it: " + "; ".join(titles)
-            text += ". Other steps go on. Fix the cause, then retry the step from the run's page."
-        self.alert(run, step, text, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
+            text += ". Other steps go on."
+        moves = bool(step.on_edge and fb is None)
+        if moves:  # an edge's automation: the record did not take the move
+            text += " The record did not move."
+        where = "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
+        fix = "" if fb is not None else f" Fix the cause, then try it again from {where}, where it shows as Stuck."
+        self.alert(run, step, text + fix, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
         for sid, out in reversed(list((run.get("ctx") or {}).items())):  # the latest of theirs: what they decided last
             if isinstance(out, dict) and out.get("by_kind") == "person" and out.get("by") not in told:
                 prior = wf.step(sid) if sid in {s.id for s in wf.steps} else None
                 if prior is not None and prior.kind in ("gate", "task"):
                     told.add(out["by"])
-                    self.alert(run, step, f"After your \"{prior.title}\": {text}", assignee=out["by"], cause=seq,
-                               priority="urgent")
+                    self.alert(run, step, f"After your \"{prior.title}\": {text}" + (
+                        "" if fb is not None else " A policy owner has been told and can try it again."),
+                               assignee=out["by"], cause=seq, priority="urgent")
 
     def _fail_over(self, run: dict, wf, step, actor: dict, cause) -> None:
         """An edge's automation written with ``on_fail`` (states.py) failed: its record goes where that says and the
@@ -3094,14 +3137,52 @@ class Engine:
                              data={"step": step.id, "action": step.action, "params": params, "output": output,
                                    "on_cancel": True})
 
-    def retry(self, actor: dict, run_id: str, step_id: str, reason: str = "") -> None:
+    def missing_for_move(self, run: dict, step_id: str) -> list[dict]:
+        """For a failed step that moves the run's record (``state``): the fields its move requires that the record
+        holds nothing in (spaces say nothing), as the record type's field definitions, in the move's order; [] when the
+        step moves nothing or the move is not stopped for want of a value. The Stuck panel asks for each."""
+        hub = self.hub
+        ref = run.get("record") or ""
+        try:
+            step = hub.workflow(run["workflow_id"], run["version"])[0].step(step_id)
+        except Exception:  # noqa: BLE001 - a workflow that cannot be read asks nothing
+            return []
+        if not step.state or "/" not in ref:
+            return []
+        rt = hub.record_type(ref.split("/", 1)[0])
+        rec = hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
+        if rec is None or step.state not in rt.states():
+            return []
+        rt = hub.type_for(rt, rec)
+        now = schema.first(rec, rt.lifecycle["path"])
+        t = rt.transition(now, step.state) if now != step.state else None
+        blank = lambda v: (v.strip() if isinstance(v, str) else v) in (None, "", [], {})  # noqa: E731
+        return [rt.field(n) for n in (t or {}).get("requires", [])
+                if rt.field(n) and blank(schema.first(rec, rt.field(n)["path"]))]
+
+    def retry(self, actor: dict, run_id: str, step_id: str, reason: str = "", values: dict | None = None) -> None:
         """Run a failed step again (after its module, block or the record it needed was fixed). Policy owners only:
-        a retry acts with the workflow's authority, not the retrier's."""
+        a retry acts with the workflow's authority, not the retrier's. ``values``: what the move of the record the step
+        makes was missing (``missing_for_move``), by field name: written onto the record first, in the same go, so a
+        value left out is asked for and the try goes on with it."""
         from .hub import Denied, Invalid
         if not self.hub.is_policy_owner(actor):
             raise Denied("only a policy owner may retry a failed step")
         with self.hub.db:
             run = self.run(run_id)
+            if values:
+                ref = run.get("record") or ""
+                asked = {f["name"]: f for f in self.missing_for_move(run, step_id)}
+                rec = self.hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+                unknown = [k for k in values if k not in asked]
+                if rec is None or unknown:
+                    raise Invalid("the record is not missing " + ", ".join(unknown or ["anything"]))
+                empty = [asked[n]["label"] for n in asked if not str(values.get(n) or "").strip()]
+                if empty:
+                    raise Invalid(f"fill in {', '.join(empty)}")
+                for n, v in values.items():
+                    rec = schema.put(rec, asked[n]["path"], str(v).strip() if isinstance(v, str) else v)
+                self.hub.update_record(actor, ref, rec, run_id=run_id)
             if run["status"] != "running":
                 raise Invalid(f"only running work can be retried; this is {run['status']}")
             st = run["steps"].get(step_id)

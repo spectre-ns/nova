@@ -4446,7 +4446,8 @@ class App(CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, Dashb
     # ------------------------------------------------------------------------------------------ runs
     def post_retry(self, req, rid, sid):
         f = self.form(req)
-        self._run_verb(req, rid, f, lambda: self.hub.engine.retry(req["me"], rid, sid, f.get("reason", "")))
+        given = {k[6:]: v for k, v in f.items() if k.startswith("value_")}  # what the Stuck box asked for and was given
+        self._run_verb(req, rid, f, lambda: self.hub.engine.retry(req["me"], rid, sid, f.get("reason", ""), given))
 
     def post_cancel(self, req, rid):
         """Cancel a piece of work, from its record's page (or its own, for work about no record); refused, the

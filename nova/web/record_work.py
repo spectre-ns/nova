@@ -176,16 +176,27 @@ class RecordWork:
                 said = (viewer.run_withheld(run) or str(sst.get("error") or "")) if shown else ""
                 retry = ""
                 if shown and hub.is_policy_owner(me):
-                    retry = (f'<form method="post" action="/runs/{e(run["id"])}/steps/{e(sid)}/retry" class="inline">'
-                             f'<input type="hidden" name="_back" value="{e(back)}">'
-                             f'<label>What was fixed <input name="reason" required></label> '
-                             f'<button>Try it again</button></form>')
+                    lacks = eng.missing_for_move(run, sid)  # the move was stopped for want of a value: ask for it here
+                    if lacks:
+                        ask = "".join(f'<label>{e(f["label"])} <input name="value_{e(f["name"])}" required></label> '
+                                      for f in lacks)
+                        retry = (f'<form method="post" action="/runs/{e(run["id"])}/steps/{e(sid)}/retry" '
+                                 f'class="inline"><input type="hidden" name="_back" value="{e(back)}">'
+                                 f'<input type="hidden" name="reason" value="a missing value was filled in">'
+                                 f'{ask}<button>Fill it in and try again</button></form>')
+                    else:
+                        retry = (f'<form method="post" action="/runs/{e(run["id"])}/steps/{e(sid)}/retry" class="inline">'
+                                 f'<input type="hidden" name="_back" value="{e(back)}">'
+                                 f'<label>What was fixed <input name="reason" required></label> '
+                                 f'<button>Try it again</button></form>')
                 elif shown:
                     retry = '<span class="muted">A policy owner has been told and can try it again.</span>'
                 stuck.append(f'<div class="flash error stuck" role="alert"><p><b>Stuck: '
                              + (f"“{e(title)}” did not go through" if shown else "a step you may not see did not go "
                                                                                "through")
-                             + "</b>" + (f' <span class="muted">{e(said[:200])}</span>' if said else "") + "</p>"
+                             + "</b>" + (f' <span class="muted">{e(said[:200])}</span>' if said else "")
+                             + (' <span class="muted">The record did not move.</span>'
+                                if shown and getattr(wf.step(sid), "on_edge", None) else "") + "</p>"
                              + retry + "</div>")
             item = hub.db.items.get(run["item"]) if run.get("item") else None
             if item:
@@ -388,6 +399,13 @@ class RecordWork:
             body.append(f'<h4 class="ra-then">Then, “{e(m.get("label") or "")}”</h4>'
                         + self._ran_list_html(me, m.get("ran") or []))
         live = ""
+        if not settled and any(r.get("state") == "failed" for r in ran):  # said plainly: what ran stays done, it stays put
+            rt0 = hub.record_type(ref.split("/", 1)[0])
+            rec0 = hub.records.read(*ref.split("/", 1))
+            at0 = schema.first(rec0, rt0.lifecycle["path"]) if rec0 is not None and rt0 is not None and rt0.lifecycle else None
+            body.append('<p class="ra-why bad">The record did not move' + (f": it is still {e(rt0.state_label(at0).lower())}"
+                                                                          if at0 else "")
+                        + ". What already ran stays done; the rest waits until what failed is put right.</p>")
         if not settled:
             live = (f'<p class="ra-live"><span class="muted small">Some of this is still going on.</span> '
                     f'<a href="{url}#activity">Refresh</a></p>')
