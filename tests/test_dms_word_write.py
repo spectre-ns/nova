@@ -215,3 +215,25 @@ def test_a_body_is_written_into_a_place_of_a_template_and_the_rest_of_the_file_s
         ww.fill_place(data, "missing", "x")
     with pytest.raises(Exception, match="cannot hold"):
         ww.fill_place(data, "name", "x\n\n| A |\n|---|\n| 1 |")                              # an inline field shares its line
+
+
+def test_each_requires_input_in_a_body_is_a_red_run_of_its_own_in_the_word_file(ww):
+    """A body (the application text the analyst agent wrote, in a place of the template or alone) that says {REQUIRES INPUT} for
+    what nobody could establish has it in a red run of its own, in a paragraph, a list item, a table cell and a bold word; the
+    words round it stay uncoloured, and no other run is red."""
+    from test_dms_templates import docx, para, sdt_block
+    md = ("The award number is {REQUIRES INPUT} and the start {REQUIRES INPUT}.\n\n- staff: {REQUIRES INPUT}\n\n"
+          "| Item | Cost |\n|---|---|\n| Travel | {REQUIRES INPUT} |\n\n**Lead: {REQUIRES INPUT}**")
+    red = '<w:color w:val="FF0000"/>'
+
+    def reds(xml):
+        return re.findall(r"<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t[^>]*>([^<]*)</w:t></w:r>", xml)
+
+    for xml in (part(ww.document(md, title="T"), "word/document.xml"),
+                part(ww.fill_place(docx(para("Brief"), sdt_block(2, "body", "Body", "Write here")), "body", md), "word/document.xml")):
+        marked = [(rpr, text) for rpr, text in reds(xml) if "{REQUIRES INPUT}" in text]
+        assert len(marked) == 5 and all(text == "{REQUIRES INPUT}" and red in rpr for rpr, text in marked), marked
+        assert [t for rpr, t in reds(xml) if red in rpr] == ["{REQUIRES INPUT}"] * 5     # nothing else is red
+        assert any(t == "The award number is " and red not in rpr for rpr, t in reds(xml))
+        assert "<w:b/><w:bCs/>" in next(rpr for rpr, t in marked[4:])                      # the bold one stays bold
+    assert "[to be confirmed]" not in md and ww.MARK == "{REQUIRES INPUT}"

@@ -3289,7 +3289,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                   f'<p>{e(told)}</p></div>' if told else "")
         body = (f'<div data-modal-body>{err}<p><b>{e(said)}</b></p>{passed}'
                 f'<form method="post" action="/items/{e(iid)}/ask-again" class="card stack">{hidden}'
-                f'<label>What changed, or what the agent should do differently '
+                f'<label>What changed, or what the agent should do differently <span class="req" aria-hidden="true">*</span> '
                 f'<textarea name="note" rows="4" required>{e(kept.get("note", ""))}</textarea></label>'
                 f'<p class="muted">The work goes back to the agent, which is given your words with it.</p>'
                 f'<div class="filters"><button class="primary">Ask the agent again</button>'

@@ -33,6 +33,8 @@ RULE = "8C8C8C"             # table borders, rules
 HEAD_FILL = "DCE3EC"        # a table's header row
 NOTE_FILL = "F1F3F6"        # the note's shading
 NOTE_INK = "4A4A4A"         # the note's words
+MARK = "{REQUIRES INPUT}"   # what a person or a model could not answer writes in a red run (as the fill-in fields do)
+RED = "FF0000"
 LINK_INK = "0563C1"
 BULLET, SUB_BULLET = "\u2022", "\u25e6"
 PAGE_W, PAGE_H, MARGIN = 12240, 15840, 1440   # US Letter, 1 inch margins (twips)
@@ -145,11 +147,25 @@ def _rpr(fmt: frozenset, style: str = "") -> str:
         props.append("<w:i/><w:iCs/>")
     if "s" in fmt:
         props.append("<w:strike/>")
+    if "red" in fmt:
+        props.append(f'<w:color w:val="{RED}"/>')
     return f"<w:rPr>{''.join(props)}</w:rPr>" if props else ""
 
 
 def _run(text: str, fmt: frozenset, style: str = "") -> str:
-    return f"<w:r>{_rpr(fmt, style)}{_t(_show(text))}</w:r>" if text else ""
+    """The run of some text; each ``{REQUIRES INPUT}`` in it is a red run of its own, wherever it stands in a body."""
+    if not text:
+        return ""
+    shown = _show(text)
+    if MARK not in shown:
+        return f"<w:r>{_rpr(fmt, style)}{_t(shown)}</w:r>"
+    out = []
+    for n, part in enumerate(shown.split(MARK)):
+        if n:
+            out.append(f"<w:r>{_rpr(fmt | {'red'}, style)}{_t(MARK)}</w:r>")
+        if part:
+            out.append(f"<w:r>{_rpr(fmt, style)}{_t(part)}</w:r>")
+    return "".join(out)
 
 
 def _plain(text: str) -> str:
