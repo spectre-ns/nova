@@ -141,6 +141,26 @@ def resting_stops(shape: dict, statuses) -> dict[str, str]:
     return out
 
 
+def passes_through(wf, sid: str) -> bool:
+    """Whether a record never waits in state ``sid`` of the workflow ``wf``: all its work is automations, which run at once and
+    send it on (a wait is not one: that holds it), and it is not where the record starts, an end, or a state a person's own move
+    leads into (that move is shown beside its stage). A page that draws the workflow's stages leaves such a state out, unless the
+    record is at it (an automation that stopped)."""
+    shape = wf.shape or {}
+    kinds = {x.id: x.kind for x in wf.steps}
+    held: dict[str, set] = {}
+    for x in wf.steps:
+        if x.at_state:
+            held.setdefault(x.at_state, set()).add(x.kind)
+    if held.get(sid) != {"automation"} or sid == (shape.get("start") or {}).get("to"):
+        return False
+    state = next((x for x in shape.get("states") or [] if x.get("id") == sid), None) or {}
+    edges = shape.get("edges") or []
+    if state.get("tone") in ("done", "ended") or not any(e.get("from") == sid for e in edges):
+        return False
+    return not any(sid in (e.get("lands") or [e.get("to")]) and held.get(e.get("from"), set()) & {"task", "gate"} for e in edges)
+
+
 def end_states(shape: dict) -> list[str]:
     """The states of a workflow that no edge leaves, in the order it lists them: where a record ends. A state with no
     edge out is an end by itself, whether or not its record's type lists it as ``final``: no pass of the workflow

@@ -77,11 +77,11 @@ OUTSIDE = {"openteams-sbir-batch": "the titles and descriptions of solicitation 
 # Word document, under a note that no person has checked it; the person's next step reads it there and keeps it, asks for another
 # draft or drops it, and nothing is made, moved or released before. A literal table, read with ast, never run.
 UNREAD = {"openteams.sbir-write-draft": {
-              "params": ["title", "body", "assessments", "gaps", "agent", "outside"],
+              "params": ["title", "body", "assessments", "gaps", "agent", "by_kind", "outside"],
               "words": "writes the analyst agent's review, as it wrote it, into the batch's own Word document while the batch is a draft, "
                        "under a note that no person has checked it, for the lead to keep, send back or drop"},
           "openteams.sbir-write-application-draft": {
-              "params": ["body", "gaps", "agent", "outside", "fields"],
+              "params": ["body", "gaps", "agent", "by_kind", "outside", "fields"],
               "words": "writes the analyst agent's draft application, as it wrote it, into the proposal's own Word document while the "
                        "proposal is a draft, under a note that no person has checked it, and the fields it answered into the draft "
                        "documents of the proposal's package while the package is drafting (each field it could not answer marked "

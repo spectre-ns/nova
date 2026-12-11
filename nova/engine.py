@@ -4025,9 +4025,10 @@ class Engine:
 
     def _notice(self, run: dict, step, text: str, *, role: str | None = None, assignee: str | None = None,
                 cause: int | None = None, priority: str | None = None, about: str | None = None,
-                escalates: str | None = None) -> str:
+                escalates: str | None = None, hands: bool = False) -> str:
         """A notice. One that ``escalates`` an overdue item is the one row for that item and that recipient: told
-        again, the open notice takes the new words and counts the repeat (``repeats``) instead of a new row."""
+        again, the open notice takes the new words and counts the repeat (``repeats``) instead of a new row. One that
+        ``hands`` work to its assignee is done once that work is no longer theirs (``close_hand_notices``)."""
         prio = priority or (getattr(step, "priority", None) if step else None) or "normal"
         prio = prio if prio in ("normal", "urgent") else "normal"
         if escalates:
@@ -4042,6 +4043,7 @@ class Engine:
                 return prior["_id"]
         item_id = _new_id("item")
         more = {"escalates": escalates, "repeats": 1} if escalates else {}
+        more |= {"hands": True} if hands else {}
         self.hub.db.items.insert(_item_doc(
             self.hub, id=item_id, run_id=run["id"], step_id=step.id if step else "", kind="notice", title=text,
             role=role, assignee=assignee, persons_only=1, status="open", cause=cause,
@@ -4837,7 +4839,7 @@ class Engine:
         if not m or m["status"] != "active" or m["kind"] != "person":
             return None
         ref = run.get("record") if "/" in str(run.get("record") or "") else None
-        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref)
+        told = self._notice(run, step, text[:2000], assignee=person, cause=cause, about=ref, hands=True)
         if ref:
             from .following import following_of
             from .hub import Denied, NotFound
@@ -6278,6 +6280,28 @@ class Engine:
             self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
             self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
                                   data={"why": "the work it was about is no longer open"})
+            closed.append(row["_id"])
+        return closed + self.close_hand_notices(actor, cause, run_id=run_id, item_id=item_id)
+
+    def close_hand_notices(self, actor: dict, cause: int | None, *, run_id: str | None = None,
+                           item_id: str | None = None) -> list[str]:
+        """The notices that gave a person work (``told_of_work``) are done once the work is no longer theirs: it was
+        done, sent back or on to someone else, taken from them, or its run ended. Each closing is on the track.
+        ``run_id`` / ``item_id`` (an item of the run) narrow it to one run; neither looks at all of them."""
+        where = {"kind": "notice", "status": {"$in": ["open", "claimed"]}, "hands": True}
+        run_id = run_id or ((self.hub.db.items.get(item_id) or {}).get("run_id") if item_id else None)
+        if run_id:
+            where["run_id"] = run_id
+        closed = []
+        for row in self.hub.db.items.find(where, fields=["run_id", "step_id", "assignee"]):
+            mine = {"run_id": row.get("run_id"), "step_id": row.get("step_id"), "kind": {"$ne": "notice"},
+                    "status": {"$in": ["open", "claimed"]},
+                    "$or": [{"assignee": row.get("assignee")}, {"claimed_by": row.get("assignee")}]}
+            if self.hub.db.items.find_one(mine, fields=["_id"]):
+                continue  # still theirs, and still at that step
+            self.hub.db.items.set(row["_id"], {"status": "done", "updated_at": utcnow()})
+            self.hub.track.append(actor, "notice.closed", f"item:{row['_id']}", run_id=row.get("run_id"), cause=cause,
+                                  data={"why": "the work it gave is no longer theirs to do"})
             closed.append(row["_id"])
         return closed
 

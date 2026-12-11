@@ -370,7 +370,11 @@ def test_an_overdue_readings_notices_are_done_once_it_is_read_or_withdrawn(dms):
     # do" notice (told when the reading was given to them), all about the record, and the one that went to the step's
     # escalation role for the late reading item, about work that is no longer open
     assert len(closed) == 4 and len({e["subject"] for e in closed}) == 4
-    assert sorted(e["data"]["why"] for e in closed) == sorted(
+    # the "is yours to do" notice goes when the reading is done (the work it gave is no longer theirs) or when the record is read,
+    # whichever comes first
+    whys = ["the training record it is about is read and understood" if "no longer theirs" in e["data"]["why"] else e["data"]["why"]
+            for e in closed]
+    assert sorted(whys) == sorted(
         ["the training record it is about is read and understood"] * 3 + ["the work it was about is no longer open"])
     still = [r for r in hub.db.items.find({"kind": "notice", "status": "open", "escalates": {"$ne": None}})
              if r["step_id"] == "read"]

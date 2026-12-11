@@ -856,6 +856,8 @@ class RecordWork:
             here = st if st in words else None
         out = []
         for sid in statesmod.stage_path(shape, here):
+            if sid != here and statesmod.passes_through(wf, sid):  # the run never waits there: it is not a stage
+                continue
             w = words.get(sid) or {}
             if sid in rt.states():  # a status of the record: its own words lead, then the workflow's (In review · Management review)
                 said, status = rt.state_label(sid), rt.status_label(sid)
