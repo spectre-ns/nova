@@ -2990,6 +2990,9 @@ class RecordPages:
             raise Redirect(f"/team/{urllib.parse.quote(rid)}")
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
+        retired = rt is None and hub.record_type_for_reading(rtype) is not None  # its module was removed: read, never written
+        if retired:
+            rt = hub.record_type_for_reading(rtype)
         if not rt:
             raise Invalid(f"there is no record type {rtype}")
         if len(hub.family(rtype)) > 1 and hub.records.read(rtype, rid) is None:  # named by a type above its own
@@ -3000,9 +3003,9 @@ class RecordPages:
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
-        may_write = hub.may_write(me, rtype)
+        may_write = False if retired else hub.may_write(me, rtype)
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
-        navdata = hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
+        navdata = None if retired else hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
         # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
         drawn = tuple(hub.tree_types(navdata["type"])) if navdata and navdata.get("spaces") else ()
         of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)
@@ -3115,6 +3118,10 @@ class RecordPages:
             how = schema.reopened_words(rt, st)
             notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
                          f'<b>{e(rt.status_label(st))}</b> is not edited. {e(how)}</p></div>')  # the status's words
+        if retired:
+            notes.append(f'<div class="flash info"><p>This {e(self._lower(rt.label))} belongs to a module that was removed: '
+                         f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
+                         f'owner can install the module again.</p></div>')
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')

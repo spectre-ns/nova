@@ -4722,6 +4722,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _type(self, rtype: str) -> schema.RecordType:
         rt = self.record_type(rtype)
         if rt is None:
+            gone = self.record_type_for_reading(rtype)
+            if gone is not None:  # its module was removed (or the type retired): read, never written
+                raise Invalid(f"{gone.plural} can no longer be written: this kind of record was taken out of the organization "
+                              f"(with its module). The ones there are stay readable.")
             raise Invalid(f"{rtype} is not a record type of this organization")
         return rt
 
