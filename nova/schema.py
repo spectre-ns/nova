@@ -1651,9 +1651,11 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if g.get("moves_to") and not g.get("roles"):
             problems.append(f"signature {meaning!r}: a signature that moves the record says which roles may sign it")
     for t in (lc or {}).get("transition", []):
-        if t.get("sign") and sigs and not any(g["meaning"] == t["sign"] for g in sigs):
+        # a type that lists no signature at all lets whoever may write it sign with the meaning of the move (a training record's own);
+        # one under another, or one that lists some, names the signature its move signs
+        if t.get("sign") and (sigs or parent is not None) and not any(g["meaning"] == t["sign"] for g in sigs):
             problems.append(f"lifecycle.transition to {t['to']!r}: sign {t['sign']!r} is not one of its signatures' "
-                            f"meanings ({', '.join(repr(g['meaning']) for g in sigs)})")
+                            f"meanings ({', '.join(repr(g['meaning']) for g in sigs) or 'none'})")
     screens = _screens(doc, fields, base_map, lc, problems)
     moved = {f["name"] for f in fields if f.get("by") == "move"}  # a later step's: given only by its move
     asked = {n for t in (lc or {}).get("transition", []) for n in t["asks"]}
@@ -3301,6 +3303,15 @@ def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:
     return out
 
 
+def _signing_moves(lifecycle, meaning) -> list[str]:
+    """The labels of the moves of a (raw) lifecycle that sign ``meaning`` (``sign``), as its page names them."""
+    if not isinstance(lifecycle, dict):
+        return []
+    labels = lifecycle.get("labels") if isinstance(lifecycle.get("labels"), dict) else {}
+    return [str(t.get("label") or labels.get(t.get("to")) or state_words(t.get("to")))
+            for t in lifecycle.get("transition") or [] if isinstance(t, dict) and t.get("sign") == meaning]
+
+
 def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]]:
     """A type's definition under ``parent``: its parent's (as merged with its own parents'), with what it says itself
     merged in, and what it says that would change its parent's. ``extends`` becomes the core base at the root, if
@@ -3353,6 +3364,10 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 if set(x) - {"meaning", "drop"}:
                     problems.append(f"signature {x.get(name)!r}: a type under {parent.id} drops a signature by its meaning "
                                     f"alone ({{\"meaning\": \"...\", \"drop\": true}})")
+                for move in _signing_moves(out.get("lifecycle"), x.get(name)):   # a move it still has that signs it
+                    problems.append(f"{own.get('id') or 'a type'} drops the signature {x.get(name)!r} that its move {move!r} signs: "
+                                    f"drop the move too (a move that signs a meaning its type cannot sign would leave out the "
+                                    f"roles and the separation of duties that meaning carries)")
                 merged[i] = None
             elif k == "link" and isinstance(x, dict) and isinstance(merged[i], dict):  # a link it narrows
                 old, new = merged[i], {**merged[i], **x}
