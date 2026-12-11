@@ -493,7 +493,7 @@ def doc_from_form(f: dict) -> dict:
             fd["choices"] = choices
         target = _many(f, p + "target")
         if target:
-            fd["target"] = target[0] if len(target) == 1 else target
+            fd["target"] = target[0] if len(target) == 1 and not s(p + "target_list") else target
         if s(p + "help"):
             fd["help"] = s(p + "help")
         for k, v in _json(_one(f, p + "more")).items():
@@ -745,6 +745,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     def select(a, name, label, options, chosen, *, blank=None, multiple=False, help_=""):
         chosen = [chosen] if isinstance(chosen, str) else [str(c) for c in chosen or []]
         opts = list(options) + [(c, c) for c in chosen if c and c not in [v for v, _ in options]]
+        if multiple:  # what was picked stays in the order it was written in: saving it unchanged changes nothing
+            opts = [(c, dict(opts)[c]) for c in chosen if c in dict(opts)] + [o for o in opts if o[0] not in chosen]
         html_ = ((f'<option value="">{e(blank)}</option>' if blank is not None else "")
                  + "".join(f'<option value="{e(v)}"{" selected" if v in chosen else ""}>{e(t)}</option>'
                            for v, t in opts))
@@ -870,6 +872,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + '</div>'
             + f'<div class="fb-when" data-fb-for="choice"{dis(show_ch)}>{ch}</div>'
             + f'<div class="fb-when" data-fb-for="reference"{dis(show_tg)}>'
+            + (f'<input type="hidden" name="{p}target_list" value="1">' if isinstance(fd.get("target"), list) else "")
             + select(f"{a}-target", p + "target", "Points at", [(t, t) for t in types], tg, multiple=True,
                      help_="The record types it may refer to (Ctrl or ⌘ to pick several).") + '</div>'
             + text(f"{a}-help", p + "help", "Help", fd.get("help", ""))
