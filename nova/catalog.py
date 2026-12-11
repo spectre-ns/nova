@@ -2116,12 +2116,12 @@ class CatalogMixin:
             raise Denied("a definition is retired by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"retire {kind}s")
         row = self._retirable(kind, did)
-        # one a module provides is left out by the overlay, though the overlay's own copy of it (a changed version) is
-        # stored under no module
+        # one a module provides is not retired: it is "not used here" (``propose_leave_out``), though the overlay's own
+        # copy of it (a changed version) is stored under no module
         owner = self.workflow_module(did, row) if kind == "workflow" else None
         if owner:
-            raise Invalid(f"the workflow {did} comes with the {owner} module: an organization's overlay leaves "
-                          f"it out of its modules (leave_out); it is not retired here")
+            raise Invalid(f"the workflow {did} comes with the {owner} module, so it is not retired: say it is not used "
+                          f"here instead (Not used here, on its page)")
         if self.retire_request(kind, did):
             raise Invalid(f"retiring the {kind} {did} is already proposed: another policy owner approves or withdraws it")
         req = {"version": row["version"], "by": actor["id"], "reason": reason, "at": utcnow()}

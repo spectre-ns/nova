@@ -7,11 +7,14 @@ changes access or sends data anywhere at once. A proposal is one document of ``p
 ``key``, ``payload``); a newer proposal for the same thing replaces one still waiting, and approving it checks it against
 what is in force then. What an approval puts in force is kept where the rest of the organization keeps it: roles and data
 classes in their own collections (marked ``made_by``), settings in ``organization_local`` (on top of the overlay's own),
-listed models in ``hosted_listings``, addresses in ``internet_local``. A role or data class a module brought changes by a
-reviewed upgrade of it. One the organization's own pack brought (the overlay's, or the base's) may be changed here too: the
-approved change is the organization's version of it (``changed_by``, and ``pack_text``: what the pack said when it was
+listed models in ``hosted_listings`` (and the overlay's own entries the organization stopped in ``hosted_stopped``), the
+addresses and the per-agent internet tools and mentions in ``internet_local``. The organization's own version always wins over
+the overlay's. A role or data class the organization's own pack brought (the overlay's, or the base's) may be changed here:
+the approved change is the organization's version of it (``changed_by``, and ``pack_text``: what the pack said when it was
 changed), and a later pack upgrade that changes the same role or class does not overwrite it but proposes the pack's new text
-against the organization's, for a policy owner to approve or decline (``Hub._pack_policy_upgrade``).
+against the organization's, for a policy owner to approve or decline (``Hub._pack_policy_upgrade``). Other things the overlay
+pinned and the organization changed here (models, internet) come back from an upgrade the same way, as a proposal with a
+diff (``overlay``, :mod:`nova.overlay_diff`). What a module brought changes by a reviewed upgrade of it.
 
 Mixed into Hub."""
 from __future__ import annotations
@@ -20,13 +23,14 @@ import hashlib
 import json
 import re
 import types
+from urllib.parse import urlsplit
 
 from .db import utcnow
 from .store import ASC, DESC
 
 ID = re.compile(r"[a-z][a-z0-9-]{1,39}")
 KINDS = {"data_class": "access class", "role": "role", "setting": "setting", "hosted": "model off the premises",
-         "internet": "internet address"}
+         "internet": "internet access", "overlay": "overlay change"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 MAX_WORDS = 300
 ROLE_KEYS = ("name", "description", "people_only", "read", "write", "policy_owner", "member_admin", "break_glass")
@@ -84,7 +88,7 @@ class PolicyMixin:
         from .hub import Denied, Invalid
         if actor.get("kind") != "person" or actor.get("status") != "active":
             raise Denied("a change to the organization's settings is proposed by a person")
-        self.require(actor, "policy_owner", "organization:main", f"propose a change to the {KINDS[kind]}s")
+        self.require(actor, "policy_owner", "organization:main", f"propose a change to the {KINDS[kind]}")
         with self.db:
             for old in self.db.policy_changes.find({"kind": kind, "key": key, "status": "proposed"}):
                 self.db.policy_changes.set(old["_id"], {"status": "withdrawn"})
@@ -196,16 +200,46 @@ class PolicyMixin:
                     "lines": [f"{label}: {p['value'] or 'nothing'} (was {str(now or '') or 'nothing'})"]}
         if kind == "hosted":
             who = self.member_name_of(p["agent"])
-            if p.get("remove"):
-                return {"title": f"Stop {who} using {p['spec']}",
-                        "lines": [f"{who} may no longer use {p['spec']}, a model that sends what it reads off the premises."]}
-            what = self._hostable(p["spec"]) or self.hosted_models(p["agent"]).get(p["spec"]) or {}
+            named = self._profile_names(p["agent"], p.get("replaces") or p["spec"]) if (
+                p.get("stop") or p.get("remove") or p.get("replaces")) else ""
+            if p.get("stop") or p.get("remove"):
+                lines = ([f"{who} may no longer use {p['spec']}, a model that sends what it reads off the premises."]
+                         if p.get("stop") else
+                         [f"The listing made here for {p['spec']} is taken away: {who} goes back to what the overlay says of it, "
+                          f"if it says anything."])
+                return {"title": f"Stop {who} using {p['spec']}" if p.get("stop") else f"Take away the listing of {p['spec']} for {who}",
+                        "lines": lines + ([named] if named and p.get("stop") else [])}
+            what = self._hostable(p["spec"]) or self.hosted_models(p["agent"]).get(p["spec"]) \
+                or self.pack_listed(p["agent"], p["spec"]) or {}
             lines = [f"{who} may use {p['spec']}"
                      + (f", run by {what['provider']} ({what.get('region') or 'outside'})" if what.get("provider") else "")
                      + ". What it is given goes there."]
             lines.append(f"{who} may be given files on it (their words, pictures and bytes go there too)." if p.get("files")
                          else f"{who} is given no files on it: it answers from what an agent here read.")
-            return {"title": f"Let {who} use {p['spec']}" + (" and read files" if p.get("files") else ""), "lines": lines}
+            if p.get("replaces"):
+                lines.insert(0, f"{who} stops using {p['replaces']}, which the organization listed before.")
+                if named:
+                    lines.append(named)
+            return {"title": (f"Let {who} use {p['spec']} instead of {p['replaces']}" if p.get("replaces")
+                              else f"Let {who} use {p['spec']}") + (" and read files" if p.get("files") else ""),
+                    "lines": lines}
+        if kind == "overlay":
+            return {"title": p["title"], "lines": list(p["lines"])}
+        if key.startswith("agent:"):
+            who = self.member_name_of(p["agent"])
+            names = {t["name"]: t["label"][:1].lower() + t["label"][1:]
+                     for t in self.internet_tools_available(p["agent"])}
+            lines = []
+            if p.get("tools") is not None:
+                lines.append(f"{who} may read the internet with: " + ", ".join(names.get(t, t) for t in p["tools"])
+                             if p["tools"] else f"{who} has no internet access.")
+                if p["tools"]:
+                    lines.append("It writes nothing in Nova but the draft of a step a person then decides.")
+            if p.get("comments") is not None:
+                lines.append(f"{who} may answer a person's mention of it with a comment in that thread."
+                             if p["comments"] else f"{who} does not answer mentions.")
+            return {"title": f"Change what {who} may read on the internet" if p.get("tools") is not None
+                    else f"Change whether {who} answers mentions", "lines": lines}
         add, drop = p.get("add") or [], p.get("drop") or []
         lines = ([f"Agents with internet access may read: {', '.join(add)}"] if add else []) + (
             [f"Agents with internet access may no longer read: {', '.join(drop)}"] if drop else [])
@@ -529,6 +563,18 @@ class PolicyMixin:
                     raise Invalid(f"{label}: each is at most 100 characters")
                 if f.get("required") and not v:
                     raise Invalid(f"{label}: give at least one")
+            elif kind == "url":
+                v = str(v or "").strip()
+                if v:
+                    try:
+                        parts = urlsplit(v) if len(v) <= 300 and not re.search(r"[\s\x00-\x1f\x7f]", v) else None
+                        host = parts.hostname if parts else None
+                    except ValueError:
+                        parts = host = None
+                    if parts is None or parts.scheme.lower() != "https" or not host or "@" in parts.netloc:
+                        raise Invalid(f"{label}: give an https address, such as https://example.org/page")
+                elif f.get("required"):
+                    raise Invalid(f"{label}: give an https address")
             elif kind == "person":
                 v = str(v or "").strip()
                 if v:
@@ -603,47 +649,124 @@ class PolicyMixin:
                           data={"changed": changed, "asked_by": row["author"]})
 
     # ------------------------------------------------------------------ models off the premises, and reading files on them
+    HOSTED_STOPPED = "hosted_stopped"   # ``agent|spec`` of the overlay's own entries the organization stopped using
+
+    def hosted_stopped(self) -> set[str]:
+        return set(self.db.get_setting(self.HOSTED_STOPPED, []) or [])
+
+    def pack_hosted(self) -> list[dict]:
+        """The overlay's ``[[models.hosted]]`` entries as it wrote them (before what the organization stopped)."""
+        return list((getattr(self.pack, "models", None) or {}).get("hosted") or [])
+
+    def pack_listed(self, agent: str, spec: str) -> dict | None:
+        """What the overlay itself says of ``agent`` on ``spec`` (``{provider, region, files?}``), stopped here or not."""
+        from .pack import hosted_for
+        return hosted_for({"hosted": self.pack_hosted()}, agent).get(spec)
+
+    def pack_hosted_now(self) -> list[dict]:
+        """The overlay's entries less the pairs of an agent and a model the organization stopped using here: the
+        organization's own version wins over the overlay's."""
+        stopped = self.hosted_stopped()
+        if not stopped:
+            return self.pack_hosted()
+        out = []
+        for e in self.pack_hosted():
+            for spec in e["models"]:
+                agents = [a for a in e["agents"] if f"{a}|{spec}" not in stopped]
+                if agents:
+                    out.append({**e, "models": [spec], "agents": agents})
+        return out
+
+    def _profile_names(self, agent: str, spec: str) -> str:
+        """Words for a proposal that takes ``spec`` away from ``agent``, when its profile still names it (else nothing)."""
+        row = self.db.members.get(agent) or {}
+        if (row.get("profile") or {}).get("model") != spec:
+            return ""
+        return (f"{row.get('name') or agent}'s profile still names {spec}: until it is moved to another model, what it "
+                f"asks of that model is refused, plainly, and the profile says so.")
+
+    def model_unlisted(self, member: dict | None) -> str | None:
+        """In words, that an agent's profile names a model off the premises the organization no longer lists for it (stopped
+        under Settings, or taken away by an upgrade): what it asks of the model is refused until it is moved to another model or
+        the model is listed again. None when all is as it should be."""
+        if not member or member.get("kind") != "agent":
+            return None
+        spec = (member.get("profile") or {}).get("model") or ""
+        if not spec or not self.off_premises(spec) or spec in self.hosted_models(member["id"]):
+            return None
+        return (f"{member.get('name') or member['id']}'s profile names {spec}, which sends what it is given off the premises, "
+                f"and the organization no longer lists it for this agent. What the agent asks of it is refused until its "
+                f"profile names another model, or a policy owner lists {spec} for it again under Settings, Where data goes.")
+
     def propose_hosted(self, actor: dict, agent: str, spec: str, *, files: bool = False, remove: bool = False,
-                       note: str = "") -> dict:
-        """Propose that an agent may use a model off the premises (and be given files on it), or no longer may. What the
-        organization's overlay lists changes only by a reviewed upgrade of it; the server must allow such models too."""
+                       stop: bool = False, replaces: str = "", note: str = "") -> dict:
+        """Propose that an agent may use a model off the premises (and be given files on it), or no longer may, or uses
+        another model instead (``replaces``). ``stop``: no longer, even where the overlay lists it (the organization's own
+        version wins over the overlay's, and over its upgrades); ``remove``: take away only the listing made here. The
+        server must allow such models too."""
         from .hub import Invalid
         target = self.db.members.get(agent)
         spec = str(spec or "").strip()
+        replaces = str(replaces or "").strip()
         if not target or target["kind"] != "agent":
             raise Invalid("name an agent")
         if not spec or not self.off_premises(spec):
             raise Invalid(f"{spec or 'that'} runs on the premises: only a model that sends data off the premises is listed here")
         mine = self.db.hosted_listings.get(f"{agent}|{spec}")
         listed = self.hosted_models(agent).get(spec)
+        lid = f"{agent}|{spec}"
         who = target["name"]
-        if remove:
-            if mine is None:
-                raise Invalid(f"{spec} is listed for {who} by the organization's overlay: only a reviewed upgrade of it "
-                              f"takes it away" if listed else f"{spec} is not listed for {who}")
-            if (target.get("profile") or {}).get("model") == spec:
-                raise Invalid(f"{who} answers with {spec} now: move it to another model first")
-            payload = {"agent": agent, "spec": spec, "remove": True}
+        if remove and not stop and (mine is None or self.pack_listed(agent, spec) is None):
+            stop, remove = True, False   # nothing of the overlay's below the listing made here: taking it away is stopping it
+        if stop or remove:
+            if stop and listed is None:
+                raise Invalid(f"{spec} is not listed for {who}")
+            payload = {"agent": agent, "spec": spec, **({"stop": True} if stop else {"remove": True})}
         else:
+            if replaces:
+                if not self.off_premises(replaces) or self.hosted_models(agent).get(replaces) is None:
+                    raise Invalid(f"{replaces} is not listed for {who}: there is nothing to replace")
+                if replaces == spec:
+                    raise Invalid("name another model to use instead")
             what = self._hostable(spec)
-            if not listed and not what:
+            back = lid in self.hosted_stopped() and self.pack_listed(agent, spec)   # the overlay's, stopped here, used again
+            if not listed and not what and not back:
                 why = getattr(self.models, "not_hosted", lambda n: None)(spec.partition("/")[0])
                 raise Invalid(f"{spec} cannot be listed here" + (f": {why}" if why else ": only a reviewed upgrade of the "
                                                                   "organization's overlay lists a model of that kind"))
-            if not listed:
+            if not listed and not back:
                 why = self.models.not_hosted(spec.partition("/")[0])
                 if why:
                     raise Invalid(why)
             have_files = bool((listed or {}).get("files"))
-            if listed and have_files == bool(files):
+            if listed and have_files == bool(files) and not replaces:
                 raise Invalid(f"{who} may use {spec}" + (" and be given files on it" if files else " and is given no files "
                               "on it") + " already: there is nothing to propose")
-            payload = {"agent": agent, "spec": spec, "files": bool(files)}
-        words = self.policy_words({"kind": "hosted", "key": f"{agent}|{spec}", "payload": payload})
-        return self._policy_propose(actor, "hosted", f"{agent}|{spec}", payload, note,
+            if listed and replaces:
+                raise Invalid(f"{who} may use {spec} already: stop {replaces} instead")
+            payload = {"agent": agent, "spec": spec, "files": bool(files), **({"replaces": replaces} if replaces else {})}
+        words = self.policy_words({"kind": "hosted", "key": lid, "payload": payload})
+        return self._policy_propose(actor, "hosted", lid, payload, note,
                                     f"A change to what {who} sends off the premises waits for your approval",
                                     f"{actor.get('name') or actor['id']} proposed: {words['title']}. A second policy owner "
                                     f"approves it, on Settings under Where data goes.", "/settings/data-location")
+
+    def _unlist_hosted(self, actor: dict, row: dict, agent: str, spec: str, *, stop: bool) -> None:
+        """Take ``spec`` away from ``agent``: the listing made here, and with ``stop`` the overlay's own entry too (kept apart
+        as stopped, so an upgrade of the overlay never lists it again by itself)."""
+        from .hub import Invalid, member_ref
+        lid = f"{agent}|{spec}"
+        mine = self.db.hosted_listings.get(lid)
+        theirs = stop and self.pack_listed(agent, spec) is not None and lid not in self.hosted_stopped()
+        if mine is None and not theirs:
+            raise Invalid(f"{spec} is not listed for {self.member_name_of(agent)} now")
+        if mine is not None:
+            self.db.hosted_listings.delete({"_id": lid})
+        if theirs:
+            self.db.set_setting(self.HOSTED_STOPPED, sorted(self.hosted_stopped() | {lid}))
+        self.track.append(actor, "agent.hosted_unlisted", member_ref(agent),
+                          data={"spec": spec, "asked_by": row["author"], "approved_by": actor["id"],
+                                "stopped_the_overlays": bool(theirs)})
 
     def _apply_hosted(self, actor: dict, row: dict) -> None:
         from .hub import Invalid, member_ref
@@ -653,15 +776,14 @@ class PolicyMixin:
         if not target or target["kind"] != "agent":
             raise Invalid(f"{agent} is not an agent now")
         lid = f"{agent}|{spec}"
-        if p.get("remove"):
-            if (target.get("profile") or {}).get("model") == spec:
-                raise Invalid(f"{target['name']} answers with {spec} now: move it to another model first")
-            if self.db.hosted_listings.get(lid) is None:
-                raise Invalid(f"{spec} is not listed for {target['name']} by the organization now")
-            self.db.hosted_listings.delete({"_id": lid})
-            self.track.append(actor, "agent.hosted_unlisted", member_ref(agent),
-                              data={"spec": spec, "asked_by": row["author"], "approved_by": actor["id"]})
+        if p.get("stop") or p.get("remove"):
+            self._unlist_hosted(actor, row, agent, spec, stop=bool(p.get("stop")))
             return
+        if p.get("replaces"):
+            self._unlist_hosted(actor, row, agent, p["replaces"], stop=True)
+        back = lid in self.hosted_stopped() and self.pack_listed(agent, spec) is not None
+        if back:
+            self.db.set_setting(self.HOSTED_STOPPED, sorted(self.hosted_stopped() - {lid}))
         listed = self.hosted_models(agent).get(spec)
         what = listed or self._hostable(spec)
         if not what:
@@ -669,6 +791,12 @@ class PolicyMixin:
         why = self.models.not_hosted(spec.partition("/")[0])
         if why and not listed:
             raise Invalid(why)
+        if back and bool(listed.get("files")) == bool(p.get("files")) and self.db.hosted_listings.get(lid) is None:
+            self.track.append(actor, "agent.hosted_listed", member_ref(agent),
+                              data={"spec": spec, "provider": what["provider"], "region": what["region"],
+                                    "files": bool(p.get("files")), "version": row["version"], "asked_by": row["author"],
+                                    "approved_by": actor["id"], "the_overlays": True})
+            return   # the overlay's own entry, as it says it: nothing of the organization's to keep beside it
         doc = {"_id": lid, "agent_id": agent, "spec": spec, "provider": what["provider"], "region": what["region"],
                "version": row["version"], "author": row["author"], "approved_by": actor["id"], "approved_at": utcnow(),
                "files": 1 if p.get("files") else 0}
@@ -680,6 +808,12 @@ class PolicyMixin:
                           data={"spec": spec, "provider": what["provider"], "region": what["region"],
                                 "files": bool(p.get("files")), "version": row["version"], "asked_by": row["author"],
                                 "approved_by": actor["id"]})
+
+    def _apply_overlay(self, actor: dict, row: dict) -> None:
+        """Approving what an overlay upgrade changed that the organization had changed here: the overlay's version wins now
+        (:mod:`nova.overlay_diff`)."""
+        from . import overlay_diff
+        overlay_diff.take(self, actor, row["payload"])
 
     # ------------------------------------------------------------------ internet addresses
     INTERNET_LOCAL = "internet_local"
@@ -696,15 +830,52 @@ class PolicyMixin:
         return {"pack": sorted(pinned), "added": sorted(add), "dropped": sorted(drop),
                 "now": sorted((set(pinned) | set(add)) - set(drop))}
 
-    def _internet_with_local(self, table: dict) -> dict:
-        """The pinned ``[internet]`` table with the addresses a second policy owner added or took away."""
-        if not table:
+    TOOL_WORDS = {"search": "search the web", "fetch": "read a page"}
+
+    def _internet_with_local(self, table: dict, local: dict | None = None) -> dict:
+        """The pinned ``[internet]`` table with what a second policy owner approved on top: addresses added or taken away, and,
+        per agent, the tools it reads the internet with and whether it answers mentions (the organization's version wins over
+        the overlay's, :meth:`_internet_agents_applied`). ``local``: what is approved, when not read from the database."""
+        local = self.db.get_setting(self.INTERNET_LOCAL, {}) or {} if local is None else local
+        if not local or (not table and not local.get("agents")):
             return table
-        local = self.db.get_setting(self.INTERNET_LOCAL, {}) or {}
-        if not local:
-            return table
-        now = (set(table.get("allow_domains") or []) | set(local.get("add") or [])) - set(local.get("drop") or [])
-        return {**table, "allow_domains": sorted(now)}
+        out = dict(table or {})
+        if local.get("add") or local.get("drop") or (table and not local.get("agents")):
+            now = (set(out.get("allow_domains") or []) | set(local.get("add") or [])) - set(local.get("drop") or [])
+            out["allow_domains"] = sorted(now)
+        if local.get("agents"):
+            out = self._internet_agents_applied(out, local["agents"])
+        return out
+
+    @staticmethod
+    def _internet_agents_applied(table: dict, agents: dict) -> dict:
+        """``table`` as the organization's own choices per agent make it: ``{agent: {"tools": [...], "comments": bool}}``.
+        ``tools`` names what the agent reads the internet with (``search``, ``fetch``, ``mcp:<server id>``), and none at all
+        makes it no agent with internet access; ``comments`` says whether it may answer a mention."""
+        out = {"agents": [], "allow_domains": [], "search": {"provider": "none"}, "mcp": [], **table}
+        web, only = set(out["agents"]), dict(out.get("only") or {})
+        comments, servers = set(out.get("comments") or ()), [dict(x) for x in out["mcp"]]
+        for aid, ch in sorted(agents.items()):
+            if "tools" in ch:
+                if ch["tools"]:
+                    web.add(aid)
+                    only[aid] = sorted(set(ch["tools"]))
+                else:
+                    web.discard(aid)
+                    only.pop(aid, None)
+                    comments.discard(aid)
+                    for x in servers:
+                        x["agents"] = [a for a in x["agents"] if a != aid]
+                    servers = [x for x in servers if x["agents"]]
+            if "comments" in ch:
+                (comments.add if ch["comments"] and aid in web else comments.discard)(aid)
+        out.update(agents=sorted(web), mcp=servers)
+        for key, value in (("only", only), ("comments", sorted(comments & web))):
+            if value:
+                out[key] = value
+            else:
+                out.pop(key, None)
+        return out
 
     INTERNET_FRESH = 5   # seconds a process goes on with the address list it has read before it reads the approved one again
 
@@ -714,12 +885,14 @@ class PolicyMixin:
         consulted (``web_access.fetch``)."""
         import time
         every = self.INTERNET_FRESH if every is None else every
-        if time.monotonic() - self.__dict__.get("_internet_read", -1e9) < every or not getattr(self.pack, "internet", None):
+        if time.monotonic() - self.__dict__.get("_internet_read", -1e9) < every or not (
+                getattr(self.pack, "internet", None) or self.db.get_setting(self.INTERNET_LOCAL)):
             return
         self._internet_read = time.monotonic()
         pinned = (self.db.get_setting("pack_config") or {}).get("internet")
-        if pinned and self.db.get_setting(self.INTERNET_LOCAL):  # nothing approved here: the list in memory is the pinned one
-            table = self._internet_with_local(pinned)
+        local = self.db.get_setting(self.INTERNET_LOCAL)
+        if local and (pinned or local.get("agents")):  # nothing approved here: the list in memory is the pinned one
+            table = self._internet_with_local(pinned or {})
             if table != self.pack.internet:
                 self.pack.internet = table
 
@@ -728,8 +901,8 @@ class PolicyMixin:
         from .hub import Invalid
         from . import web_access
         if not (getattr(self.pack, "internet", None) or {}).get("agents"):
-            raise Invalid("no agent has internet access here: the addresses are for them, and which agents have it changes "
-                          "only by a reviewed upgrade of the organization's overlay")
+            raise Invalid("no agent has internet access here: the addresses are for them. Give an agent internet access "
+                          "first, on this page")
         add = sorted({str(a).strip().lower() for a in add if str(a).strip()})
         drop = sorted({str(a).strip().lower() for a in drop if str(a).strip()})
         bad = [a for a in add if not web_access.HOST.fullmatch(a)]
@@ -747,15 +920,154 @@ class PolicyMixin:
 
     def _apply_internet(self, actor: dict, row: dict) -> None:
         from .hub import Invalid
+        if row["key"].startswith("agent:"):
+            return self._apply_internet_agent(actor, row)
         if not (getattr(self.pack, "internet", None) or {}).get("agents"):
             raise Invalid("no agent has internet access now: the proposal no longer applies")
         p = row["payload"]
         have = self.internet_allowed()
         target = (set(have["now"]) | set(p.get("add") or [])) - set(p.get("drop") or [])
         pack = set(have["pack"])
-        local = {"add": sorted(target - pack), "drop": sorted(pack - target)}
+        local = {**(self.db.get_setting(self.INTERNET_LOCAL, {}) or {}), "add": sorted(target - pack),
+                 "drop": sorted(pack - target)}   # what was approved per agent stays
         self.db.set_setting(self.INTERNET_LOCAL, local)
         self.pack.internet = self._internet_with_local((self.db.get_setting("pack_config") or {}).get("internet")
                                                        or self.pack.internet)
         self.track.append(actor, "internet.addresses_changed", "organization:main",
                           data={"added": p.get("add") or [], "dropped": p.get("drop") or [], "asked_by": row["author"]})
+
+    # ------------------------------------------------------------------ internet access, agent by agent
+    def internet_tools_available(self, aid: str) -> list[dict]:
+        """What an agent may be given to read the internet with, as ``[{"name", "label"}]``: ``search`` (when the overlay
+        names a search the organization runs), ``fetch``, and ``mcp:<id>`` for each outside server the overlay approved for
+        this agent (a server's approval names its agents: a policy owner here chooses among what was approved)."""
+        from . import web_access
+        cfg = web_access.config(self.pack)
+        out = []
+        if (cfg.get("search") or {}).get("provider") == "searxng":
+            out.append({"name": "search", "label": "Search the web"})
+        out.append({"name": "fetch", "label": "Read a page"})
+        out += [{"name": f"mcp:{x['id']}", "label": f"{x.get('title') or x['id']} (an outside server)"}
+                for x in cfg.get("mcp") or [] if aid in x["agents"]]
+        return out
+
+    def internet_agent(self, aid: str) -> dict:
+        """What an agent has of the internet in force now: ``{"web": bool, "tools": [names], "available": [{name, label}],
+        "comments": bool, "here": bool}``. ``here``: the organization changed it under Settings, so it stands over the
+        overlay's own words."""
+        from . import web_access
+        row = self.db.members.get(aid) or {}
+        member = {"id": aid, "kind": row.get("kind", "agent")}
+        web = web_access.is_web_agent(self.pack, member)
+        available = self.internet_tools_available(aid)
+        names = [t["name"] for t in available]
+        only = web_access.only_of(self.pack, aid)
+        tools = [] if not web else ([n for n in names if n in only] if only is not None else names)
+        here = aid in ((self.db.get_setting(self.INTERNET_LOCAL, {}) or {}).get("agents") or {})
+        return {"web": web, "tools": tools, "available": available, "here": here,
+                "comments": bool(web and aid in web_access.comment_agents(self.pack))}
+
+    def internet_words(self, aid: str, state: dict | None = None) -> str:
+        st = state or self.internet_agent(aid)
+        if not st["web"]:
+            return "no internet access"
+        labels = {t["name"]: t["label"][:1].lower() + t["label"][1:] for t in st["available"]}
+        return ("may read the internet with: " + (", ".join(labels.get(n, n) for n in st["tools"]) or "nothing")
+                + ("; answers mentions" if st["comments"] else "; does not answer mentions"))
+
+    def _check_internet_table(self, aid: str, table: dict) -> None:
+        """Whether this ``[internet]`` table would hold, were it in force: it is the overlay's own checks, run again (the table's
+        shape, :func:`web_access.check_pack`, which also reads every workflow that gives a web agent work) and the agent
+        holds no role that writes. Refused in words, nothing is changed."""
+        from . import web_access
+        from .hub import Denied, Invalid
+        held = self.pack.internet
+        self.pack.internet = table
+        try:
+            try:
+                if table:   # read as the overlay's own file is: ``comments`` there is a table, and in memory its list
+                    web_access.parse({**table, **({"comments": {"agents": table["comments"]}} if table.get("comments") else {})},
+                                     "the internet settings", in_force=True)
+                own = {m["id"] for part in self.pack.all_parts() for m in part.members}   # the pack's check reads its own members
+                self.pack.internet = self._internet_agents_applied(table, {
+                    a: {"tools": []} for a in (table.get("agents") or []) if a not in own}) if table else table
+                web_access.check_pack(self.pack)
+                self.pack.internet = table
+            except ValueError as exc:
+                raise Invalid(str(exc)) from None
+            target = self.db.members.get(aid) or {"id": aid, "kind": "agent"}
+            if (target.get("profile") or {}).get("direct_writes") and web_access.is_web_agent(self.pack, target):
+                raise Invalid(f"{target.get('name') or aid} changes records directly (its profile's direct_writes), so it "
+                              f"cannot have internet access. {web_access.WHY}")
+            try:
+                self._refuse_web_roles(target, self.roles_of(aid))
+            except Denied as exc:
+                raise Invalid(str(exc)) from None
+        finally:
+            self.pack.internet = held
+
+    def _internet_candidate(self, aid: str, tools, comments) -> tuple[dict, dict]:
+        """``(local, table)``: what ``internet_local`` would hold, and the ``[internet]`` table it would give, if this
+        agent were given ``tools`` (None: as they are) and ``comments`` (None: as they are)."""
+        local = dict(self.db.get_setting(self.INTERNET_LOCAL, {}) or {})
+        agents = dict(local.get("agents") or {})
+        entry = dict(agents.get(aid, {}))
+        if tools is not None:
+            entry["tools"] = list(tools)
+        if comments is not None:
+            entry["comments"] = bool(comments)
+        agents[aid] = entry
+        local["agents"] = agents
+        pinned = (self.db.get_setting("pack_config") or {}).get("internet") or {}
+        return local, self._internet_with_local(pinned, local)
+
+    def propose_internet_agent(self, actor: dict, agent: str, tools=None, comments=None, note: str = "") -> dict:
+        """Propose what an agent reads the internet with (``tools``: some of ``search``, ``fetch``, ``mcp:<server id>``; none
+        at all takes its internet access away; None leaves it as it is) and whether it may answer a mention (``comments``;
+        None leaves it). A second policy owner approves, and the overlay's checks run again then: an agent that holds a role
+        that writes is given no internet access."""
+        from .hub import Invalid
+        target = self.db.members.get(agent)
+        if not target or target["kind"] != "agent" or target.get("status") != "active":
+            raise Invalid("name an agent that is switched on")
+        now = self.internet_agent(agent)
+        names = {t["name"] for t in now["available"]}
+        if tools is not None:
+            tools = sorted({str(t).strip() for t in tools if str(t).strip()})
+            bad = [t for t in tools if t not in names]
+            if bad:
+                raise Invalid(f"{', '.join(bad)} is not something {target['name']} may be given: " + ", ".join(sorted(names)))
+        will_web = bool(tools) if tools is not None else now["web"]
+        if comments and not will_web:
+            raise Invalid(f"{target['name']} may answer mentions only with internet access: give it a tool to read the "
+                          f"internet with in the same proposal (any other agent answers mentions already)")
+        if (tools is None or tools == now["tools"]) and (comments is None or bool(comments) == now["comments"]):
+            raise Invalid("that is how it is: there is nothing to propose")
+        if now["web"] and not will_web and now["comments"] and comments is None:
+            comments = False
+        payload = {"agent": agent, "tools": tools, "comments": None if comments is None else bool(comments)}
+        self._check_internet_table(agent, self._internet_candidate(agent, tools, comments)[1])
+        words = self.policy_words({"kind": "internet", "key": f"agent:{agent}", "payload": payload})
+        return self._policy_propose(actor, "internet", f"agent:{agent}", payload, note,
+                                    f"A change to what {target['name']} may read on the internet waits for your approval",
+                                    f"{actor.get('name') or actor['id']} proposed: {words['title']}. A second policy owner "
+                                    f"approves it, on Settings under Where data goes.", "/settings/data-location")
+
+    def _apply_internet_agent(self, actor: dict, row: dict) -> None:
+        from .hub import Invalid, member_ref
+        p = row["payload"]
+        agent = p["agent"]
+        target = self.db.members.get(agent)
+        if not target or target["kind"] != "agent":
+            raise Invalid(f"{agent} is not an agent now")
+        if p.get("tools") is not None:
+            gone = [t for t in p["tools"] if t not in {x["name"] for x in self.internet_tools_available(agent)}]
+            if gone:
+                raise Invalid(f"{', '.join(gone)} is no longer something {target['name']} may be given: propose it again")
+        local, table = self._internet_candidate(agent, p.get("tools"), p.get("comments"))
+        self._check_internet_table(agent, table)   # the same checks as the overlay's own, run again for what is in force now
+        self.db.set_setting(self.INTERNET_LOCAL, local)
+        self.pack.internet = table
+        self.track.append(actor, "internet.agent_changed", member_ref(agent),
+                          data={"tools": p.get("tools"), "comments": p.get("comments"), "asked_by": row["author"],
+                                "approved_by": actor["id"]})
