@@ -6179,7 +6179,7 @@ def test_a_directive_names_only_the_organizations_own_classes_and_must_withhold_
     ref, _ = _ellen_and_her_result(hub)
     with pytest.raises(Invalid) as e:
         _lockbox(hub, ref, withhold_classes=["workshop-intak"])
-    assert "not a data class" in str(e.value.problems)
+    assert "not an access class" in str(e.value.problems)
     with pytest.raises(Invalid):
         _lockbox(hub, ref)  # withholds nothing
 
@@ -8065,7 +8065,7 @@ def test_a_signed_move_a_step_lets_through_is_its_signers_whoever_holds_the_step
     item = item_for(hub, run, "work")
     hub.engine.claim(liam, item)
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
-    assert "holds 'Do the work'" in why["doing"] and "stopped" not in why  # unsigned: still the holder's
+    assert "'Do the work' is assigned to" in why["doing"] and "stopped" not in why  # unsigned: still the holder's
     assert "stopped" in [m["to"] for m in hub.transition_screen(amara, ref)["may"]]
     with pytest.raises(Denied, match="needs the workshop director role"):
         hub.move_record(liam, ref, "stopped", signature="Stopped")  # holding the step is not signing it
@@ -8124,7 +8124,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     assert why == {"done": "'Do the work' is for the technician role"}
     hub.engine.claim(liam, run["item"])
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
-    assert "holds 'Do the work'" in why["done"] and "Liam" in why["done"]
+    assert "'Do the work' is assigned to" in why["done"] and "Liam" in why["done"]
     hub.move_record(liam, ref, "done", {"outcome": "Fixed"})
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
     assert why["approved"] == "its workflow moves it, and is not waiting for it to be moved to “Approved” now"
@@ -10259,7 +10259,7 @@ def test_a_type_keeps_its_key_and_no_other_type_takes_it_even_once_retired(hub):
     hub.create_record(amara, "Widget", {"x": "1"})
     with pytest.raises(Invalid) as e:
         hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"'))
-    assert any('its records are keyed WID' in p and 'key = "WID"' in p for p in e.value.problems)
+    assert any('its records are keyed WID' in p and 'set the key to "WID"' in p for p in e.value.problems)
     p = hub.propose("type", rana, src.replace('label = "Widget"', 'label = "Gadget"\nkey = "WID"'))
     hub.approve(amara, "type", "Widget", p["version"])
     with pytest.raises(Invalid):
@@ -14036,7 +14036,7 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
          "key.from: client is not required: a record with none could not be keyed"),
         (head + 'key = { from = "client.code" }\n' + ref.replace('"Client"', '["Client", "Job"]'),
          "key.from: client points at Client or Job; it must point at one type, whose code field holds the code"),
-        (head + 'key = { from = "client.name" }\n' + ref, "key.from: Client's name is not marked key_code = true: say "
+        (head + 'key = { from = "client.name" }\n' + ref, "key.from: Client's name is not marked \"key_code\": true: say "
                                                            "which field holds the code that starts a key"),
         (head + 'key = { from = "client.nope" }\n' + ref, "key.from: Client has no field 'nope', the one that holds "
                                                            "the code"),
@@ -14051,7 +14051,7 @@ def test_a_type_is_keyed_from_a_reference_it_requires_and_a_field_marked_as_the_
     assert any("has no field 'title'" in p for p in e.value.problems), e.value.problems
     with pytest.raises(Invalid) as e:  # a field that is there but is not marked as the code
         _in_force(hub, head.replace("Job", "Task3") + 'key = { from = "client.code" }\n' + ref.replace("Client", "Plain"))
-    assert any("Plain's code is not marked key_code = true" in p for p in e.value.problems), e.value.problems
+    assert any("Plain's code is not marked \"key_code\": true" in p for p in e.value.problems), e.value.problems
     for bad in ('type = "number"\nrequired = true\n', 'required = false\n', 'list = true\nrequired = true\n'):
         src = 'id = "X"\ndata_class = "x"\n[[field]]\nname = "c"\nkey_code = true\n' + bad
         with pytest.raises(DefinitionError, match="key_code is for a required string field of one value"):

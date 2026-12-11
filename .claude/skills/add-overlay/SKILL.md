@@ -21,7 +21,7 @@ repository holds examples and demos only. Read these before writing anything:
   Long prose (`remark`, `instructions`, `prompt`, `code`, `summary`, `changes`, `body`, `help`, `notes`, `description`)
   may be a list of lines, read joined with a newline. TOML is still read for one release, with a deprecation notice;
   `nova overlay convert <dir>` (`--dry-run`, `--report`) converts an overlay written in TOML, comments becoming remarks.
-- `docs/overlays.md`: the `pack.json` reference (`requires`, `organization`, `subjects`, roles, data classes, grants,
+- `docs/overlays.md`: the `pack.json` reference (`requires`, `organization`, `subjects`, roles, access classes, grants,
   members, `types`, `role_words`, `leave_out`, `connectors`, `scripts/`, `replaces_types`)
 - `nova/pack.py`: the module docstring, `_layers` (what is refused) and `_overlaid` (how the files merge);
   `nova/overlay_scripts.py` (what `scripts/` may declare); `nova/connectors.py`; `nova/defaults.py` (what the base

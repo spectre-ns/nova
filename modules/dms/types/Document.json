@@ -192,7 +192,7 @@
       "type": "list",
       "people": true,
       "help": [
-        "roles (by id, e.g. physician) and people (by member id), one per line: each active person among them is",
+        "The roles and people who must read it, one per line: each active person among them is",
         "asked to read every revision once it is in force, and to sign that they understood it"
       ]
     },

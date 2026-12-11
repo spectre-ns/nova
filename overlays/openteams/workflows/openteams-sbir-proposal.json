@@ -78,7 +78,7 @@
     },
     {
       "id": "to-keep",
-      "label": "To keep or drop",
+      "label": "Deciding on the draft",
       "tone": "attention",
       "work": [
         {
@@ -157,7 +157,7 @@
     },
     {
       "id": "to-keep-again",
-      "label": "To keep or drop the second draft",
+      "label": "Deciding on the second draft",
       "tone": "attention",
       "work": [
         {
@@ -344,7 +344,7 @@
     },
     {
       "id": "package-sorting",
-      "label": "Its package left review",
+      "label": "Sorting out the package",
       "tone": "waiting",
       "help": "Nova looks at how the package left review: released, withdrawn, or back to its SME.",
       "work": [

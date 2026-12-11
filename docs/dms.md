@@ -6,7 +6,7 @@ Controlled documents (policies, procedures, forms) that are reviewed, released a
 
 `Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
-is `DOC`, its data class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
+is `DOC`, its access class `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
 was the document's own `owner` field; the module's upgrade carries each document across).
 
 ## Where documents are kept: document spaces and folders (version 13)
@@ -16,7 +16,7 @@ Every controlled document is kept in a **document space** (`DocumentSpace`, key 
 a space or a folder (required) and its `parent` is a folder. Folders nest. A
 folder is a kind of the core's `Folder` (a page that holds pages and has no text of its own, `nova/base/Folder.json`): it has
 no review and no signature, and its page lists the folders and documents it holds. A document controller makes and renames
-spaces (their own data class, `document-spaces`, which everyone reads); whoever may write controlled documents makes
+spaces (their own access class, `document-spaces`, which everyone reads); whoever may write controlled documents makes
 folders. Moving a document or a folder is a write like any other, on the track. The column beside a document, a folder or a space lists the document spaces and the open space's folders and documents. The sidebar has one entry, Document spaces
 (the Documents board stays under Views). The upgrade `dms-13-spaces` moves each document that was not in one into the space
 *Controlled documents*, into a folder named after the page it sat under (one folder per page), or to the space's top.

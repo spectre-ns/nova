@@ -212,8 +212,11 @@ def _may_divert(edge: dict) -> bool:
 def stage_path(shape: dict, current: str | None = None) -> list[str]:
     """The stages a record's page draws its workflow as, in order: where it starts, the main course, and where it
     ends. The main course is the one the workflow's author lists: from where a record starts, each state's first
-    edge in the order they are written that is offered always (it has no ``when``) and does not go back round a
-    loop; a state with none leaves it. A record at a state off the main course (a branch, a loop's second pass) is
+    edge in the order they are written that is offered always (it has no ``when``), does not go back round a
+    loop and does not lead only to a side end (a state of tone ``ended``, where a record is put aside: Discarded);
+    when every edge always offered does, the first edge with a ``when`` that leads on to a proper end instead (a
+    package sorted into Submitted), and when there is none, the first of the always offered; a state with none
+    leaves it. A record at a state off the main course (a branch, a loop's second pass) is
     shown on its way there from the start (the fewest edges, none going back) and goes on from it by the same rule,
     to the state it rejoins the main course at or to an end. Empty when the shape has no states. ``current``: the
     state the record is at (None: the main course alone)."""
@@ -226,12 +229,42 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
         [{**e, "do": e.get("do") or []} for e in edges], ids, first)}
     fwd = [e for e in edges if (e["id"], e["to"]) not in back and e["from"] != e["to"]]
 
+    # the ends a record is put to the side at (a state of tone "ended": Discarded) are not where the main course goes
+    tone = {s["id"]: s.get("tone") for s in shape.get("states") or [] if s.get("id")}
+    leaves = {x for x in ids if not any(e["from"] == x for e in fwd)}
+    sides = {x for x in leaves if tone.get(x) == "ended"}
+    reach: dict[str, set] = {}
+
+    def onward(x: str) -> set:
+        """The ends the forward edges lead to from ``x``, ``x`` itself when it has none."""
+        if x not in reach:
+            seen, todo = {x}, [x]
+            while todo:
+                y = todo.pop()
+                for e in fwd:
+                    if e["from"] == y and e["to"] not in seen:
+                        seen.add(e["to"])
+                        todo.append(e["to"])
+            reach[x] = seen & leaves
+        return reach[x]
+
+    # a main course exists to some end that is not a side one; a workflow with only side ends keeps every way
+    plain = bool(onward(first) - sides)
+
+    def good(e: dict) -> bool:
+        return not plain or bool(onward(e["to"]) - sides)
+
     def course(at: str, seen: list[str]) -> list[str]:
         out = list(seen)
         while at not in out:
             out.append(at)
             ahead = [e for e in fwd if e["from"] == at and e["to"] not in out]
-            pick = next((e for e in ahead if not e.get("when")), None)
+            always = [e for e in ahead if not e.get("when")]
+            pick = next((e for e in always if good(e)), None)
+            if pick is None and always:  # what is always offered leads only to side ends: the first way on that does not
+                pick = next((e for e in ahead if e.get("when") and good(e)), None)
+            if pick is None and always:  # no way on leads anywhere else: the one always offered, to where it ends
+                pick = always[0]
             if pick is None:
                 break
             at = pick["to"]

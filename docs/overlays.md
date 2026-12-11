@@ -23,7 +23,7 @@ here are examples. A real overlay lives in its client's own repository.
 ## An overlay
 
 ```
-pack.json          the organization: base, requires, settings, subjects, roles, data classes and grants, members, calendar
+pack.json          the organization: base, requires, settings, subjects, roles, access classes and grants, members, calendar
 types/*.json       its own record types (a kind of a module's type), or a module's type replaced by id
 workflows/*.json   its own workflows, or a module's replaced by id (the organization changes them through change control)
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
@@ -147,7 +147,7 @@ What an overlay says:
 - **`"requires": [...]`**: the modules it runs, each by id and least version (`"dms>=24"`). They install
   first, in dependency order, and are not removed while the organization runs. An overlay does not carry a module's content
   itself; it requires the module.
-- **Settings and people**: `organization`, `subjects` (one or more, or none), roles, data classes, grants, members and agents, the calendar.
+- **Settings and people**: `organization`, `subjects` (one or more, or none), roles, access classes, grants, members and agents, the calendar.
 - **Settings of its own** (core 1.31): `settings` is a list of groups, each a table the overlay keeps in `organization`
   (`organization.sbir`) with a `key`, a `label`, a `description` and its `fields`: each a `name`, a `label`, a `kind` (`text`,
   `number` with `min` and `max`, `yes_no`, `words`, `person` or `choice` with its `choices`), a `help` and `required`. Settings
@@ -197,7 +197,7 @@ What an overlay says:
   ],
   "data_classes": [
     {
-      "remark": "Permissions are per data class, never per record type.",
+      "remark": "Permissions are per access class, never per record type.",
       "id": "briefs",
       "name": "Client briefs",
       "record_types": ["Brief"]
@@ -251,7 +251,7 @@ What the lines say:
   work is about, so an organization with no subjects cannot have one yet. A hub that pinned a subject and is upgraded to files
   that name none is shown the change like any other: until it is reviewed and upgraded to, the subject it was put into force
   with stays.
-- A data class's `"restricted": false` is only for data anyone may see (opening hours). Giving an agent or service a role
+- An access class's `"restricted": false` is only for data anyone may see (opening hours). Giving an agent or service a role
   that reaches a restricted class waits for a second policy owner.
 - A grant may carry `"write": [...]`, `"policy_owner": true` (approves workflow changes) and `"member_admin": true` (manages
   members), as well as `read`.
@@ -634,7 +634,7 @@ the premises, the pages no longer say "Data stays in Canada":
 
 A client hears it on the portal through its privacy text and an upload's `notice` ([portal.md](portal.md)).
 
-**Design the data classes first.** They decide what each agent can ever see. Give every agent the narrowest grants
+**Design the access classes first.** They decide what each agent can ever see. Give every agent the narrowest grants
 that let it do its job. A scheduling agent needs demographics and appointments, nothing else.
 
 ## Record types
@@ -948,7 +948,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   and screens are added to the parent's (a screen of the same id replaces the parent's; a parent's screen it keeps
   gets a last tab, named by its label, of the fields it adds, so its own fields are on every form). Its id, label,
   plural, slug and `abstract` are its own.
-- **It never changes what is its parent's.** Its data class, `base`, lifecycle, `number`, `reverses`,
+- **It never changes what is its parent's.** Its access class, `base`, lifecycle, `number`, `reverses`,
   `covers`, `package`, `period`, `closing`, `members`, `access`, `part_of`, `hidden`, `parent`, `consent`, `booking`, `strict`,
   `subject`, `active`, `date`, `flag` and `version` are the parent's; saying another is refused. A signature or link meaning what
   one of the parent's means is refused. A kind that never signs one of its parent's meanings drops it by that meaning
@@ -978,7 +978,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   sits under a folder: naming the folder as the parent makes it the owner (and the owner, the parent); a record moved to an owner
   outside the tree (a space) sits at the top. Both given and different is the type's own check's to refuse (dms's
   `dms.folder-tree`). The tree's navigator lists the records outside it that own its pages (document control's spaces), in place of its top
-  pages. A type under another keeps the parent's data class, lifecycle and parent field, so a kind of page with a class and states
+  pages. A type under another keeps the parent's access class, lifecycle and parent field, so a kind of page with a class and states
   of its own extends `Page` and says the same owners itself.
 - **Links are permitted by the type.** A type lists the link kinds it permits and the types each may point at:
   `"links": {"blocks": ["Job", "Task"]}` (or `"blocks": {"to": [...], "many": false, "back": "Blocked by"}`),
@@ -1001,7 +1001,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 - **A field named again is narrowed.** It gives only what it changes: it may make the field required, give fewer
   choices (not of the lifecycle's field), tighten `min`, `max`, `max_length` or a table's rows, let fewer roles be
   picked, point at types under the parent's target, and say its own label, help or default. Its type, path, list-ness,
-  data class, `by`, `pin`, scale and unit stay. A field of the core base the parent did not write is the base's.
+  access class, `by`, `pin`, scale and unit stay. A field of the core base the parent did not write is the base's.
 - **Its key is its parent's** unless it sets its own: a family shares one count (`PTY-1` a person, `PTY-2` another).
 - **Any type may be abstract** (`"abstract": true`): nothing creates a record of it, whoever asks (a person, an agent, a
   workflow, a conversion). Its records are of the types under it, and a reference to it takes any of them. A type
@@ -1021,7 +1021,7 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
 | its list, search and search words; an export of its list | the family's records, each saying its own type |
 | a view's `type` (and a reference a view follows) | the family's records, read by the named type's fields |
 | a workflow's `record`, its `record.<change>:<Type>` trigger, `for_each` | a record of any type in the family: an event about a record is about its own type and each type above it |
-| a data class's types, a grant, a directive's withheld `types` | the family's records |
+| an access class's types, a grant, a directive's withheld `types` | the family's records |
 | its MCP tools | `search_` and `read_` find the family's; `read_party` with a person's id reads the person |
 
 A reference that names a type above a record's own (`Party/7f3a` for a person) finds it. A record is stored, and its
@@ -1105,10 +1105,10 @@ workflow are two fields of one record, and a record moved to another client take
 
 ### Access scoped to a record's members
 
-Reading a type is all-or-nothing by data class. A second question is often "is this *your* client?". A type that lists
+Reading a type is all-or-nothing by access class. A second question is often "is this *your* client?". A type that lists
 its **members** is a **scope**; a type under it (and its parts) is seen only by those members. It is the inverse of a
 subject's directive (who is kept out): here the record names who is let in. It only narrows: reading still needs the
-data class, and membership grants nothing by itself.
+access class, and membership grants nothing by itself.
 
 `types/Client.json`, the scope:
 
@@ -1146,7 +1146,7 @@ SBIR roles is reached by them and a private space that lists none stays private 
   A type under a scope type is a scope too (`members` is its parent's, as `access` is); a record of a scoped type
   that names no scope (made before the field was required) is open to its readers.
 - **Nothing hides on upgrade.** With a `restricted` field only a scope that has it true is limited, the others stay open
-  to every reader of the data class; make them limited one by one, or by an import, under the track. With none, every
+  to every reader of the access class; make them limited one by one, or by an import, under the track. With none, every
   scope is limited and an empty list means only the override roles (a type is not accepted while a record lists nobody).
   A type's change reports in its impact who would lose sight, and gives every record its scope column in the approval.
 - **What a person who is out of reach gets.** By address (a link, the API) a refusal in words: "You are not a member of
@@ -1155,7 +1155,7 @@ SBIR roles is reached by them and a private space that lists none stays private 
   (`meta.withheld = {whole, scope}`: type and id only, no key, no title fields, no scope), named "Audit in a client you
   are not in"; a list, a search and a count leave it out.
   A title that names another record by a reference (`"title": "Visit about {plan}"`) says that record's own title only to a
-  reader who may read it (the data class, their reach and its subject's directive): to anyone else it says "a record you
+  reader who may read it (the access class, their reach and its subject's directive): to anyone else it says "a record you
   may not read". A page, an API call and an MCP call are each made for the member that asked; work that no request is
   making (a notice's words, a script) is made for no one in particular, so it names only what is open to every reader.
   What the engine makes for one member is made for them, so it names what they may read: what an agent or a person is

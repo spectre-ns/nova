@@ -1039,18 +1039,18 @@ class CatalogMixin:
         same = [o for t, o in rts.items() if t != rt.id and o.key == rt.key and not kin(o)]
         if same:
             return [f"key: {same[0].label} ({same[0].id}) already has the key {rt.key!r}: their records would have the "
-                    f"same keys; give this type a key of its own (key = \"...\")"]
+                    f"same keys; give this type a key of its own"]
         sharing = [rt.id, *(t for t, o in rts.items() if t != rt.id and o.key == rt.key)]
         held = self.db.records.find_one({"key": {"$type": "string", "$regex": f"^{re.escape(rt.key)}-[0-9]+$"},
                                          "type": {"$nin": sharing}}, fields=["type", "key"])
         if held:
             return [f"key: {held['type']} records were keyed {rt.key} ({held['key']}); a key stays with the type that "
-                    f"gave it: give this type a key of its own (key = \"...\")"]
+                    f"gave it: give this type a key of its own"]
         mine = self.db.records.find_one({"type": rt.id, "key": {"$type": "string"}}, fields=["key"])
         if mine and mine["key"].rsplit("-", 1)[0] != rt.key:
             was = mine["key"].rsplit("-", 1)[0]
             return [f"key: its records are keyed {was} ({mine['key']}), and a type keeps its key (one that sets none "
-                    f"takes it from its label, so a new label would change it): write key = \"{was}\""]
+                    f"takes it from its label, so a new label would change it): set the key to \"{was}\""]
         if rt.key == self.organization_code():
             return [f"key: {rt.key} is the organization's code, which begins the key of work on no record "
                     f"({rt.key}-12); give this type another key (key = \"...\")"]
@@ -1114,7 +1114,7 @@ class CatalogMixin:
             out.append(f"key.from: {target.label} has no field {kf['code']!r}, the one that holds the code"
                        + (f' (did you mean "{near[0]}"?)' if near else ""))
         elif not code.get("key_code"):
-            out.append(f"key.from: {target.label}'s {kf['code']} is not marked key_code = true: say which field holds "
+            out.append(f"key.from: {target.label}'s {kf['code']} is not marked \"key_code\": true: say which field holds "
                        f"the code that starts a key")
         if not out:
             # every keyed record, not one of them: one group for each scope record they point at and the code
@@ -1140,11 +1140,11 @@ class CatalogMixin:
         problems = []
         classes = self.data_class_ids()
         if rt.data_class and rt.data_class not in classes:
-            problems.append(f"data_class: there is no data class {rt.data_class!r} "
+            problems.append(f"data_class: there is no access class {rt.data_class!r} "
                             f"(data classes: {', '.join(sorted(classes))})")
         for f in rt.fields:
             if f.get("data_class") and f["data_class"] not in classes:
-                problems.append(f"field {f['name']}: there is no data class {f['data_class']!r} "
+                problems.append(f"field {f['name']}: there is no access class {f['data_class']!r} "
                                 f"(data classes: {', '.join(sorted(classes))})")
         roles = self.role_ids()
         for g in rt.signatures:

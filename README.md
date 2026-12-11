@@ -102,7 +102,7 @@ editor to check it as it is written. There are four ways to change them, from le
 | Change how a running organization works | Use the pages under **Settings**: workflows, record types, views, blocks, skills, the team and its agents. Nothing to write |
 | Run your own organization | Write an **overlay** on the base organization: a `pack.json` with `"base": "base"`, the modules you run (`requires`), your organization's name and people |
 | Add a capability any organization can install | Write a **module** in `modules/<id>/`: types, views, workflows and roles |
-| Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills, roles and data classes, and a small `pack.py`), and an **overlay** that requires it |
+| Set up a different kind of business | Write a **module** for the trade (its types, workflows, skills, roles and access classes, and a small `pack.py`), and an **overlay** that requires it |
 
 An overlay is a few lines:
 
@@ -144,7 +144,7 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
 - **Kill switch.** The sponsor or a member admin can switch an agent off. Its tokens stop working at once and its
   runner stops. Only a member admin can switch it back on.
 - **No puppets.** An agent's or service's token is issued only by its sponsor. Giving an agent or service a role that
-  reads or writes restricted data (every data class, unless the module or overlay marks it `restricted = false`), or raising an
+  reads or writes restricted data (every access class, unless the module or overlay marks it `restricted = false`), or raising an
   agent's `max_risk`, waits for a second policy owner, who is neither the one who asked nor the member. Lowering
   `max_risk`, taking skills away (nothing added) or taking a role away applies at once, as a version on the track.
 - **An agent changes records through its work.** An agent's skills, its `max_risk`, its sponsor's hold and who else
@@ -176,7 +176,7 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   where there is no address), and is then sent a notice. Each failure is on the track. Tokens are for agents, services and API calls. A member admin issues setup codes,
   but never one for themselves.
 - **The outbox is delivered, or someone is told.** A connector delivers only on the channels it has been granted,
-  and claims only messages whose every data class it reads. Each claim, send, failure and hand delivery is on the
+  and claims only messages whose every access class it reads. Each claim, send, failure and hand delivery is on the
   track. A message about a file that a subject's directive keeps from someone is kept from them too, on the Outbox
   page and everywhere else it is listed: neither its words nor its subject line are shown. Whoever it is addressed
   to by name reads it, and the connector granted its channel still carries it. A message still queued past its channel's deadline goes to the escalation role. On an urgent channel (a
@@ -184,11 +184,11 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   the message marks it delivered by hand, saying how.
 - **Separation of duties.** `not_by` stops whoever did an earlier step from also doing this one. An agent that
   prepares something is not the one who submits it.
-- **Data minimisation.** Records belong to data classes, and roles are granted read or write access per class. An
+- **Data minimisation.** Records belong to access classes, and roles are granted read or write access per class. An
   agent whose role reads two classes reads those and nothing else, and its work-item context holds no data of any
   other class.
 - **Workflows carry the data they read.**
-  - Data copied into a run keeps its data class, so a member without access to that class sees the run's audit
+  - Data copied into a run keeps its access class, so a member without access to that class sees the run's audit
     trail but not its content.
   - A step that takes an earlier step's whole output needs access to what that step read.
 - **Audit causality.**
@@ -254,7 +254,7 @@ not yet been run against live servers:
 | Concern | Built in | In production |
 |---|---|---|
 | Back office | The organization's own records | **ERPNext/Frappe** through an engine block (a webhook); no flow on the ERPNext side ships yet. Nova stays the system of record for work, not for accounts |
-| Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, roles as usersets, data classes |
+| Permissions | Local tuples, OpenFGA-shaped | **OpenFGA** (`nova openfga init`). The model has `agent → sponsor`, roles as usersets, access classes |
 | Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience |
 | Orchestration | The run engine; Python blocks in a sandbox | **Engine blocks** run on Kestra (`KESTRA_URL`) or any JSON webhook (`NOVA_ENGINE_WEBHOOK_URL`: Activepieces, an in-house service); the Kestra adapter is not yet run against a live server. Engines can also call `POST /api/events` and `POST /api/runs` as a `service` member. Either way Nova keeps the gates, eligibility and the track. Where Nova is served, a block runs as a job outside the request that made it ready (queued, running, done), and the record's History shows it as it happens |
 | Agent plumbing | `GET /api/inbox`, `/context`, `/complete` | **agentgateway** in front of the API. A2A Agent Cards per agent are *not built yet* (each agent's profile has what a card needs) |
@@ -427,7 +427,7 @@ most 20,000 runs of the period and says so when there were more.
   policy owner who did not write it approves it. Files with a DOCTYPE or entities, or over 2 MB, are refused.
 - **Blocks** in the sidebar lists the blocks and the engines under Nova; create or change one there.
 - `docs/workflows.md` is the reference.
-- `docs/overlays.md` explains how to set up an organization and a module: the overlay's roles, data classes, subject (whoever or
+- `docs/overlays.md` explains how to set up an organization and a module: the overlay's roles, access classes, subject (whoever or
   whatever its work is about), skills and workflows, and the language of record types, links and views.
 
 ## Modules
@@ -498,7 +498,7 @@ Any module can build assemblies. A bill of materials, a build's lots and a lot's
     the track like any other).
   - **Fields that share words** (`down` and `up`) are one graph: a lot's parts and the lot it was split from are
     walked together. Two graph fields of a type may not use the same word for different graphs.
-  - **No data class:** a graph is traced for whoever reads its records, so `data_class` on a graph field is
+  - **No access class:** a graph is traced for whoever reads its records, so `data_class` on a graph field is
     refused.
 - **More than** (`above = 0` on a number or decimal field, or a table's column): the value must be more than that,
   as a bill of materials quantity must. `min` is that number or more; a field takes one of the two.
@@ -586,7 +586,7 @@ propose a change. Its words show in the thread marked as an agent's; a suggestio
 may change the record accepts it (saved as their change, "Accepted a suggestion from …") or rejects it. An agent that
 may not read the record is not offered in the list as one to pick, and a comment naming it is refused with why. A
 comment box says an agent answers there only where an active one may read the record, and names them
-(`Mentions.answerers`); elsewhere it offers people alone. Give an agent a role that reads the record's data class to let it answer
+(`Mentions.answerers`); elsewhere it offers people alone. Give an agent a role that reads the record's access class to let it answer
 there. The track has `mention.created`, `mention.refused`,
 `mention.answered` and `suggestion.proposed`/`accepted`/`rejected`. An agent never releases a SOP (the release is a
 person's signature) and never signs.
@@ -644,7 +644,7 @@ definition change, proposed and then approved by a second person, is the only th
 the change through `notifications/tools/list_changed`. `resources/list` gives the record types as JSON Schema and the
 controlled documents in force that the member may read.
 
-Authority stays in Nova. A call uses the same methods as the pages and the API: data classes, grants, lifecycle
+Authority stays in Nova. A call uses the same methods as the pages and the API: access classes, grants, lifecycle
 `by`, required fields and eligibility. It is recorded on the track as `mcp.called` (how `mcp`, the server and the
 tool), and it is the cause of whatever it changed. A refusal is a tool result with `isError` and Nova's reason.
 Nothing signs: there is no signature tool, and a decision is never offered to an agent (the engine also refuses a

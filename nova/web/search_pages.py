@@ -1,5 +1,5 @@
 """The top bar's search: people, records and work, found by what was typed, and the suggestions shown as one types.
-A key (T1-12) still opens its record. Mixed into ``App``. The suggestions are a fragment of HTML the server draws
+A key (ENG-12) still opens its record. Mixed into ``App``. The suggestions are a fragment of HTML the server draws
 (``/search/suggest``); the page's small script only puts it under the box."""
 
 from __future__ import annotations
@@ -51,13 +51,22 @@ class SearchPages:
         q = (req["query"].get("q") or "").strip()
         me = req["me"]
         rows: list[str] = []
+        first = ""   # the record a typed key names, when one: not listed twice
         if len(q) >= 2:
             def row(href, title, kind):
                 rows.append(f'<a role="option" href="{e(href)}"><b>{e(title)}</b> <small class="muted">{e(kind)}</small></a>')
+            found = self.hub.find_key(me, q)  # a key names its record: it comes first, as Enter opens it
+            if found and "ref" in found:
+                rec = self.hub.records.read(*found["ref"].split("/", 1))
+                if rec:
+                    rtype, rid = found["ref"].split("/", 1)
+                    row(*self._record_row({**rec, "resourceType": rtype, "id": rid}))
+                    first = found["ref"]
             for m in self._search_people(me, q, SUGGESTED):
                 row(f'/team/{m["id"]}', m.get("name") or m["id"], "Person" if m["kind"] == "person" else "Agent")
             for r in self._search_records(me, q, SUGGESTED):
-                row(*self._record_row(r))
+                if f'{r["resourceType"]}/{r["id"]}' != first:
+                    row(*self._record_row(r))
             for r in self._search_work(me, q, SUGGESTED, scan=100):
                 row(self.run_href(r), self.hub.run_title(me, r), "Work")
         body = "".join(rows) + (f'<a class="all" href="/search?q={html.escape(q, quote=True)}">'
@@ -68,9 +77,9 @@ class SearchPages:
         me, hub = req["me"], self.hub
         q = (req["query"].get("q") or "").strip()
         if not q:
-            return self.layout(req, "Search", '<p class="muted">Type a name, a title or a key (T1-12) in the box above to '
+            return self.layout(req, "Search", '<p class="muted">Type a name, a title or a key (like ENG-12) in the box above to '
                                                 'find people, records and work.</p>')
-        found = hub.find_key(me, q)  # a key opens its record: T1-12
+        found = hub.find_key(me, q)  # a key opens its record: ENG-12
         if found:
             raise self._redirect(self._key_href(found))
         people = self._search_people(me, q, FOUND)

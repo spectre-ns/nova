@@ -219,7 +219,7 @@ class DefinitionPages:
             for f in rt.fields if f.get("name") and not f.get("hidden"))
         if rows:
             out.append('<h3>What it keeps</h3><div class="tablewrap"><table><thead><tr><th scope="col">Field</th>'
-                       f'<th scope="col">Kind of value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
+                       f'<th scope="col">Value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
         if rt.lifecycle and rt.lifecycle.get("states"):
             states = ", ".join(e(rt.state_label(s)) for s in rt.lifecycle["states"])
             out.append(f"<h3>Where it can be</h3><p>{states}</p>")
@@ -262,7 +262,7 @@ class DefinitionPages:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
             return (f'<div class="section" id="retire"><h2>Retire</h2><div class="card"><p><b>Waiting for a second policy '
-                    f'owner:</b> {self.who(asked["by"])} proposed retiring it: {e(asked["reason"])}</p>'
+                    f'owner:</b> {self.who(asked["by"])} proposed stopping it: {e(asked["reason"])}</p>'
                     f'<div class="filters">{btns}</div></div></div>')
         if not owner:
             return ""
@@ -271,7 +271,7 @@ class DefinitionPages:
         if kind == "workflow" and hub.workflow_module(did, mine):
             return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">This workflow comes with the '
                     f'{e(hub.workflow_module(did, mine))} module, so it is not retired here: an organization that does not want it '
-                    f'leaves it out in its overlay (<code>leave_out</code>).</p></div>')
+                    f'leaves it out of the modules it uses.</p></div>')
         blockers = hub.retire_blockers(kind, did)
         if blockers:
             items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
@@ -285,7 +285,7 @@ class DefinitionPages:
                   "not written. Another policy owner approves it before it stops.")
         return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">{e(what)}</p>'
                 f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
-                f'<input name="reason" required></label><button class="danger">Propose retiring it</button>'
+                f'<input name="reason" required></label><button class="danger">Propose stopping it</button>'
                 f'</form></div>')
 
     def _name_of(self, kind: str, did: str, versions: list[dict]) -> str:
@@ -1210,21 +1210,21 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                               'pattern="[A-Za-z][A-Za-z0-9]{0,7}" autocapitalize="characters"',
                         help_="Starts each of its records&#39; keys, as ENG starts ENG-12: one to eight letters and "
                               "digits. Left blank, it is taken from the label. Once records have it, it stays."))
-                + select("b-data_class", "t.data_class", "Data class", classes, doc.get("data_class", ""),
+                + select("b-data_class", "t.data_class", "Access class", classes, doc.get("data_class", ""),
                          blank="Choose…", help_="Who may read and write its records.")
                 + text("b-order", "t.order", "Order", doc.get("order", ""), extra=' inputmode="numeric"',
                        help_="Where it sits on a subject's page (lower first).")
                 + '</div>')
     tid = str(doc.get("id") or did or "")
-    form.append('<fieldset class="fb-part"><legend>Kind of</legend><div class="fb-grid">'
-                + select("b-extends", "t.extends", "A kind of", _type_options([t for t in types if t != tid], labels),
+    form.append('<fieldset class="fb-part"><legend>Based on</legend><div class="fb-grid">'
+                + select("b-extends", "t.extends", "Based on", _type_options([t for t in types if t != tid], labels),
                          str(doc.get("extends") or ""), blank="Nothing: a type of its own",
-                         help_="Its records are records of that type too: it has that type&#39;s fields, data class, "
+                         help_="Its records are records of that type too: it has that type&#39;s fields, access class, "
                                "key and lifecycle, and adds its own fields or narrows that type&#39;s (a field it "
                                "repeats gives only what it changes).")
                 + '<div class="field"><label class="radio"><input type="checkbox" name="t.abstract" value="1"'
-                + f'{at("b-abstract", "b-abstract-help")}{" checked" if doc.get("abstract") else ""}> Only its '
-                'kinds have records</label><small class="help" id="b-abstract-help">Abstract: a record is always one '
+                + f'{at("b-abstract", "b-abstract-help")}{" checked" if doc.get("abstract") else ""}> Only the '
+                'types under it have records</label><small class="help" id="b-abstract-help">Abstract: a record is always one '
                 'of the types under it, and lists of it show them all.</small>' + err("b-abstract") + '</div>'
                 + '</div></fieldset>')
     form.append(f'<div class="field"><label>Summary<textarea name="t.summary" rows="2"{at("b-summary")}>'

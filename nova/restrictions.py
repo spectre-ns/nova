@@ -325,14 +325,14 @@ class Restrictions:
         hub = self.hub
         p = schema.project(rt, rec, hub.member_types())
         out = []
-        for what, known, word in (("classes", hub.data_class_ids(), "data class"), ("types", hub.type_ids(), "record type"),
+        for what, known, word in (("classes", hub.data_class_ids(), "access class"), ("types", hub.type_ids(), "record type"),
                                   ("roles", hub.role_ids(), "role")):
             bad = [x for x in p.get(what) or [] if x not in known]
             if bad:
                 out.append(f"{rt.label}: {', '.join(map(repr, bad))} {'is' if len(bad) == 1 else 'are'} not {schema.a_an(word)} "
                            f"of this organization (its {word}s: {', '.join(sorted(known))})")
         if p.get("active") is not False and not (p.get("classes") or p.get("types") or p.get("records")):
-            out.append(f"{rt.label}: say what it withholds (data classes, record types or records)")
+            out.append(f"{rt.label}: say what it withholds (access classes, record types or records)")
         subject = p.get("subject")
         for r in p.get("records") or []:
             got = hub.records.read(*r.split("/", 1)) if "/" in r else None

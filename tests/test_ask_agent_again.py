@@ -112,6 +112,7 @@ def test_the_button_is_for_whoever_holds_the_passed_up_work_and_the_dialog_sends
     # the dialog says what the agent said, and needs words
     status, dialog = call(server, "GET", f"/items/{iid}/ask-again?_back={chart}", token(hub, "jo"))
     assert status == 200 and "not here" in dialog and "<textarea" in dialog and "data-modal-body" in dialog
+    assert 'differently <span class="req" aria-hidden="true">*</span>' in dialog and 'rows="4" required>' in dialog  # its required field has the asterisk
     assert call(server, "GET", f"/items/{iid}/ask-again", token(hub, other["id"]))[0] in (403, 404)
     status, said = call(server, "POST", f"/items/{iid}/ask-again", token(hub, "jo"), form={"note": " ", "_back": chart})
     assert status == 422 and "say what changed" in said and eng.item(iid)["persons_only"]
