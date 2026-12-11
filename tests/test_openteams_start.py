@@ -165,6 +165,18 @@ def test_a_current_place_outside_a_members_reach_is_not_named(firm):
     assert not idx.reaches(sref) and "SBIR documents" not in idx.label(sref).replace("…", "")
 
 
+def test_a_folder_s_location_label_starts_with_its_space_for_a_member_who_reads_the_space_and_leaks_nothing_to_one_who_does_not(firm):
+    priya, jacob = firm.member("priya"), firm.member("jacob")
+    space = next(x for x in firm.records.search("DocumentSpace", limit=None) if x["name"] == "SBIR documents")   # the private one
+    folder = firm.create_record(priya, "DocumentFolder", {"title": "Label month", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
+    fref, sref = f"DocumentFolder/{folder['id']}", f"DocumentSpace/{space['id']}"
+    # a field that offers only folders loads only folders: the space above is another type, read as one record when it is asked for
+    mine = firm.places(priya).load(["DocumentFolder"])
+    assert mine.reaches(sref) and mine.label(fref).startswith("SBIR documents › ") and not mine.label(fref).startswith("…")
+    theirs = firm.places(jacob).load(["DocumentFolder"])
+    assert not theirs.reaches(sref) and "SBIR documents" not in theirs.label(fref)    # its title is not leaked
+
+
 def test_whether_start_has_anything_stops_at_the_first_and_is_worked_once_for_a_request(firm, monkeypatch):
     app = App(firm, dev=False)
     calls = []

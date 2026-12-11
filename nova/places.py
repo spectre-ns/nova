@@ -22,6 +22,9 @@ class Places:
         self.hub, self.me = hub, me
         self.recs: dict[str, dict | None] = {}     # every place read: ref -> record (None: not there)
         self.seen: set[str] | None = None            # the refs ``me`` reaches among those loaded (None: no member: all)
+        self._loaded: set[str] = set()               # the types ``load`` searched for what ``me`` reaches
+        self._scopes = None                          # ``me``'s reach under scopes, built when first asked
+        self._reach: dict[str, bool] = {}            # a place of another type, asked one by one: ref -> reached
         self._chain: dict[str, list[str]] = {}
         self._holds_package: dict[str, bool] = {}
 
@@ -35,6 +38,7 @@ class Places:
         for t in types:
             if hub.record_type(t) is None:
                 continue
+            self._loaded.add(t)
             for r in hub.records.search(t, limit=None):
                 self.recs[f"{t}/{r['id']}"] = r
             if self.me is not None and hub.may_read(self.me, t):
@@ -54,7 +58,16 @@ class Places:
         """Whether ``me`` may read this place (no member: yes)."""
         if self.me is None:
             return True
-        return ref in (self.seen or ()) and self.hub.may_read(self.me, ref.split("/", 1)[0])
+        t = ref.split("/", 1)[0]
+        if t in self._loaded:   # its type was searched for what ``me`` reaches
+            return ref in (self.seen or ()) and self.hub.may_read(self.me, t)
+        if ref not in self._reach:   # an owner of another type (the space above a folder), read lazily: asked as one record is
+            hub = self.hub
+            if self._scopes is None:
+                self._scopes = hub.reach(self.me)   # built once for this index
+            self._reach[ref] = (bool(hub.record_type(t)) and self.get(ref) is not None and hub.may_read(self.me, t)
+                                and not hub.kept_from(self.me, ref, reach=self._scopes))
+        return self._reach[ref]
 
     def type_of(self, ref: str):
         rec = self.get(ref)
