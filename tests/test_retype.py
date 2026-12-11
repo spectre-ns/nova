@@ -225,7 +225,7 @@ def test_a_bad_replaces_types_is_refused_in_words(tmp_path, modules_dir):  # noq
             ('replaces_types = { Beta = "Alpha" }', "Beta is not a type this module ships"),
             ('replaces_types = { Alpha = "Alpha" }', "the old id is a type id the module no longer ships"),
             ('replaces_types = { Alpha = "Other 1" }', "the old id is a type id the module no longer ships"),
-            ('replaces_types = 3', "replaces_types is a table"),
+            ('replaces_types = 3', "replaces_types is an object"),
     ]:
         shutil.copytree(d, tmp_path / "bad", dirs_exist_ok=True)
         base = (d / "module.toml").read_text()

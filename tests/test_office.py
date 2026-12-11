@@ -400,7 +400,8 @@ def test_the_editor_page_hides_every_comment_control_in_collabora(docs, mock_coo
         assert f"'{comment}'" in hidden
     assert "post(msg, {id})" in js
     assert "'Frame_Ready') { post('Host_PostmessageReady'); hideComments();" in js
-    assert "'Document_Loaded') { post('Host_PostmessageReady'); hideComments();" in js
+    assert "'Document_Loaded') {\n      post('Host_PostmessageReady'); hideComments(); post('Get_Views');" in js
+    assert "tell({nova: 'office-loaded'})" in js
 
 
 def test_open_now_names_each_person_once_and_reading_only_when_every_view_of_theirs_reads(docs, mock_cool, monkeypatch):
