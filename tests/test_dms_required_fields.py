@@ -154,21 +154,21 @@ def test_a_package_that_does_not_say_so_goes_with_fields_unfilled_and_its_approv
     h.records.update("DocumentPackage", rec["id"], {**rec, "every_field_required": True})   # said once it was in review
     run = open_run(h, "dms-package", pkg)
     i = item_for(h, run, "approve")
-    h.engine.claim(M(h, "dr-amara"), i)
+    h.engine.claim(M(h, "amara"), i)
     wf, _ = h.workflow("dms-package")
-    (warned,) = h.engine.warnings(M(h, "dr-amara"), h.engine.run(run["id"]), wf.step("approve"))   # said in its dialog first
+    (warned,) = h.engine.warnings(M(h, "amara"), h.engine.run(run["id"]), wf.step("approve"))   # said in its dialog first
     assert warned.startswith(f"Approving it is refused. Every field of every document in {h.key_of(pkg)} must be filled")
     with pytest.raises(Invalid) as e:   # refused at the call, before anything is signed: no decision, no failed step
-        h.engine.decide(M(h, "dr-amara"), i, "approve", "ok")
+        h.engine.decide(M(h, "amara"), i, "approve", "ok")
     assert str(e.value).startswith(f"Every field of every document in {h.key_of(pkg)} must be filled")
     assert status(h, pkg) == "review" and h.db.items.get(i)["status"] == "claimed"
     assert not h.db.events.count({"run_id": run["id"], "action": {"$in": ["gate.decided", "step.failed"]}})
-    h.engine.decide(M(h, "dr-amara"), i, "return", "Fill in every field")   # back to its keeper, who fills them and sends it again
+    h.engine.decide(M(h, "amara"), i, "return", "Fill in every field")   # back to its keeper, who fills them and sends it again
     assert status(h, pkg) == "drafting"
     fill(h, pkg, {"client": "Acme (invented)", "theme": "Moving the depot", "lead": "Sam", "rate": 120, "start": "2027-01-04"})
     send(h, pkg)
     run = open_run(h, "dms-package", pkg)
-    assert h.engine.warnings(M(h, "dr-amara"), h.engine.run(run["id"]), wf.step("approve")) == []
+    assert h.engine.warnings(M(h, "amara"), h.engine.run(run["id"]), wf.step("approve")) == []
     decide(h, pkg, "approve", workflow="dms-package")
     assert status(h, pkg) == "released"
     rt = h.record_type("DocumentPackage")

@@ -240,7 +240,7 @@ def test_an_agent_changes_records_only_through_the_work_it_is_given(hub):
     assert hub.db.events.find_one({"action": "access.denied", "actor": "billing-agent",
                                    "data.why": "an agent without direct writes"})
     # a tool-using harness is not offered what it may not do
-    offered = {t["name"] for t in mcp.tools(hub, "workshop", agent)}
+    offered = {t["name"] for t in mcp.tools(hub, "organization", agent)}
     assert not {n for n in offered if n.startswith(("create_", "update_", "move_"))}, offered
     assert {"read_chargeitem", "search_chargeitem"} <= offered
 
