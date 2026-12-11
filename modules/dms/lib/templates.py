@@ -161,6 +161,8 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
         if pre:
             said.append(f"Filled from {pre['from']}: change it here if it is not right." if pre.get("from")
                         else "Filled when the document was made: change it here if it is not right.")
+        elif lib.word_controls.MARK in (f.get("guidance") or ""):   # noqa: F821 - nobody could answer it: it needs a person's words
+            said.append(f"Marked {lib.word_controls.MARK}: it needs your input.")   # noqa: F821
         elif f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
             g = f["guidance"].rstrip()
             said.append(f"The template shows: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))

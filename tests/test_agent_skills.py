@@ -157,6 +157,40 @@ def test_escalated_work_does_not_go_to_whoever_the_step_keeps_off_it(yard):
     assert "Probably six hours, unsure about the paint" in dialog and 'value="6"' in dialog
 
 
+def test_work_an_agent_gives_up_goes_to_the_person_the_step_names_when_they_hold_the_people_role(yard):
+    """A named person, the role only limiting who may be picked: with ``assign_to`` on the step, what the agent passes up goes to
+    that person (not to the role's queue); one who does not hold the role is not given it (walk 4)."""
+    eng = yard.engine
+    bo, agent = M(yard, "bo"), M(yard, "yard-agent")
+    for assign, people_role, who in (("finn", "yard-lead", "finn"), ("mel", "yard-lead", None), ("finn", "dock-office", None)):
+        wf = json.loads(json.dumps(ESTIMATE))
+        wf["id"] = f"yard-estimate-{who or assign}-{people_role}"
+        wf["state"][0]["work"][0].update({"assign_to": assign, "people_role": people_role})
+        _workflow(yard, wf)
+        run = eng.start(bo, wf["id"], record=_job(yard))
+        item = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})
+        eng.claim(agent, item["id"])
+        out = eng.release(agent, item["id"], "unsure", escalate=True)
+        assert out["assignee"] == who, (assign, people_role)
+        if who:
+            assert out["role"] == "yard-lead" and eng.eligibility(M(yard, who), out)[0] and not eng.eligibility(M(yard, "una"), out)[0]
+
+
+def test_an_agent_s_kept_draft_is_shown_as_readable_text_not_as_markdown_marks(yard):
+    """What an agent had when it passed the work up is shown as headings and lists, never as raw ``##`` and ``-`` marks (walk 4)."""
+    _workflow(yard, ESTIMATE)
+    bo, una, agent = M(yard, "bo"), M(yard, "una"), M(yard, "yard-agent")
+    run = yard.engine.start(bo, "yard-estimate", record=_job(yard))
+    item = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})
+    yard.engine.claim(agent, item["id"])
+    yard.engine.release(agent, item["id"], "unsure", escalate=True,
+                        draft={"summary": "## Technical objectives\n\n- strip the paint\n- **reseal** the hull"})
+    page = _app(yard, "una")("GET", f"/items/{item['id']}")[1]
+    card = page.split("Its draft, to finish rather than start again", 1)[1].split("</details>", 1)[0]
+    assert "Technical objectives" in card and "## " not in card and "- strip" not in card
+    assert "<h" in card and "<li>strip the paint</li>" in card and "<strong>reseal</strong>" in card
+
+
 def test_a_refusal_to_pick_someone_names_them_and_the_role_not_their_ids(yard):
     needed = [{"key": "a/b", "title": "Agree it", "role": "dock-office", "people": [{"id": "mel", "name": "Mel Tanner"}]}]
     with pytest.raises(Exception) as why:

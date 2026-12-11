@@ -4535,9 +4535,11 @@ class Engine:
             kept = json.dumps(draft, default=str, ensure_ascii=False)
             if len(kept) <= self.DRAFT_MOST:
                 change["agent_draft"] = {"by": member["id"], "step": item["step_id"], "answer": draft}
-        self.hub.db.items.set(item_id, change)
+        # said while the agent still holds it: a web agent's event is allowed only on work it holds (``web_work_ok``), and
+        # once given to a named person the work is no longer its own
         self.hub.track.append(member, "item.escalated" if escalate else "item.released", f"item:{item_id}",
                               run_id=item["run_id"], cause=item["cause"], data={"note": note, "step": item["step_id"]})
+        self.hub.db.items.set(item_id, change)
         return self.item(item_id)
 
     def _agent_escalation(self, item: dict) -> dict | None:
@@ -4933,6 +4935,17 @@ class Engine:
                 assignee = allowed[0]["id"]
         return role, persons_only, assignee
 
+    def _named_person(self, run: dict, step) -> dict | None:
+        """The member a step's ``assign_to`` names for this run now, as a member; None when it names none."""
+        if not getattr(step, "assign_to", None):
+            return None
+        who = self._render(step.assign_to, self._live_ctx(run))
+        who = str((who.get("reference") if isinstance(who, dict) else who) or "").split("/")[-1]
+        try:
+            return self.hub.member(who) if who and self.hub.db.members.get(who) else None
+        except Exception:  # noqa: BLE001 - not a member
+            return None
+
     def _to_people(self, item: dict) -> tuple[str | None, str | None]:
         """Where an item goes when it is handed from agents to people: (role, assignee). Never to a role no person
         holds, where it would wait for good."""
@@ -4952,6 +4965,10 @@ class Engine:
             who = self.hub.member(item["assignee"])
             if who and who["kind"] == "person" and who["status"] == "active" and reaches(who):
                 return first, item["assignee"]
+        named = self._named_person(run, step)  # the person the step names (``assign_to``): a named person, the role only limits
+        if named and named["kind"] == "person" and named["status"] == "active" and reaches(named) \
+                and set(named["roles"]) & {r for r in (first, item["role"]) if r}:
+            return (first if first in named["roles"] else item["role"]), named["id"]
         # people_role, then the step's own role, then the organization's escalation role: the first a person holds
         for role in dict.fromkeys(r for r in (first, item["role"], self.hub.organization.get("escalation_role")) if r):
             if starter and role in starter["roles"]:
