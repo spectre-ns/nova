@@ -165,7 +165,7 @@ class RetypeMixin:
                 key = (row.get("data") or {}).get("meta", {}).get("key")
                 self.track.append(actor, "record.retyped", new_ref, cause=cause,
                                   data={"from": old_ref, **({"key": key} if key else {}),
-                                        "summary": self.title(data)})
+                                        "summary": self.title_for_the_record(data)})
         self.repoint_work(moved)
         return len(moved)
 

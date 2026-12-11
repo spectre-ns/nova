@@ -59,6 +59,17 @@ UNHANDLED_SOURCE = wfmod.acts_only_source(
     "An event arrived and no workflow listening for it started. The track has what it carried.",
     "look", "Look at the event")
 
+def _as_reader(fn):
+    """The engine's work for one member (what they are shown, what they answer): the titles it names of records are
+    theirs to be told (``Hub.reading_as``), also when no web request is making it (an agent in this process, a
+    guard). Inside a request for them it changes nothing."""
+    @functools.wraps(fn)
+    def read_as_member(self, member=None, *args, **kw):
+        with self.hub.reading_as(member):
+            return fn(self, member, *args, **kw)
+    return read_as_member
+
+
 def _new_id(prefix: str) -> str:
     return f"{prefix}-{secrets.token_hex(4)}"
 
@@ -4103,6 +4114,7 @@ class Engine:
     def _holders(self, role: str) -> list[str]:
         return [s.split(":", 1)[1] for (_, _, s) in self.hub.authz.read(obj=f"role:{role}", relation="assignee")]
 
+    @_as_reader
     def inbox(self, member: dict, *, include_ineligible: bool = False) -> list[dict]:
         """Open items this member may take or is working on (and, optionally, role items it may not take, with why).
         Work is listed to a member only in a role they hold or in their own hands (``holder``): someone else's work in
@@ -4141,6 +4153,7 @@ class Engine:
                 out.append(item)
         return out
 
+    @_as_reader
     def queue(self, member: dict | None = None) -> list[dict]:
         """Every open item, for the organization board (run titles name the record only for a member who may read it; work
         about a record out of the member's reach is left out)."""
@@ -4800,6 +4813,7 @@ class Engine:
                         "labels": {**(own.get("labels") or {}), **(f.get("labels") or {})}})
         return out
 
+    @_as_reader
     def context(self, member: dict, item_id: str) -> dict:
         """What the member sees to do this item: the step, its instructions, the data it reads (only what the
         member's data classes allow), and the shape of the answer."""
@@ -4830,6 +4844,7 @@ class Engine:
                          f"at the {hub.subject_word()}'s request")
         return item, run, wf, step
 
+    @_as_reader
     def _step_view(self, member: dict, item: dict, run: dict, wf, step) -> dict:
         """What ``member`` is shown of ``item``'s step (``context`` after its checks of who may open it): the data the
         step reads, its fields and their schema. Nothing here asks whether the member may take the work, so the
@@ -5085,6 +5100,7 @@ class Engine:
             return self.hub.member(who)
         return None
 
+    @_as_reader
     def sources(self, member: dict, item_id: str, name: str, args) -> dict:
         """One call of a step's two sources tools (``sources_search``, ``sources_read``) by the agent holding the item:
         ``{"body", "error"}`` (``refused`` and ``spent`` as :meth:`internet` says them). The step must name sources; what is
@@ -5293,6 +5309,7 @@ class Engine:
             rt = self.hub.record_type(run["record"].split("/", 1)[0])
             raise Invalid(f"this step needs the {schema.mid_sentence(rt.label) if rt else 'record'} to have: {'; '.join(missing)}", missing)
 
+    @_as_reader
     def complete(self, member: dict, item_id: str, output: dict, *, assign: dict | None = None,
                  assign_required: bool = False) -> dict:
         """Finish a task with its fields. ``assign``: who does each piece of work it sets going (``check_picks``).
@@ -5461,6 +5478,7 @@ class Engine:
             raise Invalid("what you were shown has changed since you opened it; read it again before you decide")
         return now
 
+    @_as_reader
     def decide(self, member: dict, item_id: str, outcome: str, comment: str = "", *, seen: str | None = None,
                assign: dict | None = None, assign_required: bool = False) -> dict:
         """Decide a gate (``_decide``). ``assign``: who does each piece of work the decision sets going. A decision
@@ -5677,7 +5695,8 @@ class Engine:
             rtype, rid = row["ref"].split("/", 1)
             rec = hub.records.read(rtype, rid)
             if rec and hub.may_read(person, rtype) and not hub.kept_from(person, row["ref"]):
-                title = hub.short_title(rec)
+                with hub.reading_as(person):  # its title names what they may read of other records, and no more
+                    title = hub.short_title(rec)
         except Exception:  # noqa: BLE001 - what cannot be read is not shown
             title = None
         where = f" on \u201c{title}\u201d" if title else ""

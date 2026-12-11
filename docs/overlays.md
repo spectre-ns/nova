@@ -1099,6 +1099,11 @@ SBIR roles is reached by them and a private space that lists none stays private 
   reader who may read it (the data class, their reach and its subject's directive): to anyone else it says "a record you
   may not read". A page, an API call and an MCP call are each made for the member that asked; work that no request is
   making (a notice's words, a script) is made for no one in particular, so it names only what is open to every reader.
+  What the engine makes for one member is made for them, so it names what they may read: what an agent or a person is
+  shown to do a step (`Engine.context`, the inbox, the work board), a mention's notice (for each person mentioned) and an
+  emergency-access notice (for each reviewer). Words many people read and that stay (the track's `summary` of a record
+  made, converted or retyped; a source's title in the search index) name only what is open to every reader. The title
+  index that `[[...]]` links look names up in holds the whole title, whoever saved the record: it is a key, never shown.
 - **Writing.** A person changes only a record they reach ("<Name> may not change this audit: not a member of the
   client."), adds to a scope they are in ("...may not add an audit to a client they are not a member of."), and moves a
   record to another scope only with reach to both ("...may not move this audit to another client: not a member of

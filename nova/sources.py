@@ -298,7 +298,8 @@ def _refs(hub, spec: dict, limit: int) -> list[str]:
 def _docs_of(hub, ref: str, rec: dict, *, text: bool, files: bool) -> list[dict]:
     from .hub import _files_in
     rt = hub.record_type_for_reading(ref.split("/", 1)[0])
-    title = hub.title(rec) or ref
+    with hub.reading_as(None):  # the index keeps it for every reader: it names only what is open to everyone
+        title = hub.title(rec) or ref
     out = []
     if text and rt is not None:
         for f in rt.fields:

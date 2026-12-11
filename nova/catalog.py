@@ -122,6 +122,9 @@ _naming = threading.local()
 # what a title says of a record it refers to when the reader may not read that record (as the pages say it elsewhere)
 NOT_READABLE = "a record you may not read"
 
+# a "reader" that may be told every title: for what is only a key to match by (the title index), never shown to anyone
+ALL_READERS = {"id": "*everyone", "name": "everyone", "kind": "automation"}
+
 
 def _named(hub, f: dict, v) -> str:
     """The words for one reference or member value: what it points at is named by its own short title (so a title
@@ -200,8 +203,17 @@ class CatalogMixin:
 
     @contextlib.contextmanager
     def reading_as(self, member: dict | None):
-        """For the length of the block, in this thread, titles are for ``member`` (``read_as``)."""
+        """For the length of the block, in this thread, titles are for ``member`` (``read_as``): the one a notice, an
+        agent's prompt or an email is made for, wherever no web request is making it. ``None``: no one in particular,
+        who reaches only what is open to every reader (the words a title keeps for text that many people read).
+        Already reading as that member, it changes nothing (what the request kept of their reach and of the titles it
+        named stays)."""
         once = self.__dict__.setdefault("_once", threading.local())
+        now = getattr(once, "reader", None)
+        if (now[0] if now else None) is member or (
+                member is not None and now and now[0] is not None and now[0].get("id") == member.get("id")):
+            yield
+            return
         before = (getattr(once, "reader", None), getattr(once, "titles", None), getattr(once, "reach", None))
         self.read_as(member)
         try:
@@ -216,6 +228,8 @@ class CatalogMixin:
         once = self.__dict__.get("_once")
         who = getattr(once, "reader", None)
         member = who[0] if who else None
+        if member is ALL_READERS:
+            return True
         t = rec.get("resourceType") or ""
         if member is not None and not self.may_read(member, t):
             return False
@@ -811,6 +825,19 @@ class CatalogMixin:
                 "it is not a record type of this organization" if self.pack else "there is no pack")
             logging.getLogger(__name__).warning("%s/%s is named by its type and id: %s", rtype, rec.get("id", ""), why)
         return f"{rtype} {rec.get('id', '')}".strip()
+
+    def title_for_the_record(self, rec: dict | None) -> str:
+        """A title put in text many people read and that stays (the track's ``summary``): for no reader in particular,
+        so what it names of other records is only what is open to every reader, whoever was writing. (The record's own
+        page names them again, for each reader, when it is read.)"""
+        with self.reading_as(None):
+            return self.title(rec)
+
+    def title_to_match(self, rec: dict | None) -> str:
+        """A title as a key to match by (the title index that ``[[...]]`` and the pickers look names up in): the whole
+        of it, whoever wrote the record, so the key does not change with who last saved it. It is never shown."""
+        with self.reading_as(ALL_READERS):
+            return self.title(rec)
 
     def _title_values(self, rt, rec: dict, template: str) -> dict:
         """The values a title template fills from: each field in words. A reference or member (looked up) is only
