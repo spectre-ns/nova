@@ -14,7 +14,7 @@ import pytest
 
 from nova import internet, web_access
 from nova.engine import Engine
-from test_internet_isolation import RESEARCHER, call_tool, internet_on, team  # noqa: F401 - fixtures
+from test_internet_isolation import WEB as RESEARCHER, call_tool, internet_on, team  # noqa: F401 - fixtures
 from test_web_work import BOT, Items
 
 PAGE = "\n".join(f"Line {n:04d} of the long plan, which says what each stage does." for n in range(320))
