@@ -113,7 +113,7 @@ What an overlay may say:
   `plural`, `summary` and number pattern (`number`); `role_words.<role id>` a role's `name` and `description`
   ([Overlays and modules](overlays.md)).
 - **A type of its own can be a kind of one a module brings.** `types/Farmer.json` with `"extends": "Client"` adds a
-  kind of individual: it has every field, check and lifecycle of `Individual` (and of `Client` above it), adds its
+  kind of individual: it has every field, check and lifecycle of `Individual` (and of `Client` above it, the overlay's own types), adds its
   own fields, and is filed, listed, searched and worked on wherever an individual is. See
   [A kind of another type](#a-kind-of-another-type).
 - **Connectors attach by name.** `"connectors": ["mailbox"]`, with its settings under `connectors.mailbox`: a connector
@@ -558,7 +558,7 @@ told so if they open a record by its address, and finds nothing of it in lists, 
 ### A kind of another type
 
 `extends` can also name a type of the Nova install: a module's or your own. The type is then a kind of that one
-(`types/Farmer.json`; `Client` is a module's type or the overlay's own, and
+(`types/Farmer.json`; `Client` is the overlay's own type, and
 its `email` field is narrowed here: write only what changes):
 
 ```json
@@ -746,7 +746,7 @@ type's list, nor on the list of the type above or under it), and while they may 
 ## 5. A capability any organization can install: a module
 
 A module adds record types, views, workflows, skills and roles to whatever organization installs it. Document control
-and the CRM in `modules/` are both modules. Write one when the capability is not
+in `modules/dms` is a module. Write one when the capability is not
 specific to one kind of business.
 
 ```
@@ -840,7 +840,7 @@ another firm in the same trade is another overlay on the same module.
 
 Examples to read first:
 
-- `modules/dms` and `modules/crm` are capabilities any organization can install.
+- `modules/dms` is a capability any organization can install.
 - `overlays/openteams` is a company's overlay over the wiki and its own SBIR types, workflows and scripts.
 - `tests/packs/neutral` is a minimal one (a boatyard) with its own workflows, agents and skills. It is a test
   fixture: an organization with no base organization under it.

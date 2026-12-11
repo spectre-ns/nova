@@ -7,10 +7,10 @@ description: Add a Nova overlay (<name>/pack.json with "base": "base" and "requi
 
 Nova is built in layers: the core (`nova/`), modules (`modules/<id>/`), connectors (`connectors/<id>/`), the base
 organization (`base/`) and an overlay. There are no packs. An overlay is one organization: `"base": "base"`, the modules it
-`requires`, and its own members, agents, settings, subjects, portal and scripts. A kind of business is a module (the
-crm module, project-management, document control); an organization is the overlay that requires it.
+`requires`, and its own members, agents, settings, subjects, portal and scripts. A kind of business is a module (document
+control); an organization is the overlay that requires it.
 
-`overlays/openteams` (a software company with its own SBIR work in its types, workflows and scripts; the organization it was, on `project-management`, `dms`, `crm` and the `github` connector, is `tests/packs/openteams-full`) is the shipped example. A client's overlay normally lives in its own repository; `overlays/` in this
+`overlays/openteams` (a software company with its own SBIR work in its types, workflows and scripts; on `dms`) is the shipped example. A client's overlay normally lives in its own repository; `overlays/` in this
 repository holds examples and demos only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
@@ -37,7 +37,7 @@ repository holds examples and demos only. Read these before writing anything:
 | One organization with its own name, people, modules or definitions | **an overlay** |
 | Every organization to get a change to a module's types, workflows or skills | change the module itself (`modules/<id>`), raising its `version` |
 | A capability or a trade no module has | a module (`docs/customizing.md` §5, §6, or the `add-module` skill), then require it in the overlay |
-| GitHub, mail, chat or an outside MCP server | a connector the overlay attaches (`"connectors"`); not a module |
+| mail, chat, a code host or an outside MCP server | a connector the overlay attaches (`"connectors"`); not a module |
 | Code: a guard, an action, a stand-in, demo data | an overlay's `scripts/`, or a module's `pack.py` when every organization would want it |
 
 Settle these with the user before writing, and ask only what the request and the examples don't answer: the directory
@@ -67,7 +67,7 @@ overlay last (`_layers`, `_overlaid` in `nova/pack.py`):
   overlay ships versions.
 
 The loader refuses, with a message that says why: a `pack.py` or `lib/` in the overlay; an overlay that names itself as its
-base; a module whose requirement is not installed first ("module qms builds on dms: install it first"); a role or code id
+base; a module whose requirement is not installed first ("module <id> builds on dms: install it first"); a role or code id
 that is already taken; a `portal` `member` that is not one of the members; a `types` entry for a type no required module
 brings. Leaving the base's `timezone` alone is fine; blanking it is refused.
 
@@ -80,32 +80,29 @@ organization and what it runs. If its people and clients are made up, say so in 
 ```json
 {
   "remark": [
-    "Northside Design Studio: a design studio with the CRM and quality management on controlled documents. An overlay on",
+    "Northside Design Studio: a design studio with controlled documents. An overlay on",
     "the base organization. Fictional."
   ],
   "base": "base",
-  "requires": ["correspondence>=1", "dms>=15", "qms>=10", "crm>=14"],
+  "requires": ["dms>=15"],
   "organization": {
     "id": "northside",
     "name": "Northside Design Studio",
     "timezone": "America/Toronto"
-  },
-  "subjects": [
-    {"type": "Client"}
-  ]
+  }
 }
 ```
 
 `requires` is each module's id and least version, installed first. `id` is the directory's name when left out. The
-`timezone` is whose clock "today" follows (the base organization does not say). A subject's `type` is what its work is
-about: a type the crm module brings.
+`timezone` is whose clock "today" follows (the base organization does not say). A subject's `type` (a `subjects` entry) is what its work is
+about: a type of the overlay's own or a module's.
 
 The base organization brings no types, members or subjects, so the overlay writes its settings, people, agents and
 portal in full: copy what the closest example says and change it.
 
 Other keys an overlay often sets in `"organization"`: `jurisdiction`, `data_residency`, `escalation_role`, `shortcuts`,
 `agent_rules` (sentences said to every agent), `outbox` (an object per channel), and the objects a module reads under its own
-id (`"crm"`, `"qms"`; `docs/customizing.md` §2).
+id (`"dms"`; `docs/customizing.md` §2).
 
 ### The organization's words for a module's types and roles
 
@@ -119,8 +116,8 @@ An overlay says its own words without replacing a module's type or role:
       "label": "SBIR proposal",
       "plural": "SBIR proposals"
     },
-    "Client": {
-      "number": "TW-{seq:04}"
+    "Document": {
+      "key": "DOC"
     }
   },
   "role_words": {
@@ -133,8 +130,7 @@ An overlay says its own words without replacing a module's type or role:
 ```
 
 Each type takes `key`, `label`, `plural`, `summary` and `number`, nothing else. A `key` gives records SBIR-1, SBIR-2...:
-one to eight capitals and digits, the first a letter. A `number` is the pattern of the module's number series (the
-module's own is CL-0001). The roles' words are `role_words`, not `roles`, which is the overlay's own list of roles.
+one to eight capitals and digits, the first a letter. A `number` is the pattern of the module's number series (for example `DOC-{seq:04}`). The roles' words are `role_words`, not `roles`, which is the overlay's own list of roles.
 
 **Leaving out part of a module.** To not run some of what a module ships (a workflow, and the type and view that exist only
 for it), say it in the overlay's `pack.json`, not by editing the module:
@@ -146,8 +142,7 @@ reviewed overlay upgrade retires it and keeps runs, records and history (`nova o
 `docs/overlays.md`, "Leaving out what a module brings".
 
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
-(SBIR words for the contracts module's `ContractBatch` and `ContractProposal`, which are kinds of the core's `Page`
-owned in the wiki) shows both; `docs/overlays.md`, "An organization's
+(SBIR words for its own `ContractBatch` and `ContractProposal`) shows both; `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows, demo data and letters are the module's:
 tell the user about them rather than changing the module as part of the overlay, because that reaches every organization and
 takes a version of its own.
@@ -158,7 +153,7 @@ takes a version of its own.
 requirements too. See what each needs with:
 
 ```sh
-grep -H '"requires"' modules/*/module.json   # qms: dms; plm: dms, qms, inventory
+grep -H '"requires"' modules/*/module.json   # dms: nothing but the core
 ```
 
 A module that is only recommended (one the overlay does not need) is left out and named in the header. On a Nova install already
@@ -172,23 +167,19 @@ A **connector** comes from outside Nova and is not in `requires`. Attach it by n
 ```json
 {
   "connectors": {
-    "github": {
-      "read_env": "GITHUB_READ_TOKEN",
-      "stand_in": true,
-      "repo": [
-        {"name": "<owner>/<repo>", "project": "<KEY>"}
-      ]
+    "<id>": {
+      "read_env": "<ID>_READ_TOKEN",
+      "stand_in": true
     }
   }
 }
 ```
 
 The connector's code reads these settings. `read_env` and the other `*_env` keys are NAMES of environment variables,
-never a token. `stand_in` is only for a demo: no call is made to GitHub. A connector with no settings of its own may be
-named in a list instead, `"connectors": ["github"]`. See `tests/packs/openteams-full/pack.json` for a whole one.
+never a token. `stand_in` is only for a demo: no call is made to the outside service. A connector with no settings of its own may be
+named in a list instead, `"connectors": ["<id>"]`. No connector ships today; `docs/customizing.md` and `nova/connectors.py` say how one is written.
 
-The overlay must require the modules the connector `needs` (`connectors/<id>/connector.json`; github needs
-`project-management`). Its token variables, and `NOVA_ALLOW_INTERNET`, must be set for every process that ticks or runs
+The overlay must require the modules the connector `needs` (`connectors/<id>/connector.json`). Its token variables, and `NOVA_ALLOW_INTERNET`, must be set for every process that ticks or runs
 agents (`deploy/env.example`). A connector the overlay names that a running hub lacks is installed by `nova overlay review`
 then `nova overlay upgrade`.
 
@@ -206,7 +197,7 @@ Writing `members` writes every member the organization has, so the overlay write
   that work will wait with nobody to take it. Find the roles with
   `grep -ho '"role": "[^"]*"' modules/<each required module>/workflows/*.json | sort | uniq -c`.
 - **Name the agents the modules expect.** A module's skills and workflows name agent roles; an overlay's agents
-  (`projects-researcher`, `documents-agent`) hold them, with the skills and a low `max_risk`.
+  (`documents-agent`) hold them, with the skills and a low `max_risk`.
 - **Name only members that exist in the demo.** The overlay's `scripts/demo.py` makes records for its own members
   (`"responsible": "anne"`); a module's generic demo, if not replaced (`DEMO_REPLACES`), may name members the module's own
   roles expect, so run the demo (§9).
@@ -218,7 +209,7 @@ An agent that names no `model` is given Nova's default; to run on a hosted model
 **An agent that reads the web or text strangers wrote** is named in the overlay's `internet` `agents` (member ids), and the
 server must allow it too (`NOVA_ALLOW_INTERNET=1`). `internet.only` gives one agent only the tools it names; an
 `internet.mcp` server always lists its `tools` by name. Such an agent holds only roles that read and writes nothing in
-Nova: read `tests/packs/openteams-full/pack.json` (the researcher and the reviewer), `overlays/openteams/pack.json` (the SBIR analyst) and docs/customizing.md, "Internet access".
+Nova: read `overlays/openteams/pack.json` (the SBIR analyst) and docs/customizing.md, "Internet access".
 
 ## 6. Its own definitions
 
@@ -229,7 +220,7 @@ workflow triggers. An overlay may take types only from modules it requires.
 
 ```json
 {
-  "remark": "types/Farmer.json, in an overlay that requires the crm module (Client is the crm module's type)",
+  "remark": "types/Farmer.json, in an overlay with its own Client type (or one a required module brings)",
   "id": "Farmer",
   "extends": "Client",
   "label": "Farmer",
@@ -259,7 +250,7 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
 (`nova overlay upgrade`).
 
 - **`scripts/demo.py`**: `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
-  `DEMO_REPLACES = ["crm", ...]`, the modules whose generic demos are not run because this demo makes their records itself
+  `DEMO_REPLACES = ["dms", ...]`, the modules whose generic demos are not run because this demo makes their records itself
   with the organization's own data. Demo data is invented, with common Canadian names; mark invented clients "(invented)".
 - **`scripts/upgrades.py`**: `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, run once each when the overlay is upgraded;
   ids start with the overlay's name; idempotent. A newly installed overlay has nothing an older version left, so none run.

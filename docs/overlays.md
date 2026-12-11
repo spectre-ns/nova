@@ -382,7 +382,7 @@ organization's to say:
 The pattern is a `number` pattern (`{seq}` once, `{year}` and `{month}` of the record's date if the series has one,
 letters, digits and `- / . _` between, 40 characters at most). It is set whether the module declares the series in the
 type itself (`number`) or adds it to another module's type (`also.number` in an extension, as a module may for a
-`Client` another module brings), and it is **not** a replacement of the type: nothing is flagged as overridden, and it holds through every
+type another module brings), and it is **not** a replacement of the type: nothing is flagged as overridden, and it holds through every
 module upgrade, because it is applied each time the type is read (`schema._parse`). It is pinned with the organization's other
 settings (`Hub.PACK_CONFIG`, `type_numbers`), so a change goes through `nova overlay review` and `nova overlay upgrade`
 like the rest of the overlay. Refused in words: a type no module gives a number series (nothing to set the pattern of),
