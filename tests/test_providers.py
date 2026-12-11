@@ -163,7 +163,9 @@ def test_the_record_page_of_a_step_whose_module_changed_opens_and_says_why(shelf
     notice = page.split('<div class="flash error" role="alert"><p>This step cannot be shown: ', 1)[1].split("</p>", 1)[0]
     assert got == 200 and "data provider &#x27;shelf-levels&#x27; is not loaded" in notice
     assert "the shelf module is not running" in notice and "reviews and upgrades it" in notice
-    assert 'name="note"' not in page                                                      # its form is not drawn
+    # the step itself is not drawn: no "Do it" buttons that open its form, and not its instructions (the page's own
+    # move forms, such as Give it, have a note field of their own and may stay)
+    assert f"/items/{iid}/answer" not in page and "Read the levels." not in page and "About this step" not in page
 
 
 def test_a_provider_no_part_has_is_named_as_missing(shelf, tmp_path):
