@@ -417,7 +417,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=32"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=41"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -941,7 +941,7 @@ def test_the_analyst_s_review_is_written_into_the_batch_s_word_document_as_a_dra
     assert b["meta"]["kept"]["outside"] is True and b["meta"]["kept"]["by"] == "SBIR analyst agent"
     assert all(r.get("fit") is None for r in b["topics"])                               # the rows wait for the lead to keep it
     assert [p["title"] for p in firm.records.search("Document", limit=None) if p["title"].startswith("SBIR review")] == []
-    assert "The analyst agent's review, as it wrote it: no person has checked it yet." in history_comments(firm, ref)
+    assert any(c.startswith("The analyst agent's review, as it wrote it: no person has checked it yet.") for c in history_comments(firm, ref))
     item = firm.db.items.get(item_for(firm, run, "look"))
     assert item["assignee"] == "priya"
     assert refused(lambda: firm.engine.claim(firm.member("ethan"), item["id"]), Denied)           # not a decision for another
@@ -1825,7 +1825,7 @@ def test_the_draft_application_is_written_into_the_proposal_s_word_document_and_
     assert p["file"]["name"] == "DEMO-C01-01 Open-source workflow tools for reproducible scientific computing.docx"
     assert note_of(firm, ref).startswith(f"{DRAFTED}. No person has checked it yet: the SME keeps it, asks for another draft, or drops it.")
     assert "Technical objectives" in words_of(firm, ref)
-    assert "The analyst agent's draft application, as it wrote it: no person has checked it yet." in history_comments(firm, ref, "ethan")
+    assert any(c.startswith("The analyst agent's draft application, as it wrote it: no person has checked it yet.") for c in history_comments(firm, ref, "ethan"))
     assert firm.db.items.find_one({"run_id": run_of(firm, ref, "openteams-sbir-proposal")["id"], "step_id": "read"})["assignee"] == "ethan"
     assert refused(lambda: decide(firm, "chloe", ref, "openteams-sbir-proposal", "read", "keep"), Denied)   # another SME's
     edit_file(firm, ref, "The SME's own line, written before keeping it.", by="ethan")
@@ -2423,7 +2423,8 @@ def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_
     lb.demo.make(firm)
     assert not batches(firm) and [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR documents") == 1
     # the demo makes no company material: no capability or past-performance document, no controlled document of the company's, no setting that names pages
-    assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == [HANDBOOK] and had == 1   # the firm's own document, and nothing of the demo's
+    templates = {"SBIR monthly summary template", "SBIR proposal document template"}   # the demo's one addition: the two Word templates, released (test_openteams_sbir_templates.py)
+    assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == sorted([HANDBOOK, *templates]) and had == 1   # the firm's own document, and nothing of the demo's company's
     assert not hasattr(lb.demo, "SAMPLE_PAGES") and not hasattr(lb.demo, "pages_as") and "company_pages" not in lb.config.settings(firm)
     assert not firm.db.events.find_one({"action": "outside.called"})
 

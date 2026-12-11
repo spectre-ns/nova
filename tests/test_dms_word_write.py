@@ -197,3 +197,21 @@ def test_the_note_survives_a_round_trip_through_collabora(ww):
     assert again and ww.note_text(again) == "Kept by Priya."
     text = filetext.text_of(again, "x.docx")
     assert text.startswith("Kept by Priya.\nMonthly summary\nWords.\nReview of the month\n")
+
+
+def test_a_body_is_written_into_a_place_of_a_template_and_the_rest_of_the_file_stays(ww):
+    """fill_place: headings, a list and a table in a field on a line of its own; its guidance goes, the field stays, a file with no such place is refused."""
+    from test_dms_templates import docx, para, sdt, sdt_block
+    data = docx(para("Brief"), para("Name: ", sdt(1, "name", "Name")), sdt_block(2, "body", "Body", "Write the body here"), para("Signed"))
+    made = ww.fill_place(data, "body", "Intro.\n\n## Why\n\n- one\n- two\n\n| A | B |\n|---|---|\n| 1 | 2 |", link=link)
+    xml = part(made, "word/document.xml")
+    assert "Write the body here" not in xml and "<w:showingPlcHdr" not in xml.split('w:val="body"')[1].split("</w:sdtPr>")[0]
+    assert '<w:tag w:val="body"/>' in xml and "<w:tbl>" in xml and 'w:val="Heading2"' in xml and "Signed" in xml
+    assert "Name: " in xml and 'w:val="name"' in xml                                        # the other field is as it was
+    text = filetext.text_of(made, "x.docx", ww.DOCX)
+    assert "Intro." in text and "Why" in text and "one" in text and "Signed" in text
+    assert "Heading2" in part(made, "word/styles.xml")                                      # a style the file lacked is added
+    with pytest.raises(Exception, match="no place named"):
+        ww.fill_place(data, "missing", "x")
+    with pytest.raises(Exception, match="cannot hold"):
+        ww.fill_place(data, "name", "x\n\n| A |\n|---|\n| 1 |")                              # an inline field shares its line

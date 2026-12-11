@@ -131,9 +131,10 @@
     "requires_core": "1.36",
     "id": "dms",
     "name": "Document control",
-    "version": "40",
+    "version": "41",
     "replaces": ["dms-review"],
     "changes": [
+      "41: lib/word_write.py fill_place writes a body (headings, paragraphs, lists and tables, from markdown) into a Word file's place for one, a fill-in field tagged for it (a block-level rich-text field, or one Collabora handed back as plain text alone in its paragraph; lib/word_controls.py put_block), so a document an overlay makes from a released template can hold more than one line in a field. No stored data changes.",
       "40: the skeleton documents a template holds are left out of the Documents list and the Documents view (the template's own page and its Holds list still show them): Template is a pattern package (core 1.36). No stored data changes.",
       "39: a field Nova filled when a package was made (prefilled) loses its mark once a person writes different words in it: the fill-in form then says nothing of where it came from (a Word field's words are kept with a digest, so a change made in the office editor shows too). No stored data changes.",
       "38: fixes to document control. A draft is edited only by its keeper, whoever wrote it and a document controller, also when the write moves it (a person outside them can send it for review with nothing else changed); an agent writing outside a workflow is held to it too. A document's keeper starts as whoever makes it by hand through any route, not only on the form. The notice that a document was returned names the person (not an id), and one that it was superseded goes to its readers and its keeper. A Word or Excel file of a superseded document carries an OBSOLETE watermark in Collabora (view, print, export). A draft opens to edit in the office suite only for those who may edit it, and only a person whose save changed the file is its author; a saved working copy is made a version before the document moves, and the released file stays openable beside a draft. No stored data changes.",
