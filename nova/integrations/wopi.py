@@ -34,7 +34,18 @@ signature on the old one; the record page says so.
 
 **Conflicts.** A save carries ``X-COOL-WOPI-Timestamp``, the ``LastModifiedTime`` Collabora last had. If the file
 changed since (another save, or a new file attached on the record page), the save is refused with 409 and
-``COOLStatusCode: 1010``, and Collabora asks the user whether to overwrite or reload.
+``COOLStatusCode: 1010``, and Collabora asks the user whether to overwrite or reload. The one save that carries no
+timestamp is the user's "Overwrite" after such a refusal (seen in CODE 26.04: the same headers otherwise, the header
+dropped), so a save without one replaces a file the record holds in place of the one it was opened on only when the hub
+refused a save of this session before (``conflict``); else it is refused too, and noted (``_lost``). A save whose
+commit fails (the record locked, moved on or replaced the file in the meantime) is noted too, with the text it sent kept
+as the session's ``refused`` file, and is not left as a working copy a later move would commit.
+
+**Knowing a save arrived.** Collabora answers the page's Action_Save as soon as it has saved on its side, before (and
+whether or not) its PutFile reaches the hub (seen: 40 ms, then the PutFile a second later, even one the hub refused). So the
+session counts the explicit saves (not autosaves) the hub has answered, and how the last one went (``saves``,
+``save_result``); the record's page reads them (``/saves`` beside the editor page) and moves only when the count has
+passed what it was before it asked.
 
 **Proof keys.** When Collabora's discovery has a proof key, every call must carry a valid proof (``collabora.py``).
 """
@@ -50,7 +61,7 @@ from datetime import datetime, timedelta
 
 from .. import clock
 from .. import schema
-from ..hub import Denied, HubError, Invalid, NotFound
+from ..hub import Conflict, Denied, HubError, Invalid, NotFound
 from . import collabora as cool
 from .. import decimals
 
@@ -237,8 +248,12 @@ class Wopi:
         f = self._field(rtype, sess["field"])
         path = f["path"].removesuffix(".*")
         rec = hub.read_record(member, ref)
+        was = self.attachment(rec, sess["field"], sess["base"])
+        if was is None:  # the record holds another file now: this copy is not a version of it
+            raise Conflict("the record's file was replaced since this was opened, so these changes are not made a version "
+                           "of it")
         meta = hub.db.file_meta(work) or {}
-        new = {**(self.attachment(rec, sess["field"], sess["base"]) or {}), "blob": work, "size": meta.get("size"),
+        new = {**was, "blob": work, "size": meta.get("size"),
                "contentType": sess.get("contentType") or meta.get("contentType") or "application/octet-stream",
                "name": sess["name"]}
         now = rec.get(path)
@@ -254,7 +269,7 @@ class Wopi:
                    if a == member["id"] or self._may_still_write(a, rtype)]
         names = [self._name(m) for m in authors]
         rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
-                                _files=(work,))
+                                _files=(work,), expected_version=str((rec.get("meta") or {}).get("versionId", "")) or None)
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
                                                         "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
@@ -292,6 +307,9 @@ class Wopi:
             try:
                 m = self.hub.member((sess.get("editors") or [member["id"]])[-1])
                 self.commit(m, sess, reason="before a move")
+            except Conflict as exc:  # built on a file the record has replaced since: set aside, said, and the move goes on
+                self._set_aside(member, sess, str(exc))
+                continue
             except HubError as exc:
                 self._lost(member, sess, str(exc))
                 raise Invalid("the document has saved changes that could not be made a version of it, so it is not moved "
@@ -431,6 +449,57 @@ class Wopi:
         return lock.get("id", "") if lock.get("exp", "") > _iso(_now()) else ""
 
     def put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes):
+        """A save. Every explicit one (not an autosave) is counted when it has been answered, however it went (kept, refused,
+        conflicted), so the record's page can tell that the hub holds the save it asked Collabora for (``saves``)."""
+        autosave = headers.get("x-cool-wopi-isautosave", headers.get("x-lool-wopi-isautosave", "")).lower() == "true"
+        try:
+            out = self._put_file(member, claims, sess, headers, body)
+        except HubError as exc:
+            if not autosave:
+                self._answered(sess["_id"], False, str(exc))
+            raise
+        if not autosave:
+            why = "" if out[0] == 200 else str(json.loads(out[2]).get("error") or "the save was not kept")
+            self._answered(sess["_id"], out[0] == 200, why)
+        return out
+
+    def _answered(self, sid: str, ok: bool, why: str = "") -> None:
+        self.db.update({"_id": sid}, {"$inc": {"saves": 1}, "$set": {"save_result": {"ok": ok, "why": why}}})
+
+    def saves(self, ref: str, field: str, blob: str) -> dict | None:
+        """How many explicit saves of this file the hub has answered, and how the last went: ``{saves, ok, why}``. The file
+        is named as the record's page drew it, so the session that had it, and has moved on since, answers (as
+        ``successor`` follows it). None when no session has had it."""
+        found = sorted(self.db.find({"ref": ref, "field": field, "in_force": {"$ne": True},
+                                     "$or": [{"base": blob}, {"was": blob}, {"origin": blob}]}),
+                       key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+        if not found:
+            return None
+        last = found[0].get("save_result") or {}
+        return {"saves": int(found[0].get("saves") or 0), "ok": bool(last.get("ok", True)), "why": str(last.get("why") or "")}
+
+    def _set_aside(self, member: dict, sess: dict, why: str) -> None:
+        """A working copy the record would not take: noted (``_lost``: the track, and the page's "not kept" words), kept as
+        the session's ``refused`` file, and no longer the session's working copy, so a later move does not commit it over a
+        record that has moved on. The editor still holds the text."""
+        self._lost(member, sess, why)
+        self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
+
+    def _conflict(self, member: dict, sess: dict, body: bytes, why: str, *, kept: bool):
+        """Refuse a save: 409 with ``COOLStatusCode`` 1010 (Collabora asks the user to overwrite or reload). The refusal is
+        remembered (``conflict``): the user's Overwrite that follows carries no timestamp. An explicit save's text is kept
+        and the track says so (an autosave of another's session is not worth a file each)."""
+        self.db.update({"_id": sess["_id"]}, {"$set": {"conflict": {"by": member["id"], "at": _iso(_now())}}})
+        if kept:
+            try:
+                att = self.hub.add_file(member, sess["ref"].split("/", 1)[0], body, sess["name"],
+                                        sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])))
+                self._lost(member, sess, why, att["blob"])
+            except HubError:
+                self._lost(member, sess, why)
+        return self._json(409, {"COOLStatusCode": 1010, "LOOLStatusCode": 1010, "error": why})
+
+    def _put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes):
         hdr = lambda name: headers.get(f"x-cool-wopi-{name}", headers.get(f"x-lool-wopi-{name}", ""))
         held = self._lock_of(sess)
         if held and headers.get("x-wopi-lock", "") != held:
@@ -447,12 +516,19 @@ class Wopi:
                     self._lost(member, sess, "the record was locked when this was saved")
             raise Denied(self.edit_by_refusal(member, rec) or "you may read this document but not change it"
                          + (": revise the record first" if self.locked(rec) else ""))
+        autosave = hdr("isautosave").lower() == "true"
+        exitsave = hdr("isexitsave").lower() == "true"
         stamp = hdr("timestamp")
-        changed = self.attachment(rec, sess["field"], sess["base"]) is None  # replaced on the record page since
-        if (stamp and stamp != sess["modified"]) or (changed and stamp):
-            return self._json(409, {"COOLStatusCode": 1010, "LOOLStatusCode": 1010,
-                                    "error": "the file changed since it was opened"})
-        if changed:  # an overwrite the user chose, after the conflict: it replaces what the record holds now
+        changed = self.attachment(rec, sess["field"], sess["base"]) is None  # replaced on the record since it was opened
+        if stamp and (stamp != sess["modified"] or changed):
+            return self._conflict(member, sess, body, "the file changed since it was opened", kept=not autosave)
+        if changed:
+            # No timestamp: the user's Overwrite, after a conflict the hub refused. Any other save without one must not
+            # replace a file the record holds in its place (an automation's, or another person's).
+            if not sess.get("conflict"):
+                return self._conflict(member, sess, body, "the record holds another file now (it was replaced since this "
+                                      "was opened), so this save, which does not say what it was made from, did not "
+                                      "replace it", kept=not autosave)
             f = self._field(sess["ref"].split("/", 1)[0], sess["field"])
             now = rec.get(f["path"].removesuffix(".*"))
             cur = now[-1] if isinstance(now, list) and now else now
@@ -469,15 +545,18 @@ class Wopi:
         modified = _iso(_now())
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
         self.db.update({"_id": sess["_id"]}, {"$set": {"working": att["blob"], "modified": modified,
-                                                        "editors": editors, "updated_at": modified}})
+                                                        "editors": editors, "updated_at": modified},
+                                              "$unset": {"conflict": ""}})
         sess = self.db.get(sess["_id"])
-        autosave = hdr("isautosave").lower() == "true"
-        exitsave = hdr("isexitsave").lower() == "true"
         if exitsave or not autosave:
             if sess["working"] == sess["base"]:  # saved, but unchanged: no new version
                 self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
             else:
-                self.commit(member, sess, reason="exit" if exitsave else "save")
+                try:
+                    self.commit(member, sess, reason="exit" if exitsave else "save")
+                except HubError as exc:  # it locked, moved on or replaced the file meanwhile: said, never left as a copy
+                    self._set_aside(member, sess, str(exc))
+                    raise
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
 
     def override(self, member: dict, claims: dict, sess: dict, headers: dict):
@@ -509,8 +588,12 @@ class Wopi:
                 except HubError:
                     by = member
                 rec = self.hub.read_record(by, sess["ref"])
-                if self.may_edit(by, rec, sess["field"]):
+                try:
+                    if not self.may_edit(by, rec, sess["field"]):
+                        raise Denied("the record could not be edited when the document was closed")
                     self.commit(by, sess, reason="closed")
+                except HubError as exc:  # the editor's text is said not kept, never left as a copy (closing still succeeds)
+                    self._set_aside(by, sess, str(exc))
             self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # the last person left: the sitting is over
             return 200, {}, b""
         if op == "PUT_USER_INFO":

@@ -93,11 +93,15 @@ EDITOR_JS = r"""(() => {
     // record refused it, the storage was down)
     if (msg.MessageId === 'Action_Save_Resp') {
       const ok = [true, 'true', 1, '1'].includes(v.success) || v.result === 'unmodified';
-      tell(ok ? {nova: 'saved'} : {nova: 'save-failed', result: String(v.result || ''), error: String(v.errorMsg || '')});
+      // Collabora answers when it has saved on its side, before its PutFile reaches Nova (and whether or not Nova keeps it):
+      // the record's page then waits until Nova says it holds the save (``/saves``), unless there was nothing to save
+      tell(ok ? {nova: 'saved', unmodified: v.result === 'unmodified'}
+              : {nova: 'save-failed', result: String(v.result || ''), error: String(v.errorMsg || '')});
     }
   });
   // the record's page asks for a save before it makes a move (``saveBeforeMove``): Collabora saves and answers (an
-  // unmodified document answers at once, ``DontSaveIfUnmodified``); the page goes on only on that answer
+  // unmodified document answers at once, ``DontSaveIfUnmodified``); the page goes on only on that answer, and then
+  // only when Nova holds the save too
   window.addEventListener('message', ev => {
     if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.nova === 'save') {
       if (loaded) post('Action_Save', {DontTerminateEdit: true, DontSaveIfUnmodified: true, Notify: true});
@@ -138,10 +142,26 @@ class OfficePages:
         R("GET", r"/static/office.js", self.office_js, auth=False)
         R("GET", _REC + rf"/{_FIELD}/(?P<blob>[0-9a-f]{{64}})", self.page_office)
         R("POST", _REC + rf"/{_FIELD}/new", self.post_office_new)
+        R("GET", _REC + rf"/{_FIELD}/(?P<blob>[0-9a-f]{{64}})/saves", self.office_saves)
 
     def office_js(self, req):
         from .records_pages import Download
         return Download(({"Content-Type": "text/javascript; charset=utf-8"}, EDITOR_JS.encode()))
+
+    def office_saves(self, req, rtype, rid, field, blob):
+        """How many saves of this open file Nova has answered, and how the last went, as JSON: the record's page reads it
+        after it asks the editor to save, and goes on with a move only when the count has moved (Collabora answers before
+        its save reaches Nova). Open to whoever may read the record, like the editor page."""
+        from .records_pages import Download
+        if not self.wopi or not self.office_ready():
+            raise NotFound("office documents are not set up here")
+        ref = f"{rtype}/{rid}"
+        self.hub.read_record(req["me"], ref)
+        got = self.wopi.saves(ref, field, blob)
+        if got is None:
+            raise NotFound("no editor has had that file open")
+        return Download(({"Content-Type": "application/json", "Cache-Control": "no-store"},
+                         json.dumps(got).encode()))
 
     def office_ready(self) -> bool:
         return bool(self.wopi) and self.collabora.discovery() is not None
