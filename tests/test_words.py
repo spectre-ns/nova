@@ -49,4 +49,4 @@ def test_text_is_cut_at_a_word_end():
 def test_a_failing_block_is_told_in_words_not_class_names():
     with pytest.raises(sandbox.SandboxError) as why:
         sandbox.run_code("def run(input):\n    return {'x': 1 / 0}", {})
-    assert "division by zero" in str(why.value) and "ZeroDivisionError" not in str(why.value)
+    assert "divided by zero" in str(why.value) and "ZeroDivisionError" not in str(why.value)

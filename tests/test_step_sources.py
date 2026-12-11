@@ -246,7 +246,7 @@ def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and
     docs = [{"name": n, "description": "d", "schema": {}} for n in ("sources_search", "sources_read")]
     ctx = _ctx()
     del ctx["internet"]            # a plain agent's step names no internet tool and the hub offers it none
-    ctx["sources"] = {"tools": docs, "of": [DOC], "calls": 0, "most": 60}
+    ctx["sources"] = {"tools": docs, "of": [DOC], "named": "Documents", "calls": 0, "most": 60}   # the hub says what kind of record they are
     client = Client()
     client.sources = lambda iid, name, args: client.made.append((name, args)) or {"body": f"[framed] {name}", "error": False}
     runner, client, gateway, sent = _runner([{"text": "", "calls": [call("sources_search", query="past proposals")]},
@@ -256,7 +256,7 @@ def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and
     assert [r["tool"] for r in got] == ["sources_search", "sources_read"] and not any(r["error"] for r in got)
     assert client.made == [("sources_search", {"query": "past proposals"}), ("sources_read", {"ref": "Document/x#body", "part": 0})]
     assert {t for _, _, tools in gateway.seen for t in tools} == {"sources_search", "sources_read"}   # no search, no fetch
-    assert "controlled documents" in gateway.seen[0][0] and "web" not in gateway.seen[0][0].replace("sources", "")
+    assert "Search the organization's own Documents" in gateway.seen[0][0] and "web" not in gateway.seen[0][0].replace("sources", "")
     # beside a web agent's tools they share the loop, each call going where it belongs
     ctx = _ctx()
     ctx["sources"] = {"tools": docs, "of": [DOC], "calls": 0, "most": 60}

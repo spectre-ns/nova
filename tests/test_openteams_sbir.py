@@ -147,7 +147,11 @@ def submit(h, ref, manager="daniel", controller="priya", confirmation="CONF-DEMO
 
 def write_doc(h, by, title, body, number=None):
     """A controlled document written by ``by`` (a draft), as a person makes one."""
-    d = make_doc(h, h.member(by), {"title": title, "body": body, "keeper": by, **({"number": number} if number else {})})
+    from nova import office_write
+    who = h.member(by)
+    word = h.add_file(who, "Document", office_write.docx(title, [("h1", title), ("p", body)]), f"{title}.docx",
+                      "application/vnd.openxmlformats-officedocument.wordprocessingml.document")   # a document is its file: no review of an empty page
+    d = make_doc(h, who, {"title": title, "body": body, "keeper": by, "file": word, **({"number": number} if number else {})})
     return f"Document/{d['id']}"
 
 
@@ -537,7 +541,7 @@ def test_only_a_lead_starts_it_by_hand_and_the_start_does_nothing_twice_when_the
 
 def test_a_settings_problem_is_said_in_words_and_the_lead_must_hold_the_role(firm):
     settings_with(firm, max_topics=0)
-    assert "max_topics" in refused(lambda: firm.engine.start(firm.member("priya"), "openteams-sbir-monthly"))[0]
+    assert "the most topics is a whole number from 1 to 200" in refused(lambda: firm.engine.start(firm.member("priya"), "openteams-sbir-monthly"))[0]
     settings_with(firm, api="http://sbir.example/api")
     assert "https address" in refused(lambda: firm.engine.start(firm.member("priya"), "openteams-sbir-monthly"))[0]
     settings_with(firm, lead="ethan")                              # Ethan holds no lead role: the starter, a lead, owns it

@@ -113,11 +113,11 @@ def test_a_hosted_model_the_pack_does_not_list_is_refused_until_a_second_policy_
     backend), the track says who asked and who approved (never the key), and only then may the gateway use it."""
     rana, amara, agent = M(hub, "rana"), M(hub, "amara"), "scheduling-agent"
     gw = hub.models = gateway(hub)
-    with pytest.raises(NotAllowed, match="does not list it for scheduling-agent"):
+    with pytest.raises(NotAllowed, match="has not listed it for Scheduling agent"):
         gw.backend(OPUS, M(hub, agent))
     out = hub.propose_agent_profile(rana, agent, {"model": OPUS}, "Claude drafts better")
     assert out["status"] == "proposed" and M(hub, agent)["profile"]["model"] != OPUS
-    with pytest.raises(NotAllowed, match="does not list it for scheduling-agent"):
+    with pytest.raises(NotAllowed, match="has not listed it for Scheduling agent"):
         gw.backend(OPUS, M(hub, agent))  # proposed is not approved
     with pytest.raises(Denied, match="whoever proposed"):
         hub.approve_agent_profile(rana, agent, out["version"])
@@ -125,7 +125,7 @@ def test_a_hosted_model_the_pack_does_not_list_is_refused_until_a_second_policy_
     hub.approve_agent_profile(amara, agent, out["version"])
     assert _listed_for(hub, agent) == {OPUS: {"provider": "Anthropic", "region": "us"}}
     assert gw.backend(OPUS, M(hub, agent))[1] == "claude-opus-5-5"
-    with pytest.raises(NotAllowed, match="does not list it for intake-agent"):  # for this agent alone
+    with pytest.raises(NotAllowed, match="has not listed it for Intake agent"):  # for this agent alone
         gw.backend(OPUS, M(hub, "intake-agent"))
     ev = hub.db.events.find_one({"action": "agent.hosted_listed"})
     assert ev["subject"] == f"member:{agent}" and ev["actor"] == "amara" and ev["data"] == {
@@ -135,9 +135,12 @@ def test_a_hosted_model_the_pack_does_not_list_is_refused_until_a_second_policy_
     assert KEY not in json.dumps(list(hub.db.events.find({})), default=str)
     # it is the organization's listing now, and the hub tells a runner away from it
     assert hub.organization_hosted() == [{"provider": "Anthropic", "region": "us", "models": [OPUS], "agents": [agent]}]
-    # going back to a model here, and asking for it again, is a change a second owner approves again
-    again = hub.propose_agent_profile(rana, agent, {"model": "standin"})
-    assert again["status"] == "proposed"
+    # going back to a model here sends less outside, so it is in force at once; asking for the hosted one again is a change a
+    # second owner approves again
+    back = hub.propose_agent_profile(rana, agent, {"model": "standin"})
+    assert back["status"] == "active" and M(hub, agent)["profile"]["model"] == "standin"
+    again = hub.propose_agent_profile(rana, agent, {"model": OPUS})
+    assert again["status"] == "proposed" and M(hub, agent)["profile"]["model"] == "standin"
 
 
 def test_a_model_the_pack_lists_needs_no_listing_and_one_the_server_cannot_use_is_refused_with_the_reason(
@@ -202,7 +205,7 @@ def test_the_profile_form_groups_the_models_and_says_why_a_hosted_one_cannot_be_
     hub.models = gw = gateway(hub)
     gw.hostable = lambda spec: None
     sel = _select(call(server, "GET", "/team/scheduling-agent", token(hub, "rana"))[1])
-    assert "Not yet allowed for this agent: the organization must list it ([[models.hosted]])" in sel
+    assert "Not yet allowed for this agent: the organization must list it among its hosted models" in sel
     assert 'value="anthropic/claude-opus-5-5"' not in sel
     # no picture is shown to a hosted model: it is no choice for the model that sees or reads
     page = call(server, "GET", "/team/scheduling-agent", token(hub, "rana"))[1]
