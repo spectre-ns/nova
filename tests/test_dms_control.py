@@ -136,7 +136,7 @@ def test_what_an_approval_covers_names_each_stop_since_a_revision_and_its_resend
     def covers() -> str:
         sig = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
         return h.signed_covers(amara, d, sig)
-    assert covers() == "This version"
+    assert covers() == "This revision"
     h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"}, assign={"dms-document/revise": "sam"})
     h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})   # revised, then sent again: two moves
     assert "it moved to Draft, then In review" in covers(), covers()
@@ -615,7 +615,7 @@ def test_the_writer_picked_in_the_dialog_edits_the_revision_while_it_is_theirs_a
     work was given to edits the draft, and only while it is theirs."""
     h = dms
     d = released(h, "Spills", space(h, "Policies"))
-    h.set_roles(M(h, "rana"), "liam", [*M(h, "liam")["roles"], "document-author"])   # another author, given nothing
+    h.set_roles(M(h, "rana"), "liam", [*(r for r in M(h, "liam")["roles"] if r != "document-controller"), "document-author"])   # another author, no controller, given nothing
     h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The kit changed"},
                   assign={"dms-document/revise": "noor"}, assign_required=True)
     rt = h.record_type("Document")
