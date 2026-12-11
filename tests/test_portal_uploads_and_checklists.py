@@ -131,11 +131,13 @@ def test_an_upload_the_portal_s_member_may_not_write_or_whose_type_reads_nothing
     """What a person sends is written as the portal's member, and its type's own workflow takes it in: a type the member
     may not write, one that names no workflow, or one whose record sent would start none, is refused before anyone sends
     a file."""
-    grants = {r: dict(g, write=[c for c in g.get("write", []) if c != "sail-papers"]) if r in ("sail-online", "sail-intake")
-              else g for r, g in school.pack.grants.items()}
-    narrowed = dataclasses.replace(school.pack, grants=grants)
+    access = copy.deepcopy(school.pack.access)
+    papers = access["schemes"]["sail-papers"]
+    for action in ("create", "edit", "delete", "move"):   # the portal's groups no longer write the Certificate's scheme
+        papers[action] = [g for g in papers.get(action, []) if g not in ("sail-online", "sail-intake")]
+    narrowed = dataclasses.replace(school.pack, access=access)
     problems = check_config(narrowed)
-    assert any("uploads.certificates.type: sail-portal may not write sail-papers (a Certificate's access class)" in p
+    assert any("uploads.certificates.type: sail-portal may not write sail-papers (a Certificate's scheme)" in p
                for p in problems), problems
     # a type that names no workflow takes nothing in: nothing a person sends may lie unread
     doc = json.loads(school.pack.type_sources["Certificate"])
