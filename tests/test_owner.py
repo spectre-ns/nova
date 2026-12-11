@@ -538,3 +538,49 @@ def test_the_member_field_of_a_page_is_its_keeper_and_owner_is_the_core_s_alone(
     assert [f["name"] for f in page.fields] == ["title", "body", "parent", "keeper"]
     assert page.field("keeper")["type"] == "member" and page.field("owner") is None
     assert "owner" in schema.KEYS[""] and "hidden" in schema.KEYS[""]
+
+
+def test_a_record_given_to_another_owner_under_the_same_root_keeps_its_key(owned):
+    """A key is the root's code and a number: a story moved between two epics of one project is still of that project,
+    so it is not numbered again and nothing is said to have rekeyed it."""
+    h = owned
+    proj, epic, story, sub, bug = tree(h)
+    second = make(h, "Epic", {"title": "Second epic", **under(proj)})
+    una = M(h, "una")
+    h.update_record(una, ref(story), under(second))
+    assert h.direct_owner(h.records.read("Story", story["id"])) == ref(second)
+    (changed,) = h.db.events.find({"action": "record.owner_changed", "subject": ref(story)})
+    assert changed["data"]["to"] == ref(second)
+    assert h.key_of(ref(story)) == "NOVA-2" and not h.db.events.exists({"action": "record.rekeyed"})
+
+
+# ------------------------------------------------------------------------------------------------ one tree of the owners
+def _put(h, src: str) -> None:
+    tid = tomllib.loads(src)["id"]
+    h.approve(h.member("finn"), "type", tid, h.propose("type", h.member("una"), src, "a tree of owners")["version"])
+
+
+FOLIO = """id = "{tid}"
+label = "{tid}"
+data_class = "yardwork"
+title = "{{title}}"
+owner = ["Journal", "{tid}"]
+parent = "owned_by"
+[[field]]
+name = "title"
+required = true
+"""
+
+
+def test_types_whose_parent_is_their_owner_share_a_tree_with_the_types_of_their_own_family_only(owned):
+    """``parent = "owned_by"``: the owners are the tree. The types of one family (a type and the types under it) walk
+    it as one tree; a type of another family that is owned the same way, and a type owned but not a tree, do not."""
+    h = owned
+    _put(h, FOLIO.format(tid="Folio"))
+    _put(h, 'id = "Leaflet"\nlabel = "Leaflet"\nextends = "Folio"\n')
+    _put(h, FOLIO.format(tid="Plan"))
+    assert h.tree_types("Folio") == ["Folio", "Leaflet"]
+    assert h.tree_types("Leaflet") == ["Leaflet", "Folio"]
+    assert h.tree_types("Plan") == ["Plan"]   # a family of its own, though it is owned in the same way
+    assert h.tree_types("Entry") == ["Entry"]  # owned by a journal or an entry, and no tree of its own: no parent
+    assert h.tree_types("Nothing") == []
