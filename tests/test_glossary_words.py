@@ -230,7 +230,7 @@ def test_a_key_that_is_not_a_key_is_told_in_json_not_in_the_older_toml():
     with pytest.raises(Exception) as err:
         schema.parse('id = "X"\ndata_class = "x"\nkey = "bad key!"\n')
     said = " ".join(getattr(err.value, "problems", None) or [str(err.value)])
-    assert '{"from": "client.code"}' in said and "key = {" not in said, said
+    assert '{"from": "project.code"}' in said and "key = {" not in said, said
 
 
 def test_typing_a_key_in_the_search_box_suggests_that_record_first(firm):  # noqa: F811

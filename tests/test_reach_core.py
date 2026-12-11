@@ -502,10 +502,10 @@ def test_a_scope_lists_its_members_in_a_member_field_that_holds_a_list(hub):
     roles (the catalog says which is no role)."""
     assert _parse_refused(CLIENT.replace('field = "people"', 'field = "name"')) == [
         "members.field: name is string; a record lists its members in a field of type member that holds a list "
-        "(list = true)"]
+        '("list": true)']
     assert _parse_refused(CLIENT.replace('type = "member"\nlist = true', 'type = "member"')) == [
         "members.field: people is member; a record lists its members in a field of type member that holds a list "
-        "(list = true)"]
+        '("list": true)']
     assert _parse_refused(CLIENT.replace('field = "people"', 'field = "crowd"'))[0].startswith(
         "members.field: name the field that lists its members ('crowd' is not one of its fields")
     assert _parse_refused(CLIENT.replace('restricted = "private"', 'restricted = "name"')) == [

@@ -10528,9 +10528,9 @@ _KIT_HEAD = 'id = "Kit"\ndata_class = "products"\n[[field]]\nname = "code"\n'
 
 @pytest.mark.parametrize("fields, words", [
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ngraph = "Used in"\n',
-     "graph is a table"),
+     "graph is an object"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Kit"]\nrel = "made-of"\ngraph = { down = "Has" }\n',
-     "graph is a table"),
+     "graph is an object"),
     ('[[field]]\nname = "up"\ngraph = { down = "Has", up = "In" }\n', "graph is for a reference"),
     ('[[field]]\nname = "up"\ntype = "reference"\ntarget = ["Document"]\nrel = "made-of"\n'
      'graph = { down = "Has", up = "In" }\n', "its own type"),
