@@ -9,6 +9,7 @@ A field is a Word document's fill-in field (a content control with a tag, of a k
 the refusal names each document by its key and title and each field by its title. A package without it keeps the warning of
 dms 22 (the provider dms-still-to-fill). Standard library only."""
 
+import hashlib
 import json
 import zipfile
 
@@ -179,15 +180,50 @@ def fill_file(data: bytes, ext: str, values: dict, mark: bool = False) -> tuple[
     return data, [], []
 
 
+def _digest(words) -> str:
+    return hashlib.sha1(" ".join(str(words or "").split()).encode("utf-8")).hexdigest()[:12]
+
+
+def _prefilled_lines(doc: dict) -> dict[str, tuple[str, str]]:
+    """``prefilled`` as ``{key: (source, digest)}``: a line is ``key<TAB>source`` and, for a Word field, ``<TAB>digest`` of the
+    words Nova wrote (a line from before has none)."""
+    out = {}
+    for line in str((doc or {}).get("prefilled") or "").splitlines():
+        key, _, rest = line.partition("\t")
+        src, _, digest = rest.partition("\t")
+        if key.strip():
+            out[key.strip()] = (src.strip(), digest.strip())
+    return out
+
+
+def _prefilled_text(held: dict[str, tuple[str, str]]) -> str:
+    return "\n".join(f"{k}\t{src}" + (f"\t{dg}" if dg else "") for k, (src, dg) in held.items())
+
+
 def prefilled_of(doc: dict) -> dict[str, str]:
     """The fields Nova filled when the document was made, by key, each with where its words came from (``prefilled``: a line
     ``key<TAB>source`` for each)."""
-    out = {}
-    for line in str((doc or {}).get("prefilled") or "").splitlines():
-        key, _, src = line.partition("\t")
-        if key.strip():
-            out[key.strip()] = src.strip()
-    return out
+    return {k: src for k, (src, _) in _prefilled_lines(doc).items()}
+
+
+def still_prefilled(doc: dict, data: bytes) -> dict[str, str]:
+    """:func:`prefilled_of`, less the fields a person has changed since Nova filled them (a Word field holding other words than
+    the ones Nova wrote, by the digest kept with the line): the fill-in form says "Filled from ..." only of what is still
+    Nova's. A line with no digest (from before, or a workbook's) is kept."""
+    now = lib.templates._held_words(data)   # noqa: F821
+    return {k: src for k, (src, dg) in _prefilled_lines(doc).items() if not dg or _digest(now.get(k)) == dg}
+
+
+def unmark_written(doc: dict, data: bytes, values: dict) -> str | None:
+    """``prefilled`` once a person has written ``values`` (a fill-in, by tag): each field they gave words different from what the
+    field held (what Nova filled) loses its mark. None when no mark is lost."""
+    held = _prefilled_lines(doc)
+    now = lib.templates._held_words(data)   # noqa: F821
+    lost = [k for k in held if k in values and " ".join(str(values[k] or "").split())
+            and " ".join(str(values[k]).split()) != now.get(k)]
+    if not lost:
+        return None
+    return _prefilled_text({k: v for k, v in held.items() if k not in lost})
 
 
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark: bool = False, run_id=None,
@@ -219,9 +255,10 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark: boo
         words.append(f"Marked {MARK} in red, for a person to write: {titles(marked)}.")
     more = {}
     if source and filled:   # where the words Nova wrote came from, for the form that asks for the rest
-        held = prefilled_of(doc)
-        held.update({k: source for k in filled})
-        more = {"prefilled": "\n".join(f"{k}\t{v}" for k, v in held.items())}
+        held = _prefilled_lines(doc)
+        words = lib.templates._held_words(made) if ext == "docx" else {}   # noqa: F821 - what Nova wrote, to tell a person's change
+        held.update({k: (source, _digest(words[k]) if k in words else "") for k in filled})
+        more = {"prefilled": _prefilled_text(held)}
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=" ".join(words))
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left)}
