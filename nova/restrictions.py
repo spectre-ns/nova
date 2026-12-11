@@ -414,15 +414,17 @@ class Restrictions:
             raise Invalid("nothing in this file is withheld from you: there is nothing to open with emergency access")
         from .engine import _item_doc, _new_id, home_run
         # a short title (a name, never a card number): it travels in notice titles and lists
-        title = hub.short_title(hub.records.read(*subject.split("/", 1)) or {}) or "a file"
-        what = hub.short_title(rec) or "a record"
+        subject_rec = hub.records.read(*subject.split("/", 1)) or {}
 
         def told(o: dict) -> tuple[str, str, dict]:
             """How a notice to this reviewer names the file and the record, and the addresses it carries: a reviewer
             has no reach of their own to a scope (a policy owner has none implicitly), so one they are not a member
-            of is named neutrally and by no ref or title."""
+            of is named neutrally and by no ref or title. What a title names of other records is what this reviewer
+            may read of them, not the one who opened it."""
             reach = hub.reach(o)
-            t, w, at = title, what, {"about": subject, "subject_ref": subject}
+            with hub.reading_as(o):
+                t, w = hub.short_title(subject_rec) or "a file", hub.short_title(rec) or "a record"
+            at = {"about": subject, "subject_ref": subject}
             if reach.keeps_from(subject):
                 t, at = "a file you are not a member of", {}
             if reach.keeps_from(ref):

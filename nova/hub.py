@@ -953,7 +953,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.repoint_work({ref: new_ref})
             keys = {"key": (rec.get("meta") or {}).get("key"), "from_key": key if key != kept else None}
             self.track.append(actor, "record.converted", new_ref,
-                              data={"from": ref, "subject": self.subject_of(rec), "summary": self.title(rec),
+                              data={"from": ref, "subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                     **{k: v for k, v in keys.items() if v}, **(track_extra or {})})
         return rec
 
@@ -3386,6 +3386,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         already names whom it is about ("Referral 2026 · Ellen MacLeod") is not followed by their name again. Any
         other run is named for its workflow and whom it is about: "Privacy request: Ellen MacLeod". ``reach``: the
         member's Reach already built, for a list of many runs."""
+        with self.reading_as(member):  # the titles in it are theirs to be told, not whoever the thread was last working for
+            return self._run_title(member, run, reach)
+
+    def _run_title(self, member: dict | None, run: dict, reach=None) -> str:
         base = str(run.get("title") or "").split(": ", 1)[0]
         own, subj = run.get("record") or "", run.get("subject") or ""
         if member and self.pack and "/" in own and "/" in subj and own != subj:
@@ -6047,7 +6051,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             ref = f"{rt.id}/{r['id']}"
             if ref == skip:
                 continue
-            self.db.titles.replace({"_id": ref, "type": rt.id, "key": fold(self.title(r)).strip()})
+            self.db.titles.replace({"_id": ref, "type": rt.id, "key": fold(self.title_to_match(r)).strip()})
             for key in {fold(t).strip() for t in self.mention_targets(rt, r)
                         if not t.startswith("work:") and not schema.REF_TEXT.fullmatch(t)} - {""}:
                 self.db.mention_names.replace({"_id": f"{ref}|{key}", "from_ref": ref, "type": rt.id, "key": key})
@@ -7472,7 +7476,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         from .records import fold
         ref = f"{rt.id}/{rec['id']}"
         kin = self._titled_family(rt, skip=ref)
-        key = fold(self.title(rec)).strip()
+        key = fold(self.title_to_match(rec)).strip()
         row = self.db.titles.get(ref)
         before = row["key"] if row else None
         if before == key:
@@ -7572,7 +7576,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.db.note_file(blob, records=f"{rtype}/{rec['id']}")
             self._write_version(rt, rec, member, run_id, authors=[a for a in (authors or []) if self.db.members.get(a)] or None)
             ev = self.track.append(member, "record.created", f"{rtype}/{rec['id']}", cause=cause, run_id=run_id,
-                                   data={"subject": self.subject_of(rec), "summary": self.title(rec),
+                                   data={"subject": self.subject_of(rec), "summary": self.title_for_the_record(rec),
                                          **({"key": rec["meta"]["key"]} if (rec.get("meta") or {}).get("key") else {}),
                                          **({"import": imported} if imported else {})})
             if clashes:

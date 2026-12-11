@@ -151,12 +151,12 @@ VISIT = json.dumps({
 SECRET = "Sell the Marguerite quietly"
 
 
-def _spaces(hub):
-    """A private berthing (Una alone) holding a plan, and an open one holding a visit that names that plan."""
+def _spaces(hub, inside=("una",)):
+    """A private berthing (Una alone, or ``inside``) holding a plan, and an open one holding a visit that names that plan."""
     una, finn = hub.member("una"), hub.member("finn")
     for src, tid in ((BERTHING, "Berthing"), (PLAN, "Plan"), (VISIT, "Visit")):
         hub.approve(finn, "type", tid, hub.propose("type", una, src)["version"])
-    office = hub.create_record(una, "Berthing", {"name": "Yard office", "people": ["una"], "private": True})
+    office = hub.create_record(una, "Berthing", {"name": "Yard office", "people": list(inside), "private": True})
     dock = hub.create_record(una, "Berthing", {"name": "Dock", "people": ["una"], "private": False})
     plan = hub.create_record(una, "Plan", {"what": SECRET, "berthing": {"reference": f"Berthing/{office['id']}"}})
     visit = hub.create_record(una, "Visit", {"plan": {"reference": f"Plan/{plan['id']}"},
@@ -194,3 +194,49 @@ def test_a_page_reads_each_record_its_titles_name_once(yard, monkeypatch):  # no
         titles = {hub.title(rec) for _ in range(6)} | {hub.short_title(rec) for _ in range(6)}
     assert titles == {f"Visit about {SECRET}"}
     assert read.count(("Plan", plan["id"])) == 1  # not once for each time a row names its title
+
+
+def _mentioned(hub, who: str, visit) -> dict:
+    """The notice ``who`` is given when Una mentions them on the visit, made here with no web request at all."""
+    from nova.mentions import mentions_of
+    doc = mentions_of(hub)._send(hub.member("una"), f"Visit/{visit['id']}", hub.member(who), text="please look", anchor="",
+                                 quote="", field="", cause=None)
+    return hub.db.items.get(doc["item"])
+
+
+def test_a_notice_made_outside_a_request_names_a_record_to_the_member_who_may_read_it_and_hides_it_from_one_who_may_not(yard):  # noqa: F811
+    hub, _ = yard
+    plan, visit = _spaces(hub, inside=("una", "finn"))
+    for who, said in (("finn", f"Visit about {SECRET}"), ("bo", "Visit about a record you may not read")):
+        title = _mentioned(hub, who, visit)["title"]
+        assert title.endswith(f"“{said}”"), (who, title)
+    assert SECRET not in _mentioned(hub, "bo", visit)["title"]
+    with hub.reading_as(None):  # what many read and keeps (the track's words) names nothing of the private plan
+        assert SECRET not in hub.title_for_the_record(hub.records.read("Visit", visit["id"]))
+
+
+def test_what_an_agent_is_given_to_do_names_a_record_in_a_closed_space_when_the_agent_may_read_it(yard):  # noqa: F811
+    hub, _ = yard
+    plan, visit = _spaces(hub, inside=("una", "yard-agent"))
+    agent = hub.member("yard-agent")
+    item = _mentioned(hub, "yard-agent", visit)
+    ctx = hub.engine.context(agent, item["id"])  # in this process: no request says who the titles are for
+    assert ctx["run"]["title"].endswith(f"Visit about {SECRET}"), ctx["run"]["title"]
+    assert {i["run_title"] for i in hub.engine.inbox(agent)} == {ctx["run"]["title"]}
+    # the same work, for a person outside the space, is named without it
+    bo = hub.member("bo")
+    outside = _mentioned(hub, "bo", visit)
+    assert SECRET not in hub.run_title(bo, hub.engine.run(outside["run_id"]))
+    assert "a record you may not read" in hub.run_title(bo, hub.engine.run(outside["run_id"]))
+    assert SECRET in hub.run_title(agent, hub.engine.run(item["run_id"]))
+
+
+def test_the_title_index_keeps_the_whole_title_whoever_is_reading_when_it_is_written(yard):  # noqa: F811
+    hub, _ = yard
+    plan, visit = _spaces(hub, inside=("una",))
+    ref, rt, rec = f"Visit/{visit['id']}", hub.record_type("Visit"), hub.records.read("Visit", visit["id"])
+    for who in (hub.member("bo"), None, hub.member("una")):  # saved with Bo reading, with no one, with Una
+        hub.db.titles.delete({"_id": ref})
+        with hub.reading_as(who):
+            hub._retitle(rt, rec)
+        assert hub.db.titles.get(ref)["key"].endswith(SECRET.lower()), who  # a key to match by, never shown
