@@ -822,6 +822,20 @@ def access_groups(access: dict | None) -> set[str]:
     return out
 
 
+def shipped_schemes() -> set[str]:
+    """The ids of the schemes (access classes) the modules in the modules directory declare, installed or not: an
+    organization's ``access`` may list the groups of a scheme whose module it installs later."""
+    out: set[str] = set()
+    if MODULES_DIR.is_dir():
+        for path in sorted(MODULES_DIR.glob("*/module.json")):
+            try:
+                doc = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            out |= {d["id"] for d in read_schemes(doc) if isinstance(d, dict) and isinstance(d.get("id"), str)}
+    return out
+
+
 def check_access(pack: Pack) -> list[str]:
     """What an organization's ``access`` names that no part of it defines: a group, or a scheme (an access class). The
     workflows and edges it names are not checked here (a workflow may be made after the files are read): ``Hub.access_warnings``
@@ -834,8 +848,9 @@ def check_access(pack: Pack) -> list[str]:
     for gid in sorted(access_groups(access) - groups):
         near = difflib.get_close_matches(gid, sorted(groups), 1)
         problems.append(f"there is no group {gid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
-    for sid in sorted(set(access.get("schemes") or {}) - schemes):
-        near = difflib.get_close_matches(sid, sorted(schemes), 1)
+    later = shipped_schemes()   # a module installed later brings its own
+    for sid in sorted(set(access.get("schemes") or {}) - schemes - later):
+        near = difflib.get_close_matches(sid, sorted(schemes | later), 1)
         problems.append(f"there is no scheme {sid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
     return problems
 
