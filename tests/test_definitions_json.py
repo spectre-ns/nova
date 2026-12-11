@@ -23,8 +23,7 @@ from test_load_order import installed, make_module, make_root, modules_dir  # no
 
 ROOT = Path(__file__).resolve().parent.parent
 ROOTS = ("modules", "base", "overlays", "connectors", "nova/base", "tests/packs")
-# the workshop's word map (tests/packs/workshop/idmap.json) is the data of scripts/clinic-to-workshop.py, not a definition
-SHIPPED = [p for d in ROOTS for p in sorted((ROOT / d).rglob("*.json")) if p.name not in (definitions.SIDECAR, "idmap.json")]
+SHIPPED = [p for d in ROOTS for p in sorted((ROOT / d).rglob("*.json")) if p.name != definitions.SIDECAR]
 
 
 # ------------------------------------------------------------------------------------------------ the one layout
@@ -82,7 +81,7 @@ def test_long_prose_is_a_list_of_lines_under_the_documented_keys_only():
 
 def test_a_remark_and_the_hubs_marks_are_read_and_dropped_and_a_remark_must_be_text():
     got = remarks.loads('{"$schema": "../x.json", "remark": ["a", "b"], "field": [{"name": "n", "remark": "r", '
-                        '"added_by": "qms"}]}')
+                        '"added_by": "beta"}]}')
     assert got == {"field": [{"name": "n"}]}
     with pytest.raises(remarks.TextError, match="remark is text"):
         remarks.loads('{"field": [{"remark": 3}]}')
@@ -269,12 +268,6 @@ def test_a_sidecar_cannot_make_a_digest_up(tmp_path, modules_dir):  # noqa: F811
     side["files"]["types/Alpha.toml"] = 'id = "Other"\n'                # not what the JSON says: no digest at all
     (d / definitions.SIDECAR).write_text(json.dumps(side))
     assert definitions.digest_before_convert(d) is None
-
-
-def test_the_digests_nova_shipped_for_its_own_modules_map_to_what_they_are_now():
-    table = packmod.legacy_digests()
-    for m in ("correspondence",):  # modules unchanged since then (a changed one has a new digest)
-        assert packmod.digest(ROOT / "modules" / m) in table.values()
 
 
 # ------------------------------------------------------------------------------------ editing data, not text

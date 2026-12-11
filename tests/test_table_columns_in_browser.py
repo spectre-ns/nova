@@ -3,7 +3,7 @@ topics with thirteen columns keeps every word whole (a cell breaks a word only w
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
-from test_projects_board import _measure
+from measure_page import _measure
 from test_ui_fixes import _rows_table
 
 COLUMNS = [("topic_number", "string"), ("title", "string"), ("fit", "choice"), ("pursue", "boolean"), ("sme", "member"),

@@ -267,12 +267,12 @@ def _as_built(h, modules) -> None:
 _WORKSHOP: dict = {}
 
 
-def workshop_overlay(dest: Path | None = None, requires=("correspondence>=1",)) -> str:
-    """The path of the workshop (tests/packs/workshop) as an overlay with only ``requires`` (by default the correspondence
-    module it shares messages with): the test-only organization of a repair workshop (customers, visits, readings, parts
-    orders, technicians), never shipped, with its settings, people, agents, portal, calendar
-    and demo, and no module of its own: the types, workflows, skills, blocks and code are the overlay's. A minimal
-    organization for tests that want nothing else installed. Written once into a directory named for what it holds,
+def workshop_overlay(dest: Path | None = None, requires=()) -> str:
+    """The path of the workshop (tests/packs/workshop) as an overlay with only ``requires`` (by default no module): the
+    test-only organization of a repair workshop (customers, visits, readings, parts orders, technicians, messages), never
+    shipped, with its settings, people, agents, portal, calendar and demo, and no module of its own: the types,
+    workflows, skills, blocks and code are the overlay's. A minimal organization for tests that want nothing else
+    installed. Written once into a directory named for what it holds,
     shared by every test process, or into ``dest`` (a directory the test owns and may edit: its ``workshop/`` is the
     overlay). A requirement named ``workshop`` is ignored: the workshop is the overlay itself."""
     import hashlib
@@ -291,7 +291,7 @@ def workshop_overlay(dest: Path | None = None, requires=("correspondence>=1",)) 
     if shared:
         h = hashlib.sha256(text.encode())
         for p in sorted(src.rglob("*")):
-            if p.is_file() and p.name not in ("pack.json", "idmap.json") and "__pycache__" not in p.parts:
+            if p.is_file() and p.name != "pack.json" and "__pycache__" not in p.parts:
                 h.update(str(p.relative_to(src)).encode() + b"\0" + p.read_bytes())
         dest = Path(tempfile.gettempdir()) / "nova-test-overlays" / f"workshop-{h.hexdigest()[:16]}"
     d = Path(dest) / "workshop"
@@ -301,7 +301,7 @@ def workshop_overlay(dest: Path | None = None, requires=("correspondence>=1",)) 
     d.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=d.parent))
     shutil.rmtree(stage)
-    shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__", "idmap.json"))
+    shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__"))
     (stage / "pack.json").write_text(text)
     try:
         os.rename(stage, d)
@@ -406,39 +406,15 @@ def snapshot_onto(h, key: str, build, modules=()):
     return copy.deepcopy(got[1])
 
 
-_FULL: list = []
-
-
-def openteams_full() -> str:
-    """The OpenTeams overlay as it was with everything on (project management, document control, relationships, the GitHub connector,
-    the researcher and the reviewer), for the tests of those modules that reach them through an organization like it. The shipped
-    overlay is its SBIR work and its agencies only; this is built once per process in a temporary directory named
-    ``openteams`` (its scripts name themselves by it) from the shipped files with the delta in tests/packs/openteams-full laid
-    over them, so the SBIR files are the shipped ones."""
-    if not _FULL:
-        import atexit
-        import shutil
-        import tempfile
-        root = Path(tempfile.mkdtemp(prefix="nova-openteams-full-"))
-        atexit.register(shutil.rmtree, root, True)
-        here = Path(__file__).parent
-        dest = root / "overlays" / "openteams"
-        keep = shutil.ignore_patterns("__pycache__")
-        shutil.copytree(here.parent / "overlays" / "openteams", dest, ignore=keep)
-        shutil.copytree(here / "packs" / "openteams-full", dest, dirs_exist_ok=True, ignore=keep)
-        _FULL.append(str(dest))
-    return _FULL[0]
-
-
 def openteams_demo(monkeypatch):
-    """OpenTeams with everything on (``openteams_full``) as its demo leaves it, under the one snapshot key ``pm:openteams``: every file that wants it calls
-    this, so whichever runs first on a worker builds the same demo (no internet switch in the environment, no tool
-    list kept from an earlier test)."""
+    """The shipped OpenTeams overlay (SBIR on dms) as its demo leaves it, under the one snapshot key ``openteams:sbir-demo``
+    (the SBIR tests' own): every file that wants it calls this, so whichever runs first on a worker builds the same demo (no
+    internet switch in the environment, no tool list kept from an earlier test)."""
     from nova import web_access
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("pm:openteams", openteams_full(), lambda h: h.install(openteams_full(), demo=True))
+    return snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
 
 
 def _demo(h):

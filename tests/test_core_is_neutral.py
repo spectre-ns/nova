@@ -1,9 +1,9 @@
 """The core assumes no business: its code and its pages say nothing of any one organization.
 
 Two guards, over one vocabulary. The vocabulary is not a list someone keeps: it is read from every pack and module
-the repository ships (their record types, roles, data classes, workflows, blocks, skills, views, portal kinds,
-members and subject words), plus a short list of words of the trades those packs serve
-(``tests/core_vocabulary.toml``, ``hand``). A new pack's words are banned from the core the day the pack is added.
+the repository ships (the overlays and modules: their record types, roles, data classes, workflows, blocks, skills,
+views, portal kinds, members and subject words), plus a short list of words of trades Nova no longer ships a module
+for (``tests/core_vocabulary.toml``, ``hand``). A new overlay's or module's words are banned from the core the day the pack is added.
 
 - The source guard reads the core's code (``nova/**/*.py``: every string that is not a docstring, and every
   name) and the base types' values.
@@ -82,19 +82,14 @@ def vocabulary() -> dict[str, str]:
     out: dict[str, str] = {}
     places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.json").exists()]
     places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.json").exists()]
-    # thin-root is a loader fixture: the module it requires is found only by tests/test_thin_root.py; office and
-    # crm-office are test-only consulting offices (never shipped) in everyday words (work, admin, report), which
-    # name no trade of a shipped module, and workshop is the test-only repair workshop the core's features were first
-    # tested on: their words are the tests', not a shipped trade's, so they are not the core's to avoid
-    places += [(d, "organization") for d in sorted((Path(__file__).parent / "packs").iterdir())
-               if (d / "pack.json").exists() and str(d) != NEUTRAL
-               and d.name not in ("thin-root", "office", "crm-office", "workshop")]
+    # what Nova ships, and no more: the test-only organizations under tests/packs (the workshop, the office, a sailing
+    # school, ...) are never shipped, so their words are the tests', not a trade's for the core to avoid
     for d, kind in places:
         for part in _load(d, kind):
             for w, why in _words_of(part).items():
                 out.setdefault(w, why)
     for w in allowances()["hand"]:
-        out.setdefault(w, "a word of a trade the shipped packs serve")
+        out.setdefault(w, "a word of a trade Nova no longer ships a module for")
     return out
 
 
@@ -428,14 +423,14 @@ def test_every_wording_the_portal_asks_for_exists():
 
 # ------------------------------------------------------------------------ a trade's words anywhere in the core's text
 # Wider than the source guard above, which reads strings and names: this reads every line, comments and docstrings
-# too, for the whole words of the trades the shipped packs and modules serve.
+# too, for the whole words of trades Nova once shipped modules for (and no longer does).
 TRADE = re.compile(r"\b("
-                   # a device maker's (the fixture tests/packs/device-maker, and the quality modules)
+                   # a device maker's
                    r"medical devices?|mdrs?|udis?|dhrs?|13485|qmsr|fda|health canada|reportab\w*|adverse events?|"
                    r"spiromet\w*|"
-                   # a project tracker's (modules/project-management)
+                   # a project tracker's
                    r"sprints?|backlogs?|burndowns?|epics?|swimlanes?|story points?|"
-                   # a code host's (connectors/github)
+                   # a code host's
                    r"pull requests?|repositor\w+|merge requests?)\b", re.I)
 
 

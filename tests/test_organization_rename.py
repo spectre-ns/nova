@@ -27,7 +27,7 @@ def modules_on_offer(monkeypatch):
 def _older(d: Path) -> None:
     """The overlay as a client wrote it before the word changed: ``[practice]``, and a table under it."""
     def rename(data):
-        return {("practice" if k == "organization" else k): ({**v, "crm": {"services": ["x"]}} if k == "organization" else v)
+        return {("practice" if k == "organization" else k): ({**v, "extra": {"services": ["x"]}} if k == "organization" else v)
                 for k, v in data.items()}
     defs.edit(d / "pack", rename)
 
@@ -39,7 +39,7 @@ def test_an_overlay_that_says_practice_is_read_as_organization(modules_on_offer,
     _older(old)
     a, b = packmod.load(str(new), run_code=False), packmod.load(str(old), run_code=False)
     assert b.organization["name"] == "Shopfront" == a.organization["name"]
-    assert b.organization["timezone"] == "America/Halifax" and b.organization["crm"] == {"services": ["x"]}
+    assert b.organization["timezone"] == "America/Halifax" and b.organization["extra"] == {"services": ["x"]}
     assert not hasattr(b, "practice_table") and b.practice == b.organization  # the older name of the attribute too
 
 
