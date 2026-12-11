@@ -41,9 +41,6 @@ tops = "Shelves"
 name = "title"
 required = true
 [[field]]
-name = "owned_by"
-label = "Location"
-[[field]]
 name = "parent"
 type = "reference"
 target = ["Binder"]
@@ -98,9 +95,6 @@ title = "{title}"
 name = "title"
 required = true
 [[field]]
-name = "owned_by"
-label = "Location"
-[[field]]
 name = "parent"
 type = "reference"
 target = ["Section"]
@@ -118,9 +112,6 @@ layout = "record"
 [[field]]
 name = "title"
 required = true
-[[field]]
-name = "owned_by"
-label = "Location"
 [[field]]
 name = "parent"
 type = "reference"
@@ -150,9 +141,6 @@ title = "{title}"
 [[field]]
 name = "title"
 required = true
-[[field]]
-name = "owned_by"
-label = "Location"
 [[field]]
 name = "parent"
 type = "reference"
