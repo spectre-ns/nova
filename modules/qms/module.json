@@ -34,19 +34,21 @@
       " Why a CAPA, an audit or a review was cancelled is given as it is cancelled (by = \"move\"), never in a plain edit.",
       "10: a CAPA's investigation asks for the documents it affects, each one in force opened for revision as the plan is",
       " agreed. A management review's Held on starts at today, for the mover to change. The next audit of a scope keeps",
-      " its lead auditor, who prepares it."
+      " its lead auditor, who prepares it.",
+      "11: sending an audit's report or a management review back is decided without a signature (core 1.24, a gate's",
+      " unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for",
+      " where it was. Versions approved before keep running as they were. Closing an audit, approving a review and a CAPA's",
+      " verification, effective or not, stay signed."
     ],
-    "requires_core": "1.1",
+    "requires_core": "1.24",
     "id": "qms",
     "name": "Quality",
-    "version": "10",
+    "version": "11",
     "changes": [
-      "A CAPA's investigation asks for the documents it affects beside its root cause and plan (\"Documents",
-      "affected\": each controlled document in use, those the CAPA names already ticked); each one ticked is written on the",
-      "CAPA as the plan is agreed, and each in force is opened for revision. Recording a management review as held starts",
-      "\"Held on\" at the organization's today, for the mover to change to the day it was held; a review that holds a date keeps",
-      "it. Closing an audit plans the next audit of its scope with the same lead auditor, and its preparation goes to them by",
-      "name. Versions approved before keep running as they were."
+      "Sending an audit's report or a management review back is decided without a signature (core 1.24, a gate's unsigned):",
+      "no passphrase, and each is kept in the history with who decided it and their comment, still asked for where it was.",
+      "Versions approved before keep running as they were. Closing an audit, approving a review and a CAPA's verification,",
+      "effective or not, stay signed."
     ],
     "summary": "Corrective and preventive actions linked to the controlled documents they change, internal audits and management reviews.",
     "shortcuts": ["CAPA", "Audit", "ManagementReview"],

@@ -8808,7 +8808,7 @@ def test_a_decline_is_not_signed_and_is_kept_in_the_history_with_who_and_why(hub
     assert not hub.engine.decision_signs(iid, "return") and hub.engine.decision_signs(iid, "sign")
     with pytest.raises(Invalid, match="needs a comment"):
         hub.engine.decide(me, iid, "return", "  ")                # still says why
-    hub.engine.decide(me, iid, "return", "the dose is missing")    # no seen hash, no signature
+    hub.engine.decide(me, iid, "return", "the dose is missing", seen="-")  # what was shown is not hashed: nothing is signed
     done = [e for e in hub.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
     assert [(e["actor"], e["data"]["output"]["outcome"], e["data"]["output"]["comment"]) for e in done] == \
            [("dr-liam", "return", "the dose is missing")]
@@ -8818,8 +8818,8 @@ def test_a_decline_is_not_signed_and_is_kept_in_the_history_with_who_and_why(hub
     run = hub.engine.start(M(hub, "jo"), wid, record=patient)     # the approval is signed as before
     hub.engine.complete(M(hub, "dr-amara"), item_for(hub, run, "write"), {"done": True})
     iid = item_for(hub, run, "sign")
-    with pytest.raises(Invalid):
-        hub.engine.decide(me, iid, "sign", "")                    # signing needs what was shown
+    with pytest.raises(Invalid, match="read it again"):
+        hub.engine.decide(me, iid, "sign", "", seen="-")          # a signature is over what was shown
     hub.engine.decide(me, iid, "sign", "", seen=hub.engine.shown_digest(me, iid))
     signed = [e for e in hub.track.list(run_id=run["id"]) if e["action"] == "gate.decided"]
     assert signed[0]["data"]["signed"]["meaning"] == "I reviewed this note" and hub.track.verify_signature(signed[0])

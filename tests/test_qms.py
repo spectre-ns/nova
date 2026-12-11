@@ -91,10 +91,10 @@ def _report(hub, ref, who="dr-liam", findings=FINDINGS):
 
 
 # ------------------------------------------------------------------------------------------------ the module
-def test_the_module_is_version_10_and_its_types_fit_their_workflows(quality):
+def test_the_module_is_version_11_and_its_types_fit_their_workflows(quality):
     hub = quality
     mod = next(m for m in hub.pack.modules if m.id == "qms")
-    assert mod.version == "10" and not hub.module_problems
+    assert mod.version == "11" and not hub.module_problems
     for tid, wid, key in (("CAPA", "qms-capa", "CAPA"), ("Audit", "qms-audit", "AUD"),
                           ("ManagementReview", "qms-management-review", "MR")):
         rt = hub.record_type(tid)

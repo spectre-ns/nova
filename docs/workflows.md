@@ -890,7 +890,8 @@ It is still recorded, in the history and the track, with who decided it and thei
 an approval, a release, and a disposition with its own consequence (rejecting a received lot, scrapping, closing a
 corrective action, a verification that failed, a withdrawal that ends the record). `unsigned` names only the gate's own
 edges (an unknown one is refused), never every one of them (a decision nobody signs is a task), and an unsigned edge
-has no entry in `meanings`. `not_by` still applies to whoever decides, signed or not.
+has no entry in `meanings`. `not_by` still applies to whoever decides, signed or not. A pack that uses `unsigned`
+says `requires_core` 1.24.
 
 A gate takes one thing besides the choice, an optional comment. `"say_why": ["decline"]` lists the choices that need
 one: deciding them without a comment is refused, in words, before anything is signed (an unsigned edge in `say_why`

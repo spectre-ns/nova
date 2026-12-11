@@ -99,14 +99,20 @@
       "25: new code, lib/xlsx_write.py (standard library only): a table written as an Excel workbook (a header row kept in",
       " view, one row per item, a column may be a drop-down of choices kept on a hidden sheet), read back by header, and cells",
       " written by row and header, keeping the rest of the file. xlsx_fill's writing of cells is its own function (write_cells),",
-      " which both use. An overlay's or another module's code calls it. No stored data changes."
+      " which both use. An overlay's or another module's code calls it. No stored data changes.",
+      "26: a return (a document, a package or a template sent back to its author), keeping a document or a template when",
+      " its retirement is declined, and a periodic review's request for a revision are decided without a signature (core",
+      " 1.24, a gate's unsigned): no passphrase, and each is kept in the history with who decided it and their comment,",
+      " still asked for where it was. Versions approved before keep running as they were. Approving, superseding,",
+      " withdrawing and confirming stay signed."
     ],
-    "requires_core": "1.23",
+    "requires_core": "1.24",
     "id": "dms",
     "name": "Document control",
-    "version": "25",
+    "version": "26",
     "replaces": ["dms-review"],
     "changes": [
+      "26: a return (a document, a package or a template sent back to its author), keeping a document or a template when its retirement is declined, and a periodic review's request for a revision are decided without a signature (core 1.24, a gate's unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for where it was. Versions approved before keep running as they were. Approving, superseding, withdrawing and confirming stay signed.",
       "25: new code, lib/xlsx_write.py (standard library only, run once reviewed): a table written as an Excel workbook (.xlsx): its headers in a first row that stays in view, one row per item, each column its width and wrapping, and a column that may be a drop-down of choices (a list check Excel and Collabora both keep, its choices on a hidden sheet, a blank allowed and anything else refused); the rows read back by their headers as a person left them; and cells written by row and header, every other cell and part kept as it was. An overlay's or another module's code calls it, as it calls lib/word_write.py. Filling an Excel template is unchanged (its writing of cells is now a function of its own both use). No stored data changes.",
       "24: a new action, dms.withdraw-package, closes a document package and its open work, with a reason, from any workflow's edge (package, reason), for work that no longer needs it: a package still drafting or in review is withdrawn with the reason written on it, its keeper's and its approver's tasks are closed, and other work open on its documents (a fill-in) is stopped. A package already approved, released or withdrawn is left as it is, and the action says so in the history of the work that called it. A package in review may now be withdrawn on its page as well, as its lifecycle already said. No stored data changes.",
       "23: new code, lib/word_write.py (standard library only, run once reviewed): markdown written as a Word file (.docx) in the house style (headings, paragraphs, bold and italic, bullet and numbered lists with one nested level, tables, links, and [[KEY]] written as the key, a link to the record's page when Nova's address is known), beginning with a note Nova finds again and rewrites (a content control tagged nova_note, kept by Collabora), and a section written right after that note, leaving the rest of the file as it was. An overlay's or another module's code calls it to keep a record's words in the record's own Word file. Nothing else changes; no stored data changes.",

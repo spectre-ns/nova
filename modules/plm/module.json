@@ -34,13 +34,17 @@
       " revisions this change order makes\".",
       "11: the data class says it holds nothing about the people the organization serves (was \"No patient information\"), and a",
       " change order's impact names \"people already given the product\", not patients.",
-      "requires: inventory 7 has the bill of materials and the held part"
+      "requires: inventory 7 has the bill of materials and the held part",
+      "12: rejecting a change order at review, returning it at release, returning a requirement and asking for a",
+      " verification to be repeated are decided without a signature (core 1.24, a gate's unsigned): no passphrase, and each",
+      " is kept in the history with who decided it and their comment, still asked for where it was. Versions approved before",
+      " keep running as they were. Approving, releasing and a verification's pass or fail stay signed."
     ],
-    "requires_core": "1.0",
+    "requires_core": "1.24",
     "id": "plm",
     "name": "Product lifecycle",
-    "version": "11",
-    "changes": "The product data class says it holds nothing about the people the organization serves, where it said \"No patient information\", and a change order's Impact help says \"people already given the product\", not patients. Nothing else changes.",
+    "version": "12",
+    "changes": "Rejecting a change order at review, returning it at release, returning a requirement and asking for a verification to be repeated are decided without a signature (core 1.24, a gate's unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for where it was. Versions approved before keep running as they were. Approving, releasing and a verification's pass or fail stay signed.",
     "summary": "Change orders that take parts, their bills of materials and requirements to a new revision, and the verifications that show requirements are met.",
     "shortcuts": ["ChangeOrder", "Part", "Requirement", "Verification"],
     "requires": ["dms", "qms", "inventory>=7"]

@@ -35,13 +35,18 @@
       " result's pass and fail read in their tones in a list. A part's stock figures, a supplier's review asked and",
       " evaluation, and what a purchase order's receipts count are notes, so writing them leaves its approval on its",
       " version.",
-      "14: the data class says it holds nothing about the people the organization serves (was \"No patient information\")."
+      "14: the data class says it holds nothing about the people the organization serves (was \"No patient information\").",
+      "15: sending back a part, a purchase order, a supplier, a policy change or a nonconformance's disposition, and",
+      " rejecting a stock move or a build back to its writer, are decided without a signature (core 1.24, a gate's",
+      " unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for",
+      " where it was. Versions approved before keep running as they were. Approvals and postings stay signed, as do",
+      " rejecting a received lot, suspending a supplier and reopening a rework that failed its verification."
     ],
-    "requires_core": "1.1",
+    "requires_core": "1.24",
     "id": "inventory",
     "name": "Inventory",
-    "version": "14",
-    "changes": "The inventory data class says it holds nothing about the people the organization serves, where it said \"No patient information\". Nothing else changes.",
+    "version": "15",
+    "changes": "Sending back a part, a purchase order, a supplier, a policy change or a nonconformance's disposition, and rejecting a stock move or a build back to its writer, are decided without a signature (core 1.24, a gate's unsigned): no passphrase, and each is kept in the history with who decided it and their comment, still asked for where it was. Versions approved before keep running as they were. Approvals and postings stay signed, as do rejecting a received lot, suspending a supplier and reopening a rework that failed its verification.",
     "summary": "Parts and what they are made of, the lots that hold them, where they are kept, and the moves and builds that change them.",
     "requires": [],
     "shortcuts": ["Part", "StockMove", "Build", "PurchaseOrder", "GoodsReceipt"]

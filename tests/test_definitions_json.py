@@ -272,7 +272,7 @@ def test_a_sidecar_cannot_make_a_digest_up(tmp_path, modules_dir):  # noqa: F811
 
 def test_the_digests_nova_shipped_for_its_own_modules_map_to_what_they_are_now():
     table = packmod.legacy_digests()
-    for m in ("accounting", "clinic", "qms"):
+    for m in ("accounting", "correspondence", "crm"):  # modules unchanged since then (a changed one has a new digest)
         assert packmod.digest(ROOT / "modules" / m) in table.values()
 
 
