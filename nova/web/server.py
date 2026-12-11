@@ -1121,7 +1121,30 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                     if self.hub.is_policy_owner(me) else "")
             body.append('<section class="admin-group"><h2>Organization</h2><p class="muted">Who the organization is comes from '
                         f'its overlay.{edit}</p><table class="kv">{rows}</table></section>')
+        body.append(self._about_card())
         return self.layout(req, "Settings", "".join(body))
+
+    def _about_card(self) -> str:
+        """What the organization is built from, read-only: the base, each module with its version and the overlay with its.
+        None of it changes on a page: each changes when it is upgraded."""
+        pack = self.hub.pack
+        if pack is None:
+            return ""
+        try:
+            base = f"version {packmod.base_version()}"
+        except (OSError, ValueError):
+            base = "version not known"
+        rows = [("Base", base)]
+        reasons = self.module_reasons()
+        for mid in self.hub.installed_modules():
+            name = reasons.get(mid, (mid, ""))[0]
+            v = self.hub.module_version(mid)
+            rows.append((f"Module: {name}", f"version {v}" if v else "version not known"))
+        rows.append((f"Overlay: {pack.name}", f"version {pack.version}"))
+        table = "".join(f"<tr><th scope=\"row\">{e(k)}</th><td>{e(v)}</td></tr>" for k, v in rows)
+        return ('<section class="admin-group about-organization"><h2>About this organization</h2><p class="muted">What it is '
+                'built from. None of this changes on a page: the base, each module and the overlay change when they are '
+                f'upgraded.</p><table class="kv">{table}</table></section>')
 
     ORGANIZATION_FIELDS = (("name", "Name", "text", "what the organization is called, on every page and message"),
                        ("code", "Short code", "text", "2 to 6 capital letters: the mark top left and the start of the "
@@ -1321,7 +1344,11 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         organization, a module or a connector (a type under one is covered by it, as the subject's page lists its
         whole family); a list of a tree that hangs under a type with its entry (documents under their space: that record's
         page and its navigator browse it); a list whose types a written view the person sees already shows (the type
-        or a kind of it, in any widget); a list of records of a type the person's access never reads. Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
+        or a kind of it, in any widget); a list of a type the organization's written views show only to roles the person
+        does not hold (the organization already says who lists it; a person who holds one of those roles has the
+        written view, which covers the list as above); a list of records of a type the person's access never reads.
+        Both cuts are decided by configuration (roles, access to the type), never by whether the view has rows today.
+        Left out of the sidebar, a generated view still opens by its address and by its id, and is a tab
         on a record's page where it applies."""
         if not me:
             return []
@@ -1346,6 +1373,18 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return bool(types) and all(t and (any(self.hub.is_a(t, h) for h in have) or hangs(t)
                                               or any(self.hub.is_a(s, t) for s in shown)) for t in types)
 
+        # the types a written view lists, for roles the person does not hold: the organization says who lists them
+        mine_roles = set(me.get("roles") or [])
+        elsewhere = {w["type"] for vid in self.hub._def_ids("view") for v in [self.hub.view(vid)]
+                     if v and v.nav and not v.of and v.roles and not mine_roles & set(v.roles)
+                     for w in v.widgets if isinstance(w.get("type"), str)}   # in any widget
+
+        def roled_away(v) -> bool:
+            """The generated list of one type that a written view limited to other roles lists: left out for a person
+            who holds none of them. Another written view of the type for their roles would have covered it already."""
+            types = {w.get("type") for w in v.widgets if w.get("kind") == "table"}
+            return v.generated and not v.of and len(types) == 1 and next(iter(types)) in elsewhere
+
         def unreadable(v) -> bool:
             """Every widget lists records of one type the person's access never reads (its data class): the view
             could only ever say "needs access", so the sidebar leaves it out. Decided by access to the type, not by
@@ -1353,7 +1392,7 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
             return bool(v.widgets) and all(
                 w.get("source", "records") == "records" and isinstance(w.get("type"), str) and w.get("kind") != "links"
                 and not self._may_read(me, w["type"]) for w in v.widgets)
-        return [v for v in views if not covered(v) and not unreadable(v)]
+        return [v for v in views if not covered(v) and not roled_away(v) and not unreadable(v)]
 
     def _legal_html(self) -> str:
         """The law line and the data-residency notice the sidebar and (in its rail) the page's foot carry, as HTML."""
@@ -3909,7 +3948,8 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
                 f'did not write it approves it, and every approval is signed.</p><table class="list"><tr><th>Workflow</th>'
-                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>')
+                f'<th>Version</th><th>Steps</th><th>Agent steps</th><th>Started by</th><th></th></tr>{"".join(rows)}</table>'
+                f'{self.not_used_list(req, "workflow")}')
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
@@ -5912,6 +5952,9 @@ class App(PolicyPages, CalendarPages, RecordWork, WorkPanel, RecordPages, Journe
         hub, mid, out = self.hub, m["id"], []
         admin = hub.can(me, "member_admin", "organization:main")
         prof = {"max_risk": "low", "skills": [], **m["profile"]}
+        gone = hub.model_unlisted(m)
+        if gone:   # its model was stopped under Settings (or an upgrade took it away): said where the profile is shown
+            out.append(f'<div class="error" role="status" id="model-unlisted">{e(gone)}</div>')
         prop = hub.agent_profile_proposal(mid)
         if prop:
             new = prop["profile"]

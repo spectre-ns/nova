@@ -363,7 +363,7 @@ class RecordWork:
                     may_do = eng.eligibility(me, item)[0]
                     theirs = theirs or bool(may_do)
                     if in_strip and may_do and done_by_move:  # the move is the step: its words go up with its title
-                        acts.append({"title": step.title, "about": step.instructions, "buttons": []})
+                        acts.append({"title": step.title, "about": step.instructions, "buttons": [], "own": True})
                     if not done_by_move and may_do:
                         err = mine.get("error")
                         refused = (f'<div class="flash error" role="alert">'
@@ -389,7 +389,7 @@ class RecordWork:
                                         if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
                                 said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}."
                                                 for b, why in shut)  # plain: the strip escapes it
-                                acts.append({"title": step.title,
+                                acts.append({"title": step.title, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": " ".join(x for x in (w["about"], said) if x),
                                        "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
                                        if own else set(),  # every state a way of the step leads to, offered or refused here
@@ -930,9 +930,19 @@ class RecordWork:
             items.append(li + "</li>")
         others = [b for to, v in offered.items() if to not in ids for b in v]  # moves to no stage shown
         extra = ""
-        if others:
-            extra += f'<div class="wfs-more" role="group" aria-label="Other moves"><span class="wfs-do">{"".join(others)}</span></div>'
-        for title, alone in loose:  # ways to end a step that lead to no stage shown above, a group for each step
+        multi = len(acts) > 1  # one person's two open steps: each one's moves sit under a line of its own that names it
+        mine = next((a for a in acts if a.get("own")), None) if multi else None  # the step that walks the record: the record's own moves are its
+        if others and not (multi and mine):
+            said = '<span class="wfs-k">Other moves</span> ' if multi else ""
+            extra += (f'<div class="wfs-more" role="group" aria-label="Other moves">{said}'
+                      f'<span class="wfs-do">{"".join(others)}</span></div>')
+        for act in acts if multi else []:
+            alone = next((a for t, a in loose if t == act["title"]), [])
+            alone = alone + (others if act is mine else [])
+            if alone:
+                extra += (f'<div class="wfs-act wfs-step" role="group" aria-label="{e(act["title"])}">'
+                          f'<span class="wfs-k">{e(act["title"])}</span> <span class="wfs-do">{"".join(alone)}</span></div>')
+        for title, alone in [] if multi else loose:  # ways to end a step that lead to no stage shown above, a group for each step
             or_ = '<span aria-hidden="true">Or</span>' if step_btns else ""  # "Or" after the ones beside the stages
             extra += (f'<div class="wfs-act" role="group" aria-label="{e(title)}"><span class="wfs-k">'
                       f'{or_}</span> <span class="wfs-do">{"".join(alone)}</span></div>')

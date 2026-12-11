@@ -321,6 +321,9 @@
     "navigator": {},
     "number": {},
     "object_references": {},
+    "one_file": {
+      "type": "boolean"
+    },
     "order": {},
     "owner": {},
     "package": {},

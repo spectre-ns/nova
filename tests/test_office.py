@@ -141,7 +141,7 @@ def test_check_file_info_for_a_writer_a_reader_and_a_locked_record(wopi):
     assert info["UserFriendlyName"] == "Rana Haddad" and "@" not in json.dumps(info)  # a name, never an email
     assert info["PostMessageOrigin"] == "http://hub.test" and info["HidePrintOption"] is False
     assert info["OwnerId"] and info["LastModifiedTime"]
-    assert info["IsUserRestricted"] is True  # with restricted_commands (tapas_cool_setup.py): no comments in the document
+    assert "IsUserRestricted" not in info  # comments are on in the document: whoever opens it to edit may write them
 
     fid, jo = _open(w, hub, ref, blob, "jo")  # front desk reads documents, does not write them
     assert json.loads(_call(w, "GET", fid, jo)[2])["UserCanWrite"] is False
@@ -573,22 +573,16 @@ def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
     assert "prefers-color-scheme: dark" in js and "UITheme=" in js and js.index("UITheme=") < js.index("form.submit()")
 
 
-def test_the_editor_page_hides_every_comment_control_in_collabora(docs, mock_cool, monkeypatch):
-    """Comments are on the record, not in the file: the page's script tells Collabora (PostMessage API) to hide its comment
-    commands and buttons once the frame is ready and the document loaded; the server's restriction stays as the backstop."""
+def test_the_editor_page_leaves_every_comment_control_in_collabora_on(docs, mock_cool, monkeypatch):
+    """Comments may be written in the file: the page's script hides nothing, and answers Collabora's @ in a comment."""
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
-    hidden = js.split("const HIDDEN = {")[1].split("};")[0]
-    for msg in ("Hide_Command", "Remove_Button", "Hide_Menu_Item", "Remove_Statusbar_Element"):
-        assert f"{msg}:" in hidden
-    for comment in (".uno:InsertAnnotation", ".uno:InsertThreadedComment", "insertannotation",
-                    "insert-insertannotation-break", ".uno:ReplyComment", ".uno:ResolveComment", ".uno:DeleteComment",
-                    ".uno:ShowAnnotations"):
-        assert f"'{comment}'" in hidden
-    assert "post(msg, {id})" in js
-    assert "'Frame_Ready') { post('Host_PostmessageReady'); hideComments();" in js
-    assert "'Document_Loaded') {\n      post('Host_PostmessageReady'); hideComments(); post('Get_Views');" in js
+    for gone in ("HIDDEN", "hideComments", "Hide_Command", "Remove_Button", "Hide_Menu_Item", "Remove_Statusbar_Element",
+                 ".uno:InsertAnnotation"):
+        assert gone not in js
+    assert "'Frame_Ready') { post('Host_PostmessageReady'); }" in js
+    assert "'Document_Loaded') {\n      post('Host_PostmessageReady'); post('Get_Views');" in js
     assert "tell({nova: 'office-loaded'})" in js
 
 
@@ -704,18 +698,19 @@ def test_only_an_attachment_field_that_says_office_is_edited_in_the_office_suite
         hub.check_definition("type", bad)
 
 
-def test_the_pod_restricts_collaboras_own_comment_commands(tmp_path):
+def test_the_pod_leaves_collaboras_comment_commands_on(tmp_path):
     import importlib.util
     import xml.etree.ElementTree as ET
     spec = importlib.util.spec_from_file_location("tapas_cool_setup", "scripts/tapas_cool_setup.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    assert not hasattr(mod, "NO_COMMENTS")
     src = tmp_path / "in.xml"
     src.write_text("<config><net><post_allow/><lok_allow/></net><storage><wopi><alias_groups/></wopi></storage>"
-                   "<restricted_commands>old</restricted_commands></config>")
+                   "<restricted_commands>.uno:InsertAnnotation</restricted_commands></config>")
     mod.main(str(src), str(tmp_path / "out.xml"), "http://127.0.0.1:8200")
-    cmds = ET.parse(tmp_path / "out.xml").getroot().findall("restricted_commands")
-    assert len(cmds) == 1 and ".uno:InsertAnnotation" in cmds[0].text.split() and "old" not in cmds[0].text
+    out = ET.parse(tmp_path / "out.xml").getroot()
+    assert out.findall("restricted_commands") == [] and "Annotation" not in (tmp_path / "out.xml").read_text()
 
 
 # ------------------------------------------------------------------------------------------ a draft beside the released file
