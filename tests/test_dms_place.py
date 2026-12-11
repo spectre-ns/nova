@@ -1,6 +1,8 @@
 """One Location for a record's place (the module's document control, UI 5.6): a space, or a folder shown by its path, offering only
 the places the record may go; a start that would put a package where it cannot go is refused in its dialog, before anything runs,
 so no failed run is left on the template; and a retried step that works clears the Stuck banner."""
+import collections
+import traceback
 import re
 
 import pytest
@@ -303,13 +305,19 @@ def test_a_location_picker_costs_a_fixed_number_of_reads_however_many_places_the
         def counting(fn):
             def inner_(*a, **k):
                 count["n"] += 1
+                where[" < ".join(f"{fr.name}:{fr.lineno}" for fr in traceback.extract_stack(limit=5)[-5:-1][::-1])
+                      + f" {fn.__name__}{a[:1]}"] += 1
                 return fn(*a, **k)
             return inner_
+        where = collections.Counter()
         h.records.read, h.records.search, h.records.read_many = (counting(x) for x in real)
         try:
             options, _ = app._place_options(rana, f, [ref(top)], read(h, ref(d)))
         finally:
             h.records.read, h.records.search, h.records.read_many = real
+        calls.append(where)
         return count["n"], len(options)
+    calls: list = []
     (few, n_few), (many, n_many) = reads(2), reads(12)
-    assert n_many > n_few + 20 and many == few, (few, many)    # nothing is read for each place or each ancestor
+    # nothing is read for each place or each ancestor; when it is, say which reads the second asking made that the first did not
+    assert n_many > n_few + 20 and many == few, (few, many, dict(calls[1] - calls[0]), dict(calls[0] - calls[1]))
