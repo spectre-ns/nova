@@ -1,6 +1,7 @@
 # Plan: fixes from the UI review panel
 
-Status: planned 2026-12-10, not started. Written for whoever implements it; read `AGENTS.md` first.
+Status: planned 2026-12-10, not started. Written for an agent to carry out: start with "How to run it", then read
+`AGENTS.md`. Progress is kept in the table at the end.
 
 Read it beside `docs/plans/workflow-panel-fixes.md`, the workflow panel of the same day. Where both panels found the
 same thing, this plan names that plan's item ("workflow 4.1") and adds only what it lacks. Give each pair to one lane.
@@ -91,7 +92,7 @@ Re-check each before starting its item.
 | SMEs were picked in the batch's Edit form | main `1d90b86d`: the topics workbook's Assignee column | one track per SME (4.3) |
 | Package fields optional, no `{REQUIRES INPUT}`, no per-month folders | branch `sbir-months`, workflow 7.1-7.3 | plain fill-in labels (4.1) |
 | A return has no reason | main `6c6e8bac` (declines unsigned, with `say_why`); the reason itself is workflow 4.1 | Revise and Send for review (3.6) |
-| Accounting and clinic still on main, offered at `/modules` | branch `drop-clinic`, being landed now (workflow 6.1) | none |
+| Accounting and clinic still on main, offered at `/modules` | branch `drop-clinic`, being landed on 2026-12-10 (workflow 6.1): check `git log main` | none |
 
 ## Decisions for the owner
 
@@ -105,16 +106,95 @@ Re-check each before starting its item.
 
 ## How to run it
 
-- One Opus sub-agent per item, each in its own worktree from main. Items that touch the same functions as a workflow
-  plan item go to one lane with it; each item names its pair.
-- Targeted tests only: `-k` on the tests that exercise the change, one run at a time. Then merge to main and push.
-- Phase 1 can start at once; it touches nothing the workflow plan changes. After it, run the phases in order, and check
-  in with the owner after each.
-- Every UI change is checked in the browser as well as by tests: a screenshot at 1280×800 of each page it changes,
-  light and dark, looked at before merging.
-- Docs change with the code that makes them true.
-- After phases 2, 3 and 5, walk the record, dms, sbir and nav lenses again on the new main; the full panel at the end.
-  Report the count and the trend after each walk; stop and offer options when it does not go down.
+This section is for the agent that carries the plan out: the lead. It briefs one sub-agent per item, checks their
+work, merges it and reports to the owner.
+
+### Before you start
+
+1. See what has moved since the plan was written: `git log --oneline 3d8d9e7f..main`, `git worktree list`,
+   `git branch --no-merged main`. Check the table "Already on main, or under way" and each item's "Seen" against main.
+   Drop or shrink an item that main already settles, and say so in Progress.
+2. Read the status of `docs/plans/workflow-panel-fixes.md`. Another session may be carrying it out. A pair of items
+   (this plan's item and the one it names there) is done once, in one lane, by whichever plan reaches it first; the
+   other plan's item then only checks it. When both are under way, ask the owner which leads.
+3. Other sessions may be working in this repository at the same time. A branch or worktree you did not make is not
+   yours to change.
+4. Ask the owner U1 to U5 at once, in one message, with the recommendations. Until they answer, build nothing that
+   depends on one: 2.1 (U4), 3.1 (U5), the third bullet of 3.2 (U1), the last bullet of 6.1 (U2), the Files row of
+   phase 8 (U3). Everything else goes ahead.
+
+### The machine
+
+- **Python:** the main checkout's `.venv/bin/python`. Worktrees have no venv of their own. Install nothing.
+- **Test MongoDB:** `scripts/test-mongo.sh` (127.0.0.1:27118). It is on tmpfs, so a reboot removes it: run the script
+  again. Collabora for tests and scratch instances: `docker start nova-test-collabora` (127.0.0.1:19981).
+- **Tests:** `scripts/test-parallel.sh 12 tests/test_<x>.py -k '<names>'`. Run only the tests that exercise the change,
+  never the whole suite, and one run at a time on the machine. A failure that slips through is accepted and fixed
+  after.
+- **Browser checks:**
+  - `scripts/ui-instance.sh init <lane> <port>` makes a scratch openteams demo in the database `nova_ui_<lane>`.
+  - `serve <lane> <port>` serves it; run it in the background.
+  - `agents <lane> <port>` answers the analyst agent's waiting work with stand-ins.
+  - Use ports 8320 to 8339, one per lane.
+  - Take screenshots with `scripts/ui_shot.py`, under a Python that has Playwright (on the owner's machine:
+    `~/.cache/practicehub-video/video-venv/bin/python`), and look at every one.
+  - When done, stop the server by its task or process id. Do not use `pkill -f`: it matches its own shell. Then drop
+    `nova_ui_<lane>`.
+- **Templates:** items about templates and packages (3.4, 3.7, 5.4, 5.6) need a released proposal template. Set
+  `NOVA_UI_TEMPLATE` to the generic template's loader before `init`. The loader is kept outside the repository; on the
+  owner's machine it is `~/.claude/plans/nova-projects/folder-packages/load-generic-template.py`. Without it, make one
+  in the browser with the dms "Folder to template" workflow.
+
+### Off limits
+
+- Never bind ports 8080, 9980 or 11434 (`AGENTS.md`).
+- Never open 8090/8091 or 27200/27201, and never use a database named `nova` or `nova_demo_*`: they hold the owner's
+  real documents.
+- Scratch databases are `nova_ui_<lane>` only. `init --force` drops the database it is pointed at.
+- The main checkout may be on another branch with uncommitted work: never check out, reset or commit there.
+- Never use a bare `git stash`: the stash is shared between worktrees. Commit work in progress instead.
+- The repository is public. Use demo people and demo data only, in code, tests, commits and anything committed.
+
+### Each item
+
+1. Make a worktree from main on its own branch:
+   `git worktree add .claude/worktrees/ui-<item> -b ui-<item> main`. One Opus sub-agent per item (or per pair). The
+   lead briefs it with the item's text and this section.
+2. Fix the cause, not only what was seen. Add the item's tests. Change the docs that describe it (`docs/*.md`, and
+   `AGENTS.md`'s table when a rule moves).
+3. Version bumps:
+   - A changed module or overlay definition bumps that module's `version` in `module.json` and adds a `changes` line.
+   - A new definition key bumps the core contract.
+   - Other sessions bump versions too (dms, inventory and others moved on 2026-12-10). Read the version on main when
+     you merge, and take the next free one.
+4. Run the targeted tests, and `tests/test_core_is_neutral.py` when core words change. Check in the browser: a
+   screenshot of each page changed, at 1280×800, light and dark (and at 375 and 320 px for 7.4). Look at each one.
+5. Commit. A message says what now holds, in plain words, and ends with the session's Co-Authored-By line.
+6. Merge:
+   - Rebase on main. Run the tests again if the rebase touched the same files.
+   - `git fetch . ui-<item>:main` updates main without checking it out.
+   - `git push github main`. If the push is refused, main moved: rebase and repeat.
+   - Remove the worktree and the branch.
+7. Fill in the item's row in Progress, in the same commit or the next.
+
+### Order
+
+Phase 1 can start at once: it touches nothing the workflow plan changes. Then run the phases in order. Within a phase,
+items run at once, each in its own lane, except where two change the same thing and share one lane:
+
+- 3.2 with 3.6: both change the dms document workflow.
+- 5.1 with 5.8: both change the top of the record page.
+- 5.4 with 5.5: both change the document frame.
+
+### After each phase
+
+- Report to the owner: what was merged (commit ids), the tests run, the screenshots looked at, and what is left or was
+  moved. Then wait until the owner says to go on.
+- After phases 2, 3 and 5, walk the record, dms, sbir and nav lenses again on the new main: one Opus reviewer each, on
+  its own scratch instance, with findings backed by screenshots. Walk the whole panel (the nine lenses in "How the panel
+  ran") at the end.
+- Report the count of findings and its trend. When the count does not go down, stop and offer options rather than
+  another round.
 
 ## Phase 1: quick fixes
 
@@ -627,3 +707,45 @@ In one or two lanes, after the phases above:
 - The config lens could not see its new field and state on a proposal's page: its database had no proposals.
 - The editable embed on a draft (5.4) was found in the code, not tried: every document on the shared instance was
   locked.
+
+## Progress
+
+The lead keeps this table: one row per item, filled in as each one is merged.
+
+| Item | State | Commit on main | Notes |
+|---|---|---|---|
+| 1.1 | not started | | |
+| 1.2 | not started | | |
+| 1.3 | not started | | |
+| 1.4 | not started | | |
+| 1.5 | not started | | |
+| 1.6 | not started | | |
+| 2.1 | not started | | |
+| 2.2 | not started | | |
+| 2.3 | not started | | |
+| 2.4 | not started | | |
+| 3.1 | not started | | |
+| 3.2 | not started | | |
+| 3.3 | not started | | |
+| 3.4 | not started | | |
+| 3.5 | not started | | |
+| 3.6 | not started | | |
+| 3.7 | not started | | |
+| 4.1 | not started | | |
+| 4.2 | not started | | |
+| 4.3 | not started | | |
+| 5.1 | not started | | |
+| 5.2 | not started | | |
+| 5.3 | not started | | |
+| 5.4 | not started | | |
+| 5.5 | not started | | |
+| 5.6 | not started | | |
+| 5.7 | not started | | |
+| 5.8 | not started | | |
+| 6.1 | not started | | |
+| 6.2 | not started | | |
+| 7.1 | not started | | |
+| 7.2 | not started | | |
+| 7.3 | not started | | |
+| 7.4 | not started | | |
+| 8 | not started | | |

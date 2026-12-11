@@ -402,7 +402,8 @@ definition is its parent's as in force, with what it says itself merged in.
 - Narrowed: the lifecycle's moves (``_lifecycle_narrowed``). A ``[lifecycle]`` of only ``transition`` and
   ``abandoned`` names moves of its parent's by their labels: a move it drops (``drop = true``), leaves to its workflow
   (``by = "workflow"``) or makes from fewer states (``from``) is so for its records, on their pages and boards; it may
-  say where cancelled work leaves a state the parent's ``abandoned`` leaves out. The states, locks and words stay.
+  say where cancelled work leaves a state the parent's ``abandoned`` leaves out, and hold back a move its own workflow
+  makes with checks of its own (``_workflow_move_checked``). The states, locks and words stay.
 - Never inherited: id, label, plural and slug (each from its own id when it says none), and abstract.
 
 A tree of kinds. A base that names a ``parent`` (``Page``) makes one tree of every type under it. Each type keeps its
@@ -3181,13 +3182,38 @@ def _narrows_lifecycle(v) -> bool:
     return isinstance(v, dict) and bool(v) and all(k in NARROWS_LIFECYCLE for k in v)
 
 
+def _workflow_move_checked(parent: RecordType, where: str, x: dict) -> list[str]:
+    """What is wrong with a move a type under ``parent`` says its own workflow makes (``_lifecycle_narrowed``): one in
+    the words of an edge of that workflow, between the parent's states, said only so the move carries checks
+    (``check``) or fields it requires (``requires``), which hold it back. It is made by the workflow alone, so no
+    person makes a move the parent does not have."""
+    out, states = [], parent.states()
+    other = [k for k in x if k not in ("label", "by", "from", "to", "check", "requires")]
+    if other:
+        out.append(f"{where}: a move its workflow makes says from, to and what holds it back (check, requires), "
+                   f"never {', '.join(other)}")
+    frm = [x.get("from")] if isinstance(x.get("from"), str) else x.get("from")
+    if not _strings(frm) or not frm or not set(frm) <= set(states) or x.get("to") not in states:
+        out.append(f"{where}: a move its workflow makes goes from some of {parent.id}'s states to another "
+                   f"({', '.join(states)})")
+    if not x.get("check") and not x.get("requires"):
+        out.append(f"{where}: {parent.id} has no move of that name: a type under it says a move its workflow makes "
+                   f"only for what holds it back (check, requires)")
+    return out
+
+
 def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[dict, list[str]]:
     """A kind's lifecycle: its parent's (``theirs``, as written), with fewer of the moves in it. Its states, initial
     state, locks and words stay the parent's; of each move it names by its label (as the parent's page says it), it
     may drop it (``drop``: true: a kind whose records never make that move is not offered it), leave it to its
     workflow (``by``: "workflow": no person makes it by hand) or make it from fewer of the states (``from``). It may
     say where cancelled work leaves a record in a state the parent's ``abandoned`` does not name (one only a
-    workflow leaves once its moves by hand are dropped); never another place for one the parent names."""
+    workflow leaves once its moves by hand are dropped); never another place for one the parent names.
+
+    It may also hold back a move its own workflow makes (``_workflow_move_checked``): a row the parent has no move of,
+    ``by``: "workflow", in the words of the workflow's edge, with ``from``, ``to`` and the ``check`` (or ``requires``)
+    the move must pass. The edge's move is then that row (``catalog._with_workflow_moves``), so a decision that
+    would make it is refused before it is signed, and the record's page says why first."""
     who, problems = parent.id, []
     labels = theirs.get("labels") if isinstance(theirs.get("labels"), dict) else {}
     rows = [dict(t) if isinstance(t, dict) else t for t in theirs.get("transition") or []]
@@ -3205,6 +3231,12 @@ def _lifecycle_narrowed(parent: RecordType, theirs: dict, mine: dict) -> tuple[d
             continue
         where = f"lifecycle.transition {x['label']!r}"
         i = next((j for j, t in enumerate(rows) if t is not None and named(t) == x["label"]), None)
+        if i is None and x.get("by") == "workflow" and "to" in x:  # its workflow's move, with checks of its own
+            bad = _workflow_move_checked(parent, where, x)
+            problems += bad
+            if not bad:
+                rows.append(dict(x))
+            continue
         if i is None:
             problems.append(f"{where}: {who} has no move of that name "
                             f"({', '.join(repr(named(t)) for t in rows if t is not None) or 'none'})")

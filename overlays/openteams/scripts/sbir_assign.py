@@ -47,7 +47,6 @@ def find_agency(hub, said) -> str | None:
     return None
 
 
-FOLDER = "Proposals"   # the folder of the batch's document space where every proposal is kept, beside its package of documents
 
 
 def _ref(v) -> str:
@@ -65,24 +64,22 @@ def space_ref(hub, batch: dict) -> str:
     return ref if ref.startswith("DocumentSpace/") else ""
 
 
-def proposals_folder(hub, actor: dict, batch: dict, run_id=None) -> str:
-    """``DocumentFolder/<id>``: the folder called Proposals at the top of the batch's document space, made when the space has none.
-    Every proposal of the space is kept in it, beside its package of documents."""
+def proposals_folder(hub, actor: dict, batch: dict, run_id=None, cf=None) -> str:
+    """``DocumentFolder/<id>``: the Proposals folder of the batch's month in the batch's document space (``sbir_pages.month_folders``:
+    the month's folder, "December 2026", holds Topics, Proposals and Submissions, each made when it is not there). Every proposal
+    picked from the batch is kept in it; its package of documents is kept in the month's Submissions."""
     space = space_ref(hub, batch)
     if not space:
         raise ValueError("the batch is not kept in a document space, so there is no Proposals folder to keep its proposals in")
-    for r in sorted(hub.records.search("DocumentFolder", limit=None), key=lambda r: str(r["id"])):
-        if _ref(r.get("owned_by")) == space and not _ref(r.get("parent")) and " ".join(str(r.get("title") or "").split()).casefold() == FOLDER.casefold():
-            return f"DocumentFolder/{r['id']}"
-    made = hub.create_record(actor, "DocumentFolder", {"title": FOLDER, "owned_by": {"reference": space}}, run_id=run_id)
-    return f"DocumentFolder/{made['id']}"
+    period = str(batch.get("period") or "") or (cf or _lb().config).month_of(hub)
+    return _lb().pages.month_folders(hub, actor, space, period, run_id)["proposals"]
 
 
 def act_accept_batch(engine, run, step, params, actor):
     """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse, makes one proposal
     for each assigned topic (its topic, fit and reason from the batch's row, ``sme`` the assignee, ``batch`` this batch: the proposal's
-    own workflow starts as for any proposal, and each is kept in the space's Proposals folder, linked to the batch), and writes each
-    proposal's key into its row's Proposal column of the topics workbook."""
+    own workflow starts as for any proposal, and each is kept in the Proposals folder of the batch's month, linked to the batch), and
+    writes each proposal's key into its row's Proposal column of the topics workbook."""
     from nova.hub import Denied, Invalid, NotFound
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -95,7 +92,7 @@ def act_accept_batch(engine, run, step, params, actor):
     if bad:
         raise ValueError(f"{NOT_ACCEPTED} {' '.join(bad)} {FIX}")
     origin = {"step": step.id, "edge": getattr(step, "on_edge", None)}
-    folder = proposals_folder(hub, actor, batch, run.get("id"))
+    folder = proposals_folder(hub, actor, batch, run.get("id"), cf=_lb().config)
     rows = [dict(r) for r in batch.get("topics") or []]
     made, keys = [], []
     for k, sme, ident in picks:

@@ -292,12 +292,18 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     """The ``warn`` of an approval (``dms-still-to-fill``): the documents it would release whose fields are still to fill
     (``to_fill``: made from a template, with the template's guidance still in some of its fields). For a package, a line that
     says how many of its documents are, then each of them by its key and title; for one document, a line. [] when none is.
-    Named as this member may see them; a warning only, it refuses nothing."""
+    Named as this member may see them; a warning only, it refuses nothing.
+
+    A package whose every field is required (dms 26) is not approved as it is: the approval says, before anyone decides, why
+    approving it is refused (``dms.package-filled``'s words: each document and each field still to fill), and [] once all are."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     if "/" not in ref:
         return []
     one = hub.is_a(ref.split("/", 1)[0], "Document")
+    if not one and (hub.records.read(*ref.split("/", 1)) or {}).get("every_field_required"):
+        left = lib.package_fields.still_to_fill(hub, ref)   # noqa: F821
+        return [f"Approving it is refused. {lib.package_fields.refusal(hub, ref, left)}"] if left else []   # noqa: F821
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
     left = [r for r, d in docs.items() if d.get("to_fill") and d.get("status") != "released"]
@@ -475,7 +481,8 @@ def check_template_ready(record: dict, hub, before=None) -> list[str]:
 
 CHECKS = {"dms.folder-tree": check_folder_tree, "dms.template-ready": check_template_ready,
           "dms.never-released": check_never_released,
-          "dms.template-file": lib.template_check.check_template_file}   # noqa: F821 - lib/template_check.py: a .dotx or .xltx upload
+          "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx or .xltx upload
+          "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
 
@@ -556,6 +563,7 @@ ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_wi
            "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
+ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
@@ -578,6 +586,24 @@ ACTION_PARAMS = {
          "help": "the run's record's reference field the package is written to; a record that already names one is left as it is"},
         {"name": "note", "label": "Record field for the note", "type": "string",
          "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
+        {"name": "values", "label": "Values the record already knows", "type": "text",
+         "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), with the words to write into each document of a new package where that field is still unfilled; {{record.<field>}} in each value"},
+        {"name": "every_field_required", "label": "Every field required", "type": "boolean",
+         "help": "the package is not sent for review, approved or released while any field of its documents is empty, still shows the template's guidance, or is marked {REQUIRES INPUT}"},
+    ],
+    "dms.package-fields": [
+        {"name": "package", "label": "Package", "type": "string",
+         "help": "the package whose unfilled fields are listed: DocumentPackage/<id>, or {{record.<field>}} (the run's record when not given)"},
+    ],
+    "dms.fill-package": [
+        {"name": "package", "label": "Package", "type": "string",
+         "help": "the package whose draft documents are filled: DocumentPackage/<id>, or {{record.<field>}} (the run's record when not given)"},
+        {"name": "values", "label": "Values", "type": "text",
+         "help": "an object keyed by each field's tag (Word) or fill_ name (Excel); a field already filled is never written over"},
+        {"name": "mark", "label": "Mark what is left", "type": "boolean",
+         "help": "each field still unfilled after holds {REQUIRES INPUT} in red, for a person to write"},
+        {"name": "said", "label": "Said in each document's history", "type": "string",
+         "help": "what leads the list of fields filled, such as 'Filled by the analyst agent'"},
     ],
     "dms.withdraw-package": [
         {"name": "package", "label": "Package", "type": "string", "required": True,

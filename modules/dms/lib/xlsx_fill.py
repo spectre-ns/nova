@@ -723,7 +723,7 @@ def _grow_dimension(xml: str, p: str, edits: dict) -> str:
 
 
 # ----------------------------------------------------------------------------------------------- public: filling
-def fill(data: bytes, values: dict) -> bytes:
+def fill(data: bytes, values: dict, mark=()) -> bytes:
     """The workbook with ``values`` written into its ``fill_`` names (keyed by the full name or the alias): a text as an
     inline string, a number as a number, a date as the serial number Excel keeps (the 1904 system when the workbook says
     so), each in the cell's own style; for a rectangle, ``values`` is a list of rows (each a list with one value for each
@@ -731,17 +731,29 @@ def fill(data: bytes, values: dict) -> bytes:
     cell is made in order. Every formula cell's cached value is dropped, ``fullCalcOnLoad`` is set, and the calculation
     chain (the part, its relationship and its content type) is removed; every other part is copied byte for byte. A
     template (``.xltx``) comes out as the workbook it makes. A ValueError in words, before anything is written: too many
-    rows ("Labor holds 10 rows; 12 were given; nothing was written."), the wrong number of columns, the wrong kind of value."""
+    rows ("Labor holds 10 rows; 12 were given; nothing was written."), the wrong number of columns, the wrong kind of value.
+
+    ``mark``: the names (full, or the alias) of fields given no value whose first cell is to hold :data:`MARK` in red (a new
+    font and cell style, made from the cell's own); a cell that held the mark and is given a value goes back to the style the
+    mark was made from."""
     data, _ = _f().template_to_document(data, "xltx")
     book = Book(data)
-    return write_cells(data, book, plan(book, values))
+    todo = plan(book, values)
+    restyle = _marks(book, mark, values, todo)
+    return write_cells(data, book, todo, restyle)
 
 
-def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], tuple]]) -> bytes:
+def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], tuple]], restyle=None) -> bytes:
     """The workbook ``data`` (read as ``book``) with ``todo`` (``{sheet part: {(row, column): (how, text)}}``, ``how`` being
     "text" or "number") written as :func:`fill` writes it: each cell in its own style, every formula cell's cached value
-    dropped, ``fullCalcOnLoad`` set and the calculation chain removed; every other part copied byte for byte."""
+    dropped, ``fullCalcOnLoad`` set and the calculation chain removed; every other part copied byte for byte. ``restyle``
+    (``{sheet part: {(row, column): (style, red)}}``, from :func:`_marks`): cells whose style is made red, or put back."""
     f = _f()
+    restyle = restyle or {}
+    styles = None
+    if restyle:
+        text = f.xml_text(book.zf, _styles_part(book))
+        styles = _Styles(text) if text is not None else None
     replace, remove = {}, set()
     for _, part in book.sheets:
         raw = f.part_bytes(book.zf, part)
@@ -749,8 +761,14 @@ def write_cells(data: bytes, book: Book, todo: dict[str, dict[tuple[int, int], t
             continue
         xml = f.guarded(raw, part).decode("utf-8-sig")
         new = edit_sheet(xml, todo.get(part, {}), book.sheet(part, (0, 0)) if part in todo else None, book)
+        for (row, col), (style, red) in (restyle.get(part, {}).items() if styles is not None else ()):
+            to = styles.red_of(style) if red else styles.plain_of(style)
+            if to is not None and to != style:
+                new = _set_style(new, cell_ref(col, row), to)
         if new != xml:
             replace[part] = new.encode("utf-8")
+    if styles is not None and styles.changed:
+        replace[_styles_part(book)] = styles.xml.encode("utf-8")
     workbook = f.xml_text(book.zf, book.main) or ""
     replace[book.main] = _full_calc(workbook).encode("utf-8")
     chain = [path for t, path in book.rels.values() if t.endswith("/calcChain")] or (
@@ -797,3 +815,159 @@ def recalculate(hub, data: bytes) -> bytes:
     if not collabora.convert_url():
         return data
     return collabora.convert(data, "xlsx", "xlsx") or data
+
+
+# ------------------------------------------------------------------------------------- what a field holds, and the mark
+MARK = "{REQUIRES INPUT}"   # what a field nobody could answer holds, in a red font, until a person writes it
+RED = "FFFF0000"
+
+
+def _words_at(book: Book, sh: Sheet, row: int, col: int) -> str | None:
+    got = sh.cells.get((row, col))
+    if got is None or got[2] is None:
+        return None
+    _, t, v, _ = got
+    if t == "s" and (v or "").isdigit():
+        return book.string(int(v))
+    return v or ""
+
+
+def _state(book: Book, fd: Field) -> str:
+    c1, r1, c2, r2 = fd.rect
+    sh = book.sheet(fd.part, (r2, c2))
+    words = [w for r in range(r1, r2 + 1) for c in range(c1, c2 + 1) if (w := _words_at(book, sh, r, c)) is not None]
+    if any(MARK in w for w in words):
+        return "marked"
+    return "filled" if any(w.strip() for w in words) else "empty"
+
+
+def field_states(data: bytes) -> list[tuple[Field, str]]:
+    """Each ``fill_`` name that can be filled, with what it holds: ``filled`` (a value in any of its cells), ``empty``, or
+    ``marked`` (:data:`MARK` in one of its cells). A template type is read as the workbook it makes."""
+    data, _ = _f().template_to_document(data, "xltx")
+    book = Book(data)
+    return [(fd, _state(book, fd)) for fd in book.fields if not fd.problem and fd.rect]
+
+
+def _marks(book: Book, mark, values: dict, todo: dict) -> dict[str, dict[tuple[int, int], tuple[int, bool]]]:
+    """``{sheet part: {(row, column): (its style now, red)}}``: the first cell of each field of ``mark`` (given no value), made
+    to hold :data:`MARK` in ``todo``, to be made red; and each cell ``todo`` writes a value into that holds the mark now, to
+    have its red taken off."""
+    given = {str(k).lower() for k, v in (values or {}).items() if v not in (None, "", [])}
+    wanted = {str(n).lower() for n in mark or ()}
+    out: dict = {}
+    for fd in book.fields:
+        if fd.problem or not fd.rect:
+            continue
+        c1, r1, c2, r2 = fd.rect
+        sh = book.sheet(fd.part, (r2, c2))
+        names = {fd.name.lower(), fd.alias.lower()}
+        if names & wanted and not names & given:
+            todo.setdefault(fd.part, {})[(r1, c1)] = ("text", MARK)
+            out.setdefault(fd.part, {})[(r1, c1)] = (sh.style_of(r1, c1), True)
+            continue
+        for (row, col) in todo.get(fd.part, {}):
+            if c1 <= col <= c2 and r1 <= row <= r2 and MARK in (_words_at(book, sh, row, col) or ""):
+                out.setdefault(fd.part, {})[(row, col)] = (sh.style_of(row, col), False)
+    return out
+
+
+def _styles_part(book: Book) -> str:
+    return next((p for t, p in book.rels.values() if t.endswith("/styles")), "xl/styles.xml")
+
+
+def _set_style(xml: str, ref: str, style: int) -> str:
+    """The sheet's XML with the cell ``ref`` (as :func:`edit_sheet` wrote it) in the cell style ``style``."""
+    rx = re.compile(rf'<((?:[A-Za-z_][\w.-]*:)?)c\s+r="{re.escape(ref)}"(?=[\s>/])({_ATTRS})>')
+    return rx.sub(lambda m: f'<{m.group(1)}c r="{ref}" s="{style}"{_del_attr(m.group(2), "s")}>', xml, count=1)
+
+
+class _Styles:
+    """The workbook's styles part as text: a red cell style made from a cell's own (a copy of its font in red, and a copy of
+    its style with that font), each made once; and the style a red one was made from, found again. (A plain class: a module's
+    lib/ code is not an importable module.)"""
+
+    def __init__(self, xml: str):
+        self.xml, self.changed = xml, False
+        root = re.search(r"<(?:([A-Za-z_][\w.-]*):)?styleSheet(?=[\s>])", xml)
+        self.p = f"{root.group(1)}:" if root and root.group(1) else ""
+        self._red: dict[int, int] = {}
+
+    def _block(self, name: str):
+        m = re.search(rf"<{re.escape(self.p)}{name}(?=[\s>/])({_ATTRS})>", self.xml)
+        if not m or m.group(1).endswith("/"):
+            return None
+        close = self.xml.find(f"</{self.p}{name}>", m.end())
+        return (m.start(), m.end(), close) if close >= 0 else None
+
+    def _items(self, block: str, tag: str) -> list[tuple]:
+        b = self._block(block)
+        return list(_elements(self.xml, f"{self.p}{tag}", b[1], b[2])) if b else []
+
+    def _append(self, block: str, item: str, count: int) -> None:
+        b = self._block(block)
+        opening = self.xml[b[0]:b[1]]
+        opening = (re.sub(r'\scount="\d*"', f' count="{count}"', opening) if re.search(r'\scount="', opening)
+                   else opening[:-1] + f' count="{count}">')
+        self.xml = self.xml[:b[0]] + opening + self.xml[b[1]:b[2]] + item + self.xml[b[2]:]
+        self.changed = True
+
+    def _font(self, font_id: int) -> str:
+        fonts = self._items("fonts", "font")
+        if 0 <= font_id < len(fonts):
+            s, e = fonts[font_id][0], fonts[font_id][1]
+            return self.xml[s:e]
+        return f"<{self.p}font/>"
+
+    def _no_color(self, font: str) -> str:
+        font = re.sub(rf"<{re.escape(self.p)}color(?=[\s/>])({_ATTRS})/>", "", font)
+        return re.sub(rf"<{re.escape(self.p)}font(?=[\s>])({_ATTRS})>\s*</{re.escape(self.p)}font>", f"<{self.p}font/>", font)
+
+    def _is_red(self, font: str) -> bool:
+        return bool(re.search(rf'<{re.escape(self.p)}color\s+rgb="{RED}"', font, re.I))
+
+    def red_of(self, style: int) -> int | None:
+        """The index of the red copy of the cell style ``style`` (made the first time), or None where the styles part cannot
+        hold one."""
+        if style in self._red:
+            return self._red[style]
+        xfs, fonts = self._items("cellXfs", "xf"), self._items("fonts", "font")
+        if not xfs or not fonts:
+            return None
+        xs, xe, xattrs = xfs[style if 0 <= style < len(xfs) else 0][:3]
+        font = self._no_color(self._font(int(_attr(xattrs, "fontId") or 0)))
+        red = f'<{self.p}color rgb="{RED}"/>'
+        font = (f"<{self.p}font>{red}</{self.p}font>" if re.fullmatch(rf"<{re.escape(self.p)}font\s*/>", font)
+                else font.replace(f"</{self.p}font>", f"{red}</{self.p}font>"))
+        same = next((i for i, (s, e, *_) in enumerate(fonts) if self.xml[s:e] == font), None)
+        if same is None:   # a red font like it is made once, and used by every red style made from it
+            self._append("fonts", font, len(fonts) + 1)
+            same = len(fonts)
+        xfs = self._items("cellXfs", "xf")   # the fonts block may have grown: read the styles again
+        xs, xe, xattrs = xfs[style if 0 <= style < len(xfs) else 0][:3]
+        xf = self.xml[xs:xe]
+        attrs = _del_attr(_del_attr(xattrs, "fontId"), "applyFont")
+        xf = re.sub(rf"^<{re.escape(self.p)}xf{re.escape(xattrs)}", f'<{self.p}xf{attrs} fontId="{same}" applyFont="1"', xf, count=1)
+        self._append("cellXfs", xf, len(xfs) + 1)
+        self._red[style] = len(xfs)
+        return len(xfs)
+
+    def plain_of(self, style: int) -> int | None:
+        """The cell style a red one (:meth:`red_of`) was made from: the first style that is the same but for a font that is the
+        same but for its colour, and not red; None when ``style`` is not red or none is found."""
+        xfs = self._items("cellXfs", "xf")
+        if not 0 <= style < len(xfs):
+            return None
+        xs, xe, xattrs = xfs[style][:3]
+        font = self._font(int(_attr(xattrs, "fontId") or 0))
+        if not self._is_red(font):
+            return None
+        bare = self._no_color(font)
+        rest = (_del_attr(_del_attr(xattrs, "fontId"), "applyFont"), self.xml[xfs[style][3]:xfs[style][4]])
+        for j, (s, e, attrs, i0, i1) in enumerate(xfs):
+            if j == style or (_del_attr(_del_attr(attrs, "fontId"), "applyFont"), self.xml[i0:i1]) != rest:
+                continue
+            other = self._font(int(_attr(attrs, "fontId") or 0))
+            if not self._is_red(other) and self._no_color(other) == bare:
+                return j
+        return None

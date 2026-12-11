@@ -229,6 +229,50 @@ def test_record_advance_finishing_the_same_work_is_refused_the_same_way(parcels)
     assert _row(hub, ref)["status"] == "shipped"
 
 
+PARCEL_GATE = PARCEL_FLOW.split("[[state.work.fields]]")[0].replace('title = "Pack it"\nkind = "task"', 'title = "Approve it"\nkind = "gate"\nmeaning = "I approve this parcel"') + \
+    """[[edge]]
+id = "ship"
+label = "Ship it"
+from = "open"
+to = "shipped"
+[[edge]]
+id = "drop"
+label = "Drop it"
+from = "open"
+to = "dropped"
+[[state]]
+id = "shipped"
+label = "Shipped"
+[[state]]
+id = "dropped"
+label = "Dropped"
+"""
+
+
+def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_is_signed(hub, monkeypatch):
+    """A decision is a person's signature: one whose move would be refused after it is refused at the call, as finishing work
+    is, so no signature is recorded for a move that is not made, no step fails and nobody is told."""
+    rana, amara = M(hub, "rana"), M(hub, "dr-amara")
+    assert 'kind = "gate"' in PARCEL_GATE and "fields" not in PARCEL_GATE
+    hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
+    hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_GATE, "parcels")["version"])
+    flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
+    hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", flow), "walked")["version"])
+    monkeypatch.setitem(hub.pack.checks, "parcels.not-held", lambda record: [HELD] if record.get("hold") == "yes" else [])
+    ref, run, item = _parcel(hub, hold="yes", tag="T-1", reason="Lost")
+    hub.engine.claim(amara, item)
+    for outcome in ("ship", "drop"):
+        with pytest.raises(Invalid) as e:
+            hub.engine.decide(amara, item, outcome, "ok")
+        assert e.value.args[0] == f"Can't approve it: {HELD}."
+        assert hub.db.events.count({"run_id": run["id"], "action": {"$in": ["gate.decided", "step.failed"]}}) == 0
+        assert hub.db.items.get(item)["status"] == "claimed" and _row(hub, ref)["status"] == "open"
+        assert hub.db.items.count({"kind": "notice", "run_id": run["id"]}) == 0
+    hub.update_record(amara, ref, {"hold": ""})
+    hub.engine.decide(amara, item, "ship", "ok")
+    assert _row(hub, ref)["status"] == "shipped" and hub.engine.run(run["id"])["status"] == "completed"
+
+
 def test_an_epic_with_open_issues_under_it_is_refused_at_the_call_with_its_work_still_open(firm):
     """The project-management module's case, as a person finishing an epic's work on its page makes it: refused in the
     dialog's words, the work still open to try again, and no run stuck, no step failed, nobody on the escalation

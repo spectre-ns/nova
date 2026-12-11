@@ -1,7 +1,7 @@
 """A submitted proposal's package of documents goes for release with it.
 
-The proposal's package (the folder of Word documents made from the released proposal template when the proposal was made, kept beside
-the proposal in the space's Proposals folder and held by its SME) is released by document control's own path: its keeper sends it for
+The proposal's package (the folder of Word documents made from the released proposal template when the proposal was made
+(``openteams.sbir-make-package``), kept in the Submissions folder of its month and held by its SME) is released by document control's own path: its keeper sends it for
 review, a document controller who wrote none of it approves it (one signature over everything in it), and approving it releases each
 document in it (``dms.release-package``), the documents being moved by the package alone. Submitting the proposal is what sends the package
 for review (``openteams.sbir-release-package``, the submit edge of ``openteams-sbir-proposal``): the manager's decision releases and signs
@@ -41,6 +41,51 @@ def _not_sent(engine, run, params, out: dict) -> dict:
     except Exception:  # noqa: BLE001 - the proposal is submitted whatever happens here; the answer still says it
         pass
     return out
+
+
+# ------------------------------------------------------------------------------------------------------------ making it
+def _lb():
+    """The overlay's SBIR scripts by their short names (``config``, ``pages``...)."""
+    import types
+    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+
+
+def known_values(hub, ref: str, prop: dict) -> dict:
+    """What Nova already knows of the proposal, by the tag of the template's field it fills (a Word content control's tag, or a
+    workbook's named cell): its key, the topic's number and title, the agency, the solicitation, the program and phase, the date
+    the topic closes and the SME's name. A value Nova does not know is left out, for the analyst agent to fill or mark."""
+    sme = _member(prop.get("sme"))
+    who = (hub.db.members.get(sme) or {}) if sme else {}
+    words = {"proposal_key": hub.key_of(ref) or "",
+             "topic_number": prop.get("topic_number"), "topic_title": prop.get("title"),
+             "agency": prop.get("agency"), "solicitation_number": prop.get("solicitation_number"),
+             "program_phase": " ".join(str(prop.get(k) or "").strip() for k in ("program", "phase")).strip(),
+             "close_date": prop.get("close_date"), "sme": who.get("name") or sme}
+    return {k: " ".join(str(v).split()) for k, v in words.items() if v not in (None, "") and str(v).strip()}
+
+
+def act_make_package(engine, run, step, params, actor):
+    """``openteams.sbir-make-package``: the proposal's package of documents, made by document control's ``dms.make-package`` (the
+    template, keeper, title, link and note are its params, said in the workflow) in the Submissions folder of the proposal's month
+    (``sbir_pages.month_folders``: the month of the batch it was picked from, in the space the proposal is kept in), with every
+    field of every document required (``every_field_required``: it cannot go for review, approval or release while one is empty,
+    shows the template's guidance or is marked ``{REQUIRES INPUT}``) and the fields Nova already knows filled in (``known_values``).
+    Like ``dms.make-package`` it never fails the workflow: what goes wrong is said in the record's note."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
+    if prop is None:
+        raise ValueError("openteams.sbir-make-package: the run is about a proposal")
+    pages = _lb().pages
+    batch = hub.records.read(*_ref(prop.get("batch")).split("/", 1)) if _ref(prop.get("batch")) else None
+    space = pages.space_ref_of(hub, prop) or (pages.space_ref_of(hub, batch) if batch else "")
+    period = str((batch or {}).get("period") or "") or _lb().config.month_of(hub)
+    into = params.get("into")
+    if space:
+        into = pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
+    make = hub.pack.actions.get("dms.make-package")
+    return make(engine, run, step, {**params, "into": into, "every_field_required": True,
+                                    "values": known_values(hub, ref, prop)}, actor)
 
 
 def act_release_package(engine, run, step, params, actor):

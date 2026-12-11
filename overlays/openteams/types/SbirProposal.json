@@ -1,7 +1,8 @@
 {
   "remark": [
     "A proposal for one solicitation topic (an SBIR or STTR one, for instance) the lead picked from a batch: a controlled document, in the",
-    "Proposals folder of the SBIR document space, beside its package of Word documents, and linked to its batch (Batch). Its application is",
+    "Proposals folder of its month in the SBIR document space (its package of Word documents is in the month's Submissions), and linked to",
+    "its batch (Batch). Its application is",
     "its own Word file, read and edited in the office editor: the analyst agent's draft is written into it as soon as the agent has drafted it, under",
     "a note that no person has checked it; its SME keeps it (the note then says who kept it), asks for another draft (which replaces it, the",
     "first staying in the History) or drops it for an outline to write in; the SME improves it and a manager reviews it, then it is submitted to",
@@ -14,7 +15,7 @@
     "through the overlay's provider. Its data class is documents, and the SBIR document space is private (see DocumentSpace): only the SBIR",
     "roles and who the space lists see a proposal, in the tree, in a search or by key.",
     "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
-    "owner: the folder it sits in (its parent), the space's Proposals folder; the batch it was picked from is Batch, a link",
+    "owner: the folder it sits in (its parent), its month's Proposals folder; the batch it was picked from is Batch, a link",
     "show: the document's body, number, revision, training and review fields do nothing here: a proposal's words are its Word file",
     "layout: a record, as any controlled document's: the Word file is shown and edited in the office editor while the proposal is a draft, and read only once it is in review or released"
   ],
@@ -53,6 +54,18 @@
       {
         "label": "Discard draft",
         "by": "workflow"
+      },
+      {
+        "remark": "Management's submission (its workflow's edge of the same words): not while its draft package has fields to fill",
+        "from": ["review"],
+        "to": "released",
+        "by": "workflow",
+        "label": "Submit it to the agency",
+        "check": [
+          {
+            "code": "openteams.sbir-package-filled"
+          }
+        ]
       }
     ]
   },
@@ -68,7 +81,7 @@
       "name": "parent",
       "target": ["DocumentFolder"],
       "required": true,
-      "help": "the Proposals folder of the SBIR document space, where the proposal is kept beside its package of documents"
+      "help": "the Proposals folder of its month in the SBIR document space (December 2026 / Proposals)"
     },
     {
       "name": "body",

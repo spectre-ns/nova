@@ -863,7 +863,12 @@ it in one tree. It is its parent and more, and a chain runs from a core base thr
   (`{"label": "Revise", "drop": true}`), leaves it to the workflow (`"by": "workflow"`) or makes it from fewer states
   (`"from"`). Its pages, boards and the strip's Next then never offer or name it. A state only its workflow leaves once
   its moves by hand are dropped says where cancelled work leaves it (`"abandoned": {"draft": "draft"}`). The states,
-  locks and words stay the parent's.
+  locks and words stay the parent's. A row may also hold back a move the kind's own workflow makes, one the parent
+  has no move of (core 1.25): `"by": "workflow"`, in the words of the workflow's edge, with `from`, `to` (the parent's states) and
+  the `check` (or `requires`) it must pass, and nothing else (`{"label": "Submit it", "by": "workflow", "from":
+  ["review"], "to": "released", "check": [{"code": "..."}]}`). The edge's move is then that row: no person makes it,
+  the record's page says why it is refused before anyone tries, and a decision that would make it is refused before
+  it is signed.
 - **Its owner is inherited and may be narrowed.** `"owner": "..."` (a type or a list) is its parent's unless it names some of
   the parent's owners (a subset), never others; its `owned_by` reference narrows with it.
   A family may make its owners its tree (`"parent": "owned_by"` on the type that every kind of the family extends): an epic's stories and

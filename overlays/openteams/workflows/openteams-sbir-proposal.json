@@ -21,11 +21,10 @@
     "do": [
       {
         "id": "package",
-        "title": "Make the proposal's document package from its released template",
-        "action": "dms.make-package",
+        "title": "Make the proposal's document package from its released template, in its month's Submissions folder",
+        "action": "openteams.sbir-make-package",
         "params": {
           "template": "SBIR proposal template",
-          "into": "SBIR documents/Proposals",
           "keeper": "{{record.sme}}",
           "title": "{{record.topic_number}} {{record.title}}",
           "link": "package",
@@ -55,15 +54,21 @@
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": ["provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review"],
+          "context": [
+            "provider:openteams-sbir-topic",
+            "provider:openteams-sbir-kept-review",
+            "provider:openteams-sbir-fields"
+          ],
           "due": "2h",
           "escalate_to": "sbir-manager",
           "people_role": "sbir-sme",
           "instructions": [
             "Draft the application for the topic, from the topic, the month's review and the company's own controlled documents",
             "(search them for what bears on the topic, and cite each one you rely on; say plainly when they hold nothing that fits).",
-            "You only draft: your draft goes into the proposal's Word document as you wrote it, and the proposal's SME reads it there",
-            "and keeps it, asks for another, or drops it."
+            "Then answer the fields of the proposal's package still to fill (in your context), in fields: one line for each you can",
+            "answer, and none for one you cannot. You only draft: your draft goes into the proposal's Word document as you wrote it,",
+            "your answers into the package's draft documents, and the proposal's SME reads them there and keeps them, asks for",
+            "another, or drops them."
           ]
         }
       ]
@@ -134,6 +139,7 @@
           "context": [
             "provider:openteams-sbir-topic",
             "provider:openteams-sbir-kept-review",
+            "provider:openteams-sbir-fields",
             "read.changes"
           ],
           "due": "2h",
@@ -330,7 +336,8 @@
             "body": "{{draft.body}}",
             "gaps": "{{draft.gaps}}",
             "agent": "{{draft.by_name}}",
-            "outside": "{{draft.outside}}"
+            "outside": "{{draft.outside}}",
+            "fields": "{{draft.fields}}"
           },
           "on_fail": "to-keep"
         }
@@ -448,7 +455,8 @@
             "body": "{{redo.body}}",
             "gaps": "{{redo.gaps}}",
             "agent": "{{redo.by_name}}",
-            "outside": "{{redo.outside}}"
+            "outside": "{{redo.outside}}",
+            "fields": "{{redo.fields}}"
           },
           "on_fail": "to-keep-again"
         }

@@ -1,6 +1,8 @@
 """The SBIR demo: the agencies, the SBIR document space, and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The private document space "SBIR documents" with its Proposals folder (a proposal is kept in Proposals, beside the package the proposal workflow makes there with dms.make-package; a batch is kept in the space itself). No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
+The private document space "SBIR documents" (each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
+when the month's batch is opened: the batch in Topics, the proposals picked from it in Proposals, each proposal's package in
+Submissions). No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
 is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
 
@@ -32,28 +34,22 @@ def _grant(hub, role: str, people: list[dict]) -> None:
 
 
 DOCUMENT_SPACE = "SBIR documents"
-DOCUMENT_FOLDERS = ("Proposals",)   # the place the proposal workflow names in its ``into``
 
 
 def ensure_document_space(hub, maker: dict) -> str:
-    """The document space "SBIR documents" and its Proposals folder, each found or made by ``maker`` (a document controller): the
-    places a batch (in the space) and a proposal with its package (in the folder) are kept. Returns the space's ref. The space is private."""
+    """The document space "SBIR documents", found or made by ``maker`` (a document controller): each month's folders are made in
+    it when the month's batch is opened (``sbir_pages.month_folders``). Returns the space's ref. The space is private."""
     space = next((f"DocumentSpace/{r['id']}" for r in sorted(hub.records.search("DocumentSpace", limit=None), key=lambda r: str(r["id"]))
                   if " ".join(str(r.get("name") or "").split()) == DOCUMENT_SPACE), None)
     if space is None:
         made = hub.create_record(maker, "DocumentSpace", {
             "name": DOCUMENT_SPACE, "private": True,
-            "description": "Each month's SBIR batch, and each proposal picked from it with its package of documents. Private: only the SBIR roles see it."})
+            "description": "A folder for each month: its SBIR batch (Topics), the proposals picked from it (Proposals) and each one's package of documents (Submissions). Private: only the SBIR roles see it."})
         space = f"DocumentSpace/{made['id']}"
     else:
         rec = hub.records.read(*space.split("/", 1))
         if rec.get("private") is not True:   # SBIR work is private, whatever space it was kept in before
             hub.update_record(maker, space, {**rec, "private": True})
-    have = {" ".join(str(r.get("title") or "").split()) for r in hub.records.search("DocumentFolder", limit=None)
-            if (r.get("owned_by") or {}).get("reference") == space}
-    for name in DOCUMENT_FOLDERS:
-        if name not in have:
-            hub.create_record(maker, "DocumentFolder", {"title": name, "owned_by": {"reference": space}})
     return space
 
 

@@ -646,6 +646,29 @@ def test_a_kind_narrows_its_parent_s_moves_and_never_changes_or_widens_them(src,
     assert any(want in p for p in e.value.problems), e.value.problems
 
 
+def test_a_kind_holds_back_a_move_its_own_workflow_makes_with_a_check_of_its_own():
+    """Core 1.25: a kind may say a move its workflow makes (in the words of the workflow's edge) that its parent has
+    none of, only to hold it back with a check or the fields it requires. Only the workflow makes it; nothing else."""
+    rt = shelf_kind('[lifecycle]\ntransition = [{ label = "Ship it", from = ["review"], to = "shut", by = "workflow", '
+                    'check = [{ code = "x.ready" }] }]\n')
+    assert moves_of(rt)[-1] == ("Ship it", ["review"], "shut", "workflow")
+    assert [c["code"] for c in rt.lifecycle["transition"][-1]["check"]] == ["x.ready"]
+    assert len(moves_of(schema.parse(SHELF))) == 4                                  # the parent is as it was
+
+
+@pytest.mark.parametrize("row, want", [
+    ('{ label = "Ship it", from = ["review"], to = "shut", by = "workflow" }', "Kit has no move of that name: a type "),
+    ('{ label = "Ship it", from = ["review"], to = "nowhere", by = "workflow", check = [{ code = "x.ready" }] }',
+     "goes from some of Kit's states to another"),
+    ('{ label = "Ship it", from = ["review"], to = "shut", by = "workflow", roles = ["a"], check = [{ code = "x.ready" }] }',
+     "never roles"),
+])
+def test_a_kind_s_move_of_its_workflow_is_held_back_and_nothing_more(row, want):
+    with pytest.raises(DefinitionError) as e:
+        shelf_kind(f"[lifecycle]\ntransition = [{row}]\n")
+    assert any(want in p for p in e.value.problems), e.value.problems
+
+
 def test_narrowing_a_field_keeps_what_it_does_not_say():
     """A field named again gives only what it changes: the rest is its parent's. Fewer choices keep their labels and
     their tones."""

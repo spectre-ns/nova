@@ -101,9 +101,9 @@ def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | 
         inside = xml[c.inner[0]:c.inner[1]]
         first = re.match(r"\s*<w:p(?:\s[^>]*)?>(.*?)</w:p>", inside, re.S)
         body = first.group(1) if first else ""
-        ppr = re.match(r"\s*<w:pPr>.*?</w:pPr>", body, re.S)
-        ppr = ppr.group(0).strip() if ppr else ""
-        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", body[len(ppr):], re.S)
+        pm = re.match(r"\s*<w:pPr>.*?</w:pPr>", body, re.S)
+        ppr = pm.group(0).strip() if pm else ""
+        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", body[pm.end() if pm else 0:], re.S)
         rpr = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else ""
         paragraphs = "".join(_paragraph(l, ppr, rpr) for l in lines)
         props = xml[c.open_end:c.open_end + len(c.props)]
@@ -148,3 +148,142 @@ def fill_one(xml: str, c: Control, text: str) -> str | None:
     body = "".join(_paragraph(l, ppr_text, rpr) for l in lines_of(text))
     new = f"{xml[c.start:c.open_end]}{props}<w:sdtContent>{body}</w:sdtContent></w:sdt>"
     return xml[:ps] + new + xml[pe + 6:]
+
+
+# ------------------------------------------------------------------------------------- what a field holds, and the mark
+MARK = "{REQUIRES INPUT}"   # what a field nobody could answer holds, in red, until a person writes it
+RED = "FF0000"
+_RED_COLOR = re.compile(r'<w:color\s+w:val="FF0000"\s*/>', re.I)
+_COLOR = re.compile(r"<w:color\b[^>]*/>")
+# the run properties that come after w:color, in the order Word keeps them: the colour is put before the first of them
+_AFTER_COLOR = re.compile(r"<w:(?:spacing|w|kern|position|sz|szCs|highlight|u|effect|bdr|shd|fitText|vertAlign|rtl|cs|em|lang|"
+                          r"eastAsianLayout|specVanish|oMath)(?=[\s/>])")
+
+
+def is_field(c: Control) -> bool:
+    """A fill-in field a person answers: a tagged control of a kind whose words are written, with no field inside it (one that
+    holds others is answered through them)."""
+    return bool(c.tag) and c.kind in FILL_IN and not c.kids
+
+
+def unfilled(c: Control) -> bool:
+    """The field still asks for words: it shows its placeholder (the template's guidance), holds none, or holds :data:`MARK`."""
+    words = unescape(c.shown).strip()
+    return re.search(r"<w:showingPlcHdr\b", c.props) is not None or not words or MARK in words
+
+
+def state(c: Control) -> str:
+    """``guidance`` (it shows its placeholder), ``marked`` (it holds :data:`MARK`), ``empty`` or ``filled``."""
+    words = unescape(c.shown).strip()
+    if re.search(r"<w:showingPlcHdr\b", c.props):
+        return "guidance"
+    if MARK in words:
+        return "marked"
+    return "filled" if words else "empty"
+
+
+def _coloured(rpr: str, red: bool) -> str:
+    """Run properties without the mark's red, or with it (``red``): the colour Word keeps, in its place among them."""
+    inner = re.sub(r"^\s*<w:rPr>|</w:rPr>\s*$", "", rpr or "")
+    inner = _RED_COLOR.sub("", inner)
+    if red:
+        inner = _COLOR.sub("", inner)
+        m = _AFTER_COLOR.search(inner)
+        at = m.start() if m else len(inner)
+        inner = inner[:at] + f'<w:color w:val="{RED}"/>' + inner[at:]
+    return f"<w:rPr>{inner}</w:rPr>" if inner.strip() else ""
+
+
+def _runs(text: str, rpr: str) -> str:
+    """One run for each line of ``text`` (a line break between them), tabs kept, in ``rpr``."""
+    out = []
+    for n, line in enumerate(re.split(r"\r\n|\r|\n", _BAD_CHARS.sub("", str(text)))):
+        parts = ["<w:br/>"] if n else []
+        for i, piece in enumerate(line.split("\t")):
+            if i:
+                parts.append("<w:tab/>")
+            if piece:
+                parts.append(f'<w:t xml:space="preserve">{escape(piece)}</w:t>')
+        out.append(f"<w:r>{rpr}{''.join(parts)}</w:r>")
+    return "".join(out)
+
+
+def set_text(xml: str, c: Control, text: str, red: bool = False) -> str | None:
+    """``xml`` with the field ``c`` (found by :func:`scan` of this same text) holding ``text`` in the look of the words it held
+    (its placeholder's look left off), in red when ``red``; None when it cannot be written so (a field that holds table cells or
+    rows, or other fields). A field that holds paragraphs holds one for each line; an inline one holds the words in one run for
+    each line. A date field given an ISO date (2026-12-31) has that date set too."""
+    value = str(text if text is not None else "").strip()
+    if not value or c.kids or c.inner[1] < c.inner[0]:
+        return None
+    if xml[:c.inner[0]].endswith("/>"):   # <w:sdtContent/>: nowhere to write
+        return None
+    inside = xml[c.inner[0]:c.inner[1]]
+    if re.match(r"\s*<w:(?:tc|tr)[\s>]", inside):
+        return None
+    props = xml[c.open_end:c.open_end + len(c.props)]
+    props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", props.replace("<w:showingPlcHdr/>", "")))
+    if c.kind == "date" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        stamp = f'{value}T00:00:00Z'
+        props = (re.sub(r'w:fullDate="[^"]*"', f'w:fullDate="{stamp}"', props) if "w:fullDate=" in props
+                 else re.sub(r"<w:date(?=[\s/>])", f'<w:date w:fullDate="{stamp}"', props, count=1))
+    if re.match(r"\s*<w:p[\s>]", inside):
+        first = re.match(r"\s*<w:p(?:\s[^>]*)?>(.*?)</w:p>", inside, re.S)
+        body = first.group(1) if first else ""
+        pm = re.match(r"\s*<w:pPr>.*?</w:pPr>", body, re.S)
+        ppr = pm.group(0).strip() if pm else ""
+        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", body[pm.end() if pm else 0:], re.S)
+        rpr = _coloured(_EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else "", red)
+        if c.kind == "rich-text":
+            content = "".join(f"<w:p>{ppr}{_runs(line, rpr)}</w:p>" for line in (lines_of(value) or [value]))
+        else:   # a plain-text field keeps its one paragraph: its lines are line breaks
+            content = f"<w:p>{ppr}{_runs(value, rpr)}</w:p>"
+    else:
+        run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", inside, re.S)
+        rpr = _coloured(_EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", run.group(1))) if run else "", red)
+        content = _runs(value, rpr)
+        before = xml[:c.start]
+        opened = max(before.rfind("<w:p>"), before.rfind("<w:p "))
+        if "<w:r" not in inside and opened <= before.rfind("</w:p>"):   # an empty field between paragraphs: a paragraph of its own
+            content = f"<w:p>{content}</w:p>"
+    return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+
+
+def write_fields(xml: str, values: dict, mark: bool = False) -> tuple[str, list[str], list[str]]:
+    """``(xml, filled, marked)``: each field of ``xml`` that is still unfilled (:func:`unfilled`) given a value in ``values``
+    (keyed by its tag; a blank value is no value) holds it; with ``mark``, each one still unfilled that was given none holds
+    :data:`MARK` in red. A field that holds words a person or an earlier fill wrote is left as it is. ``filled`` and
+    ``marked`` are the tags, each once, in document order."""
+    by_tag = {str(k): v for k, v in (values or {}).items()}
+    folded = {str(k).casefold(): v for k, v in (values or {}).items()}
+    filled, marked = [], []
+    for c in sorted(scan(xml), key=lambda c: c.start, reverse=True):   # the last first: what comes before stays where it is
+        if not is_field(c) or not unfilled(c):
+            continue
+        v = by_tag.get(c.tag, folded.get(c.tag.casefold()))
+        v = "" if v is None else (v if isinstance(v, str) else str(v)).strip()
+        if v and v != MARK:
+            new = set_text(xml, c, v)
+            if new is not None:
+                xml = new
+                filled.append(c.tag)
+                continue
+        if mark and state(c) != "marked":
+            new = set_text(xml, c, MARK, red=True)
+            if new is not None:
+                xml = new
+                marked.append(c.tag)
+    return xml, list(dict.fromkeys(reversed(filled))), list(dict.fromkeys(reversed(marked)))
+
+
+def unmark(xml: str, tags) -> str:
+    """``xml`` with the mark's red taken off the words of each field of ``tags`` that holds words of its own now (a person
+    wrote over :data:`MARK`, through the fill-in, which keeps the look of the words it replaces)."""
+    want = {str(t) for t in tags or ()}
+    for c in sorted(scan(xml), key=lambda c: c.start, reverse=True):
+        if c.tag in want and is_field(c) and state(c) == "filled" and c.inner[1] > c.inner[0]:
+            inside = xml[c.inner[0]:c.inner[1]]
+            new = _EMPTY_RPR.sub("", _RED_COLOR.sub("", inside))
+            if new != inside:
+                xml = xml[:c.inner[0]] + new + xml[c.inner[1]:]
+    return xml

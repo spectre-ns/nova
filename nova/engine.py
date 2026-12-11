@@ -5348,6 +5348,9 @@ class Engine:
                                  **taken(guard, hub=hub)) or []
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
+            refused = self._refused_move(run, step, values, member)
+            if refused:  # as a task's finish: the move it makes would be refused after it, so nothing is signed
+                raise Invalid(self.cant(step, refused))
             signs = step.signs(outcome)
             what = {"run": run["id"], "step": step.id, "outcome": outcome,
                     "meaning": self.meaning_for(member, run, step, outcome),
