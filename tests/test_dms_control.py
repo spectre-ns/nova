@@ -455,3 +455,28 @@ def test_an_approval_is_never_stuck_with_one_who_is_away_a_policy_owner_moves_it
     assert h.engine.may_reassign(M(h, owner["id"]), h.db.items.get(item["id"]))   # not stuck
     h.engine.take_over(M(h, owner["id"]), item["id"], "Dr Liam is away", to="queue")
     assert h.db.items.get(item["id"])["status"] == "open"
+
+
+def test_dms_notify_tells_only_people_who_may_read_the_document_and_falls_back_when_nobody_is_left(dms, monkeypatch):
+    """The dms demo has no scopes, so who is out of reach is stood in for: ``Engine.may_be_given``, the question every
+    notice asks, says no for the people named."""
+    h = dms
+    sp = space(h, "Policies")
+    out = {"noor"}
+    monkeypatch.setattr(h.engine, "may_be_given", lambda m, about: m["id"] not in out)
+    old = released(h, "Eye wash", sp, trainees=["noor"])   # noor must read it; sam keeps it
+    h.move_record(M(h, "dr-amara"), old, "retiring", {"obsolete_reason": "Not used any more"})
+    decide(h, old, "supersede", "rana", workflow="dms-document", step="retire")
+    told = lambda who, doc_title: [n for n in h.db.items.find({"kind": "notice", "assignee": who})  # noqa: E731
+                                   if "do not follow it" in (n.get("title") or "") and doc_title in n["title"]]
+    assert not told("noor", "Eye wash") and len(told("sam", "Eye wash")) == 1
+    run = h.db.runs.find_one({"workflow_id": "dms-document", "record": old, "status": "completed"},
+                             sort=[("created_at", -1)]) or {}
+    said = (h.engine.run(run["id"])["ctx"].get("tell-readers") or {}) if run else {}
+    assert "noor" not in str(said).lower() and "Noor" not in str(said.get("summary", ""))
+    # nobody who may read it is left among those it names: the escalation role's holders or the policy owners who can
+    second = released(h, "Gloves", sp, trainees=["noor"])
+    out.update({"sam", "noor"})
+    h.move_record(M(h, "dr-amara"), second, "retiring", {"obsolete_reason": "Replaced"})
+    decide(h, second, "supersede", "rana", workflow="dms-document", step="retire")
+    assert not told("noor", "Gloves") and not told("sam", "Gloves")
