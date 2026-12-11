@@ -668,6 +668,14 @@ def M(hub, mid):
     return hub.member(mid)
 
 
+def remove_module(hub, actor, name, reason=""):
+    """Take a module out as the organization does: ``actor`` asks, another active policy owner approves it."""
+    hub.uninstall_module(actor, name, reason)
+    other = next(m for m in hub.members("person")
+                 if m["id"] != actor["id"] and m["status"] == "active" and hub.is_policy_owner(m))
+    return hub.approve_module_removal(other, name)
+
+
 def a_document_space(hub) -> str:
     """The reference (``DocumentSpace/<id>``) of a document space for a controlled document to be kept in: the first open one
     there is (a private space, such as the SBIR one, is not everyone's), or one made."""

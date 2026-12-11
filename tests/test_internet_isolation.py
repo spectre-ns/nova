@@ -141,7 +141,7 @@ def test_the_table_is_read_strictly_and_each_refusal_says_why():
                       ({**ok, "allow_domains": ["https://python.org/x"]}, "host suffixes"),
                       ({**ok, "search": {"provider": "google"}}, "provider is searxng or none"),
                       ({**ok, "search": {"provider": "searxng"}}, "SearXNG instance answers"),
-                      ({**ok, "mcp": [{**ok["mcp"][0], "agents": ["other"]}]}, "other is not in \\[internet\\] agents"),
+                      ({**ok, "mcp": [{**ok["mcp"][0], "agents": ["other"]}]}, "other is not in the agents with internet access"),
                       ({**ok, "mcp": [{**ok["mcp"][0], "agents": []}]}, "agents is the list of web agents"),
                       ({**ok, "mcp": [{**ok["mcp"][0], "tools": []}]}, "tools is the list of the tool names allowed, "
                                                                        "and is never empty"),
@@ -384,7 +384,7 @@ def test_a_web_agent_is_given_what_the_pack_lists_for_it_and_never_a_write_and_a
     got = tool_names(h, WEB)
     assert got == {"web_fetch"}  # [internet.only] gives it the fetch and no search
     assert not got & {"create", "update", "move", "start"}
-    with pytest.raises(ValueError, match="not in \\[internet\\] agents"):
+    with pytest.raises(ValueError, match="is not in the agents with internet access"):
         web_access.parse({"agents": [WEB], "mcp": [{"id": "d", "transport": "http", "url": "http://x/y",
                                                     "agents": ["someone-else"], "tools": ["t"]}]}, "x")
 

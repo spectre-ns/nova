@@ -595,6 +595,16 @@ def test_a_type_under_another_narrows_and_never_changes_it(src, want):
     assert any(want in p for p in under_problems(src)), under_problems(src)
 
 
+def test_a_type_under_another_may_drop_a_signature_of_its_parent_by_its_meaning_and_no_other_change():
+    rt = under('[[signature]]\nmeaning = "Checked"\ndrop = true\n')
+    assert rt.signatures == []                                              # the parent's one is gone from this type
+    assert [s["meaning"] for s in under('').signatures] == ["Checked"]      # and a sibling that drops none keeps it
+    assert any("has no signature of that meaning to drop" in p
+               for p in under_problems('[[signature]]\nmeaning = "Never there"\ndrop = true\n'))   # there is nothing of that meaning to drop
+    with pytest.raises(DefinitionError):
+        schema.parse('id = "Kit"\nabstract = true\n[[signature]]\nmeaning = "Checked"\ndrop = true\n')   # nothing above it to drop it from
+
+
 SHELF = PARENT.replace(STATUS.replace("draft", "open").replace("final", "shut"), (
     '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["open", "review", "shut", "gone"]\n'
     '[lifecycle]\nfield = "status"\ninitial = "open"\ngone = ["gone"]\nabandoned = { review = "open" }\n'
@@ -802,3 +812,24 @@ def test_only_one_type_in_a_tree_of_kinds_gives_its_tops_and_a_parent_points_onl
         assert any(why in p for p in e.value.problems), e.value.problems
     _page_types(hub, 'id = "Slip"\nextends = "Page"\ndata_class = "workshop-service"\n[[field]]\nname = "parent"\n'
                 'type = "reference"\ntarget = ["Memo", "Leaflet"]\n')                       # across kinds: fine
+
+
+SIGNED_PARENT = HEAD.replace('"Part"', '"Form"') + '''abstract = true
+extends = "Subject"
+key = "FRM"
+[[signature]]
+meaning = "Approved"
+roles = ["clinician"]
+not_by = ["record.editors"]
+''' + STATUS.replace("draft", "open").replace("final", "shut").replace(
+    'to = "shut"\n', 'to = "shut"\nlabel = "Approve"\nsign = "Approved"\n')
+
+
+def test_a_type_under_another_may_not_drop_a_signature_that_a_move_it_inherits_still_signs():
+    parent = schema.parse(SIGNED_PARENT)
+    assert any(t.get("sign") == "Approved" for t in parent.lifecycle["transition"])
+    with pytest.raises(DefinitionError) as e:
+        schema.parse('id = "Memo"\nextends = "Form"\n[[signature]]\nmeaning = "Approved"\ndrop = true\n', parent=parent)
+    assert any("Memo drops the signature 'Approved' that its move 'Approve' signs" in p for p in e.value.problems), e.value.problems
+    kept = schema.parse('id = "Memo"\nextends = "Form"\n', parent=parent)         # a sibling that drops none keeps both
+    assert [s["meaning"] for s in kept.signatures] == ["Approved"]

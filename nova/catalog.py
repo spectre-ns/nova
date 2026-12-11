@@ -100,14 +100,64 @@ DEFINITIONS = {
 }
 
 
-def said(f: dict, v):
+def said(f: dict, v, hub=None):
     """A field's value as a record's title and its headline facts say it: a choice by its words where the field
-    gives them (``labels``, or a provider's), several joined with commas; anything else as it is."""
-    if f["type"] != "choice" or not f.get("labels") or v in (None, ""):
+    gives them (``labels``, or a provider's), several joined with commas; with ``hub``, a reference by the title of
+    what it points at and a member by their name (never ``Instrument/d6bcb7704305``); anything else as it is."""
+    if v in (None, ""):
+        return v
+    if hub is not None and f["type"] in ("reference", "member"):
+        if isinstance(v, list):
+            return ", ".join(w for w in (_named(hub, f, x) for x in v) if w)
+        return _named(hub, f, v)
+    if f["type"] != "choice" or not f.get("labels"):
         return v
     if isinstance(v, list):
         return ", ".join(schema.choice_words(f, x) for x in v if x not in (None, ""))
     return schema.choice_words(f, v)
+
+
+_naming = threading.local()
+
+# what a title says of a record it refers to when the reader may not read that record (as the pages say it elsewhere)
+NOT_READABLE = "a record you may not read"
+
+# a "reader" that may be told every title: for what is only a key to match by (the title index), never shown to anyone
+ALL_READERS = {"id": "*everyone", "name": "everyone", "kind": "automation"}
+
+
+def _named(hub, f: dict, v) -> str:
+    """The words for one reference or member value: what it points at is named by its own short title (so a title
+    that names a record that names the first does not go round: the second time round, the reference stays as is)."""
+    ref = schema.ref_of(v) if f["type"] == "reference" else None
+    if f["type"] == "reference" and not ref:
+        return "" if v in (None, "") else str(v)
+    mid = str(v.get("reference") if isinstance(v, dict) else v)
+    try:
+        if f["type"] == "member" or (ref and ref.partition("/")[0] in hub.member_types()):
+            return hub.member(mid.removeprefix("member:").rpartition("/")[2])["name"]
+        t, _, rid = ref.partition("/")
+        busy = _naming.__dict__.setdefault("busy", set())
+        if ref in busy or not rid or hub.record_type_for_reading(t) is None:
+            return ref
+        top = not busy  # only a name worked out from the top is kept for the request (a cycle's inner one is cut short)
+        known = hub._title_memo_get(ref) if top else None
+        if known is not None:
+            return known
+        busy.add(ref)
+        try:
+            rec = hub.records.read(t, rid)
+            if rec and not hub.reader_may_name(rec):  # the title of what the reader may not read is not theirs to be told
+                text = NOT_READABLE
+            else:
+                text = (hub.short_title(rec) if rec else "") or ref
+        finally:
+            busy.discard(ref)
+        if top:
+            hub._title_memo_put(ref, text)
+        return text
+    except Exception:  # noqa: BLE001 - gone or unreadable: as it is written
+        return mid if f["type"] == "member" else (ref or mid)
 
 
 class CatalogMixin:
@@ -135,18 +185,86 @@ class CatalogMixin:
             yield
             return
         once.rows = {}
+        once.reader, once.titles, once.reach, once.running = None, {}, None, {}  # who the page is for (``read_as``), what it named, the runs it asked of
         try:
             yield
         finally:
             once.rows = None
+            once.reader, once.titles, once.reach, once.running = None, None, None, None
+
+    def read_as(self, member: dict | None) -> None:
+        """The request in this thread is for ``member``: a title that names another record (a reference in its
+        template) says that record's title only if ``member`` may read it (``reader_may_name``). Called once the
+        request knows who it is for; ``definitions_read_once`` forgets it at the request's end. Until it is
+        called, and for any work no request is making, the reader is no one in particular: only what is open to every
+        reader is named."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        once.reader, once.titles, once.reach = (member,), ({} if getattr(once, "rows", None) is not None else None), None
+
+    @contextlib.contextmanager
+    def reading_as(self, member: dict | None):
+        """For the length of the block, in this thread, titles are for ``member`` (``read_as``): the one a notice, an
+        agent's prompt or an email is made for, wherever no web request is making it. ``None``: no one in particular,
+        who reaches only what is open to every reader (the words a title keeps for text that many people read).
+        Already reading as that member, it changes nothing (what the request kept of their reach and of the titles it
+        named stays)."""
+        once = self.__dict__.setdefault("_once", threading.local())
+        now = getattr(once, "reader", None)
+        if (now[0] if now else None) is member or (
+                member is not None and now and now[0] is not None and now[0].get("id") == member.get("id")):
+            yield
+            return
+        before = (getattr(once, "reader", None), getattr(once, "titles", None), getattr(once, "reach", None))
+        self.read_as(member)
+        try:
+            yield
+        finally:
+            once.reader, once.titles, once.reach = before
+
+    def reader_may_name(self, rec: dict) -> bool:
+        """Whether the reader this request is for (``read_as``; else no one in particular, who reaches only what is
+        open) may be told the title of ``rec``: the type's data class is theirs to read, the record is in their
+        reach (a space they are in) and no directive of its subject withholds it from them."""
+        once = self.__dict__.get("_once")
+        who = getattr(once, "reader", None)
+        member = who[0] if who else None
+        if member is ALL_READERS:
+            return True
+        t = rec.get("resourceType") or ""
+        if member is not None and not self.may_read(member, t):
+            return False
+        reach = getattr(once, "reach", None) if who else None
+        if reach is None:
+            reach = self.reach(member)
+            if who:
+                once.reach = reach
+        if reach.keeps_from(rec):
+            return False
+        ref = f"{t}/{rec.get('id')}"
+        return not (hasattr(self, "restrictions") and self.kept_from(member, ref, reach=reach))
+
+    def _title_memo_get(self, ref: str) -> str | None:
+        once = self.__dict__.get("_once")
+        titles = getattr(once, "titles", None) if once is not None and getattr(once, "rows", None) is not None else None
+        return None if titles is None else titles.get(ref)
+
+    def _title_memo_put(self, ref: str, text: str) -> None:
+        once = self.__dict__.get("_once")
+        titles = getattr(once, "titles", None) if once is not None and getattr(once, "rows", None) is not None else None
+        if titles is not None:
+            titles[ref] = text
 
     def _definition_written(self, coll: str) -> None:
         """A definition's table was written, or a write to it put back, by the thread that is in a request: what it kept
         of the rows is no longer so, and it reads the database from here on."""
         once = self.__dict__.get("_once")
-        if once is not None and getattr(once, "rows", None) is not None \
-                and coll in {t for t, _ in self.KINDS.values()}:
-            once.rows = None
+        if once is not None and getattr(once, "rows", None) is not None:
+            if coll in ("records", "members"):  # what the request named of other records, and what it reached, may be stale
+                once.titles, once.reach = {}, None
+            if coll == "runs":  # a run began or ended: the version a record's run is on is read again
+                once.running = {}
+            if coll in {t for t, _ in self.KINDS.values()}:
+                once.rows = None
 
     def _row_once(self, key: tuple, read):
         """``read()``'s answer, kept for the request (``definitions_read_once``); a copy each time, so what a caller
@@ -159,6 +277,17 @@ class CatalogMixin:
             rows[key] = read()
         got = rows[key]
         return dict(got) if isinstance(got, dict) else list(got) if isinstance(got, list) else got  # (a row's parts: nobody changes them)
+
+    def _sha(self, text: str) -> str:
+        """The SHA-256 of a definition's text, kept by the text (a page reads the same few definitions thousands of times,
+        each time to find what it parsed to)."""
+        shas = self.__dict__.setdefault("_shas", {})
+        got = shas.get(text)
+        if got is None:
+            if len(shas) > 256:
+                shas.clear()
+            got = shas[text] = hashlib.sha256(text.encode()).hexdigest()
+        return got
 
     def _def_row(self, kind: str, did: str, version: int | None = None) -> dict | None:
         table, col, _ = DEFINITIONS[kind]
@@ -184,7 +313,7 @@ class CatalogMixin:
     def _def_of_row(self, kind: str, row: dict | None):
         if not row:
             return None
-        did, sha = row[DEFINITIONS[kind][1]], hashlib.sha256(row["source"].encode()).hexdigest()
+        did, sha = row[DEFINITIONS[kind][1]], self._sha(row["source"])
         parent = self._parent_read(row["source"], did) if kind == "type" else None
         key = (kind, did, row["version"], sha) + ((parent.chain,) if parent is not None else ())
         if kind == "type" and did in self._type_numbers():
@@ -201,7 +330,7 @@ class CatalogMixin:
 
     def _extends_of(self, source: str) -> str | None:
         """What a type's text says it extends (read before the type is: its parent is read first)."""
-        key = ("extends", hashlib.sha256(source.encode()).hexdigest())
+        key = ("extends", self._sha(source))
         if key not in self._defs:
             try:
                 ext = remarks.loads(source).get("extends")
@@ -267,11 +396,13 @@ class CatalogMixin:
         permissive (any keys). A type that was retired is gone: its records can be read, not written. A type stored
         before a check that now refuses it is treated as absent (no page fails on it) and named on the record types
         page, until a fixed version is proposed and approved."""
-        rt = self._record_type_of(tid, version, self._def_row("type", tid, version),
-                                  lambda: self._ever_defined("type", tid))
-        if rt is None and version is None and tid in self.type_renames():
-            return self.record_type(self.type_renames()[tid])  # a module renamed it: what still says the old id means this
-        return rt
+        def read():
+            rt = self._record_type_of(tid, version, self._def_row("type", tid, version),
+                                      lambda: self._ever_defined("type", tid))
+            if rt is None and version is None and tid in self.type_renames():
+                return self.record_type(self.type_renames()[tid])  # a module renamed it: what still says the old id means this
+            return rt
+        return self._row_once(("record type", tid, version), read)   # a page asks for the same type many times: once a request
 
     def _record_type_of(self, tid: str, version: int | None, row: dict | None, ever_defined):
         """``record_type`` from the type's row as read (active, or the version asked for) and whether it was ever
@@ -300,20 +431,26 @@ class CatalogMixin:
         return self._defs[key]
 
     def _own_workflow(self, rt):
-        """The workflow a type names (``workflow``), as its version in force reads, when that workflow is about this
-        type; else None (the type names none, none is in force, it cannot be read, or it is about another type)."""
+        """The workflow a type names (``workflow``), as its version in force reads (or the version a record's run
+        finishes on, when ``rt`` has that one: ``on_version``), when that workflow is about this type; else None (the
+        type names none, none is in force, it cannot be read, or it is about another type)."""
         if not rt.workflow:
             return None
-        wf = self._active_workflow(rt.workflow["id"])
+        wf = self._active_workflow(rt.workflow["id"], rt.on_version)
         return wf if wf is not None and wf.record and rt.is_a(wf.record) else None
 
-    def _active_workflow(self, wid: str):
-        """The workflow ``wid`` as its version in force reads, or None (none is in force, or it cannot be read)."""
-        wrow = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
-            {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+    def _active_workflow(self, wid: str, version: int | None = None):
+        """The workflow ``wid`` as its version in force reads (or as ``version`` reads, in force or not), or None (none
+        is in force, or it cannot be read)."""
+        if version is None:
+            wrow = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
+                {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+        else:
+            wrow = self._row_once(("workflow row", wid, version), lambda: self.db.workflow_versions.find_one(
+                {"workflow_id": wid, "version": version}, fields=["_id", "version", "source"]))
         if not wrow:
             return None
-        key = ("own workflow", wrow["_id"], hashlib.sha256(wrow["source"].encode()).hexdigest())
+        key = ("own workflow", wrow["_id"], self._sha(wrow["source"]))
         if key not in self._defs:
             try:
                 from . import workflows as wfmod
@@ -325,7 +462,12 @@ class CatalogMixin:
     def type_for(self, rt, rec: dict | None):
         """``rt`` as ``rec`` has it: a type whose workflow is chosen by a scope record (``workflow.from``) has the
         moves of the workflow this record follows (``meta.workflow``, else the type's default), read as any type's
-        are (``_with_workflow_moves``, cached by workflow). Any other type, or no record, gives ``rt`` itself."""
+        are (``_with_workflow_moves``, cached by workflow). A record that has a run of its workflow under way has the
+        moves of the version that run started on, not the one in force now (``_on_run_version``): it finishes as it
+        began. Any other type, or no record, gives ``rt`` itself."""
+        return self._on_run_version(self._type_by_scope(rt, rec), rec)
+
+    def _type_by_scope(self, rt, rec: dict | None):
         w = rt.workflow
         if not w or not w.get("from") or not rec:
             return rt
@@ -340,6 +482,75 @@ class CatalogMixin:
             base.workflow = {**w, "id": wid, "default": w.get("default") or w["id"]}
             self._defs[key] = (rt, self._with_workflow_moves(base, None))
         return self._defs[key][1]
+
+    def _on_run_version(self, rt, rec: dict | None):
+        """``rt`` with the moves of the version of its workflow that ``rec``'s run is on, when a run of it is under
+        way on a version other than the one in force (an edit, or a retirement, since it began): the record's page,
+        its moves and the checks of a move read that version's edges, so a run finishes on the workflow it started
+        on. Else ``rt``."""
+        w = rt.workflow
+        if not w or not rec or not rec.get("id") or not rt.lifecycle or rt.on_version is not None:
+            return rt
+        wid = w["id"]
+        run = self._running_version(wid, f"{rec.get('resourceType') or rt.id}/{rec['id']}")
+        if run is None:
+            return rt
+        run = {"version": run}
+        now = self._row_once(("workflow row", wid), lambda: self.db.workflow_versions.find_one(
+            {"workflow_id": wid, "status": "active"}, fields=["_id", "version", "source"]))
+        if now and now["version"] == run["version"]:
+            return rt
+        key = ("type on version", id(rt), run["version"])
+        if key not in self._defs:
+            import copy
+            base = copy.copy(rt)
+            base.lifecycle = rt.bare_lifecycle or rt.lifecycle
+            base.on_version = run["version"]
+            on = self._with_workflow_moves(base, None)
+            self._defs[key] = (rt, on if on is not base else rt)
+        return self._defs[key][1]
+
+    def _running_version(self, wid: str, ref: str) -> int | None:
+        """The version of workflow ``wid`` the record ``ref``'s running run began on, or None when none is running. In a
+        request (``definitions_read_once``) each answer is kept, and a page that names many records asks for them
+        together first (``prefetch_run_versions``), so the page's cost does not grow with its rows."""
+        once = self.__dict__.get("_once")
+        kept = getattr(once, "running", None) if once is not None and getattr(once, "rows", None) is not None else None
+        if kept is not None and (wid, ref) in kept:
+            return kept[(wid, ref)]
+        run = self.db.runs.find_one({"workflow_id": wid, "record": ref, "status": "running"}, fields=["version"])
+        version = run["version"] if run else None
+        if kept is not None:
+            kept[(wid, ref)] = version
+        return version
+
+    def prefetch_run_versions(self, recs) -> None:
+        """For a page that is about to name many records (a list, a board, a tree): the version each one's running run
+        began on, read in one query for each workflow, so ``type_for`` on each of them asks the database nothing
+        more. Only inside a request; elsewhere each asks for itself."""
+        once = self.__dict__.get("_once")
+        kept = getattr(once, "running", None) if once is not None and getattr(once, "rows", None) is not None else None
+        if kept is None:
+            return
+        want: dict[str, set[str]] = {}
+        for r in recs:
+            t = r.get("resourceType") if isinstance(r, dict) else None
+            rt = self.record_type(t) if t else None
+            if rt is None or not r.get("id") or not rt.workflow or not rt.lifecycle:
+                continue
+            w = self._type_by_scope(rt, r).workflow
+            ref = f"{t}/{r['id']}"
+            if w and (w["id"], ref) not in kept:
+                want.setdefault(w["id"], set()).add(ref)
+        for wid, refs in want.items():
+            found: dict[str, int] = {}
+            refs = sorted(refs)
+            for i in range(0, len(refs), 1000):
+                for run in self.db.runs.find({"workflow_id": wid, "record": {"$in": refs[i:i + 1000]},
+                                              "status": "running"}, fields=["record", "version"]):
+                    found[run["record"]] = run["version"]
+            for ref in refs:
+                kept[(wid, ref)] = found.get(ref)
 
     def own_workflows(self, rt) -> set[str]:
         """The workflows that are the type's own: the one it names and, when its scope record chooses, each one that
@@ -374,8 +585,7 @@ class CatalogMixin:
         wf = self._own_workflow(rt)
         if wf is None:
             return rt
-        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id,
-               hashlib.sha256(wf.source.encode()).hexdigest())
+        key = ("type+moves", row["_id"] if row else rt.id, rt.chain, wf.id, self._sha(wf.source))
         if key in self._defs:
             return self._defs[key]
         import copy
@@ -601,12 +811,10 @@ class CatalogMixin:
             from .visibility import strip
             rec = strip(rec, rt.classed_fields)
 
-        def vals():
-            out = {f["name"]: said(f, schema.first(rec, f["path"])) for f in rt.fields if "*" not in f["path"]}
-            out.update(schema.project(rt, rec, self.member_types()))
-            return out
+        def vals(template=""):
+            return self._title_values(rt, rec, template)
         if rt is not None and rt.title:
-            values = vals()
+            values = vals(rt.title)
             text = schema.render_title(rt.title, values)
             if text:
                 return text
@@ -615,7 +823,7 @@ class CatalogMixin:
             return text
         base = schema.bases().get(rt.base or "") if rt is not None else None
         if base is not None and base.title:
-            text = schema.render_title(base.title, values or vals())
+            text = schema.render_title(base.title, vals(base.title))  # its own template: the references it names are looked up too
             if text:
                 return text
         if rt is not None:  # a type nothing titles is at least its kind: it is a type of this organization, so nothing is wrong
@@ -629,6 +837,32 @@ class CatalogMixin:
                 "it is not a record type of this organization" if self.pack else "there is no pack")
             logging.getLogger(__name__).warning("%s/%s is named by its type and id: %s", rtype, rec.get("id", ""), why)
         return f"{rtype} {rec.get('id', '')}".strip()
+
+    def title_for_the_record(self, rec: dict | None) -> str:
+        """A title put in text many people read and that stays (the track's ``summary``): for no reader in particular,
+        so what it names of other records is only what is open to every reader, whoever was writing. (The record's own
+        page names them again, for each reader, when it is read.)"""
+        with self.reading_as(None):
+            return self.title(rec)
+
+    def title_to_match(self, rec: dict | None) -> str:
+        """A title as a key to match by (the title index that ``[[...]]`` and the pickers look names up in): the whole
+        of it, whoever wrote the record, so the key does not change with who last saved it. It is never shown."""
+        with self.reading_as(ALL_READERS):
+            return self.title(rec)
+
+    def _title_values(self, rt, rec: dict, template: str) -> dict:
+        """The values a title template fills from: each field in words. A reference or member (looked up) is only
+        read when the template names it."""
+        named = set(schema.TITLE_PART.findall(template))
+        out = {}
+        for f in rt.fields:
+            if "*" in f["path"]:
+                continue
+            v = schema.first(rec, f["path"])
+            out[f["name"]] = said(f, v, self if f["name"] in named else None)
+        out.update(schema.project(rt, rec, self.member_types()))
+        return out
 
     def short_title(self, rec: dict | None, *, seen: bool = False) -> str:
         """What a record is called where its name travels on screen (the browser tab, breadcrumbs, headings,
@@ -647,8 +881,7 @@ class CatalogMixin:
             if rt.classed_fields:
                 from .visibility import strip
                 rec = strip(rec, rt.classed_fields)
-            values = {f["name"]: said(f, schema.first(rec, f["path"])) for f in rt.fields if "*" not in f["path"]}
-            values.update(schema.project(rt, rec, self.member_types()))
+            values = self._title_values(rt, rec, rt.short_title)
             text = schema.render_title(rt.short_title, values)
             if text:
                 return text
@@ -694,7 +927,7 @@ class CatalogMixin:
             return {}
         marked = [f for f in rt.fields if f.get("fact")]
         if marked:  # named by their labels as the type writes them (ID card number, not Id card number)
-            return {f["label"]: schema.words(said(f, schema.first(rec, f["path"]))) or None for f in marked}
+            return {f["label"]: schema.words(said(f, schema.first(rec, f["path"]), self)) or None for f in marked}
         base = schema.bases().get(rt.base or "")
         seen = schema.project(rt, rec, self.member_types())
         return {bf["label"]: seen.get(bf["name"]) for bf in (base.fields if base else [])
@@ -707,13 +940,15 @@ class CatalogMixin:
         was filed as). ``member``: whoever is registering; what is out of their reach under scopes is not looked for
         (the page lists each match by its title, and a title out of reach is not theirs to read)."""
         rt = self.record_type(rtype)
-        if rt is None or not rt.base:
+        if rt is None:
             return []
+        matchers = [f for f in rt.fields if f.get("match")]
+        if not rt.base:  # no base to say which field is the name: the ``match`` fields alone say what is the same
+            return self._same_by_match(rt, rec, matchers, member)
         mine = schema.project(rt, rec, self.member_types())
         name, ident = _plain(mine.get("name")), _plain(mine.get("identifier"))
         if not name and not ident:
             return []
-        matchers = [f for f in rt.fields if f.get("match")]
         family = self.family(self.root_of(rt))
         reach = self._reach_arg(member, family)
         out = []
@@ -733,6 +968,24 @@ class CatalogMixin:
                         or _plain(schema.words(schema.first(rec, f["path"])))
                         == _plain(schema.words(schema.first(other, f["path"]))) for f in matchers):
                     out.append(other)
+        return out
+
+    def _same_by_match(self, rt, rec: dict, matchers: list[dict], member: dict | None) -> list[dict]:
+        """For a type with no base: the records of its family with the same value (accents and case aside) in every
+        ``match = true`` field, when this one has a value in at least one and no other value in the rest."""
+        def value(r, f):
+            return _plain(schema.words(schema.first(r, f["path"])))
+        mine = [f for f in matchers if value(rec, f)]
+        if not mine:
+            return []
+        family = self.family(self.root_of(rt))
+        out = []
+        for other in self.records.search(family, limit=None, **self._reach_arg(member, family)):
+            if other.get("id") == rec.get("id"):
+                continue
+            if all(value(other, f) == value(rec, f) for f in mine) and all(
+                    not value(other, f) or not value(rec, f) or value(other, f) == value(rec, f) for f in matchers):
+                out.append(other)
         return out
 
     def member_ref_type(self) -> str:
@@ -898,6 +1151,9 @@ class CatalogMixin:
             for r in g["roles"]:
                 if r not in roles:
                     problems.append(f"signature {g['meaning']!r}: there is no role {r!r}")
+        if [r for r in (rt.change_kind_by or {}).get("roles", []) if r not in roles]:
+            problems.append(f"change_kind_by: there is no role "
+                            f"{', '.join(repr(r) for r in rt.change_kind_by['roles'] if r not in roles)}")
         for t in (rt.lifecycle or {}).get("transition", []):
             if [r for r in (t.get("only_by") or {}).get("roles", []) if r not in roles]:
                 problems.append(f"lifecycle.transition to {t['to']!r}: only_by: there is no role "
@@ -940,7 +1196,7 @@ class CatalogMixin:
                 for t in (rt.field(n) or {}).get("target", []):
                     if t != "*" and t in known and not any(
                             (rt.is_a(x) if t == rt.id else self.is_a(t, x)) for x in bf["target"]):
-                        problems.append(f"base.{bname}: {base.id}'s {bname} is a {' or '.join(bf['target'])}; "
+                        problems.append(f"base.{bname}: {base.id}'s {bname} is {schema.a_an(' or '.join(bf['target']))}; "
                                         f"{t} does not extend it")
         problems += self._tree_problems(rt, known)
         problems += self._key_problems(rt)
@@ -1311,11 +1567,16 @@ class CatalogMixin:
                     tid, fname = key.split(".", 1)
                     lrt = rt if tid == rt.id else self.record_type(tid)
                     f = lrt.field(fname) if lrt is not None else None
+                    hand = f is None and lrt is not None and next((x for x in lrt.links if x["rel"] == fname), None)
                     where = f"lifecycle.transition to {t['to']!r}: check: linked.{key}"
                     if tid not in known:
                         out.append(f"{where}: there is no record type {tid!r}")
                     elif lrt is None:
                         continue
+                    elif hand:  # a link its records make by hand: it must be one that may point at this type
+                        if "*" not in hand["to"] and not any(rt.is_a(x) for x in hand["to"]):
+                            out.append(f"{where}: {schema.a_an(schema.mid_sentence(lrt.label))}'s {hand['label'].lower()} does not point at a "
+                                       f"{schema.mid_sentence(rt.label)}")
                     elif f is None or f["type"] != "reference":
                         out.append(f"{where}: {schema.a_an(schema.mid_sentence(lrt.label))} has no reference field {fname!r}")
                     elif not any(x in ("*", schema.ROOT) or x == rt.id or rt.is_a(x) for x in f["target"]):
@@ -1340,7 +1601,7 @@ class CatalogMixin:
                               if crt.closing["scope"] else "every record at once; leave scope out"))
             elif crt is not None and p["scope"] and not set(p["scope_target"]) & set(crt.closing["scope_target"]):
                 out.append(f"period.scope: {p['scope']} refers to {' or '.join(p['scope_target'])}, and a "
-                           f"{schema.mid_sentence(crt.label)} closes a {' or '.join(crt.closing['scope_target'])}")
+                           f"{schema.mid_sentence(crt.label)} closes {schema.a_an(' or '.join(crt.closing['scope_target']))}")
         return out
 
     # ------------------------------------------------------------------ views
@@ -1476,7 +1737,7 @@ class CatalogMixin:
                 if rt and w["kind"] in ("board", "timeline") and w["group_by"] and w["group_by"].split(".")[0] in names:
                     try:
                         if views_query.resolve(self.record_type, rt, w["group_by"]).hop:
-                            problems.append(f"{where}: a {w['kind']} groups by a field of its own records, not one a "
+                            problems.append(f"{where}: {schema.a_an(w['kind'])} groups by a field of its own records, not one a "
                                             f"reference reaches ({w['group_by']})")
                     except ValueError as exc:
                         problems.append(f"{where}: {exc}")
@@ -1551,7 +1812,7 @@ class CatalogMixin:
                 if known is not None and st not in known:
                     out.append(f"{named}: {rt.label} has no {what} {st!r} (its {what}s: {', '.join(known)})")
                 elif st in seen:
-                    out.append(f"{named}: {st!r} is already in column {seen[st]}: a {what} is in one column")
+                    out.append(f"{named}: {st!r} is already in column {seen[st]}: {schema.a_an(what)} is in one column")
                 else:
                     seen[st] = repr(c["label"]) if c["label"] else i + 1
         return out
@@ -1674,9 +1935,10 @@ class CatalogMixin:
             raise Invalid(f"the {DEFINITIONS[kind][2]} would change what a module added", problems)
         return out
 
-    def propose(self, kind: str, actor: dict, source: str, note: str = "") -> dict:
+    def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None) -> dict:
         """Propose a version of a record type, view or skill. Agents may propose them (they are data, never code);
-        only a person who is a policy owner, and not the author, approves."""
+        only a person who is a policy owner, and not the author, approves. ``based_on``: the version still waiting for
+        approval whose text this one carries on (its author is no second person for this one either)."""
         from .hub import Denied, Invalid
         if kind not in DEFINITIONS:
             raise Invalid(f"there is no kind of definition {kind!r}")
@@ -1690,7 +1952,7 @@ class CatalogMixin:
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:  # a shape the parser missed
             raise Invalid(f"the {DEFINITIONS[kind][2]} has problems",
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
-        return self._propose_edit(kind, actor, d.id, source, note)
+        return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on)
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "") -> dict:
         from .hub import Invalid
@@ -1832,6 +2094,12 @@ class CatalogMixin:
         return problems
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
+    def workflow_module(self, did: str, row: dict | None = None) -> str | None:
+        """The module a workflow comes with: the one its stored row says, or the one that provides a workflow of that id
+        (the overlay's own copy of it, a changed version, is stored under no module)."""
+        return (row or {}).get("module") or next((m.id for m in (getattr(self.pack, "modules", None) or [])
+                                                  if did in (m.workflow_sources or {})), None)
+
     def retire(self, actor: dict, kind: str, did: str, reason: str = "") -> dict:
         """Propose to stop using a definition. Like any change it takes two people: another policy owner approves it
         (``approve_retirement``) and only then does it stop. Runs already under way finish on their pinned versions.
@@ -1843,6 +2111,12 @@ class CatalogMixin:
             raise Denied("a definition is retired by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"retire {kind}s")
         row = self._retirable(kind, did)
+        # one a module provides is left out by the overlay, though the overlay's own copy of it (a changed version) is
+        # stored under no module
+        owner = self.workflow_module(did, row) if kind == "workflow" else None
+        if owner:
+            raise Invalid(f"the workflow {did} comes with the {owner} module: an organization's overlay leaves "
+                          f"it out of its modules (leave_out); it is not retired here")
         if self.retire_request(kind, did):
             raise Invalid(f"retiring the {kind} {did} is already proposed: another policy owner approves or withdraws it")
         req = {"version": row["version"], "by": actor["id"], "reason": reason, "at": utcnow()}
@@ -1887,17 +2161,34 @@ class CatalogMixin:
             self.db.del_setting(f"retire_request:{kind}:{did}")
             self.track.append(actor, f"{kind}.retire_withdrawn", f"{kind}:{did}", data={"version": req["version"]})
 
-    def _retirable(self, kind: str, did: str, in_flight: bool = False) -> dict:
+    def _retirable(self, kind: str, did: str, in_flight: bool = False, by_module: bool = False) -> dict:
         """The active row of a definition nothing active still uses. ``in_flight``: records that follow a workflow, and the
-        types whose scope lists it, do not keep it (they are named by the caller): only another active definition does."""
+        types whose scope lists it, do not keep it (they are named by the caller): only another active definition does.
+        ``by_module``: a module's own change retires it (the module's types and the work under way are dealt with by
+        that change): a type that names a workflow, and the runs open on it, do not keep it."""
         from .hub import Invalid, NotFound
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "status": "active"})
         if not row:
             raise NotFound(f"there is no active {kind} {did!r}")
-        users = []
+        users = self.retire_blockers(kind, did, in_flight=in_flight, by_module=by_module)
+        if users:
+            words = [t for t, _ in users]
+            if kind == "workflow":
+                raise Invalid(f"it is still in use: {'; '.join(words)}")
+            raise Invalid(words[0] if words[0].startswith("record types are under") else
+                          f"active workflows still use it: {', '.join(words)}")
+        return row
+
+    def retire_blockers(self, kind: str, did: str, in_flight: bool = False, by_module: bool = False
+                        ) -> list[tuple[str, str | None]]:
+        """What keeps a definition from being retired, each as (words, a page that changes it, or None): a workflow
+        that uses a block, skill or record type; for a workflow, the types that name it, the records that follow it
+        and the runs open on it; for a record type, the types under it. ``retire`` and ``_retirable`` refuse while
+        there is any."""
+        users: list[tuple[str, str | None]] = []
         if kind == "workflow" and not in_flight:
-            users += self._followed_by(did)
+            users += self._follow_notes(did, own=not by_module)
         for w in self.workflows():
             wf = w["workflow"]
             if wf.id == did and kind == "workflow":
@@ -1905,16 +2196,15 @@ class CatalogMixin:
             if ((kind == "block" and any(s.block == did for s in wf.steps)) or
                     (kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record == did)):
-                users.append(wf.title)
-        if users:
-            raise Invalid(f"active workflows still use it: {', '.join(users)}")
+                users.append((wf.title, f"/workflows/{wf.id}"))
         if kind == "type":
+            table, col = self.KINDS[kind]
             under = sorted(r[col] for r in self.db[table].find({"status": "active"})
                            if r[col] != did and self._extends_of(r["source"]) == did)
-            if under:
-                raise Invalid(f"record types are under it ({', '.join(under)}): retire those first, or move them "
-                              f"under another type")
-        return row
+            if under and not users:
+                users.append((f"record types are under it ({', '.join(under)}): retire those first, or move them "
+                              f"under another type", f"/define/types/{under[0]}"))
+        return users
 
     def _retire_replaced(self, actor: dict, did: str, new: str, reason: str) -> None:
         """Retire a record type a module now has under another id (``replaces_types``), at once: the module change that
@@ -1934,29 +2224,42 @@ class CatalogMixin:
                               data={"version": row["version"], "reason": reason, "renamed_to": new},
                               signed={"type": did, "version": row["version"], "meaning": f"I retire the type {did}"})
 
-    def _followed_by(self, wid: str) -> list[str]:
-        """What keeps a workflow in use that its types do not say: a scope record's choice field that lists it
-        (``workflow.from``), and the records that follow it (``records.workflow``): a workflow they are given is
-        not retired."""
-        out = []
+    def _followed_by(self, wid: str, own: bool = True) -> list[str]:
+        """What keeps a workflow in use that its types do not say, in words (``_follow_notes``)."""
+        return [t for t, _ in self._follow_notes(wid, own)]
+
+    def _follow_notes(self, wid: str, own: bool = True) -> list[tuple[str, str | None]]:
+        """What keeps a workflow in use that its types do not say, each as (words, the page that changes it): a scope
+        record's choice field that lists it (``workflow.from``), the records that follow it (``records.workflow``)
+        and, with ``own``, a type that names it and the runs under way on any version of it: a workflow they are given
+        or finish on is not retired."""
+        out: list[tuple[str, str | None]] = []
+        if own:
+            for rt in self.record_types().values():
+                if (rt.workflow or {}).get("id") == wid and not rt.workflow.get("from"):
+                    out.append((f"the {rt.label} record type names it: change the type first", f"/define/types/{rt.id}"))
         for rt in self.from_types():
             ids, _ = self._scope_choices(rt, {})
             if wid == rt.workflow["id"] or wid in ids:
                 where = ", ".join(sorted({self.record_type(t).label for t in self.workflow_scope_types(rt)
                                           if t != "*" and self.record_type(t)}))
-                out.append(f"the {rt.label} record type's scope ({where}) names it")
+                out.append((f"the {rt.label} record type's scope ({where}) names it", f"/define/types/{rt.id}"))
         n = self.db.records.count({"workflow": wid})
         if n:
-            out.append(f"{n} record{'s' if n != 1 else ''} follow{'' if n != 1 else 's'} it")
+            out.append((f"{n} record{'s' if n != 1 else ''} follow{'' if n != 1 else 's'} it", None))
+        n = self.db.runs.count({"workflow_id": wid, "status": "running", "resting": {"$ne": True}}) if own else 0
+        if n:
+            out.append((f"{n} run{'s are' if n != 1 else ' is'} open on it: let {'them' if n != 1 else 'it'} finish first",
+                        None))
         return out
 
     def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None,
-                    in_flight: bool = False) -> None:
+                    in_flight: bool = False, by_module: bool = False) -> None:
         """Retire at once: after a second policy owner approved it, or when a module that brought it is removed or
         upgraded (the module change itself was reviewed by two people). ``in_flight``: the organization's own upgrade
         leaves it out (``Pack.left_out``), and what still follows it (records, runs under way) goes on as it is."""
         table, col = self.KINDS[kind]
-        row = self._retirable(kind, did, in_flight=in_flight)
+        row = self._retirable(kind, did, in_flight=in_flight, by_module=by_module)
         with self.db:
             self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
             self.db.del_setting(f"retire_request:{kind}:{did}")

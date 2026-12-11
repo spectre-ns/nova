@@ -17,12 +17,13 @@ def _active_person(hub, mid) -> bool:
 
 
 def lead_ids(hub) -> list[str]:
-    """The contracts lead: the person ``[organization.sbir] lead`` names when they are an active person, else each active person
+    """The SBIR lead: the person ``[organization.sbir] lead`` names when they are an active person, else each active person
     holding ``sbir-lead``."""
     try:
         named = scripts.sbir_config.settings(hub)["lead"]   # noqa: F821
-    except ValueError:
-        named = ""
+    except ValueError:   # the settings cannot say (every agency retired, say): the lead they name is still the lead
+        raw = (hub.organization or {}).get("sbir")
+        named = str(raw.get("lead") or "").strip() if isinstance(raw, dict) else ""
     if _active_person(hub, named):
         return [named]
     return [m["id"] for m in hub.active_holders("sbir-lead", persons_only=True)]
@@ -45,7 +46,8 @@ def act_tell(engine, run, step, params, actor):
     lead and each manager the agency's answer. ``reason`` is the person's own words; ``answer`` is what the agency said, in
     words. People only: a notice is never sent to an agent."""
     hub = engine.hub
-    ref = str(params.get("ref") or run["record"])
+    from nova import schema
+    ref = schema.ref_text(params.get("ref")) or str(run["record"])
     what = _name(hub, ref)
     reason = " ".join(str(params.get("reason") or "").split())
     answer = " ".join(str(params.get("answer") or "").split())

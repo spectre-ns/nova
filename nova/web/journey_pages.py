@@ -24,7 +24,7 @@ def span_words(seconds) -> str:
         return ""
     s = int(seconds)
     if s < 1:
-        return "a moment"
+        return "under a second"
     if s < 60:
         return f"{s} s"
     if s < 3600:
@@ -98,7 +98,7 @@ class JourneyPages:
         if j["busy"]:
             attrs += " data-busy"
         inner = (strip + legend + f'<ol class="timeline jr-stages">{body}</ol>' + live) if body \
-            else "<p class='muted'>Nothing yet.</p>"
+            else "<p class='muted'>Nothing has happened to it yet. Its first move will show here.</p>"
         return f'<section id="journey" class="jr" aria-label="How it got here"{attrs}>{inner}</section>'
 
     def _clock(self, ts, day=None) -> str:
@@ -119,7 +119,8 @@ class JourneyPages:
         return self.who(by["id"])
 
     def _stage_html(self, me, rt, st: dict) -> str:
-        head = self._stage_loz(rt, st) if st["kind"] != "none" else '<span class="muted">Before its first stage</span>'
+        head = self._stage_loz(rt, st) if st["kind"] != "none" else (
+            '<span class="muted">Before its first stage</span>' if rt.lifecycle else '<span class="muted">Activity</span>')
         when = f'<span class="jr-when muted small">{self._at(st["at"])}</span>' if st["at"] else ""
         if st["now"]:
             took = '<span class="jr-took muted small">where it is now</span>'
@@ -214,12 +215,32 @@ class JourneyPages:
             return (f'<li class="jr-line jr-note muted"><span class="jr-mark" aria-hidden="true">·</span> {text} '
                     f'<span class="jr-who">{self._by(ln.get("by"))}</span>{at(ln["at"])}</li>')
         if kind == "handover":
-            asked = ln["what"] == "asked-again"
-            who = e((ln["by"] or {}).get("name") or ("someone" if asked else "an agent"))
-            said = f"{who} asked the agent again" if asked else f"{who} passed this to people"
+            what = ln["what"]
+            name = lambda p, alt="someone": e((p or {}).get("name") or alt)  # noqa: E731
+            who = name(ln["by"], "someone" if what != "passed" else "an agent")
+            title = f'<b>{e(ln["title"])}</b>'
+            mark, said = {
+                "asked-again": ("↺", f"{who} asked the agent again on {title}"),
+                "passed": ("↑", f"{who} passed this to people on {title}"),
+                "claimed": ("→", f"{who} took {title}"),
+                "released": ("←", f"{who} gave {title} back"),
+                "late": ("!", f"{title} missed its deadline" + (f" (late {ln['level']} times)" if ln.get("level", 1) > 1
+                                                                 else "")),
+                "passed-on": ("→", f"{who} passed {title} on" + (f" to {name(ln.get('to'))}" if ln.get("to") else "")),
+            }.get(what, ("→", ""))
+            if what == "switched-off":  # not "gave it back": the person went off, and the work went with the choice made
+                gone = name(ln.get("from"), "Its holder")
+                where = f"to {name(ln.get('to'))}" if ln.get("to") else "back to the queue"
+                mark, said = "←", f"{gone} was switched off: {title} went {where}"
+            elif what == "reassigned":
+                was, now = ln.get("from"), ln.get("to")
+                mark = "→"
+                said = (f"{who} gave {title} to {name(now)}" if not was else
+                        f"{who} moved {title} from {name(was)} to {name(now)}" if now else
+                        f"{who} moved {title} from {name(was)} back to the queue")
             why = f': “{e(ln["note"][:2000])}”' if ln.get("note") else ""
-            return (f'<li class="jr-line jr-note"><span class="jr-mark" aria-hidden="true">'
-                    f'{"↺" if asked else "↑"}</span> {said} on <b>{e(ln["title"])}</b>{why}{at(ln["at"])}</li>')
+            return (f'<li class="jr-line jr-note"><span class="jr-mark" aria-hidden="true">{mark}</span> '
+                    f'{said}{why}{at(ln["at"])}</li>')
         return self._work_html(ln, day)
 
     SPIN = '<span class="jr-spin" aria-hidden="true"></span> '  # turning while something is being done right now
@@ -260,14 +281,20 @@ class JourneyPages:
             to = ln.get("assigned")
             said = "to do" + (f', for {e(to["name"])}' if to else f', for the {e(ln["for"])}' if ln.get("for") else "")
             said += "" if to else ", no one has taken it"
+            if ln.get("people") or ln.get("unseen"):  # once per person: who each piece is with, and how many are left
+                said = f'to do, for {self._people_said(ln)}'
         elif status == "taken":
             said = self.SPIN + "being worked on" if cls == "agent" else "to do, taken"
+            if ln.get("people") or ln.get("unseen"):
+                said = f'to do, taken by {self._people_said(ln)}'
         elif status == "held":
             said = "waiting for approval"
         elif status == "withdrawn":
             said = "no longer needed"
         elif status == "cancelled":
             said = "not done: its work was stopped"
+        if what != "wait" and ln.get("people") and status in ("open", "taken") and ln.get("of", 0) > 1:
+            said += f' ({ln["still"]} of {ln["of"]} still to do)'
         if status in ("open", "taken", "held") and ln.get("since"):
             said += f', open since {e(ln["since"])}'
         mark = {"auto": '<span class="jr-mark auto" aria-hidden="true">⚙\ufe0e</span>'}.get(cls, "")
@@ -279,10 +306,13 @@ class JourneyPages:
         going = " jr-going" if status in ("queued", "running", "taken") and cls != "person" else ""
         passed, p = "", ln.get("passed")
         if p and not p["up"]:  # someone who gave it back, said under the work it left open (passed up: its own line)
-            did = "gave it back"
             why = f': “{e(p["note"][:300])}”' if p.get("note") else ""
-            passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} {did}'
-                      f' at {self._clock(p["at"], day)}{why}</span>')
+            if p.get("off"):  # its holder was switched off: not "gave it back"
+                passed = (f'<span class="jr-passed muted small">{self._by(p["off"])} was switched off; the work went '
+                          f'back to the queue at {self._clock(p["at"], day)}{why}</span>')
+            else:
+                passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} gave it back'
+                          f' at {self._clock(p["at"], day)}{why}</span>')
         thoughts = "".join(self._thought_html(t, len(ln.get("thoughts") or []) > 1) for t in ln.get("thoughts") or [])
         refused = "".join(self._refusal_html(r, day) for r in ln.get("refusals") or [])
         outside = (f'<span class="jr-outside muted small">'
@@ -293,6 +323,22 @@ class JourneyPages:
         return (f'<li class="jr-line jr-work jr-{cls} jr-{e(status)}{going}">{mark}{title} '
                 f'<span class="jr-said">{said}</span> <span class="jr-who">{who}</span>{at}{passed}{outside}{refused}'
                 f'{thoughts}</li>')
+
+    @staticmethod
+    def _names(people: list[dict]) -> str:
+        """Names in a list: "Priya", "Priya and Daniel", "Priya, Daniel and Chloe"."""
+        names = [str(p.get("name") or "") for p in people if p.get("name")]
+        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+    def _people_said(self, ln: dict) -> str:
+        """Whom the pieces of work done once per person are with: the names the viewer may see, and the pieces they
+        may not see counted, never named."""
+        said = e(self._names(ln.get("people") or []))
+        n = int(ln.get("unseen") or 0)
+        if not n:
+            return said
+        more = f'{n} piece{"s" if n > 1 else ""} of work you may not see'
+        return f"{said} and {more}" if said else more
 
     ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
 
@@ -308,7 +354,7 @@ class JourneyPages:
     def _thought_html(self, t: dict, several: bool) -> str:
         """What the model thought on one attempt, folded: still coming (with the spinner), or how it ended. The page
         keeps it open, and scrolled to its end, while it is fetched again."""
-        took = span_words(t["seconds"]) if t.get("seconds") else "a moment"
+        took = span_words(t["seconds"]) if t.get("seconds") else "under a second"
         said = {None: f'{self.SPIN}Thinking now',
                 "answered": f"Thought for {took}, then answered",
                 "escalated": f"Thought for {took}, then passed it to a person",
@@ -386,10 +432,6 @@ class JourneyPages:
         if nn:
             folds += (f'<details class="jr-fold"><summary>{e(_n(nn["count"], "step", "steps"))} not needed</summary>'
                       f'<ul>{"".join(f"<li>{e(t)}</li>" for t in nn["titles"])}</ul></details>')
-        if m.get("not_taken"):
-            k = len(m["not_taken"])
-            folds += (f'<details class="jr-fold"><summary>{e(_n(k, "other way out", "other ways out"))} not taken'
-                      f'</summary><ul>{"".join(f"<li>{e(t)}</li>" for t in m["not_taken"])}</ul></details>')
         then = "".join(self._move_html(me, rt, t, day, nested=True) for t in m.get("then") or [])
         if then:
             then = f'<div class="jr-then"><p class="muted small">Then, by automation:</p>{then}</div>'

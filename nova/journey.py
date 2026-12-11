@@ -40,7 +40,8 @@ from .store import ASC
 _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
                  "step.skipped", "step.waiting", "step.failed", "step.withdrawn", "step.timed_out", "step.retried",
                  "step.queued", "step.started", "item.claimed", "item.completed", "item.held", "item.released",
-                 "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused"]
+                 "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
+                 "item.taken_over", "item.passed_on", "item.overdue"]
 _OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
@@ -82,8 +83,10 @@ class JourneyMixin:
                      "error", "thoughts"}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "signature", "at", "by", "meaning"}
-                  | {"kind": "handover", "what": "passed" | "asked-again", "title", "at", "by", "note"}
-                    (an agent passed the work up to people, or a person sent it back to the agent: in their place in time)
+                  | {"kind": "handover", "what": "passed" | "asked-again" | "claimed" | "released" | "switched-off" |
+                     "reassigned" | "passed-on" | "late", "title", "at", "by", "note", "from", "to", "level"}
+                    (who has the work: an agent passed it up to people, a person sent it back to the agent, took it, gave
+                    it back, gave it to someone, or its holder was switched off, or it ran late: in their place in time)
                   | {"kind": "note", "what": "began" | "finished" | "cancelled" | "stopped", "title", "by", "why",
                      "at", "again"}
                   | {"kind": "fold", "what": "step" | "change" | "not-needed", "count", "classes", "titles"}
@@ -183,7 +186,8 @@ class _Journey:
                 fields=["seq", "at", "actor", "actor_kind", "action", "cause", "run_id", "signature", "data.step",
                         "data.output.outcome", "data.output.comment", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
-                        "data.attempt", "data.problems"])
+                        "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.switched_off",
+                        "data.level"])
         for e in self.events:
             e["run_id"] = self.lap_of(e["run_id"], seq=e["seq"])
         self.by_seq = {e["seq"]: e for e in self.events}
@@ -199,7 +203,7 @@ class _Journey:
                 self.thoughts.setdefault((self.lap_of(t["run_id"], at=t.get("started_at")), t["step_id"]), []).append(t)
         self.items = {i["id"]: i for i in hub.db.items.find(
             {"run_id": {"$in": [r["_of"] for r in self.runs if r.get("status") == "running"]},
-             "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "status", "claimed_by", "updated_at", "role", "assignee",
+             "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "kind", "status", "claimed_by", "updated_at", "role", "assignee",
                                               "persons_only"])} \
             if self.runs else {}
         insts = [i for run in self.runs for i in self.edges_taken(run)]
@@ -675,14 +679,23 @@ class _Journey:
                                           "classes": " and ".join(missing), "titles": []}))
             return
         withheld = bool(self.view.run_withheld(run)) or self.view.run_names_kept(run)  # (a run naming what is kept)
-        for ev in evs:  # work passed up to people, and sent back to the agent: said where it happened
-            if ev["action"] in ("item.escalated", "item.asked_again"):
-                note = (ev.get("data") or {}).get("note")
+        for ev in evs:  # work passed up to people, sent back to the agent, taken, given back, given on or late
+            what = self.handover_of(ev)
+            if what:
+                data = ev.get("data") or {}
+                note = data.get("note")
                 where_said = self.stage_at(stages, ev["seq"])
-                where_said["_lines"].append((ev["seq"], {
-                    "kind": "handover", "what": "passed" if ev["action"] == "item.escalated" else "asked-again",
-                    "title": step.title or sid, "at": ev["at"], "by": self.who(ev["actor"], ev.get("actor_kind")),
-                    "note": note if isinstance(note, str) and note and not withheld else None}))
+                line = {"kind": "handover", "what": what, "title": step.title or sid, "at": ev["at"],
+                        "by": self.who(ev["actor"], ev.get("actor_kind")),
+                        "note": note if isinstance(note, str) and note and not withheld
+                        and what in ("released", "reassigned", "passed", "asked-again")
+                        and self.hub.engine.may_read_handoff_note(self.viewer, ev) else None}
+                if what in ("reassigned", "switched-off", "passed-on"):  # who it was with, and who has it now
+                    line["from"] = self.who(data["from"]) if data.get("from") else None
+                    line["to"] = self.who(data["to"]) if data.get("to") else None
+                elif what == "late":
+                    line["level"] = int(data.get("level") or 1)
+                where_said["_lines"].append((ev["seq"], line))
         thoughts = [] if withheld else self.thought_lines(self.thoughts.get((run["id"], sid)) or [])
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
@@ -753,7 +766,22 @@ class _Journey:
                         note = (gave.get("data") or {}).get("note")
                         line["passed"] = {"by": self.who(gave["actor"], gave.get("actor_kind")), "at": gave["at"],
                                           "up": gave["action"] == "item.escalated",
-                                          "note": note if isinstance(note, str) and note and not withheld else None}
+                                          "off": (self.who((gave.get("data") or {}).get("from"))
+                                                  if (gave.get("data") or {}).get("switched_off") else None),
+                                          "note": note if isinstance(note, str) and note and not withheld
+                                          and self.hub.engine.may_read_handoff_note(self.viewer, gave) else None}
+                kids = [self.items[i] for i in (st.get("each") or []) if i in self.items] if step.for_each else []
+                if kids:
+                    # done once per person: each person's piece is its own child item, so it is they who hold it,
+                    # not the role the step names
+                    left = [k for k in kids if k.get("status") in ("open", "claimed", "held")]
+                    # a piece the viewer may not see is counted, never named (as "Work going on side by side" does)
+                    shown = [k for k in left if visibility.may_see_item(self.hub, self.viewer, k, {**run, "id": run["_of"]})]
+                    holders = [k.get("claimed_by") or k.get("assignee") for k in shown]
+                    line.update(people=[self.who(h) for h in holders if h], still=len(left), of=len(kids),
+                                unseen=len(left) - len(shown), assigned=None)
+                    if left and all(k.get("claimed_by") for k in left):
+                        line["status"] = "taken"
                 fresh = (_seconds(mine.get("updated_at") or (opened or {}).get("at"), self.now) or 0) < LIVE_FOR
                 if fresh and ((line["by"] or {}).get("kind") == "agent"
                               or line["status"] == "open" and step.agents_may and not people_only):
@@ -782,6 +810,32 @@ class _Journey:
             else:
                 return
         where["_lines"].append((seq, line))
+
+    @staticmethod
+    def handover_of(ev: dict) -> str | None:
+        """What a track event of an item says about who has the work, for History (a ``handover`` line), or None when it
+        says nothing of that: ``passed`` (an agent passed it up to people), ``asked-again`` (a person sent it back to
+        the agent), ``claimed`` (taken by a person; taking it by finishing it is not told), ``released`` (given back),
+        ``switched-off`` (given on, or back to the queue, because its holder was switched off), ``reassigned``
+        (given to a named person, or back to the queue, by whoever may), ``passed-on`` (a notice or approval of
+        someone gone, passed on) and ``late`` (its time ran out)."""
+        data = ev.get("data") or {}
+        act = ev["action"]
+        if act == "item.escalated":
+            return "passed"
+        if act == "item.asked_again":
+            return "asked-again"
+        if act == "item.claimed":
+            return None if data.get("how") else "claimed"
+        if act == "item.released":
+            return "switched-off" if data.get("switched_off") else "released"
+        if act == "item.taken_over":
+            return "switched-off" if data.get("switched_off") else "reassigned"
+        if act == "item.passed_on":
+            return "passed-on"
+        if act == "item.overdue":
+            return "late"
+        return None
 
     def thought_lines(self, rows: list[dict]) -> list[dict]:
         """A step's thinking as the History shows it. Thinking still coming makes the journey live and busy, so the

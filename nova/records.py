@@ -109,7 +109,7 @@ class RecordStore(Protocol):
         ...
 
 
-_SCOPE_COLUMNS = ("scope", "scope_members", "scope_closed")
+_SCOPE_COLUMNS = ("scope", "scope_members", "scope_roles", "scope_closed")
 
 
 class LocalRecordStore:
@@ -151,15 +151,16 @@ class LocalRecordStore:
             n += 1
         return n
 
-    def create(self, rtype, data, *, key=None, workflow=None, kept=None):
+    def create(self, rtype, data, *, key=None, workflow=None, kept=None, version=1):
         """A new record. It is given its key here (ENG-12: its type's key and the next number in that type, never
         reused), in the transaction of the write that makes it: a write undone gives its number back. ``key``: the
         key it keeps instead (a record moved to another type of its family, which shares its key and counter).
         ``workflow``: the workflow it follows, when its type's is chosen by a scope record (``Hub.type_for``).
         ``kept``: the mark of a record converted from one made of a kept answer (``mark_kept``), carried over; data
-        never sets it."""
+        never sets it. ``version``: the number it is made at, when its history goes on from earlier versions (a record
+        whose kind was changed: ``Hub.convert_record``)."""
         rec = {**data, "resourceType": rtype, "id": data.get("id") or new_id()}
-        rec["meta"] = {"versionId": "1", "lastUpdated": utcnow(), **({"kept": kept} if kept else {})}
+        rec["meta"] = {"versionId": str(version), "lastUpdated": utcnow(), **({"kept": kept} if kept else {})}
         if workflow:
             rec["meta"]["workflow"] = workflow
         code, kn = self.key_fn(rtype, rec), None
@@ -172,7 +173,7 @@ class LocalRecordStore:
         self.db.records.insert({"_id": f"{rtype}/{rec['id']}", "type": rtype, "id": rec["id"],
                                 "key": rec["meta"].get("key"), "kn": kn, **({"workflow": workflow} if workflow else {}),
                                 **self._numbered(rtype, rec), **self.scope_fn(rec),
-                                "subject": self.subject_fn(rec), "data": rec, "version": 1,
+                                "subject": self.subject_fn(rec), "data": rec, "version": version,
                                 "updated_at": stamped(), **self._indexed(rec)})
         return rec
 

@@ -144,6 +144,7 @@ services:
       extra_params: >-
         --o:ssl.enable=false --o:ssl.termination=false
         --o:net.frame_ancestors=http://127.0.0.1:8200
+        --o:home_mode.enable=true
       dictionaries: en_CA en_US fr_FR
     ports: ["127.0.0.1:9981:9980"]  # never 9980 on the host
     # To have Collabora sign its calls to Nova (WOPI proof keys), give it a key and restart Nova:

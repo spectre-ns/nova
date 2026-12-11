@@ -103,7 +103,7 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
     try:
         code, page, _ = get("/")
         assert code == 200
-        assert 'action="/records"' in page.split("<nav", 1)[0] or 'class="search" action="/records"' in page
+        assert 'class="search" action="/search"' in page
         nav = dict(re.findall(r'<a [^>]*href="(/[A-Za-z/-]+)"[^>]*>(.*?)</a>', page.split("<nav", 1)[-1], flags=re.S))
         assert "/records/Agency" in nav and "Agencies" in re.sub(r"<[^>]+>", "", nav["/records/Agency"])
         assert "/subjects" not in nav and "/agencies" not in nav
@@ -111,7 +111,7 @@ def test_the_app_routes_no_subject_pages_and_the_sidebar_shows_none(firm):
         # the create page of an agency, and the list, are the ones every record has
         assert get("/records/Agency")[0] == 200
         code, page, _ = get("/records/Agency/new")
-        assert code == 200 and "Responsible member" in page
+        assert code == 200 and "Owner" in page
     finally:
         httpd.shutdown()
 
@@ -142,13 +142,13 @@ def test_the_access_report_and_a_new_workflow_and_the_outbox_work_with_no_main_s
         code, page, _ = get("/access?subject=Agency")  # a name, with no subject to look it up in: told how to say it
         assert code == 200 and "Type/id" in page
         code, page, _ = get("/workflows/new")
-        assert code == 200 and 'record = ""' not in page
+        assert code == 200 and '&quot;record&quot;: &quot;&quot;' not in page and '"record": ""' not in page
         code, page, _ = get("/outbox")
         assert code in (200, 403) and "None" not in page and "Traceback" not in page
         app = App(hub, dev=False)
         assert app._catalog()["subject"] == "" and app._outbox_to() == "people"
-        assert app._new_workflow(hub.member("sophie")).startswith('id = "my-workflow"')
-        assert "record =" not in app._new_workflow(hub.member("sophie")).split("[trigger]")[0]
+        assert app._new_workflow(hub.member("sophie")).startswith('{\n  "id": "my-workflow"')
+        assert '"record"' not in app._new_workflow(hub.member("sophie")).split('"trigger"')[0]
     finally:
         httpd.shutdown()
 

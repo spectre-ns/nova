@@ -1,10 +1,11 @@
 """A role no definition offers any more (its module was removed, or the organization stopped defining it) is not shown on
-the people who held it and gives nothing new, and the assignments are taken away on the track, with the reason."""
+the people who held it and gives nothing new. An organization that stopped defining it has the assignments taken away on the
+track, with the reason; a removed module's role stays with the people who held it, and installing the module again shows it."""
 import json
 
 import pytest
 
-from conftest import M
+from conftest import M, remove_module
 from nova.hub import Hub, Invalid
 from test_load_order import make_module, make_root, modules_dir  # noqa: F401  (fixture)
 from test_pack_fixes import _firm_with, _tiny
@@ -40,33 +41,42 @@ def _taken_away(hub, mid):
             and e["subject"] == f"member:{mid}" and ROLE in (e["data"].get("removed") or [])]
 
 
-def test_removing_the_module_takes_its_role_off_people_on_the_track(tmp_path, monkeypatch):
+def test_removing_the_module_leaves_its_role_with_the_people_who_hold_it_and_installing_it_again_shows_it(tmp_path, monkeypatch):
+    """Owner decision D4 (2026-12-10): people keep their roles. The role is hidden and gives nothing while no module offers it."""
     hub, mods, keeper = _firm_with_the_role(tmp_path, monkeypatch)
     others = [r for r in hub.member(keeper)["roles"] if r != ROLE]
-    hub.uninstall_module(M(hub, "rana"), "tiny-a", "not used")
-    assert ROLE not in hub.member(keeper)["roles"] and hub.member(keeper)["roles"] == others
-    assert ROLE not in {r["id"] for r in hub.roles()}
-    assert not hub.authz.read(obj=f"role:{ROLE}", relation="assignee")
-    said = _taken_away(hub, keeper)
-    assert len(said) == 1 and "no longer defined" in said[0]["data"]["why"]
-    with pytest.raises(Invalid):  # nobody is given it again
+    remove_module(hub, M(hub, "rana"), "tiny-a", "not used")
+    assert hub.member(keeper)["roles"] == others and ROLE not in {r["id"] for r in hub.roles()}   # not shown, not offered
+    assert hub.authz.read(obj=f"role:{ROLE}", relation="assignee")   # but still theirs
+    assert not _taken_away(hub, keeper)
+    with pytest.raises(Invalid):  # nobody is given it while nothing offers it
         hub.set_roles(M(hub, "rana"), keeper, [*others, ROLE])
+    assert not _taken_away(Hub(tmp_path / "state"), keeper)   # and the next start does not take it
+    hub.approve_module_code(M(hub, "amara"), "tiny-a")
+    hub.install_module(M(hub, "rana"), "tiny-a")
+    assert ROLE in hub.member(keeper)["roles"]
 
 
-def test_a_role_nothing_offers_is_hidden_and_cleaned_when_the_hub_opens(tmp_path, monkeypatch):
-    """An organization whose module went away without the clean-up (made before it existed): shown without the role at
-    once, and the assignment is taken away at the next start, once."""
+def test_installing_a_module_again_gives_back_a_role_an_earlier_nova_took_away(tmp_path, monkeypatch):
+    """What was taken on a removal before it was decided people keep their roles (``no longer defined`` on the track) comes back."""
+    hub, mods, keeper = _firm_with_the_role(tmp_path, monkeypatch)
+    remove_module(hub, M(hub, "rana"), "tiny-a", "not used")
+    hub.authz.delete([(f"role:{ROLE}", "assignee", f"member:{keeper}")])   # what the older Nova did
+    hub.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "member.roles_changed", f"member:{keeper}",
+                     data={"added": [], "removed": [ROLE], "why": "the role is no longer defined (the tiny-a module was removed)"})
+    hub.approve_module_code(M(hub, "amara"), "tiny-a")
+    hub.install_module(M(hub, "rana"), "tiny-a")
+    assert ROLE in hub.member(keeper)["roles"]
+    assert hub.member(keeper)["roles"].count(ROLE) == 1
+
+
+def test_a_role_nothing_offers_is_hidden_and_a_removed_modules_role_is_not_taken_when_the_hub_opens(tmp_path, monkeypatch):
+    """An organization whose module went away without the clean-up: shown without the role at once, and the assignment stays."""
     hub, mods, keeper = _firm_with_the_role(tmp_path, monkeypatch)
     hub.db.set_setting("modules", [])  # the module is gone from the organization, nothing else was done
-    with monkeypatch.context() as m:  # a start of the older Nova: it opens the organization and cleans nothing
-        m.setattr(Hub, "retire_undefined_role_assignments", lambda self, *a, **k: {})
-        older = Hub(tmp_path / "state")
-    assert ROLE not in older.member(keeper)["roles"] and ROLE not in {r["id"] for r in older.roles()}
-    assert older.authz.read(obj=f"role:{ROLE}", relation="assignee")  # still stored: it grants nothing new, but is there
     again = Hub(tmp_path / "state")
-    assert not again.authz.read(obj=f"role:{ROLE}", relation="assignee")
-    assert len(_taken_away(again, keeper)) == 1
-    assert len(_taken_away(Hub(tmp_path / "state"), keeper)) == 1  # a third start finds nothing to do
+    assert ROLE not in again.member(keeper)["roles"] and ROLE not in {r["id"] for r in again.roles()}
+    assert again.authz.read(obj=f"role:{ROLE}", relation="assignee") and not _taken_away(again, keeper)
 
 
 def test_a_module_installed_but_not_running_keeps_its_roles_on_people(tmp_path, monkeypatch):

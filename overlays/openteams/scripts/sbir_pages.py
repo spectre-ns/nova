@@ -46,19 +46,35 @@ def space_of(hub, cfg: dict) -> dict | None:
     return None
 
 
+def fill_roles(hub, actor, space: dict) -> dict:
+    """The SBIR space, private and listing the SBIR roles when it lists none (a space made before it listed roles, or before it
+    could). A list that is there is the document controllers' to change (dropping one role, say) and is left as it is: only
+    an empty or missing one is filled in, and nothing here compares the list with the four roles. Returns the space as it is
+    after."""
+    if hub.record_type("DocumentSpace").field("reach_roles") is None:
+        return space
+    want = {"private": True}
+    if not list(space.get("reach_roles") or []):
+        want["reach_roles"] = list(_lb().config.SBIR_ROLES)
+    if all(space.get(k) == v for k, v in want.items()):
+        return space
+    return hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, **want})
+
+
 def ensure_space(hub, actor, cfg: dict, owner: str = "") -> dict:
     """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
-    is made so (SBIR applications are private: only the SBIR roles and who the space lists see what is in it). A name that is a key and
+    is made so (SBIR applications are private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
+    one that lists no roles gets the four SBIR roles, and a list a document controller changed is left alone. A name that is a key and
     finds nothing cannot be made: said in words. ``owner`` is not used (a space has no keeper); it stays so a caller that gives it still works."""
     found = space_of(hub, cfg)
+    roles = list(_lb().config.SBIR_ROLES)
     if found is not None:
-        if found.get("private") is not True and hub.record_type("DocumentSpace").field("private") is not None:
-            found = hub.update_record(actor, f"DocumentSpace/{found['id']}", {**found, "private": True})
-        return found
+        return fill_roles(hub, actor, found)
     name = cfg["space"]
     if re.fullmatch(r"[A-Z]+-\d+", name):
-        raise ValueError(f"[organization.sbir] space names {name!r}, a key that is not there: name the space by its name, or make it")
-    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE, "private": True})
+        raise ValueError(f"The SBIR space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
+    return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": SPACE_LINE, "private": True,
+                                                      **({"reach_roles": roles} if hub.record_type("DocumentSpace").field("reach_roles") else {})})
 
 
 def under(space: dict) -> dict:
@@ -96,7 +112,9 @@ def month_folders(hub, actor, space: str, period: str, run_id=None) -> dict:
     if not _kept_in(hub, have.get("month", ""), space):
         made = hub.create_record(actor, "DocumentFolder", {"title": words, "owned_by": {"reference": space}}, run_id=run_id)
         have = {"month": f"DocumentFolder/{made['id']}"}
+    names = _lb().config.settings(hub)["folders"]  # the organization's words for them (Settings)
     for key, title in MONTH_PARTS:
+        title = names.get(key) or title
         if not _kept_in(hub, have.get(key, ""), have["month"]):
             made = hub.create_record(actor, "DocumentFolder", {"title": title, "parent": {"reference": have["month"]}},
                                      run_id=run_id)
@@ -236,11 +254,11 @@ def _now_file(hub, ref: str, rec: dict) -> tuple[dict, bytes | None]:
     return rec, file_of(hub, rec)
 
 
-def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str]) -> str:
+def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str], heading: bool = True) -> str:
     """The analyst's review of the month as the batch's Word document: its headline, its text, why each topic, the topics it did
-    not assess and what it could not establish."""
+    not assess and what it could not establish. ``heading``: the batch's title first (a plain document; the template has its own)."""
     headline = _one(params.get("title"))
-    text = f"# {_one(batch.get('title'), 'SBIR batch')}\n\n" + (f"**{headline}**\n\n" if headline else "") + str(params.get("body") or "").strip()
+    text = (f"# {_one(batch.get('title'), 'SBIR batch')}\n\n" if heading else "") + (f"**{headline}**\n\n" if headline else "") + str(params.get("body") or "").strip()
     if notes:
         text += "\n\n## Why, topic by topic\n\n" + "\n".join(
             f"- **{n['topic']}** ({n['fit']}, {'recommended' if n['pursue'] else 'not recommended'}): {_one(n['reason'])}" for n in notes)
@@ -265,20 +283,29 @@ def _title_of(prop: dict) -> str:
     return f"{prop.get('topic_number', '')} {prop.get('title', '')}".strip()[:MAX_TITLE] or "SBIR proposal"
 
 
-def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: dict, keeper: str, what: str) -> dict:
+def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: dict, keeper: str, what: str, shape: dict | None = None) -> dict:
     """The agent's draft, as it wrote it, as the record's Word file, under the note that no person has checked it; the record marked
     as an agent's words written after it read outside ones, when the hub marked the draft so. What people were writing in the file
-    is saved first, so a second draft replaces a version the History keeps, whole."""
+    is saved first, so a second draft replaces a version the History keeps, whole. ``shape``: the template the file is made from
+    (``template``: its title, ``values``: its fields, ``places``: its bodies, ``mark``: what nobody could answer is marked); the
+    latest released revision of it, or, with none (or ``shape`` None), the plain document ``text``, said in words."""
     from nova import keep
     hub = engine.hub
     agent = _one(params.get("agent"), "the analyst agent")
     mark = params.get("outside")
     save_open_edits(hub, ref)
-    data = _word(hub).document(text, title=title, note=_draft_note(agent, _today(engine), mark, keeper), link=_link(hub))
-    _put(engine, run, actor, ref, data, title, f"The analyst agent's {what}, as it wrote it: no person has checked it yet.")
+    note = _draft_note(agent, _today(engine), mark, keeper)
+    data, said = None, ""
+    if shape is not None:
+        data, said = _lb().templates.compose(hub, shape["template"], what, shape["values"], shape["places"], note, link=_link(hub),
+                                             mark=shape.get("mark", False), doc_title=title)
+    if data is None:
+        data = _word(hub).document(text, title=title, note=note, link=_link(hub))
+    said = f" {said}" if said else ""
+    _put(engine, run, actor, ref, data, title, f"The analyst agent's {what}, as it wrote it: no person has checked it yet.{said}")
     if _outside(mark):
         keep.mark_kept(hub, ref, by=agent, outside=True)
-    return {"summary": f"Wrote the analyst agent's {what} into the record's Word document, under a note that no person has checked it."}
+    return {"summary": f"Wrote the analyst agent's {what} into the record's Word document, under a note that no person has checked it.{said}"}
 
 
 def act_write_draft(engine, run, step, params, actor):
@@ -292,8 +319,11 @@ def act_write_draft(engine, run, step, params, actor):
     if not str(params.get("body") or "").strip():
         raise ValueError("the analyst's draft has no text to write")
     ids = _lb().source.row_ids(batch.get("topics") or [])
-    text = _review_text(batch, params, _assessments(params.get("assessments")), ids)
-    return _write_draft(engine, run, actor, ref, text, _one(batch.get("title"), "SBIR batch"), params, "the lead", "review")
+    notes = _assessments(params.get("assessments"))
+    shape = {"template": _lb().templates.titles(hub)["summary"], "values": _lb().templates.batch_values(hub, batch),
+             "places": {"review": _review_text(batch, params, notes, ids, heading=False)}}
+    return _write_draft(engine, run, actor, ref, _review_text(batch, params, notes, ids), _one(batch.get("title"), "SBIR batch"), params,
+                        "the lead", "review", shape)
 
 
 # ------------------------------------------------------------------------------------------- the package's fields
@@ -362,8 +392,13 @@ def act_write_application_draft(engine, run, step, params, actor):
     ref, prop = _read(hub, run, "SbirProposal", "openteams.sbir-write-application-draft")
     if not str(params.get("body") or "").strip():
         raise ValueError("the analyst's draft has no text to write")
+    gaps = str(params.get("gaps") or "").strip()
+    shape = {"template": _lb().templates.titles(hub)["proposal"], "mark": True,
+             "values": _lb().templates.proposal_values(hub, ref, prop, field_answers(params.get("fields"))[0]),
+             "places": {"application": str(params.get("body") or "").strip(),
+                        "gaps": gaps or "The analyst agent named nothing it could not establish."}}
     out = _write_draft(engine, run, actor, ref, _application_text(prop, params), _title_of(prop), params, "the SME",
-                       "draft application")
+                       "draft application", shape)
     out["summary"] += _fill_package(engine, run, step, actor, hub.records.read(*ref.split("/", 1)) or prop, params)
     return out
 
@@ -432,7 +467,8 @@ def _keep(engine, run, actor, ref: str, rec: dict, text: str, title: str, params
 
 
 def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> dict:
-    """The lead dropped the review: the batch's Word document is the month's topics alone (the review stays in its History)."""
+    """The lead dropped the review: the batch's Word document is the month's topics alone (the review stays in its History), made from
+    the monthly summary template when it has a released one."""
     hub, today = engine.hub, _today(engine)
     person = _one(params.get("person"), "The lead")
     rows = batch.get("topics") or []
@@ -442,12 +478,16 @@ def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> d
                       + [f"| {cell(i)} | {cell(r.get('title'))[:120]} | {cell(r.get('agency'))} | {cell(r.get('close_date'))} |"
                          for r, i in zip(rows, ids)])
     title = _one(batch.get("title"), "SBIR batch")
-    text = f"# {title}\n\n{person} dropped the analyst agent's review on {today}. The month's topics:\n\n" + (table if rows else "None.")
+    body = f"{person} dropped the analyst agent's review on {today}. The month's topics:\n\n" + (table if rows else "None.")
     note = [f"Written by Nova on {today} when {person} dropped the analyst agent's review; the review is in this document's History."]
     save_open_edits(hub, ref)
-    _put(engine, run, actor, ref, _word(hub).document(text, title=title, note=note, link=_link(hub)), title,
-         f"{person} dropped the analyst agent's review.")
-    return {"summary": "Wrote the month's topics as the batch's Word document, in place of the review that was dropped."}
+    t = _lb().templates
+    data, said = t.compose(hub, t.titles(hub)["summary"], "review", t.batch_values(hub, batch), {"review": body}, note, link=_link(hub),
+                           doc_title=title)
+    _put(engine, run, actor, ref, data if data is not None else _word(hub).document(f"# {title}\n\n{body}", title=title, note=note, link=_link(hub)),
+         title, f"{person} dropped the analyst agent's review.")
+    return {"summary": "Wrote the month's topics as the batch's Word document, in place of the review that was dropped."
+                       + (f" {said}" if data is not None else "")}
 
 
 def act_keep_review(engine, run, step, params, actor):

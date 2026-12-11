@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from conftest import M, item_for, snapshot_onto, make_doc
+from dmstree import MIME, office
 from nova.hub import Denied, Invalid
 from test_module_workflows import install, items_of, open_run, runs, step_state
 
@@ -29,7 +30,8 @@ def dms(hub):
 def _in_force(hub, title, trainees, **more):
     """A document owned by rana, written by her and approved by amara: its first revision is in force."""
     rana = M(hub, "rana")
-    d = make_doc(hub, rana, {"title": title, "body": "Read it all.", "keeper": "rana",
+    word = hub.add_file(rana, "Document", office("docx", title), f"{title}.docx", MIME["docx"])   # a document is its file before review
+    d = make_doc(hub, rana, {"title": title, "body": "Read it all.", "keeper": "rana", "file": word,
                                              **({"trainees": trainees} if trainees is not None else {}), **more})
     ref = f"Document/{d['id']}"
     _approve(hub, ref)
@@ -179,12 +181,13 @@ def test_a_first_issue_is_revision_0_on_the_document_as_on_its_training_records(
     assert "Revision" not in "".join(re.findall(r"<th>Not filled in</th><td[^>]*>([^<]*)</td>", page))
     # brought under control at its own revision: only a workflow writes one (no person types it), here an import
     importer = {"id": "import:dms", "kind": "automation", "name": "Import", "status": "active"}
-    d = make_doc(hub, importer, {"title": "Spill kit", "body": "Read it all.", "keeper": "rana",
+    word = hub.add_file(rana, "Document", office("docx", "Spill kit"), "Spill kit.docx", MIME["docx"])
+    d = make_doc(hub, importer, {"title": "Spill kit", "body": "Read it all.", "keeper": "rana", "file": word,
                                                  "trainees": ["noor"], "revision": 3})
     given = f"Document/{d['id']}"
     _approve(hub, given)
     assert hub.records.read(*given.split("/", 1))["revision"] == 3 and _one(hub, given, "noor")["revision"] == 3
-    hub.update_record(rana, ref, {"status": "draft"})   # revised: the next revision is 1
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revised: the next revision is 1
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
 
 
@@ -278,7 +281,7 @@ def test_a_new_revision_withdraws_what_was_not_read_and_asks_everyone_to_read_it
     ref = _in_force(hub, "Autoclave", ["workshop-billing", "noor"])
     first = {who: rows[0] for who, rows in _trainings(hub, ref).items()}
     hub.sign_record(M(hub, "noor"), ref, READ)   # noor read revision 0; sam did not
-    hub.update_record(rana, ref, {"status": "draft"})   # revision 1 is written: revision 0 is still in force
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revision 1 is written: revision 0 is still in force
     assert hub.records.read(*ref.split("/", 1))["revision"] == 1
     assert hub.records.read(*first["sam"]["ref"].split("/", 1))["status"] == "assigned"
     _approve(hub, ref)
@@ -363,11 +366,12 @@ def test_an_overdue_readings_notices_are_done_once_it_is_read_or_withdrawn(dms):
     hub.move_record(M(hub, "noor"), noor["ref"], "completed", signature=READ)   # read late: done
     assert open_about(noor) == [] and open_about(jo) == ["jo", "rana"]
     closed = hub.db.events.find({"action": "notice.closed", "actor": "noor"})
-    # three different notices, each closed once: the owner's and the reader's, about the record, and the one that
-    # went to the step's escalation role for the late reading item, about work that is no longer open
-    assert len(closed) == 3 and len({e["subject"] for e in closed}) == 3
+    # four different notices, each closed once: the owner's and the reader's overdue notices and the reader's "is yours to
+    # do" notice (told when the reading was given to them), all about the record, and the one that went to the step's
+    # escalation role for the late reading item, about work that is no longer open
+    assert len(closed) == 4 and len({e["subject"] for e in closed}) == 4
     assert sorted(e["data"]["why"] for e in closed) == sorted(
-        ["the training record it is about is read and understood"] * 2 + ["the work it was about is no longer open"])
+        ["the training record it is about is read and understood"] * 3 + ["the work it was about is no longer open"])
     still = [r for r in hub.db.items.find({"kind": "notice", "status": "open", "escalates": {"$ne": None}})
              if r["step_id"] == "read"]
     assert len(still) == 1   # jo's reading is still late: its escalation notice stays open
@@ -421,7 +425,7 @@ def test_the_asking_says_whom_it_asked_to_read_what_never_counting_a_document_th
 
     autoclave = _in_force(hub, "Autoclave", ["workshop-billing", "noor"])
     hub.sign_record(M(hub, "noor"), autoclave, READ)   # noor read revision 0; sam did not
-    hub.update_record(rana, autoclave, {"status": "draft"})
+    hub.update_record(rana, autoclave, {"status": "draft", "revision_reason": "Revised"})
     _approve(hub, autoclave)
     assert approvals(autoclave) == [
         "Asked 2 people to read it.",

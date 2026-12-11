@@ -12,7 +12,7 @@ The note is the file's first block: a content control tagged ``nova_note`` holdi
 by its tag (Collabora keeps the tag on a control in the note's first paragraph), else by the Nova Note style of the
 leading paragraphs; with neither it puts a new note first. ``insert_after_note`` writes a section (its heading and paragraphs, from markdown)
 right after the note, adding what it needs to the file's styles, numbering and relationships without changing what is
-there. A part is edited as text, never parsed and written back, so what Word or Collabora wrote stays as written; the
+there. ``fill_place`` writes a body (markdown) into a template's place for one, a fill-in field tagged for it. A part is edited as text, never parsed and written back, so what Word or Collabora wrote stays as written; the
 parts are read through ``office_flip`` (well-formed, no DTD or entity, within the size bounds)."""
 
 import io
@@ -736,4 +736,25 @@ def insert_after_note(data: bytes, markdown: str, link=None) -> bytes:
         found = _find_note(xml, styles)
         at = found[1] if found else _body_start(xml)
         return xml[:at] + _body(markdown, ctx) + xml[at:]
+    return _edit(data, change, link=link)
+
+
+def fill_place(data: bytes, tag: str, markdown: str, link=None) -> bytes:
+    """The file with the fill-in field tagged ``tag`` (a place for a body: a rich-text field on a line of its own, or one
+    Collabora has handed back as plain text alone in its paragraph) holding ``markdown`` as a body of its own: headings,
+    paragraphs, lists and tables, in the file's styles, with what it needs added as for ``insert_after_note``. The field stays,
+    holding words, so it is found again by its tag; its placeholder's look is left off. An :class:`OfficeError`, in words, when
+    the file has no such place or it cannot hold a body (it shares its paragraph, or holds other fields)."""
+    wc = lib.word_controls  # noqa: F821
+
+    def change(xml, ctx, styles):
+        found = [c for c in wc.scan(xml) if c.tag == tag]
+        if not found:
+            raise _flip().OfficeError(f'The Word file has no place named "{tag}" to write the words in.')
+        body = _body(markdown, ctx) or "<w:p/>"
+        for c in sorted(found, key=lambda c: not c.block):   # a block-level place first
+            new = wc.put_block(xml, c, body)
+            if new is not None:
+                return new
+        raise _flip().OfficeError(f'The place "{tag}" in the Word file cannot hold paragraphs and tables: it shares its line with other words.')
     return _edit(data, change, link=link)

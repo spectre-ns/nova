@@ -17,9 +17,11 @@ from .. import definitions, markup
 from .. import pack as packmod
 from .. import export as exportmod
 from .. import defaults, keep, listing, schema, visibility
+from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
+from ..records import fold
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
 e = html.escape
@@ -100,6 +102,7 @@ def multipart(req) -> dict:
 
 
 PICK = 300  # options a picker lists; past this it is a search box
+_ASK = object()  # an argument not given: asked of the hub
 REQ = '<span class="req" aria-hidden="true"> *</span>'  # a required field's marker (the control says required)
 REQ_NOTE = f'<p class="muted req-note">{REQ.replace(" *", "*")} required</p>'
 _IDS = itertools.count(1)  # control ids: unique on a page, and against a page a dialog opens over
@@ -202,7 +205,7 @@ class RecordPages:
         R("GET", r"/modules", self.page_modules)
         R("POST", r"/modules", self.post_module)
         R("GET", r"/modules/(?P<mid>[a-z][a-z0-9-]*)", self.page_module)
-        R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code)", self.post_module_verb)
+        R("POST", r"/modules/(?P<mid>[a-z][a-z0-9-]*)/(?P<verb>upgrade|remove|review-code|approve-removal|withdraw-removal|give-role)", self.post_module_verb)
 
     # ------------------------------------------------------------------------------------------ export
     # Each is a small dialog (``data-modal``) listing the formats in plain words; choosing one downloads the file
@@ -243,8 +246,9 @@ class RecordPages:
         hub.require(me, "reader", f"data_class:{rt.data_class}", f"read {hub.records_words(rtype)}")
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
         base = f"/records/{rtype}/{urllib.parse.quote(rid)}/export?format="
-        hints = {"json": "Its fields as JSON, for another system"}
-        picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, rtype, "record")])
+        hints = {"json": "Its fields as JSON, for another system",
+                 "file": "The file it holds, as it is kept: Word, Excel or a PDF, to open in its own program"}
+        picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, rtype, "record", rec)])
         return self._export_page(req, "Export", f"Export <b>{e(hub.short_title(rec))}</b> ({e(self._lower(rt.label))}):",
                                  picks, [("/records", "Records"), (f"/records/{rtype}", rt.plural),
                                          (self.record_href(ref), hub.short_title(rec)), (None, "Export")])
@@ -312,7 +316,7 @@ class RecordPages:
                 f'<label>Mapping <span class="muted">(which column fills which field, and how a row finds a '
                 f'{e(self._lower(rt.label))} already there)</span><textarea class="mono" name="mapping" '
                 f'rows="{min(18, text.count(chr(10)) + 2)}" spellcheck="false">{e(text)}</textarea></label>'
-                f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv">'
+                f'<label>File<input type="file" name="file" required accept=".csv,.ndjson,.jsonl,.txt,text/csv" data-max-bytes="{self.hub.MAX_FILE}">'
                 f'</label><label class="check"><input type="checkbox" name="dry_run" value="1"'
                 f'{" checked" if dry else ""}> Check only: say what it would do, and write nothing</label>'
                 f'<div class="filters"><button class="primary">Import</button>'
@@ -408,6 +412,7 @@ class RecordPages:
         word = sc["label"].lower()
         base = f"/{sc['path']}/{urllib.parse.quote(pid)}/export?format="
         hints = {"odt": "Every record's fields as a labelled table, to give to the person who asked",
+                 "docx": "Every record's fields as a labelled table, to give to the person who asked",
                  "json": "The whole file as JSON, for another system"}
         picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, st, "file")])
         name = hub.title(recs[0])
@@ -533,7 +538,8 @@ class RecordPages:
         key = self.hub.key_shown(rec, seen=seen)
         return f'<span class="key">{e(key)}</span> ' if key and not text.startswith(key) else ""
 
-    def record_link(self, ref: str) -> str:
+    def record_link(self, ref: str, read=None) -> str:
+        """``read``: how the record is read (``ref`` -> the record), for a page that names many and reads each once."""
         t, _, rid = ref.partition("/")
         if t in self.hub.member_types():
             return self.who(rid) if self.hub.db.members.exists({"_id": rid}) else e(ref)
@@ -543,7 +549,7 @@ class RecordPages:
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
         if rt and me is not None and self.reach_of(me).keeps_from(ref):  # out of their reach: no title, no link
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
-        rec = self.hub.records.read(t, rid) if self.hub.record_type(t) else None
+        rec = (read(ref) if read else self.hub.records.read(t, rid)) if self.hub.record_type(t) else None
         if rec:  # named by its title; the field's label says what it is
             name = self.hub.short_title(rec)
             return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
@@ -734,6 +740,20 @@ class RecordPages:
                        + "</tr>" for row in rows)
         return (f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody>'
                 f'</table></div>')
+
+    def _grant_line(self, t) -> str:
+        """A grant tuple (``["data_class:clinical", "reader", "role:partner#assignee"]``) as a sentence: "The partner role
+        reads Clinical information", never the tuple."""
+        obj, rel, who = (list(t) + ["", "", ""])[:3]
+        rid = who.removeprefix("role:").removesuffix("#assignee")
+        by = "Everyone" if rid == "everyone" else self.hub.role_name(rid).capitalize()
+        kind, _, name = obj.partition(":")
+        if kind == "data_class":
+            what = self.hub._class_label(name)
+            return f"{by} {'reads and changes' if rel == 'writer' else 'reads'} {what}"
+        says = {"policy_owner": "approves changes to how the organization works", "member_admin": "manages members",
+                "break_glass": "may open what a subject's restriction withholds"}
+        return f"{by} {says[rel]}" if rel in says else " ".join(str(x) for x in t)
 
     def _kv_row(self, f, rec, label: str | None = None) -> str:
         """One field of a record's details, as a row of its table of labels and values. A field that is a table of
@@ -1123,6 +1143,8 @@ class RecordPages:
                                                f"those suggested" if not hits else
                                                f"{len(hits)} records are called {typed!r}: type its key, or pick it "
                                                f"from those suggested"))
+        if " › " in typed and self._is_place_field(f) and (placed := self._place_by_path(f, typed)):
+            return placed   # a place typed by its path
         hits = []
         if " · " in typed:  # picked from the suggestions: the id after the dot decides
             rid = typed.rsplit(" · ", 1)[1].strip()
@@ -1158,7 +1180,10 @@ class RecordPages:
         own. Records that still share a name are told apart. A new record that is owned and sits in a tree (its owner
         is preset) is offered, as its parent, only its owner and what is owned inside it, down the owner chain; one
         already made, where it is kept and its place in the tree, only the root it is kept under (its space) and what
-        is inside that (``_home_root``). Either way each is named by its path (``_path_label``)."""
+        is inside that (``_home_root``). Either way each is named by its path (``_path_label``). A field that names a
+        place (a space or a folder, ``_is_place_field``) offers only the places the record may go (``_place_options``)."""
+        if self._is_place_field(f):
+            return self._place_options(me, f, refs, rec)
         options, many = [], False
         within = self._within_owner(f, rec)  # the owner a new record's parent must be in, or None
         home = None if within else self._home_root(f, rec)  # the root a record already made stays under, or None
@@ -1217,6 +1242,71 @@ class RecordPages:
         # records that still share a name are told apart by the end of their address
         return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
 
+    def _is_place_field(self, f: dict) -> bool:
+        """Whether a reference field names a place: only spaces and folders (a document control space, a folder, a
+        template or a package, which are kinds of folder), one value."""
+        if f.get("list") or f["path"].endswith(".*"):
+            return False
+        kinds = self.hub.concrete(f["target"]) if "*" not in f["target"] else []
+        spaces = set(self.hub.space_types())
+        return bool(kinds) and all(t in spaces or (self.hub.record_type(t) is not None and self.hub.record_type(t).is_a("Folder"))
+                                   for t in kinds)
+
+    def _place_options(self, me, f: dict, refs: list[str], rec: dict | None) -> tuple[list[tuple[str, str]], bool]:
+        """The places a record may go (a Location, or a start form's place): every space and folder the member may read,
+        each named by its path, in path order, except those the record may not go into (``Places.problem``, the one question
+        the start guards and the server ask too: the record itself and what is inside it, a folder a package locks or keeps
+        as it was, a closed one, a package inside a package). The place the record is in now is always one. A record already
+        made stays in the space it is kept in; a new one that has its owner (a "+" on a folder) goes only in it or inside
+        it. ``f["_source"]``: the record a start form's work is about; ``f["makes"]``: the type it keeps there. Past
+        ``PICK`` places the list is the first of them and the rest are found by typing their path. Read once: the places are
+        indexed, and paths, owners and locks follow from memory."""
+        from nova.places import is_folder_tree
+        hub = self.hub
+        rt = hub.record_type((rec or {}).get("resourceType") or "")
+        making = rt or hub.record_type(f.get("makes") or "")
+        own = rt is not None and is_folder_tree(hub, rt) and f["path"] in (rt.owner["path"], rt.parent)
+        mine = rec if rec and rec.get("id") and rt is not None else None
+        top = None
+        if own and rec:
+            top = (hub.owner_chain(rec, rt) or [None])[-1] if rec.get("id") else hub.direct_owner(rec, rt)
+        kinds = [t for t in hub.concrete(f["target"]) if hub.record_type(t) and self._may_read(me, t)]
+        idx = hub.places(me).load(kinds)
+        found = []
+        for ref in list(idx.recs):  # a copy: reading a place's chain may index more of them
+            if ref.split("/", 1)[0] not in kinds or not idx.reaches(ref):
+                continue
+            if top and ref != top and top not in idx.chain(ref):
+                continue
+            if ref not in refs and idx.problem(making, ref, source=f.get("_source") or None, rec=mine):
+                continue
+            found.append(ref)
+        options = sorted(((ref, idx.label(ref)) for ref in found), key=lambda o: o[1].casefold())
+        many = len(options) > PICK
+        have = {v for v, _ in options}
+        options = options[:PICK]
+        for ref in refs:   # what it points at now is always one, even where it could not be put again
+            if ref not in have and "/" in ref and idx.get(ref) is not None:
+                options.insert(0, (ref, idx.label(ref) if idx.reaches(ref) else ref))
+        names: dict[str, int] = {}
+        for _, lbl in options:
+            names[lbl] = names.get(lbl, 0) + 1
+        return [(v, f"{lbl} · {v.split('/', 1)[1][-6:]}" if names[lbl] > 1 else lbl) for v, lbl in options], many
+
+    def _place_by_path(self, f: dict, typed: str) -> str | None:
+        """A place found by its path as the picker names it (Space › Folder › KEY Title), typed in the search box past the
+        list's end; its address, or None when none or several are so called."""
+        me = getattr(getattr(self, "_local", None), "me", None)
+        if me is None:
+            return None
+        text = re.sub(r" · [0-9a-f]{6}$", "", typed).strip().casefold()
+        idx = self.hub.places(me).load([t for t in self.hub.concrete(f["target"]) if self.hub.record_type(t)])
+        hits = [r for r in idx.recs if r.split("/", 1)[0] in self.hub.concrete(f["target"]) and idx.reaches(r)
+                and idx.label(r).casefold() == text]
+        if len(hits) > 1:
+            hits = [r for r in hits if typed.endswith(r.split("/", 1)[1][-6:])] or hits
+        return hits[0] if len(hits) == 1 else None
+
     def _within_owner(self, f: dict, rec: dict | None) -> str | None:
         """For the parent field of a type that is owned and in a tree, on a form for a record not made yet that has its
         owner already (a "+" on a space or a folder): that owner's reference. Its parent is then the owner or a record
@@ -1228,14 +1318,11 @@ class RecordPages:
         return self.hub.direct_owner(rec, rt)
 
     def _folder_tree(self, rt) -> bool:
-        """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its
-        parent field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
+        """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its parent
+        field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
         document's "In folder" and "Kept in"). A record whose owner and whose parent are two different things is not in one."""
-        if rt is None or not (rt.owner and rt.parent and not rt.part_of) or rt.parent == rt.owner["field"]:
-            return False
-        kinds = self.hub.concrete((rt.field(rt.parent) or {}).get("target") or [])
-        return bool(kinds) and all((k := self.hub.record_type(t)) is not None and k.is_a("Folder") for t in kinds) \
-            and bool(set(kinds) & set(self.hub.concrete(rt.owner["target"])))
+        from nova.places import is_folder_tree
+        return is_folder_tree(self.hub, rt)
 
     def _home_root(self, f: dict, rec: dict | None) -> str | None:
         """For the fields that place a record already made in a tree of folders (``_folder_tree``: its owner and its
@@ -1413,7 +1500,7 @@ class RecordPages:
                 ["choose the file again"] if (kept or {}).get("_files") else [])
             cid, ids = self._control_id(name, True)
             req = " required" if f.get("required") else ""
-            out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req}>', cid, helps))
+            out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps))
         return "".join(out)
 
     def _graph_panels(self, me, rt, rec, ref: str) -> str:
@@ -1483,6 +1570,26 @@ class RecordPages:
         return nav + "".join(f'<fieldset id="{i}" class="tabpanel"><legend>{e(t["label"] or "Details")}</legend>'
                              f'{"".join(draw(f) for f in t["fields"])}</fieldset>' for i, t in zip(ids, tabs))
 
+    @staticmethod
+    def _mark_refused(rt, inputs: str, error) -> str:
+        """A refused form's controls with each field its refusal names marked ``aria-invalid`` (red, and the part of a form
+        in tabs that holds it opens). A reason names a field by its label at its start ("Amount: must be a number",
+        "Title is required"), as the form shows the label."""
+        if error is None or not inputs:
+            return inputs
+        reasons = [str(error)] + [str(p) for p in (getattr(error, "problems", None) or [])]
+        named: set[str] = set()
+        for r in reasons:   # the field whose label opens the reason (the longest, so "Title page" is not "Title")
+            hits = [f for f in rt.fields if f.get("label") and re.match(re.escape(str(f["label"]).casefold()) + r"\b", r.casefold())]
+            if hits:
+                longest = max(len(str(f["label"])) for f in hits)
+                named |= {f["path"] for f in hits if len(str(f["label"])) == longest}
+        for path in named:
+            name = re.escape(e(path))
+            inputs = re.sub(rf'<(input|select|textarea)\b(?=[^>]*\bname="{name}(?:\.[^"]*)?")(?![^>]*\baria-invalid)',
+                            r'<\1 aria-invalid="true"', inputs)
+        return inputs
+
     def _inputs(self, rt, rec, me, op: str = "edit", skip=()) -> str:
         """The form's controls: the type's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
         field with the pack's ``advanced`` ones (whole structures, as JSON) folded away below. ``skip``: names of
@@ -1494,18 +1601,29 @@ class RecordPages:
                 if tabs is not None else None
             rt = _Without(rt, skip)
         if tabs is not None:
-            out = self._tabbed(tabs, lambda f: self._input(f, rec, me), f"{op}-{rt.id.lower()}")
+            out = self._tabbed(tabs, lambda f: self._form_input(rt, f, rec, me), f"{op}-{rt.id.lower()}")
             if op == "edit":  # the whole values (as JSON) stay in reach below the screen, as without one
-                adv = "".join(self._input(f, rec, me) for f in self._advanced_off_screen(rt, op))
+                adv = "".join(self._form_input(rt, f, rec, me) for f in self._advanced_off_screen(rt, op))
                 if adv:
                     out += f'<details class="advanced"><summary>All values, as JSON</summary>{adv}</details>'
             return out
-        plain = "".join(self._input(f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
-        adv = "".join(self._input(f, rec, me) for f in self._editable(rt) if f.get("advanced"))
+        plain = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
+        adv = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if f.get("advanced"))
         if adv:
             plain += (f'<details class="advanced"><summary>All values, as JSON</summary><p class="muted">Only for what '
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')
         return plain
+
+    def _form_input(self, rt, f, rec, me) -> str:
+        """``_input`` for a field of the form of the type ``rt``. In a tree of folders that is one with its owners
+        (``_folder_tree``) a record's place is one choice, its Location (the owner field: a space, or a folder in it);
+        the parent field says the same thing again and is not asked, the record's owner and parent following each other
+        (``Hub.owner_follows_parent``)."""
+        if rt.parent and f["path"] == rt.parent and self._folder_tree(rt):
+            return ""
+        if rt.owner and f["path"] == rt.owner["path"] and self._folder_tree(rt) and not (rec or {}).get("resourceType"):
+            f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for
+        return self._input(f, rec, me)
 
     @staticmethod
     def _as_json(f, val) -> bool:
@@ -1726,7 +1844,7 @@ class RecordPages:
             tree = schema.tree_base(rt) if q and not lst.active else None
             recs = keep.framed_all(hub, me, hub.search_records(me, tree.id if tree else rtype, limit=SHOWN + 1,
                                                                text=q or None, **listed))  # without what they may not read
-            more, recs = len(recs) > SHOWN, recs[:SHOWN]
+            more, recs = len(recs) > SHOWN, hub.without_patterns(recs[:SHOWN])  # what a pattern package holds is its own: not listed
             if timed and not lst.order:
                 recs.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         hub.note_list(me, recs, how="search" if q else "list", what=f"records:{rtype}", text=q or None)
@@ -1763,7 +1881,10 @@ class RecordPages:
                  + ("<th>Type</th>" if kinds else "") + ("<th>Status</th>" if lc else "")
                  + "".join(f"<th>{e(f['label'])}</th>" for f in heads) + f"</tr>{rows}</table></div>") if recs else (
             f"<p class='muted'>No {e(self._lower(rt.plural))} "
-            + (f"match '{e(said_q)}'" if said_q else "match" if lst.chips else "yet") + ".</p>")
+            + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
+               "match. Clear a filter to see more." if lst.chips else
+               "yet. Use Create to add the first." if self._may_create(me, rtype) and not self.is_subject_type(rtype)
+               and not rt.part_of else "yet.") + "</p>")
         if req["query"].get("parent"):  # the old way to add under a record: its create form now has its own page
             raise self._redirect(f"/records/{rtype}/new?parent={urllib.parse.quote(req['query']['parent'])}")
         create = (f'<a class="btn primary" href="/records/{e(rtype)}/new" data-modal>Create</a>'
@@ -1823,7 +1944,7 @@ class RecordPages:
                 else "")
         body = (f'<div class="tree-empty"><p class="muted">Pick something in the tree.</p>'
                 f'<p class="filters"><a class="muted" href="/records/{e(rtype)}?as=list">As a list</a>{make}</p></div>')
-        return self.layout(req, rt.plural, body, heading=False,
+        return self.layout(req, rt.plural, body,   # the landing is titled (a record's page carries its own title instead)
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype, req["query"].get("at") or None, data=navdata))
 
     def _outline_page(self, req, rt, nodes: list[dict]) -> str:
@@ -1920,6 +2041,9 @@ class RecordPages:
             state = bool(rt.lifecycle) and f["path"] == rt.lifecycle.get("path")
             opts = [(str(c), rt.state_label(c) if state else self._choice_label(f, c))
                     for c in ((viewmod.list_states(self.hub, rt, me) if state else None) or f.get("choices") or [])]
+            lc = rt.lifecycle or {}
+            if state and lc.get("in_use") and lc.get("revising") and self.hub.may_write(me, rt.id):
+                opts.append((listing.REVISING_WORDS[0], "Being revised"))  # the documents whose draft they are shown
         else:
             return ""
         name = f"value.{f['name']}"
@@ -1974,12 +2098,12 @@ class RecordPages:
             raise Rendered(422, self.page_saved_filters(req, error=str(exc))) from None
         return self.page_saved_filters(req, done="Renamed." if verb == "rename" else "Deleted.")
 
-    def _seen(self, me, ref: str) -> dict | None:
+    def _seen(self, me, ref: str, read=None) -> dict | None:
         """The record ``ref`` as the member may see it (redacted), or None: there is none, or it is out of their
         reach under scopes (a page that names a record it reads says nothing of one that is)."""
         if me is not None and self.reach_of(me).keeps_from(ref):
             return None
-        rec = self.hub.redact(me, self.hub.records.read(*ref.split("/", 1)))
+        rec = self.hub.redact(me, read(ref) if read else self.hub.records.read(*ref.split("/", 1)))
         return rec if rec and self.hub.reachable([rec]) else None
 
     def _linked_records(self, me, rtype, rt, ref) -> list[dict]:
@@ -2064,7 +2188,7 @@ class RecordPages:
         seed = self._seed_from_links(me, rt, seed, kept)
         seed = self._seed_defaults(me, rt, seed, kept, q)
         start = f' It starts as <b>{e(lc["initial"])}</b>.' if lc and lc.get("initial") else ""
-        inputs = self._inputs(rt, seed, me, "create", skip=skip)
+        inputs = self._mark_refused(rt, self._inputs(rt, seed, me, "create", skip=skip), error)
         files = self._new_files_html(rt, me, kept)
         enc = ' enctype="multipart/form-data"' if files else ""
         verb = "Add" if rt.part_of else "Create"
@@ -2103,7 +2227,8 @@ class RecordPages:
 
     def _seed_defaults(self, me, rt, seed: dict | None, kept: dict | None, q: dict) -> dict | None:
         """What a field says its new record's form starts with (``default``): "today", the organization's today, in a date
-        field; "me", whoever is making the record when a person, in a member field; true or false in a yes-or-no field. Not on a form shown again after a
+        field; "me", whoever is making the record when a person, in a member field; true or false in a yes-or-no field; one of its
+        choices in a choice field. Not on a form shown again after a
         refusal (what was typed, or left empty, stays), not over a value the address or a link already gave, and not
         for a field the member may not write."""
         if kept is not None:
@@ -2121,6 +2246,8 @@ class RecordPages:
             elif want == "me" and me.get("kind") == "person":
                 val = me["id"]
             elif isinstance(want, bool) and f["type"] == "boolean":
+                val = want
+            elif isinstance(want, str) and f["type"] == "choice" and want in f["choices"]:
                 val = want
             else:
                 continue
@@ -2176,9 +2303,9 @@ class RecordPages:
             return (f'<li><a href="/records/{e(t)}/new?{e(qs)}" data-modal><b>{e(k.label)}</b>'
                     f'<span class="muted">{e(k.summary)}</span></a></li>')
         verb = "Add" if rt.part_of else "Create"
-        body = (f'<div data-modal-body><p class="muted">Which kind of {e(self._lower(rt.label))}?</p>'
+        body = (f'<div data-modal-body><p class="muted">Which type of {e(self._lower(rt.label))}?</p>'
                 + (f'<ul class="pick" id="kinds">{"".join(li(t) for t in kinds)}</ul>' if kinds else
-                   f"<p class='muted'>There is no kind of {e(self._lower(rt.label))} you may add.</p>")
+                   f"<p class='muted'>There is no type of {e(self._lower(rt.label))} you may add.</p>")
                 + f'<div class="filters"><a class="btn secondary" href="/records/{e(rt.id)}" data-modal-close>Cancel'
                   f'</a></div></div>')
         return self.layout(req, f"{verb} {a_an(self._lower(rt.label))}", body,
@@ -2198,20 +2325,38 @@ class RecordPages:
         return self.layout(req, f"Add {a_an(self._lower(rt.label))}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rt.id}", rt.plural), (None, "Add")])
 
-    def _create_pick(self, me) -> str:
-        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
+    def _create_types(self, me) -> tuple[list[str], list[tuple[str, object]]]:
+        """What the member may add by hand from Start: the organization's shortcuts first (type ids), then every other
+        type (id, type) in the organization's order. Not a type only a workflow makes (``made_by``), a part, a
+        subject, an abstract type or a member type: ``Hub.may_create``."""
         hub = self.hub
         short = self.shortcuts(me)
         rest = [(t, rt) for t, rt in sorted(hub.record_types().items(), key=lambda kv: (kv[1].order, kv[0]))
                 if t not in short and t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t)
                 and not rt.part_of and self._may_create(me, t)]
+        read = {t: hub.record_type(t) for t in short}  # each read once
+        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
+        return short, rest
+
+    def _can_create_any(self, me) -> bool:
+        """Whether there is any type the member may add by hand from Start (``_create_types``), stopping at the first."""
+        hub = self.hub
+        for t in self.shortcuts(me):
+            rt = hub.record_type(t)
+            if rt is not None and not rt.part_of and self._may_create(me, t):
+                return True
+        return any(t not in hub.member_types() and not rt.abstract and not self.is_subject_type(t) and not rt.part_of
+                   and self._may_create(me, t) for t, rt in hub.record_types().items())
+
+    def _create_pick(self, me) -> str:
+        """What the member may add, the organization's shortcuts first; each opens its create screen in the dialog."""
+        hub = self.hub
+        short, rest = self._create_types(me)
 
         def li(t, rt):
             return (f'<li><a href="/records/{e(t)}/new?from=start" data-modal><b>{e(rt.label)}</b>'
                     f'<span class="muted">{e(rt.summary)}</span></a></li>')
-        read = {t: hub.record_type(t) for t in short}  # each read once
-        short = [t for t in short if read[t] is not None and self._may_create(me, t) and not read[t].part_of]
-        return ((f'<ul class="pick">{"".join(li(t, read[t]) for t in short)}</ul>' if short else "")
+        return ((f'<ul class="pick">{"".join(li(t, hub.record_type(t)) for t in short)}</ul>' if short else "")
                 + (f'<details{" open" if not short else ""}><summary>Everything else</summary><ul class="pick">'
                    f'{"".join(li(t, rt) for t, rt in rest)}</ul></details>' if rest else ""))
 
@@ -2266,6 +2411,105 @@ class RecordPages:
                 if isinstance(t, str) and t not in out:
                     out.append(t)
         return out
+
+    def _merge_edit(self, me, ref: str, form: dict, changes: dict, before: dict, base) -> tuple[dict, dict]:
+        """An edit saved from an older version of the record than it is now: what only the other person changed
+        stays theirs, what only this person changed is saved, what both changed (to different values) must be chosen
+        (``_pick_<field>``: ``theirs`` or ``mine``). Returns the changes to save and what was found: ``conflicts``
+        (the fields to choose), ``theirs`` (fields only they changed), ``who``, ``at``, ``said`` and ``now``."""
+        now = str((before.get("meta") or {}).get("versionId", ""))
+        if not base or str(base) == now:
+            return changes, {}
+        rows = self.hub.record_history(me, ref)
+        old = next((r["data"] for r in rows if str(r["version"]) == str(base)), None)
+        if old is None:
+            return changes, {}  # the version it started from is unknown: the hub refuses it, as it always has
+        empty = lambda v: v in (None, "", [], {})
+        same = lambda a, b: a == b or (empty(a) and empty(b))
+        skip = ("resourceType", "id", "meta")
+        out, theirs, conflicts = {}, [], []
+        # a choice is of the card the person was shown: if the record was saved again since, what they chose may not be
+        # what they would choose now, so the choices are not honoured and the card is shown again
+        picked = any(form.get(f"_pick_{k}") in ("theirs", "mine") for k in changes)
+        shown = str(form.get("_version") or "") == now
+        for k, v in changes.items():
+            theirs_moved = not same(before.get(k), old.get(k))
+            mine_moved = not same(v, old.get(k))
+            if not theirs_moved or same(before.get(k), v):
+                out[k] = v
+            elif not mine_moved:
+                theirs.append(k)
+            elif shown and form.get(f"_pick_{k}") == "theirs":
+                theirs.append(k)
+            elif shown and form.get(f"_pick_{k}") == "mine":
+                out[k] = v
+            else:
+                conflicts.append(k)
+        last = rows[0] if rows else {}
+        who = (self.hub.member(last["actor"]) or {}).get("name") if last.get("actor") and self.hub.db.members.exists(
+            {"_id": last["actor"]}) else None
+        who = who or "Someone"
+        rt = self.hub.record_type(ref.split("/", 1)[0])
+        label = lambda k: next((x["label"] for x in rt.fields if x["path"].split(".")[0] == k), k)
+        said = (f"{who} changed {', '.join(label(k).lower() for k in conflicts)} while you were editing it. "
+                f"Choose, for each, whose to keep, then save." if conflicts else "")
+        if conflicts and picked and not shown:
+            said += " It was saved again since you were shown the choices, so they are asked again."
+        return out, {"conflicts": conflicts, "theirs": theirs, "who": who, "at": last.get("at"), "said": said,
+                     "now": now, "stale": picked and not shown}
+
+    def _conflict_html(self, rt, rec: dict, shown: dict, kept: dict) -> str:
+        """The edit form's card for a record changed by someone else meanwhile: each field both changed, their value
+        beside this person's, to choose between, with who and when. Nothing is chosen until the person chooses."""
+        keys = (kept or {}).get("conflicts") or []
+        hidden = ""
+        for name in ("_base", "_cancel"):
+            if (kept or {}).get(name):
+                hidden += f'<input type="hidden" name="{name}" value="{e(str(kept[name]))}">'
+        if not keys:
+            return hidden
+        who, when = e(kept.get("who") or "Someone"), (self._at(kept["at"]) if kept.get("at") else "")
+        picks = kept.get("picks") or {}
+        rows = ""
+        for k in keys:
+            fields = [f for f in rt.fields if f["path"].split(".")[0] == k and f.get("show", True) is not False]
+            label = e(fields[0]["label"] if fields else k)
+            def side(who_, value, rec_):
+                cell = "".join(self._kv_row(f, rec_).replace("<th>", "<th class='vh'>") for f in fields)
+                on = " checked" if picks.get(k) == value else ""
+                return (f'<label class="conflict-side"><input type="radio" name="_pick_{e(k)}" value="{value}" required{on}> '
+                        f'<b>{who_}</b><table class="kv">{cell}</table></label>')
+            rows += (f'<fieldset class="conflict-field"><legend>{label}</legend><div class="row">'
+                     f'{side(who + "’s, " + when if when else who + "’s", "theirs", rec)}{side("Yours", "mine", shown)}'
+                     f'</div></fieldset>')
+        return (f'{hidden}<section class="card conflict"><h3>Someone else changed this</h3>'
+                f'<p>{who} saved a change{" on " + when if when else ""} while you were editing. Choose which to keep '
+                f'for each field below; what you changed that they did not is kept as well.</p>{rows}</section>')
+
+    @staticmethod
+    def _plain_path(v) -> str:
+        """A path or address with its control characters taken out (a line break, a tab: what a header or a link must
+        never carry), as a person's Cancel goes back to it."""
+        return re.sub(r"[\x00-\x1f\x7f]", "", v) if isinstance(v, str) else ""
+
+    def _cancel_to(self, req, url: str, kept: dict | None = None) -> str:
+        """Where Cancel returns to: the page the person opened the form from, on this site only; else the record."""
+        from . import prefix as prefixmod
+        got = self._plain_path((kept or {}).get("_cancel") or "")
+        if not got:
+            headers = req.get("headers") or {}
+            ref = urllib.parse.urlsplit(headers.get("referer", ""))
+            # this site by the Host the request came to, or by the host the gateway forwarded it for (under Tapas)
+            hosts = {str(headers.get(h, "")).split(",")[0].strip().lower() for h in ("host", "x-forwarded-host")} - {""}
+            same = (not ref.scheme and not ref.netloc) or (ref.scheme in ("http", "https") and ref.netloc.lower() in hosts)
+            path = self._plain_path(ref.path)
+            if same and path.startswith("/"):
+                got = prefixmod.take_off(path, prefixmod.taken(headers)) + (
+                    f"?{self._plain_path(ref.query)}" if ref.query else "")
+        if (not got.startswith("/") or got.startswith("//") or "\\" in got or "edit=1" in got
+                or got.split("?")[0].endswith("/edit")):
+            return url
+        return got
 
     def _typed(self, rt, form: dict, *, op: str | None = None, before: dict | None = None,
                only: list[str] | None = None) -> dict:
@@ -2381,6 +2625,8 @@ class RecordPages:
         """A board column grouped by something other than a lifecycle, in words: a choice by its label where its field
         gives one, a code (in-progress) as words, and anything written (a title, AB-12 Roof repair; a name) just
         as it is."""
+        if str(k) == "none":  # no value: a lane or column of the records that have none
+            return "Not set"
         f = next((x for x in (rt.fields if rt is not None else []) if w["group_by"] in (x["path"], x["name"])), None)
         if f is not None and f["type"] == "choice" and str(k) in (f.get("labels") or {}):
             return schema.choice_words(f, k)
@@ -2480,6 +2726,9 @@ class RecordPages:
                 refs = groups.setdefault(link["back"], [])
                 if x["ref"] not in refs:
                     refs.append(x["ref"])
+        adders = self._back_adders(me, ref)  # a section is offered where a record may be made, though none is yet
+        for words in adders:
+            groups.setdefault(words, [])
         out, listed = [], set()
         for n, (words, refs) in enumerate(groups.items()):
             rows, seen = [], {r: rec for r in refs for rec in [self._seen(me, r)] if rec}
@@ -2500,13 +2749,44 @@ class RecordPages:
                             f'aria-hidden="true"></progress> {done} of {len(counted)} done</span>' if counted else "")
                 loz = stops.get(r) or (self._state_loz(st, rt) if st else "")
                 rows.append(f'<li>{self._family_link(r, rec)} {loz}{progress}</li>')
-            if rows:
+            if rows or adders.get(words):
+                new = "".join(f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fname)}={e(urllib.parse.quote(ref))}" '
+                              f'data-modal>+ New {e(self._lower(hub.record_type(t).label))}</a>'
+                              for t, fname in adders.get(words, []))
                 out.append(f'<section class="children back-links" aria-labelledby="back-{n}-h"><h2 id="back-{n}-h">'
-                           f'{e(words)} <span class="count">{len(rows)}</span></h2><ul class="plain">'
-                           + "".join(rows) + "</ul></section>")
+                           f'{e(words)} <span class="count">{len(rows)}</span></h2>{new}'
+                           + (f'<ul class="plain">{"".join(rows)}</ul>' if rows else '<p class="muted">None yet.</p>')
+                           + "</section>")
         return "".join(out), listed
 
-    def owner_sections(self, me, ref: str, drawn: tuple = ()) -> tuple[str, list[tuple[str, str, int]], int]:
+    def _owner_open(self, rec: dict | None) -> bool:
+        """Whether a record takes new records made from it (a New on its page): it is there, not ended (``open_to_add``)
+        and not locked (``lifecycle.locked``)."""
+        rt = self.hub.record_type((rec or {}).get("resourceType") or "")
+        if not rec or not rt:
+            return False
+        lc = rt.lifecycle
+        return self.open_to_add(rt, rec) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
+
+    def _back_adders(self, me, ref: str) -> dict[str, list[tuple[str, str]]]:
+        """The kinds of record a "+ New" on the page of ``ref`` makes, by the words their link reads back from here
+        (``back``): each with the single reference field of it that is filled in with ``ref``. Nothing for a record
+        that is ended or locked, nor for a kind the member may not create or a field only a workflow fills in."""
+        hub = self.hub
+        rtype = ref.split("/", 1)[0]
+        out: dict[str, list[tuple[str, str]]] = {}
+        if not self._owner_open(hub.records.read(*ref.split("/", 1))):
+            return out
+        for t, rt in hub.record_types().items():
+            if rt.abstract or t in hub.member_types() or rt.part_of or not self._may_create(me, t):
+                continue
+            for f in rt.fields:
+                if (f["type"] == "reference" and f.get("back") and not f["path"].endswith(".*") and not f.get("list")
+                        and schema.written_by(rt, f) == "anyone" and any(hub.is_a(rtype, x) for x in f["target"])):
+                    out.setdefault(f["back"], []).append((t, f["name"]))
+        return out
+
+    def owner_sections(self, me, ref: str, drawn: tuple = (), container: bool = False) -> tuple[str, list[tuple[str, str, int]], int]:
         """A record's parts, one section per part type (by ``order``): heading and count, newest first, and an Add
         button that opens the create dialog with the owner set. Then the records that link to it, grouped by type,
         each with its own New. ``drawn``: the types the navigator's tree already draws (a tree of spaces): what they
@@ -2516,13 +2796,15 @@ class RecordPages:
         rtype = ref.split("/", 1)[0]
         q = urllib.parse.quote(ref)
         parts, hidden = hub.parts(me, ref)
+        owned = hub.records.read(*ref.split("/", 1))
+        takes = owned is None or self._owner_open(owned)  # an ended or locked owner takes no new part
         out, rail = [], []
         for t, recs in parts.items():
             rt = hub.record_type(t)
             recs = sorted(recs, key=lambda r: schema.record_date(rt, r), reverse=True)  # by when, latest first
             f = self._owner_field(rt)
             add = (f'<a class="btn secondary" href="/records/{e(t)}/new?{e(f["name"])}={e(q)}" data-modal>'
-                   f'Add {e(self._lower(rt.label))}</a>' if self._may_create(me, t) else "")
+                   f'Add {e(self._lower(rt.label))}</a>' if takes and self._may_create(me, t) else "")
             none = "" if recs else f'<span class="muted none">None recorded</span>'
             out.append(f'<section class="chart-section{"" if recs else " empty-part"}" id="part-{e(t)}" '
                        f'aria-labelledby="part-{e(t)}-h"><header>'
@@ -2539,10 +2821,13 @@ class RecordPages:
         for x in hub.linked(me, ref):
             t, _, rid = x["ref"].partition("/")
             rt = hub.record_type(t)
-            if (not rt or rt.part_of or t in hub.member_types() or rt.abstract
+            if x["ref"] == ref:
+                continue  # a record is never offered as a link to itself
+            if (not rt or (rt.part_of and x["rel"] == (rt.field(rt.part_of["field"]) or {}).get("rel"))
+                    or t in hub.member_types() or rt.abstract
                     or (t == rtype and rt.parent and len(tree) == 1)  # a tree of one type: all its links are its tree's
                     or (rt.parent and t in tree and x["rel"] == tree_rel(rt))
-                    or (t in drawn and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
+                    or ((t in drawn or container) and rt.owner and x["rel"] == (rt.field(rt.owner["field"]) or {}).get("rel"))
                     or (rt.link(x["rel"]) or {}).get("back")):
                 continue  # parts are under their own owner; a tree's children are under it already; a link that
                 # reads back from here is in its own section (``back_sections``)
@@ -2573,7 +2858,7 @@ class RecordPages:
             how = (f' <span class="muted via">{e(self._lower(via[0]["label"]))}</span>'
                    if len(via) == 1 and not about else "")  # why it is linked, in the field's own words
             new = (f'<a class="btn subtle" href="/records/{e(t)}/new?{e(fld["name"])}={e(q)}" data-modal>'
-                   f'New {e(self._lower(rt.label))}</a>' if fld and self._may_create(me, t) else "")
+                   f'New {e(self._lower(rt.label))}</a>' if takes and fld and self._may_create(me, t) else "")
             hn = "h2" if about else "h3"
             (own if about else links).append(
                          f'<section class="chart-section" id="link-{e(t)}" aria-labelledby="link-{e(t)}-h"><header>'
@@ -2723,6 +3008,16 @@ class RecordPages:
                 out.append((f["label"], r))
         return out
 
+    def location_crumbs(self, me, rt, ref) -> list:
+        """The crumbs above a record that sits in a tree, by where it is kept: Records, then its space and the folders
+        down to it (the way up reaches a space: it is the second crumb for every record in it, with no list of the
+        record's own type between); a record in no space has its type's list instead."""
+        hub = self.hub
+        ups = hub.ancestors(me, ref)
+        above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in ups]
+        in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
+        return [("/records", "Records"), *(() if in_space else ((f"/records/{rt.id}", rt.plural),)), *above]
+
     def owner_crumbs(self, me, rt, rec) -> list | None:
         """A part's breadcrumb: its owner (and the owner's own owner, for a part of a part), then the section."""
         owner = self.hub.owner_of(rec)
@@ -2808,18 +3103,20 @@ class RecordPages:
         raise self._redirect(self.record_href(ref))
 
     def page_kind(self, req, rtype, rid, error: Exception | None = None, chosen: str = "", typed: dict | None = None):
-        """The Change kind dialog: the other kinds of the record's family, and the required fields each adds that the
+        """The Change type dialog: the other kinds of the record's family, and the required fields each adds that the
         record has no value for (``Hub.kinds_for_change``)."""
         me, hub = req["me"], self.hub
         ref = f"{rtype}/{rid}"
         rec = hub.read_record(me, ref)
         kinds = hub.kinds_for_change(me, ref)
         url = f"/records/{e(rtype)}/{e(rid)}"
-        err = f'<div class="flash error" role="alert">{self.refusal_html(error, doing="change the kind")}</div>' if error else ""
-        if not kinds:
-            body = f'<div data-modal-body><p>{e(hub.short_title(rec))} has no other kind to change to.</p></div>'
-            return self.layout(req, "Change kind", body, crumbs=[("/records", "Records"), (url, hub.short_title(rec)),
-                                                                  (None, "Change kind")])
+        err = f'<div class="flash error" role="alert">{self.refusal_html(error, doing="change the type")}</div>' if error else ""
+        why = hub.kind_change_refusal(me, hub.record_type(rtype), ref, hub.records.read(rtype, rid) or rec)
+        if why is not None or not kinds:  # said in words, with no form to fill in
+            said = str(why) if why is not None else f"{hub.short_title(rec)} has no other type to change to."
+            body = f'<div data-modal-body><p>{e(said)}</p><p><a class="btn secondary" href="{url}" data-modal-close>Close</a></p></div>'
+            return self.layout(req, "Change type", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                                                  (url, hub.short_title(rec)), (None, "Change type")])
         opts = "".join(f'<option value="{e(k["id"])}"{" selected" if k["id"] == chosen else ""}>{e(k["label"])}'
                        + (f' (needs {e(", ".join(k["needs"]))})' if k["needs"] else "") + "</option>" for k in kinds)
         seen, inputs = set(), ""
@@ -2832,15 +3129,25 @@ class RecordPages:
                     inputs += (f'<label>{e(f["label"])}<input name="{e(path)}" value="{e((typed or {}).get(path, ""))}">'
                                f'</label>')
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
-        body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))} keeps its key, number and links. Fields the new '
-                f'kind has no place for are kept on the record\'s history.</p>'
+        key = hub.key_of(ref)
+        lines = []
+        for k in kinds:  # what each type does to the key: the old one always opens the record
+            code = (hub.record_type(k["id"]).key or "") if k["id"] else ""
+            if key and code and key.rsplit("-", 1)[0] == code:
+                lines.append(f'<li>{e(k["label"])}: it keeps its key, {e(key)}.</li>')
+            else:
+                lines.append(f'<li>{e(k["label"])}: it gets a new key' + (f' ({e(code)}-…)' if code else "")
+                             + (f'. The old key, {e(key)}, still opens it' if key else "") + ".</li>")
+        body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))} keeps its comments, followers, history and links. '
+                f'Fields the new type has no place for are kept on the record\'s history.</p>'
+                f'<ul class="plain">{"".join(lines)}</ul>'
                 f'<form method="post" action="{url}/kind" class="card stack"><input type="hidden" name="_version" '
                 f'value="{ver}"><label>Change to<select name="to">{opts}</select></label>{inputs}'
                 f'<label>Why (optional)<input name="comment"></label><div class="filters">'
-                f'<button class="primary">Change kind</button>'
+                f'<button class="primary">Change type</button>'
                 f'<a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form></div>')
-        return self.layout(req, "Change kind", body, crumbs=[("/records", "Records"), (f"/records/{rtype}", hub.record_type(rtype).plural),
-                                                             (url, hub.short_title(rec)), (None, "Change kind")])
+        return self.layout(req, "Change type", body, crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                                             (url, hub.short_title(rec)), (None, "Change type")])
 
     def post_kind(self, req, rtype, rid):
         from .server import Rendered
@@ -2853,7 +3160,7 @@ class RecordPages:
                 raise Invalid(f"there is no record type {to}")
             rec = hub.read_record(me, f"{rtype}/{rid}")
             if f.get("_version") and f["_version"] != str((rec.get("meta") or {}).get("versionId", "")):
-                raise Conflict("this record changed while you were looking at it: open it again, then change its kind")
+                raise Conflict("this record changed while you were looking at it: open it again, then change its type")
             data = {}
             for fld in new.fields:
                 if fld["path"] in f and "." not in fld["path"]:
@@ -2881,47 +3188,126 @@ class RecordPages:
                 f'<button class="btn secondary" aria-pressed="{"true" if on else "false"}">'
                 f'{"Unfollow" if on else "Follow"}</button></form>')
 
-    def _followers_html(self, ref: str, rec: dict) -> str:
-        """Who follows the record, by name (the people told when it moves, is commented on or changes): the ones its
-        type names (a reporter, an assignee) and the ones who asked."""
-        folk = self.hub.following.followers(ref, rec)
-        names = "".join(f'<li><a href="/team/{e(m["id"])}">{e(m["name"])}</a></li>' for m in folk)
-        return ("<h2>Followers</h2>" + (f'<ul class="plain followers">{names}</ul>' if names
-                                         else '<p class="muted">No one follows it yet.</p>'))
+    def header_actions(self, me, rt, ref: str, rec: dict, url: str, *, editable: bool, change_kind: bool,
+                       primary: bool, edit_live: str | None = None) -> str:
+        """The one action row of a record's header, the same for every kind: the one primary move (Edit, when the
+        member may edit and the workflow strip has no primary move of its own: ``primary`` False makes it a quiet
+        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change type. ``edit_live``: the
+        page's own Edit (a page edited together in the live editor), in the place of the plain one."""
+        main = edit_live or (f'<a class="btn {"primary" if primary else "secondary"}" href="{url}?edit=1#edit" '
+                             f'accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
+        if edit_live and not primary:
+            main = main.replace('class="btn primary"', 'class="btn secondary"')
+        if editable and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
+            main = f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + main
+        more = [self.follow_button(me, ref), f'<a href="{url}/export" data-modal>Export</a>']
+        if change_kind:
+            more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
+        menu = ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" title="More actions">'
+                '…</summary><ul class="plain toc">' + "".join(f"<li>{x}</li>" for x in more if x) + "</ul></details>")
+        return main + menu
 
-    def facts_html(self, me, rt, rec: dict, ref: str, sigs: list, cur: list) -> str:
-        """What the Details tab holds besides the fields: who follows the record (and Follow), the signatures on it
-        at a glance, and the record's facts (its type, the data class it is kept with, its version, when it last
-        changed)."""
+    def facts_rows(self, me, rt, rec: dict, ref: str) -> str:
+        """What the Details tab's one table holds besides the record's values, as rows of it: who follows it (by
+        name; Follow is in the header's "…" menu only), the kind it is, the data class it is kept with, its version
+        and when it last changed. No cards: the header says the rest, and the Signatures tab its signatures."""
         m = rec.get("meta") or {}
-        say = f"{len(cur)} on this version" + (f", {len(sigs) - len(cur)} on earlier ones" if len(sigs) > len(cur) else "")
-        return ('<div class="rec-facts">'
-                f'<section class="rec-fact">{self._followers_html(ref, rec)}{self.follow_button(me, ref)}</section>'
-                f'<section class="rec-fact"><h2>Signatures</h2><p>{say} <a href="?tab=signatures#tabs">See them</a></p></section>'
-                f'<section class="rec-fact"><h2>Record</h2>'
-                f'<dl class="facts"><dt>Type</dt><dd>{e(rt.label)}</dd>'
-                f'<dt>Kept with</dt><dd>{e(self._class_in_a_sentence(rt.data_class))}</dd>'
-                f'<dt>Version</dt><dd>{e(str(m.get("versionId", "")))}</dd>'
-                f'<dt>Last changed</dt><dd>{self._at(m.get("lastUpdated", ""))}</dd></dl></section></div>')
+        folk = self.hub.following.followers(ref, rec)
+        names = ", ".join(f'<a href="/team/{e(x["id"])}">{e(x["name"])}</a>' for x in folk)
+        return ("<tr><th colspan=2 scope=colgroup class='group'>About the record</th></tr>"
+                f"<tr><th>Followers</th><td>{names or '<span class=muted>No one follows it yet.</span>'}</td></tr>"
+                f"<tr><th>Type</th><td>{e(rt.label)}</td></tr>"
+                f"<tr><th>Kept with</th><td>{e(self._class_in_a_sentence(rt.data_class))}</td></tr>"
+                + ("" if self.hub.version_words(me, ref)[0] != "version" else f"<tr><th>Version</th><td>{e(str(m.get('versionId', '')))}</td></tr>")   # a revision-numbered record shows its revision alone
+                + f"<tr><th>Last changed</th><td>{self._at(m.get('lastUpdated', ''))}</td></tr>")
+
+    def _signs_in_words(self, rt, g: dict) -> str:
+        """Who signs one signature of a type, and when, as a person reads it: "A document controller signs “I approve
+        this” while it is in review", never the role's id or the status's code."""
+        who = " or ".join(schema.a_an(schema.mid_sentence((self.hub.db.roles.get(r) or {}).get("name") or r))
+                          for r in g["roles"]) if g["roles"] else "Anyone"
+        when = (" while it is " + " or ".join(rt.state_label(x).lower() for x in g["states"])) if g["states"] else ""
+        return f"{who[:1].upper()}{who[1:]} signs “{g['meaning']}”{when}"
+
+    def _draft_name(self, me, rt, rec: dict, ref: str, st) -> str:
+        """What a revision being written is called beside the one in force: "Revision 2 (draft, not in force)"."""
+        word, number = self.hub.version_words(me, ref)
+        return f"{word.capitalize()} {number} ({rt.state_label(st).lower()}, not in force)"
+
+    def _holds_work_on(self, me, ref: str) -> bool:
+        """Whether the member has work to do on the record now: an open step is theirs (named or claimed by them, or one
+        they may take), so they are shown what a draft changes as those who write it are (``Hub.holds_work_on``)."""
+        return self.hub.holds_work_on(me, ref)
+
+    def _draft_changes(self, rt, rec: dict, used: dict, unseen) -> str:
+        """The fields the draft changes from the revision in force, as table rows: the old value, then the new."""
+        lc, rows = rt.lifecycle, ""
+        for f in rt.fields:
+            if (f["name"] in ("change_summary", "returned_because", "keeper") or f in unseen or f["type"] == "attachment"
+                    or f.get("show", True) is False or f.get("by") == "workflow" or f["path"] == lc["path"]):
+                continue
+            had, has = self._has_value(f, used), self._has_value(f, rec)
+            was = schema.get(used, schema.locate(used, f["path"], f.get("with")))
+            now = schema.get(rec, schema.locate(rec, f["path"], f.get("with")))
+            if (not had and not has) or was == now:
+                continue
+            old = self._value_html(f, used) if had else '<span class="muted">nothing</span>'
+            new = self._value_html(f, rec) if has else '<span class="muted">nothing</span>'
+            rows += (f'<tr class="draft-change"><th>{e(f["label"])}</th><td><span class="muted">Was</span> {old}'
+                     f'<br><span class="muted">Now</span> {new}</td></tr>')
+        return rows
+
+    def _draft_beside(self, me, rt, rec: dict, ref: str, st, unseen, name: str, writes: bool,
+                      used: dict | None = None, changes: bool = False) -> str:
+        """The revision being written, beside the one in force (a released document's draft): what is changing and who
+        keeps it, and its own file for the people who write it: they work on that file. A reader is given the file of the
+        revision in force above (``Hub.read_file``). ``changes`` (they write it, or have work on it, as the approver
+        at its review has): the fields the draft changes from ``used`` (the revision in force), old value then new."""
+        hub, lc = self.hub, rt.lifecycle
+        rows = "".join(self._kv_row(f, rec) for f in rt.fields if f["name"] in ("change_summary", "returned_because", "keeper")
+                       and f not in unseen and self._has_value(f, rec))
+        rows += self._draft_changes(rt, rec, used, unseen) if changes and used else ""
+        note = ("" if writes else f'<p class="muted">Until it is {e(lc["in_use"])}, everyone works from the '
+                                  f'{e(lc["in_use"])} revision above.</p>')
+        file = self.files_html(me, rt, rec, ref, unseen) if writes else ""
+        said = f'<p class="muted">Saved {self._at((rec.get("meta") or {}).get("lastUpdated", ""))}.</p>'
+        return (f'<section class="card draft-beside" aria-label="{e(name)}"><h3>{e(name)}</h3>{said}{note}'
+                + (f'<table class="kv">{rows}</table>' if rows else "") + file + '</section>')
 
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
     OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp",
                      "dotx", "xltx", "potx", "ott", "ots", "otp"}  # an office file (templates too) shown in the page when Collabora is set up
 
-    def files_html(self, me, rt, rec: dict, ref: str, unseen=()) -> str:
+    def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None) -> str:
         """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
-        an image as an image, an office file in Collabora's viewer, read only, when Collabora is set up (else a box
-        with its name, its size and a link to download it, saying the live view comes with Collabora), any other file
-        as such a box. Nothing for a record that holds none."""
+        an image as an image, an office file in Collabora's frame (the one the person may edit when they may edit
+        it, else a read only one; when Collabora is set up, else a box with its name, its size and a link to download
+        it, saying the live view comes with Collabora), any other file as such a box. Each file once. Nothing for a
+        record that holds none, unless ``waiting`` is given (the sentence saying who it waits for, "" for none): then
+        a box in place of its main file (the first of its attachment fields) says what will come and from whom."""
         out = []
+        main = None
         for f in rt.fields:
             if f["type"] != "attachment" or f.get("show", True) is False or f in unseen:
                 continue
+            main = main or f
             for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))):
                 for a in (v if isinstance(v, list) else [v]):
                     if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or "")):
                         out.append(self._file_slot(rec, a))
+        if not out and waiting is not None and main is not None:
+            who = (f'<p>{waiting}</p>' if waiting else
+                   '<p class="muted">Whoever may edit it attaches the file from Edit.</p>' if self._may_write_rec(me, rt, rec)
+                   else '<p class="muted">Nobody has attached it yet.</p>')
+            out.append(f'<figure class="rec-file rec-file-box rec-file-wait"><p><b>{e(main["label"])}</b></p>'
+                       f'<p class="muted">It is not here yet.</p>{who}</figure>')
         return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
+
+    def _may_write_rec(self, me, rt, rec: dict) -> bool:
+        """Whether the member may change this record now (the permission, and the state it is in: a locked one is
+        not edited)."""
+        lc = rt.lifecycle
+        return self.hub.may_write(me, rt.id) and not (lc and schema.first(rec, lc["path"]) in lc.get("locked", []))
 
     def _file_slot(self, rec: dict, a: dict) -> str:
         """One file of the record, shown (``files_html``)."""
@@ -2943,9 +3329,15 @@ class RecordPages:
             src = self.office_embed_src(rec, a) if hasattr(self, "office_embed_src") else ""
             if src:
                 buttons = self.office_buttons(rec, a)
-                return (f'<figure class="rec-file">{head}{buttons}</p><iframe class="doc-frame doc-office" src="{e(src)}" '
+                n = next(_IDS)
+                # the frame takes focus only on a click, or on Enter on "Work in the document" (the page's script holds it
+                # inert until then); a link before it and one after it skip it
+                return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>'
+                        f'<p class="doc-skip"><a href="#doc-end-{n}">Skip the document</a> '
+                        f'<button type="button" class="btn secondary" data-doc-work hidden>Work in the document</button></p>'
+                        f'<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(src)}" '
                         f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen"></iframe>'
-                        f'</figure>')
+                        f'</div><p class="doc-skip"><a href="#tabs">Skip the document</a></p><span id="doc-end-{n}"></span></figure>')
             return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">The live view of an office '
                     f'document comes with Collabora. Until it is set up, download the file to read it.</p></figure>')
         return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
@@ -2986,19 +3378,26 @@ class RecordPages:
             raise Redirect(f"/team/{urllib.parse.quote(rid)}")
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
+        retired = rt is None and hub.record_type_for_reading(rtype) is not None  # its module was removed: read, never written
+        if retired:
+            rt = hub.record_type_for_reading(rtype)
         if not rt:
             raise Invalid(f"there is no record type {rtype}")
         if len(hub.family(rtype)) > 1 and hub.records.read(rtype, rid) is None:  # named by a type above its own
             got = hub.resolve_ref(ref)
             if got and got != ref:
                 raise self._redirect(self.record_href(got))
-        rec = keep.framed_for(hub, me, hub.read_record(me, ref))  # an agent reads a kept-outside page's text framed
+        rec = keep.framed_for(hub, me, hub.read_record(me, ref, stored=True))  # an agent reads a kept-outside page's text framed; the draft is drawn beside the revision in force
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
-        may_write = hub.may_write(me, rtype)
+        may_write = False if retired else hub.may_write(me, rtype)
+        # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
+        # link to add, and a line that they can comment
+        barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
+        may_write = may_write and not barred
         gone_whole = bool((visibility.withheld(rec) or {}).get("whole"))
-        navdata = hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
+        navdata = None if retired else hub.navigator(me, rtype, ref)   # the column beside it (drawn below), read once
         # a record the column draws in a tree of spaces: its children are under it there, each row with a "+" to add
         drawn = tuple(hub.tree_types(navdata["type"])) if navdata and navdata.get("spaces") else ()
         of_views = {f"view-{v.id}": v for v in hub.record_views(me, rtype)
@@ -3009,6 +3408,11 @@ class RecordPages:
         tab = req["query"].get("tab") or "details"
         if tab == lead or tab not in ("details", "signatures", "links", "history", "work", *of_views):
             tab = "details"  # the lead view is above the tabs already
+        # a record being revised shows the version in force: its values, status and file are the face everyone reads; the
+        # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
+        used = hub.in_use_version(me, ref) if lc and lc.get("in_use") and rt.layout != "page" \
+            and not req["query"].get("edit") else None
+        face = {**used["data"], "meta": rec.get("meta")} if used else rec
 
         # the details: its fields, as a table (the Details tab, at the bottom of the page)
         unseen = visibility.hidden_fields(hub, me, rt)  # a field of a class they may not read: no row at all
@@ -3016,25 +3420,27 @@ class RecordPages:
                  and f not in unseen]
         empty: list = []  # read, a field with nothing in it is not a row: they are named once, below
 
-        def same_place(f):  # the owner's row, when the parent's row beside it names that very record: said once
-            pf = rt.parent and rt.field(rt.parent)
-            if not (pf and rt.owner and rt.owner["path"] == f["path"] and pf is not f):
+        def same_place(f):  # the parent's row, when the owner's row beside it names that very record: said once, as Location
+            of = rt.owner and rt.field(rt.owner["field"])
+            if not (of and rt.parent == f["path"] and of is not f):
                 return False
-            held = lambda g: next((schema.ref_of(v) for v in schema.get(rec, g["path"]) if schema.ref_of(v)), None)
-            return held(f) is not None and held(f) == held(pf)
+            held = lambda g: next((schema.ref_of(v) for v in schema.get(face, g["path"]) if schema.ref_of(v)), None)
+            return held(f) is not None and held(f) == held(of)
 
         def row(f):
-            if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, rec)):
+            if f in prose or f in unseen or (not req["query"].get("edit") and not schema.shows(rt, f, face)):
                 return ""
+            if f["type"] == "attachment" and not req["query"].get("edit"):
+                return ""  # its file is the content: listed once, there
             if not req["query"].get("edit") and same_place(f):
                 return ""
-            if not self._has_value(f, rec) and not req["query"].get("edit"):
+            if not self._has_value(f, face) and not req["query"].get("edit"):
                 if f.get("empty"):  # left empty on purpose: what that means, as the form said it
                     return f"<tr><th>{e(f['label'])}</th><td class='muted'>{e(f['empty'])}</td></tr>"
                 if schema.filled_in_by_hand(rt, f):  # a workflow's, a move's: not yet, rather than not filled in
                     empty.append(f["label"])
                 return ""
-            return self._kv_row(f, rec)
+            return self._kv_row(f, face)
         view = rt.screen("view")
         if view is not None:  # the type's view screen: its tabs as headed groups, its fields in its order
             fields = "".join((f"<tr><th colspan=2 scope=colgroup class='group'>{e(t['label'])}</th></tr>"
@@ -3060,43 +3466,28 @@ class RecordPages:
         gone = visibility.withheld(rec)
         if gone and gone.get("whole"):
             fields, prose, adv_rows = "", [], ""
-        details = (f"<table class='kv'>{fields}</table>"
+        details = (f"<table class='kv'>{fields}{self.facts_rows(me, rt, rec, ref)}</table>"
                    + (f"<details class='advanced'><summary>All values</summary><table class='kv'>{adv_rows}</table>"
                       f"</details>" if adv_rows else ""))
         locked = bool(lc and st in lc.get("locked", []))
         # a part's actions are addressed under its owner, like its page
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(rtype)}/{e(rid)}"
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
-        editable = may_write and not locked and bool(self._editable(rt)) and not (gone and gone.get("whole"))
+        held = hub.package_lock(rec, rt)   # the package that locks it, while it holds what is below it (its record's own lock aside)
+        editable = may_write and not locked and held is None and bool(self._editable(rt)) and not (gone and gone.get("whole"))
         # one place for a record: it is read, and an Edit button turns it into its form where it stood (?edit=1)
         editing = tab == "details" and editable and bool(req["query"].get("edit"))
         typed = (kept or {}).get("_typed") if editing else None  # a refused edit: what was typed, not what is saved
         shown = typed or rec
         refused = (f'<div class="flash error" role="alert">{self.refusal_html(error, doing="save")}</div>'
-                   if editing and error else "")
+                   if error and (editing or tab == "links") else "")  # a refused edit, or a refused unlink
         is_page = rt.layout == "page"
-        edit_btn = (self.follow_button(me, ref) + f'<a class="btn secondary" href="{url}/export" data-modal>Export</a>'
-                    if not editing else "") + (
-            f'<a class="btn primary" href="{url}?edit=1#edit" accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>'
-            if editable and not editing else "")
-        if editable and not editing and not rt.abstract and hub.kinds_for_change(me, ref):
-            edit_btn = f'<a class="btn secondary" href="{url}/kind" data-modal>Change kind</a>' + edit_btn
-        if editable and not editing and rt.is_a("Booking") and schema.is_active(rt, rec):  # another time, member
-            edit_btn = (f'<a class="btn secondary" href="{url}/reschedule" data-modal>Move</a>' + edit_btn)
+        change_kind = (editable and not editing and not rt.abstract and bool(hub.kinds_for_change(me, ref))
+                       and not isinstance(hub.kind_change_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec), Denied))
+        edit_btn = ""  # the header's one action row (``header_actions``), made once the strip says whether it has a primary move
         rail: list = []
         notes: list[str] = []  # what it is, as it stands: under the workflow strip, where it is read first
         graphs = self._graph_panels(me, rt, rec, ref) if rt.graphs and not (gone and gone.get("whole")) else ""
-        in_use = ""  # the version in use while it is revised: its values, a card of the Details tab
-        used = hub.in_use_version(me, ref) if not is_page and not editing else None  # a page says so in its banner
-        if used:
-            d = used["data"]
-            body = "".join(self._kv_row(f, d)
-                           for f in rt.fields if f.get("show", True) is not False
-                           and not (lc and f["path"] == lc["path"]) and schema.first(d, schema.locate(d, f["path"], f.get("with"))) not in (None, ""))
-            in_use = (f'<section class="card in-use"><h3>In use: the {e(lc["in_use"])} version</h3>'
-                      f'<p class="muted">This {e(schema.mid_sentence(rt.label))} is being revised ({e(rt.state_label(st).lower())}). Until the '
-                      f'revision is {e(lc["in_use"])}, work from this version (saved {self._at(used["at"])}).'
-                      f'</p><table class="kv">{body}</table></section>')
         if locked and not editing and schema.sealed(rt, st):
             reverse = (f' <a class="btn secondary" href="/records/{e(rtype)}/new?{e(rt.reverses["field"])}='
                        f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>Reverse it</a>'
@@ -3111,14 +3502,35 @@ class RecordPages:
             how = schema.reopened_words(rt, st)
             notes.append(f'<div class="flash info"><p>{e(a_an(rt.label)[0].upper() + a_an(rt.label)[1:])} that is '
                          f'<b>{e(rt.status_label(st))}</b> is not edited. {e(how)}</p></div>')  # the status's words
+        stopped = hub.modules_not_running()
+        owning = hub._owner_of("type", rtype) if stopped else None
+        if owning in stopped:  # the module this kind of record comes from does not run: its work and actions are stopped
+            notes.append(f'<div class="flash error" role="alert"><p>This {e(self._lower(rt.label))} comes from the '
+                         f'<b>{e(owning.replace("-", " "))}</b> module, which is not running ({e(stopped[owning]["why"])}). '
+                         f'You can read it, but its work and actions have stopped.'
+                         + (f' <a href="/modules/{e(owning)}">Put it right</a>.' if hub.is_policy_owner(me) else "")
+                         + '</p></div>')
+        if retired:
+            notes.append(f'<div class="flash info"><p>This {e(self._lower(rt.label))} belongs to a module that was removed: '
+                         f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
+                         f'owner can install the module again.</p></div>')
         said = hub.package_words(me, ref, hub.records.read(rtype, rid) or rec, rt) if not editing else None  # the package it is in, or what it holds
+        if held is not None and not locked and not editing:   # one banner, in the words of its own lock: what it offers, it would refuse
+            said = hub.package_lock_words(held)
         if said:
             notes.append(f'<div class="flash info"><p>{e(said)}</p></div>')
-        read_only = "" if may_write or locked or editing else "<p class='muted'>You may read this record but not change it.</p>"
+        out_of_use = hub.obsolete_words(me, rt, rec) if lc and not editing else None  # out of use: since when, and by what
+        if out_of_use:
+            replaced = (f' by <a href="{e(self.record_href(out_of_use["by"]))}">{e(out_of_use["by_title"])}</a>'
+                        if out_of_use.get("by") else "")
+            notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
+                         f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
+        read_only = "" if may_write or locked or editing else (
+            f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                  and f.get("show", True) is not False and f.get("attach", True)]  # (``attach = false``: its workflow's)
-        if may_write and not locked and files and not editing:
+        if may_write and not locked and held is None and files and not editing:
             pick = ("".join(f'<option value="{e(f["name"])}">{e(f["label"])}</option>' for f in files))
             attach = (f'<form method="post" action="/records/{e(rtype)}/{e(rid)}/attach" '
                       f'enctype="multipart/form-data" class="card stack">'
@@ -3126,13 +3538,15 @@ class RecordPages:
                       + (f'<label>Attach as <select name="field">{pick}</select></label>' if len(files) > 1 else
                          f'<input type="hidden" name="field" value="{e(files[0]["name"])}">')
                       + f'<label>File (up to {self.hub.MAX_FILE // (1024 * 1024)} MB) '
-                        f'<input type="file" name="file" required></label>'
+                        f'<input type="file" name="file" required data-max-bytes="{self.hub.MAX_FILE}"></label>'
                         f'<button>Attach</button></form>')
             if hasattr(self, "office_new_html"):  # a blank office document, when Collabora is set up
                 attach += self.office_new_html(rt, rec, files)
 
         # what belongs to it: what is part of it, what is under it, what points at it, what it started
         belongs: list[str] = []
+        read = self._page_reader()  # one read of each record for the whole page: its contents and its Linked panel share it
+        container = rtype in hub.space_types() or bool(rt.package) or hub.is_a(rtype, "Folder")
         backs, listed = "", set()  # the records that name it by a link that reads back (``back_sections``)
         if not editing:
             if rt.parent and not drawn:
@@ -3151,9 +3565,11 @@ class RecordPages:
                     "<ul class='plain'>" + "".join(
                         f'<li>{self.key_tag_of(k, hub.title(k))}<a href="{e(self.record_href(f"{k["resourceType"]}/{k["id"]}"))}">{e(hub.title(k))}</a>'
                         f'{self._kind_badge(rtype, k)}</li>'
-                        for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing yet.</p>") + "</section>")
-            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked))
-            sections, rail, hidden = self.owner_sections(me, ref, drawn) if not is_page else ("", [], 0)
+                        for k in kids) + "</ul>" if kids else "<p class='muted'>Nothing under this yet. Add one with the buttons above.</p>" if kinds else "<p class='muted'>Nothing under this yet.</p>") + "</section>")
+            belongs.insert(0, self.hand_links_html(me, rt, ref, url, may_write and not locked and held is None))
+            if container:   # a space, a folder, a template or a package: what it holds is its content
+                belongs.insert(1, self.contents_html(me, ref, read=read))
+            sections, rail, hidden = self.owner_sections(me, ref, drawn, container=container) if not is_page else ("", [], 0)
             backs, listed = self.back_sections(me, ref)
             belongs.append(backs)
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
@@ -3161,11 +3577,13 @@ class RecordPages:
             if hidden:
                 belongs.append('<p class="muted">Some records are kept from your role and are not shown.</p>')
 
-        parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing)
-        status, work = parts["head"], parts["open"]
+        beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
+        parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing,
+                                       in_force=lc["in_use"] if used and not editing else None, beside=beside)
+        status, work, alerts = parts["head"], parts["open"], parts["alerts"]
         sigs = hub.signatures(me, ref)
         cur = [s for s in sigs if s["current"]]
-        title = hub.short_title(rec, seen=True)
+        title = hub.short_title(face, seen=True)
         owner = hub.owner_of(rec)
         part_crumbs = self.owner_crumbs(me, rt, rec)
         banner = ""
@@ -3180,29 +3598,36 @@ class RecordPages:
             nav = self.part_rail(me, owner, rtype, rail, rt.label)
         if not nav and not editing and len(rail) >= 3:  # a few sections need no column
             nav = self.owner_rail(title, rail, label=rt.label)
-        ups = hub.ancestors(me, ref)
-        above = [(self.record_href(f"{a['resourceType']}/{a['id']}"), hub.labelled(a, short=True)) for a in ups]
-        # the way up reaches a space: it is the second crumb for every record in it, with no list of this record's own type between
-        in_space = bool(ups) and any(hub.is_a(ups[0]["resourceType"], sp) for sp in hub.space_types())
-        crumbs = part_crumbs or [("/records", "Records"), *(() if in_space else ((f"/records/{rtype}", rt.plural),)), *above, (None, title)]
+        crumbs = part_crumbs or [*self.location_crumbs(me, rt, ref), (None, title)]
 
         if editing and not is_page:  # the form, where the page stood
-            inputs = self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ())
+            inputs = self._mark_refused(rt, self._inputs(rt, shown, me, "edit", skip=(rt.part_of["field"],) if rt.part_of else ()),
+                                        error)
+            cancel = self._cancel_to(req, url, kept)
             body = (f'{refused}<form method="post" action="{url}/edit" class="card stack editing" id="edit">'
-                    f'<input type="hidden" name="_version" value="{ver}">{self._req_note(inputs)}{inputs}'
+                    f'<input type="hidden" name="_version" value="{ver}">'
+                    f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
+                    f'{self._conflict_html(rt, rec, shown, kept or {})}{self._req_note(inputs)}{inputs}'
                     f'<div class="filters"><button class="primary">Save</button>'
-                    f'<a class="btn secondary" href="{url}">Cancel</a></div></form>')
-            return self.layout(req, title, body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
+                    f'<a class="btn secondary" href="{e(cancel)}">Cancel</a></div></form>')
+            return self.layout(req, f"Editing {hub.key_of(ref) or title}", body, crumbs=crumbs, subnav=nav, above=banner, actions=edit_btn,
                                status="")
-        lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked) if is_page and not editing else {}
+        lp = self.live_parts(req, rt, rec, ref, st, "details", may_write, locked or held is not None) if is_page and not editing else {}
         body_rec = lp.get("rec", rec)  # a page being revised: the version in use, for who only reads
         if is_page and editing:
-            body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn)
-            return self.layout(req, hub.short_title(rec), body, heading=False, crumbs=crumbs, subnav=nav, above=banner,
+            cancel = self._cancel_to(req, url, kept)
+            body = refused + self._page_body(req, rt, shown, graphs, prose, st, url, ver, edit_btn, cancel=cancel,
+                                             extra=f'<input type="hidden" name="_cancel" value="{e(cancel)}">'
+                                             + self._conflict_html(rt, rec, shown, kept or {}))
+            return self.layout(req, f"Editing {hub.key_of(ref) or hub.short_title(rec)}", body, heading=False, crumbs=crumbs, subnav=nav, above=banner,
                                status="")
 
         # the workflow strip, with the moves a person may make on it
         strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if lc else ""
+        # the header's one action row: one primary move on the page, the strip's if it has one
+        edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind,
+                                       primary=not re.search(r'class="(?:btn )?primary"', strip),
+                                       edit_live=lp.get("edit"))
         reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
         loose = ""  # work they may start and cancel, where no strip carries it
         if not lc and parts["starts"]:
@@ -3216,15 +3641,26 @@ class RecordPages:
             text = f'<article class="page-body"{lp.get("article", "")}>' + self._prose_html(prose, body_rec) + "</article>"
             content.append(text)
         else:
-            heads = [h for f in prose for v in schema.get(rec, f["path"]) if isinstance(v, str)
+            heads = [h for f in prose for v in schema.get(face, f["path"]) if isinstance(v, str)
                      for h in markup.headings(v)]
             if len(heads) >= 3:  # a long text: its contents, inline above it
                 content.append("<details class='rec-toc'><summary>On this page</summary><ul class='plain toc'>" + "".join(
                     f'<li class="l{lvl}"><a href="#{e(anchor)}">{e(words)}</a></li>' for lvl, words, anchor in heads)
                     + "</ul></details>")
-            content.append(self._prose_html(prose, rec))
+            content.append(self._prose_html(prose, face))
         content.append(graphs)
-        content.append(self.files_html(me, rt, rec, ref, unseen))
+        waiting = None if is_page else (parts["waits"][0] if parts.get("waits") else "")  # a page's text is its content
+        drafted = bool(used) and (may_write or self._holds_work_on(me, ref))  # ``Hub.sees_draft``: theirs is the draft's file too
+        if used and not editing and drafted:  # writing or working on the revision: its file leads, the one in force is folded under it
+            content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
+            in_force_file = self.files_html(me, rt, face, ref, unseen)
+            if in_force_file:
+                content.append(f'<details class="in-force-file"><summary>The {e(lc["in_use"])} revision, in force now'
+                               f'</summary>{in_force_file}</details>')
+        else:
+            content.append(self.files_html(me, rt, face, ref, unseen, waiting=waiting))
+            if used and not editing:  # the revision being written, beside the one in force
+                content.append(self._draft_beside(me, rt, rec, ref, st, unseen, beside, drafted, used["data"], drafted))
         if lead:
             content.append(f'<section class="rec-lead" aria-label="{e(of_views[lead].title)}">'
                            f'{self.view_of_html(req, me, of_views[lead], ref, keep={"tab": lead})}</section>')
@@ -3240,41 +3676,39 @@ class RecordPages:
 
         # the tabs, at the bottom: Details, then Signatures, Linked, History, Work and the module's other views
         views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
-        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})" if cur else "Signatures"),
-                ("links", "Linked"), ("history", "History"), ("work", "Work"), *views_tabs]
+        from ..following import FOLLOW_WORKFLOW
+        from ..mentions import MENTION_WORKFLOW
+        # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
+        # record), is that person's own, in their Your work: not work about the record, so not listed among its
+        # work, whoever reads the tab
+        notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
+        runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
+        if tab == "links":   # the panel (rows, states, unlink forms) is built only when it is open; a closed tab has its count
+            links_html, n_links = self._links(me, rt, rec, ref, read)
+        else:
+            links_html, n_links = "", self._links_count(me, rt, rec, ref)
+        n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
+        # a count on each tab that lists things: what is in it before it is opened
+        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})"), ("links", f"Linked ({n_links})"),
+                ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
+                *views_tabs]
         if tab not in dict(tabs):
             tab = "details"
         nav_tabs = ('<nav class="tabs" id="tabs" aria-label="Sections">' + "".join(
             f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
             + "</nav>")
         if tab == "details":
-            panel = (in_use + details + read_only + attach + self.facts_html(me, rt, rec, ref, sigs, cur))
+            panel = details + read_only + attach
         elif tab in of_views:  # a view's tab is the view
             panel = self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
         elif tab == "signatures":
             panel = self._signatures_panel(me, rt, rec, ref, st, None if typed else kept, error)
         elif tab == "links":
-            panel = self._links_panel(me, rt, rec, ref)
+            panel = links_html
         elif tab == "history":
             panel = parts["recap"] + self._history_panel(me, rt, ref)
         else:
-            from ..following import FOLLOW_WORKFLOW
-            from ..mentions import MENTION_WORKFLOW
-            # a follower's notice of a change, or a person's notice that they were mentioned (its run hangs on the
-            # record), is that person's own, in their Your work: not work about the record, so not listed among its
-            # work, whoever reads the tab
-            notices = (FOLLOW_WORKFLOW, MENTION_WORKFLOW)
-            runs = [r for r in hub.engine.runs(mentions=ref, member=me) if r.get("workflow_id") not in notices]
-
-            def work_name(r):
-                name = e(self.hub.run_title(req["me"], r))
-                if r.get("record") == ref:  # its own work: its steps are in History, where it is now at the top
-                    return name
-                return f'<a href="{e(self.run_href(r))}">{name}</a>'
-            panel = (("<div class='tablewrap'><table><tr><th>Work</th><th>Status</th><th>Started</th></tr>" + "".join(
-                f'<tr><td>{work_name(r)}</td><td>{self._loz(self.RUN_STATUS, r["status"])}</td>'
-                f'<td class="muted">{self._at(r["created_at"])}</td></tr>' for r in runs)
-                + "</table></div>") if runs else "<p class='muted'>No work about this record.</p>")
+            panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record yet. Moving it along, or starting work on it, shows up here.</p>"
             starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
             if starts:
                 panel += f"<div class='starts' role='group' aria-label='Start work'>{starts}</div>"
@@ -3285,13 +3719,14 @@ class RecordPages:
 
         # the page: header, strip, open work, content, tabs, comments: one column, no side
         if is_page:
-            bar = self._page_bar(rt, body_rec, st, prose, False, url, lp.get("edit") or edit_btn)
-            head_ = bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
+            bar = self._page_bar(rt, body_rec, st, prose, False, url, "")
+            head_ = alerts + bar + "".join(notes) + strip + reasons + loose + lp.get("banner", "")
         else:
-            head_ = strip + reasons + loose + "".join(notes)
-        body = head_ + withheld + work + f'<div class="rec-page" id="content">{content}</div>' + tabbed + comments
+            head_ = alerts + strip + reasons + loose + "".join(notes)
+        # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
+        body = refused + head_ + withheld + f'<div class="rec-page" id="content">{content}</div>' + work + tabbed + comments
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
-                           above=banner, actions="" if is_page else edit_btn, status=status)
+                           above=banner, actions=edit_btn, status=status)
 
     @staticmethod
     def _outward(link) -> str:
@@ -3366,7 +3801,7 @@ class RecordPages:
             out.append(f'<section class="side-block side-panel">{"".join(html_)}</section>')
         return out
 
-    def _page_bar(self, rt, rec, st, prose, editing, url, edit_btn) -> str:
+    def _page_bar(self, rt, rec, st, prose, editing, url, edit_btn, cancel: str | None = None) -> str:
         """A type with ``layout = "page"``: the bar above its text holds what can be done: the page's sections, and
         Follow, Export and Edit; while it is edited in place, that it is being edited and Save and Cancel. What the
         page is (its fields, version, signatures) is in the Details tab, and its moves are on the workflow strip."""
@@ -3374,7 +3809,7 @@ class RecordPages:
         lc = rt.lifecycle
         if editing:
             meta = ['<span class="lozenge editing-flag">Editing</span>'] + ([self._state_loz(st, rt)] if lc else [])
-            controls = (f'<span class="grow"></span><a class="btn secondary" href="{url}">Cancel</a>'
+            controls = (f'<span class="grow"></span><a class="btn secondary" href="{e(cancel or url)}">Cancel</a>'
                         f'<button class="primary">Save</button>')
         else:
             meta = []
@@ -3383,21 +3818,25 @@ class RecordPages:
             toc = ('<details class="menu-pop"><summary class="btn secondary">On this page</summary>'
                    '<ul class="plain toc">' + "".join(f'<li class="l{lvl}"><a href="#{e(a)}">{e(w)}</a></li>'
                                                       for lvl, w, a in heads) + "</ul></details>") if len(heads) >= 3 else ""
+            if not toc and not edit_btn:
+                return ""  # nothing to hold: the header has the actions
             controls = f'<span class="grow"></span>{toc}{edit_btn}'
         return (f'<div class="page-bar">' + (f'<div class="page-meta">{"".join(meta)}</div>' if meta else "")
                 + f'<div class="page-controls">{controls}</div></div>')
 
-    def _page_body(self, req, rt, rec, graphs, prose, st, url, ver, edit_btn) -> str:
+    def _page_body(self, req, rt, rec, graphs, prose, st, url, ver, edit_btn, cancel: str | None = None,
+                   extra: str = "") -> str:
         """A page being edited: the page itself is its editor, where it stood, with Save and Cancel in the bar."""
         me = req["me"]
-        bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn)
+        bar = self._page_bar(rt, rec, st, prose, True, url, edit_btn, cancel)
         fields = self._editable(rt)
-        title_f = next((f for f in fields if f["name"] == "title"), None)
+        page_title = rt.base_field("title")
+        title_f = next((f for f in fields if page_title and f["name"] == page_title["name"]), None)
         texts = [f for f in fields if f["type"] == "markdown"]
         others = [f for f in fields if f is not title_f and f not in texts]
         need = any(f.get("required") and not schema.first(rec, f["path"]) for f in others)
         return (f'<form method="post" action="{url}/edit" class="page-edit" id="edit">'
-                f'<input type="hidden" name="_version" value="{ver}">{bar}{graphs}'
+                f'<input type="hidden" name="_version" value="{ver}">{extra}{bar}{graphs}'
                 + (f'<div class="page-title-field">{self._input(title_f, rec, me)}</div>' if title_f else "")
                 + (f'<details class="page-details"{" open" if need else ""}><summary>Page details</summary>'
                    f'<div class="page-details-grid">{"".join(self._input(f, rec, me) for f in others)}</div></details>'
@@ -3411,11 +3850,14 @@ class RecordPages:
         f = rt.field(rt.parent) if rt is not None and rt.parent else None
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
-    def open_to_add(self, rt, rec: dict) -> bool:
+    def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
         """Whether a record takes new work under it or in it: not a sealed one (final, or closing a period), nor one its
-        type's ``adds_when`` says is closed. The record page's own buttons and every "+" of a tree ask this."""
+        type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this.
+        ``lock``: what ``Hub.package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
         lc = rt.lifecycle
         if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
+            return False
+        if (self.hub.package_lock(rec, rt, itself=True) if lock is _ASK else lock) is not None:   # a package holding what is below it, or what it holds
             return False
         return not rt.doc.get("adds_when") or schema.expr.holds(
             rt.doc["adds_when"], schema.check_context(rt, rec, self.hub.engine.now().date().isoformat()))
@@ -3525,13 +3967,14 @@ class RecordPages:
             if not s["valid"]:
                 covers += ' <span class="loz removed">does not verify</span>'
             return (f'<tr><td>{self.who(s["by"])}</td><td>“{e(s["meaning"] or "")}”{decided}</td>'
-                    f'<td>v{e(str(s["version"]))}</td><td>{covers}</td>'
+                    f'<td>{e(hub.version_words(me, ref, s["version"])[1])}</td><td>{covers}</td>'
                     f'<td class="muted">{self._at(s["at"])}</td><td>{e(s["comment"])}</td>'
                     f'<td><a href="/track/{s["seq"]}">#{s["seq"]}</a></td></tr>')
         rows = "".join(row(s) for s in sigs)
-        out = [("<div class='tablewrap'><table><tr><th>Who</th><th>Meaning</th><th>Version</th><th>Covers</th><th>When</th>"
+        word = hub.version_words(me, ref)[0]   # "revision" where the type numbers its revisions, else "version"
+        out = [(f"<div class='tablewrap'><table><tr><th>Who</th><th>Meaning</th><th>{word.capitalize()}</th><th>Covers</th><th>When</th>"
                 "<th>Comment</th><th>Track</th></tr>" + rows + "</table></div>") if sigs else
-               "<p class='muted'>No one has signed this record.</p>"]
+               "<p class='muted'>No one has signed this record yet. A move that needs a signature asks for it.</p>"]
         if me["kind"] != "person":
             out.append("<p class='muted'>Only people sign records.</p>")
             return "".join(out)
@@ -3550,8 +3993,7 @@ class RecordPages:
             off = "".join(f"<p class='muted'>You do not sign it “{e(g['meaning'])}”: {e(why)}.</p>"
                           for g, why in kept_off)
             if not open_:
-                need = "; ".join(f'“{g["meaning"]}”' + (f' by {" or ".join(g["roles"])}' if g["roles"] else "")
-                                 + (f' while {" or ".join(g["states"])}' if g["states"] else "") for g in rt.signatures)
+                need = "; ".join(self._signs_in_words(rt, g) for g in rt.signatures)
                 out.append(off or f"<p class='muted'>You cannot sign it now. It is signed: {e(need)}.</p>")
                 return "".join(out)
             out.append(off)
@@ -3562,7 +4004,7 @@ class RecordPages:
                 + "</label>" for g in open_)
             meaning = f'<fieldset class="choices options"><legend>What your signature means</legend>{choice}</fieldset>'
         else:
-            meaning = ('<p class="muted">This kind of record has no set signatures. You may sign it with a meaning '
+            meaning = ('<p class="muted">This type of record has no set signatures. You may sign it with a meaning '
                        'of your own; it is recorded and bound to this version, and it starts no work.</p>'
                        '<label>What your signature means *<input name="meaning" required value="'
                        + e(str(kept.get("meaning", ""))) + '"></label>')
@@ -3575,9 +4017,32 @@ class RecordPages:
                    f'<button class="primary">Sign</button></form>')
         return "".join(out)
 
+    def contents_html(self, me, ref: str, read=None) -> str:
+        """What a space, a folder, a template or a package holds, as a table: its folders first, then its documents,
+        each by name, kind and state, only what the reader may see. The tree beside the page draws the same; this is the
+        page's own content, there whether or not a tree is drawn."""
+        hub = self.hub
+        held = [r for r in (self._seen(me, x, read) for x in hub.owned_directly(ref)) if r]
+        held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
+        shown = held[:200]
+        stops = self.stop_lozenges(me, shown)
+        rows = ""
+        for r in shown:
+            k = f'{r["resourceType"]}/{r["id"]}'
+            krt = hub.record_type(r["resourceType"])
+            rows += (f'<tr><td>{self.key_tag_of(r, hub.title(r))}<a href="{e(self.record_href(k))}">{e(hub.title(r))}</a></td>'
+                     f'<td>{e(krt.label if krt else r["resourceType"])}</td>'
+                     f'<td>{stops.get(k) or (self._status_of(krt, r) if krt else "")}</td></tr>')
+        return (f"<section class='children contents' aria-labelledby='contents-h'><h2 id='contents-h'>Contents "
+                f"<span class='count'>{len(held)}</span></h2>"
+                + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Type</th>"
+                   f"<th scope='col'>Status</th></tr></thead><tbody>{rows}</tbody></table></div>"
+                   + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
+                   if held else "<p class='muted'>Nothing in it yet. Add a document or a folder to start it.</p>") + "</section>")
+
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
-        """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to,
-        a Link button while there is room for another, and Unlink on each."""
+        """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
+        (and the state that record is in), a Link button while there is room for another, and Unlink on each."""
         if not rt.links:
             return ""
         have = self.hub.hand_links(me, ref)
@@ -3588,28 +4053,51 @@ class RecordPages:
                    f'data-modal>Link {e(a_an(self._link_noun(x)))}</a>'
                    if may and (x["many"] or not now) else "")
             items = "".join(
-                f'<li>{self.record_link(to)}'
-                + (f'<form method="post" action="{url}/unlink" class="inline">'
-                   f'<input type="hidden" name="rel" value="{e(x["rel"])}"><input type="hidden" name="to" value="{e(to)}">'
-                   f'<button class="subtle small" aria-label="Unlink this from {e(x["label"].lower())}">'
-                   f'Unlink</button></form>' if may else "") + "</li>" for to in now)
+                f'<li>{self.record_link(to)} {self._link_state(me, to)}'
+                + (self._unlink_form(me, f"{url}/unlink", x["rel"], ref, to, x["label"]) if may else "") + "</li>"
+                for to in now)
             rows.append(f'<div class="hand-link"><h3>{e(x["label"])}{add}</h3>'
                         + (f'<ul class="plain">{items}</ul>' if items else '<p class="muted small">None linked yet.</p>')
                         + (f'<p class="muted small">{e(x["help"])}</p>' if x.get("help") and may and not now else "")
                         + "</div>")
         return f'<section class="hand-links" id="links"><h2>Links</h2>{"".join(rows)}</section>'
 
+    def _link_state(self, me, ref: str, read=None) -> str:
+        """The state the record a link points at is in, as a lozenge ("" for one with no lifecycle or out of reach)."""
+        t, _, rid = ref.partition("/")
+        rt = self.hub.record_type(t)
+        if not rt or not rt.lifecycle or not self._may_read(me, t):
+            return ""
+        rec = self._seen(me, ref, read)
+        return self._state_loz(schema.first(rec, rt.lifecycle["path"]), rt) if rec else ""
+
+    def _unlink_form(self, me, action: str, rel: str, frm: str, to: str, label: str, back: str = "", read=None) -> str:
+        """Unlink, asking first (``data-confirm``): the link of ``rel`` from ``frm`` to ``to``, posted to the page
+        ``action`` of either record (``back``: where to come back to; ``read``: as ``record_link``)."""
+        def name(ref):
+            rec = self._seen(me, ref, read)
+            return self.hub.short_title(rec) if rec else (self._lower(self.hub.record_type(ref.split("/", 1)[0]).label)
+                                                          if self.hub.record_type(ref.split("/", 1)[0]) else ref)
+        return (f'<form method="post" action="{e(action)}" class="inline">'
+                f'<input type="hidden" name="rel" value="{e(rel)}"><input type="hidden" name="to" value="{e(to)}">'
+                + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
+                + f'<button class="subtle small" data-confirm="Unlink {e(name(frm))} from {e(name(to))}?" '
+                f'aria-label="Unlink this from {e(label.lower())}">Unlink</button></form>')
+
     def _link_noun(self, x) -> str:
         """What a link links to, as a noun: its one type's label, or "record" for several."""
+        if x["to"] and all(t != "*" and self.hub.is_a(t, "Document") for t in x["to"]):
+            return "controlled document"  # a link to a document (any kind of one): the document control's words
         kinds = self.hub.concrete(x["to"])
         rt = self.hub.record_type(kinds[0]) if len(kinds) == 1 else None
         return self._lower(rt.label) if rt else "record"
 
-    def _link_choices(self, me, rt, ref: str, x) -> list[tuple[str, str]]:
-        """What a link may point at, for its picker: records of its types the member may read; for a part, those of
-        the same owner (a referral's results are its client's)."""
+    def _link_choices(self, me, rt, ref: str, x, q: str = "") -> list[tuple[str, str]]:
+        """What a link may point at, for its picker: the records of its types the member may read (those whose words
+        have ``q``), less those in a state it refuses; those of the same owner only when the link says ``same_owner``
+        (a referral's results are its client's)."""
         hub = self.hub
-        owner = hub.owner_of(hub.records.read(*ref.split("/", 1)) or {})
+        owner = hub.owner_of(hub.records.read(*ref.split("/", 1)) or {}) if x.get("same_owner") else None
         taken = set(hub.hand_links(me, ref).get(x["rel"], []))
         out = []
         for t in hub.concrete(x["to"]):
@@ -3621,11 +4109,17 @@ class RecordPages:
                     {"to_ref": owner, "from_ref": {"$regex": f"^{re.escape(t)}/"}}, fields=["from_ref"])]
                 recs = hub.within_reach(me, [r for r in (hub.records.read(*r.split("/", 1))
                                                          for r in dict.fromkeys(refs)) if r])
+                if q:
+                    recs = [r for r in recs if fold(q) in fold(hub.labelled(r))]
             else:
-                recs = hub.records.search(t, limit=PICK, **hub._reach_arg(me, [t]))
+                refused = list(x.get("refuse_states") or []) if ort.lifecycle else []
+                gone = {"$not": [{"$in": [f"$data.{ort.lifecycle['path']}", refused]}]} if refused else None
+                recs = hub.records.search(t, limit=PICK, text=q or None, match=gone,  # refused states left out in the query
+                                          **hub._reach_arg(me, [t]))
             for r in recs:
                 key = f"{t}/{r['id']}"
-                if key != ref and key not in taken:
+                st = schema.first(r, ort.lifecycle["path"]) if ort.lifecycle else None
+                if key != ref and key not in taken and (st is None or st not in (x.get("refuse_states") or [])):
                     out.append((key, f"{ort.label}: {hub.labelled(r)}"))
         return out[:PICK * 2]
 
@@ -3646,26 +4140,32 @@ class RecordPages:
         err = ""
         if error is not None:
             err = f'<div class="flash error" role="alert">{self.refusal_html(error)}</div>'
-        choices = self._link_choices(me, rt, ref, x)
+        q = str(req["query"].get("q") or "").strip()
+        choices = self._link_choices(me, rt, ref, x, q)
         cur = str(k.get("to") or "")
+        owner = hub.owner_of(rec) if x.get("same_owner") else None
+        search = (f'<form method="get" action="{url}/link" class="filters" role="search"><input type="hidden" name="rel" '
+                  f'value="{e(rel)}"><label>Find <input type="search" name="q" value="{e(q)}" '
+                  f'placeholder="a word of its title"></label><button class="secondary">Search</button></form>')
         if choices:
             opts = "".join(f'<option value="{e(v)}"{" selected" if v == cur else ""}>{e(lbl)}</option>'
                            for v, lbl in choices)
             pick = (f'<label>{e(x["label"])} <select name="to" required><option value=""></option>{opts}</select>'
                     + (f'<small class="muted">{e(x["help"])}</small>' if x.get("help") else "") + "</label>")
         else:
-            pick = (f'<p class="muted">There is nothing to link yet: no {e(self._link_noun(x))} '
-                    f'{"of the same " + e(hub.subject_word(hub.subject_of(rec))) if hub.owner_of(rec) else ""} you may read.</p>'
+            pick = (f'<p class="muted">There is nothing to link {"matching " + e(q) if q else "yet"}: no {e(self._link_noun(x))} '
+                    f'{"of the same " + e(hub._label_of(owner.split("/", 1)[0])) if owner else ""} you may read.</p>'
                     f'<label>Or its address (Type/id) <input name="to" value="{e(cur)}" required '
-                    f'pattern="[A-Za-z]\\w*/[\\w.-]+"></label>')
+                    f'pattern="[A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.\\-]+"></label>')
         noun = self._link_noun(x)
-        body = (f'<div data-modal-body>{err}<form method="post" action="{url}/link" class="card stack" id="link">'
+        body = (f'<div data-modal-body>{err}{search}<form method="post" action="{url}/link" class="card stack" id="link">'
                 f'<p class="muted">{e(hub.short_title(rec))}</p>'
                 f'<input type="hidden" name="rel" value="{e(rel)}">{pick}'
                 f'<div class="filters"><button class="primary">Link</button>'
                 f'<a class="btn secondary" href="{url}" data-modal-close>Cancel</a></div></form></div>')
         return self.layout(req, f"Link {a_an(noun)}", body,
-                           crumbs=[(self.record_href(ref), hub.short_title(rec)), (None, f"Link {a_an(noun)}")])
+                           crumbs=[*self.location_crumbs(me, hub.record_type(rtype), ref),
+                                   (self.record_href(ref), hub.short_title(rec)), (None, f"Link {a_an(noun)}")])
 
     def post_link(self, req, rtype, rid, verb):
         from .server import Rendered
@@ -3676,28 +4176,117 @@ class RecordPages:
         try:
             (self.hub.link if verb == "link" else self.hub.unlink)(me, ref, rel, to)
         except (Denied, Invalid) as exc:
-            if verb == "unlink":
-                raise
+            if verb == "unlink":  # said on the page the person is on (the other end of the link, if they came from it)
+                back = self.safe_back(f.get("_back")) or ""
+                on = to if back.split("#")[0] == self.record_href(to) else ref
+                t, _, i = on.partition("/")
+                raise Rendered(403 if isinstance(exc, Denied) else 422,
+                               self.page_record({**req, "query": {"tab": "links"}}, t, i, error=exc)) from None
             raise Rendered(403 if isinstance(exc, Denied) else 422,
                            self.page_link({**req, "query": {}}, rtype, rid, kept=f, error=exc)) from None
-        raise self._redirect(self.record_href(ref) + "#links")
+        back = self.safe_back(f.get("_back"))
+        raise self._redirect(back or self.record_href(ref) + "#links")
 
     def _links_panel(self, me, rt, rec, ref) -> str:
+        return self._links(me, rt, rec, ref)[0]
+
+    def _page_reader(self):
+        """One read memo for a request (``ref`` -> the record as stored): the Contents table and the Linked panel of
+        the same page read each record once between them."""
+        held: dict = {}
+
+        def read(r):
+            if r not in held:
+                held[r] = self.hub.records.read(*r.split("/", 1))
+            return held[r]
+        return read
+
+    def _link_sets(self, me, rt, rec, ref) -> tuple[list[str], dict[str, dict]]:
+        """What the Linked tab is made of, without reading a record or asking what may be unlinked: the records this
+        one holds (``Contains``: what it owns or has as its parent) and every other record linked to or from it, each once,
+        with the link's own names (the field that holds it, "Referred by"; or, from the other side, the link's words
+        for it) and the hand links into this record that have an Unlink to offer (to be asked ``may_unlink``). The
+        tab's count and its panel are both made of this, so they agree."""
+        hub = self.hub
+        structural = {f["name"] for f in (rt.field(rt.owner["field"]) if rt.owner else None, rt.field(rt.parent) if rt.parent else None)
+                      if f}  # the fields that put it somewhere: named only when nothing else links the two
+        rows: dict[str, dict] = {}   # the record -> its link names, and the hand links it may have an Unlink for
+
+        def row(to):
+            return rows.setdefault(to, {"names": [], "hand": [], "weak": []})
+
+        def name(to, words, weak=False):
+            r = row(to)
+            (r["weak"] if weak else r["names"]).append(words)
+
+        for f in rt.references:   # each named the way the reader knows it: the field that holds it, never its key or rel
+            for v in schema.get(rec, f["path"]):
+                for item in (v if isinstance(v, list) else [v]):
+                    to = schema.ref_of(item)
+                    if to:
+                        name(to, f.get("label") or self.human(f["name"]), weak=f["name"] in structural)
+        for rel, to in hub.mention_links(rt, rec):
+            name(to, self.human(rel))
+        for rel, tos in hub.hand_links(me, ref).items():   # the links made by hand, in the link's own words
+            x = rt.link(rel) or {}
+            for to in tos:
+                name(to, x.get("label") or self.human(rel))
+        contains: list[str] = []
+        for x in hub.linked(me, ref):
+            src = x["ref"]
+            if src == ref:
+                continue   # a record is never offered as a link to itself
+            srt = hub.record_type(src.split("/", 1)[0])
+            link = (srt.link(x["rel"]) if srt else None) or {}
+            rel_of = lambda fname: (srt.field(fname) or {}).get("rel") or fname
+            holds = srt is not None and ((bool(srt.parent) and x["rel"] == rel_of(srt.parent))
+                                         or (bool(srt.owner) and x["rel"] == rel_of(srt.owner["field"])))
+            if holds and src not in contains:
+                contains.append(src)
+                continue
+            if holds:
+                continue
+            name(src, (link.get("back") or self.human(x["rel"])).lower())
+            if x.get("hand") and srt:   # an Unlink is offered only where the hub would do it (``may_unlink``, asked when drawn)
+                row(src)["hand"].append((x["rel"], src, ref, link.get("label") or (link.get("back") or x["rel"]).lower()))
+        return contains, rows
+
+    def _links_count(self, me, rt, rec, ref) -> int:
+        """How many records the Linked tab lists, as ``_links`` counts them, for a tab that is not open: no record
+        is read, no state drawn and no unlink asked."""
+        contains, rows = self._link_sets(me, rt, rec, ref)
+        return len(contains) + sum(1 for to in rows if to not in contains and to != ref)
+
+    def _links(self, me, rt, rec, ref, read=None) -> tuple[str, int]:
+        """The Linked tab and how many records it lists: each record once. What this record holds (what is owned by it, or has it as its parent)
+        is under "Contains"; every other record, whichever way the link points, is one row with the link's own name
+        (the field that holds it, "Referred by"; or, from the other side, the link's words for it), never the same
+        record under two names for one relation (the owner and the parent of a record that are one record). A held
+        record that is also linked by hand, where the member may unlink it, has its Unlink on its Contains row.
+        ``read``: the page's read memo (``_page_reader``)."""
+        hub = self.hub
+        read = read or self._page_reader()
+        contains, rows = self._link_sets(me, rt, rec, ref)
+        here = f"{self.record_href(ref)}#links"
+
+        def unlinks(r):   # the hand links the member may take off, each as a form: asked of the hub only here
+            return "".join(self._unlink_form(me, self.record_href(frm) + "/unlink", rel, frm, tgt, label, back=here, read=read)
+                           for rel, frm, tgt, label in r["hand"] if hub.may_unlink(me, frm, read(frm)))
         out = []
-        # each named the way the reader knows it: the field that holds it ("Referred by"), never its key or rel
-        outgoing = [(f.get("label") or self.human(f["name"]), r) for f in rt.references
-                    for v in schema.get(rec, f["path"]) for item in (v if isinstance(v, list) else [v])
-                    for r in [schema.ref_of(item)] if r]
-        outgoing += [(self.human(rel), to) for rel, to in self.hub.mention_links(rt, rec)]
-        if outgoing:
-            out.append("<h2>This record points at</h2><ul class='plain'>" + "".join(
-                f"<li><span class='muted'>{e(rel)}</span> {self.record_link(to)}</li>" for rel, to in outgoing) + "</ul>")
-        incoming = self.hub.linked(me, ref)
-        if incoming:
-            out.append("<h2>Records that point here</h2><ul class='plain'>" + "".join(
-                f"<li>{self.record_link(x['ref'])} <span class='muted'>{e(self.human(x['rel']).lower())}</span></li>"
-                for x in incoming) + "</ul>")
-        return "".join(out) or "<p class='muted'>Nothing links to or from this record.</p>"
+        if contains:
+            out.append("<h2>Contains</h2><ul class='plain'>" + "".join(
+                f"<li>{self.record_link(c, read)} {self._link_state(me, c, read)}{unlinks(rows[c]) if c in rows else ''}</li>"
+                for c in contains) + "</ul>")
+        listed = []
+        for to, r in rows.items():
+            if to in contains or to == ref:
+                continue   # once: under Contains, or not linked to itself
+            words = list(dict.fromkeys(r["names"])) or list(dict.fromkeys(r["weak"]))[:1]
+            listed.append(f"<li><span class='muted'>{e(', '.join(words))}</span> {self.record_link(to, read)} "
+                          f"{self._link_state(me, to, read)}{unlinks(r)}</li>")
+        if listed:
+            out.append("<h2>Linked records</h2><ul class='plain'>" + "".join(listed) + "</ul>")
+        return ("".join(out) or "<p class='muted'>Nothing links to or from this record yet. Use Link to connect it to another record.</p>"), len(contains) + len(listed)
 
     def _history_panel(self, me, rt, ref) -> str:
         """Its history nested by stage (``JourneyPages._journey_html`` over ``Hub.record_journey``): where it has
@@ -3722,8 +4311,8 @@ class RecordPages:
         me, hub = req["me"], self.hub
         rt = hub.record_type(rtype)
         if not rt or not rt.lifecycle:
-            raise Invalid(f"a {rtype} has no lifecycle")
-        rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}"))
+            raise Invalid(f"{schema.a_an(rtype)} has no lifecycle")
+        rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}", stored=True))
         return self._move_page(req, rt, rec, req["query"].get("to", ""),
                                back=self.safe_back(req["query"].get("_back")))
 
@@ -3739,7 +4328,7 @@ class RecordPages:
         m = next((x for x in screen["may"] if x["to"] == to), None)
         part = self.owner_crumbs(me, rt, rec)  # a part (a visit) sits under its owner (the client)
         crumbs = ([*part[:-1], (self.record_href(ref), hub.short_title(rec))] if part else
-                  [("/records", "Records"), (f"/records/{rt.id}", rt.plural), (self.record_href(ref), hub.short_title(rec))])
+                  [*self.location_crumbs(me, rt, ref), (self.record_href(ref), hub.short_title(rec))])
         here = self._state_loz(screen["state"], rt)
         if m is None:
             no = next((x for x in screen["may_not"] if x["to"] == to), None)
@@ -3771,6 +4360,7 @@ class RecordPages:
         editable = {f["name"] for f in self._editable(rt, moves=True)}
         inputs = "".join(self._input({**rt.field(a["name"]), "required": a["required"]}, shown, me)
                          for a in m["asks"] if a["name"] in editable)  # in the transition's order
+        inputs += self._move_answer_fields(me, ref, rt, m, form)  # the step the move does: its own fields, one submit
         asked = {a["label"] for a in m["asks"]}
         unasked = [lbl for lbl in m["requires"] if lbl not in asked]
         need = (f'<p class="muted">It needs {e(", ".join(unasked))} filled in first.</p>' if unasked else "")
@@ -3801,11 +4391,35 @@ class RecordPages:
                 f'<input type="hidden" name="to" value="{e(to)}"><input type="hidden" name="_version" '
                 f'value="{ver}"><input type="hidden" name="_screen" value="1">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
-                + f'{self._req_note(inputs)}{need}{inputs}{self._assign_selects(m.get("assign") or [], form or {})}{comment}{sign}<div class="filters">'
+                + f'{self._req_note(inputs)}{need}{inputs}{self._assign_selects(m.get("assign") or [], form or {}, uid=f"{rt.id}-{rec['id']}-{to}")}{comment}{sign}<div class="filters">'
                 f'<button class="primary">{e(m["label"])}</button>'
                 f'<a class="btn secondary" href="{e(back or url)}" data-modal-close>Cancel</a></div>'
                 f'</form></div>')
         return self.layout(req, m["label"], body, crumbs=crumbs + [(None, m["label"])])
+
+    def _move_answer_fields(self, me, ref: str, rt, m: dict, form: dict | None) -> str:
+        """The fields of the step a move does (``Hub.move_answers``) that the move itself does not ask, as the step's
+        own form shows them, sent as ``task:<field>`` (what was typed is kept after a refusal). Nothing when the move
+        does no step or the step asks no more: answering the task and moving the record is one submit."""
+        if not m.get("answers"):
+            return ""
+        hub = self.hub
+        opened = hub.open_step(rt, ref)
+        if not opened:
+            return ""
+        run, _, step, item = opened
+        try:
+            ctx = hub.engine.context(me, item["id"])
+        except (Denied, Invalid, HubError):
+            return ""
+        typed = {k[len("task:"):]: v for k, v in (form or {}).items() if k.startswith("task:")}
+        prefill = dict(ctx.get("draft") or {})
+        prefill.update(self._form_output(typed, {a["name"] for a in m["answers"] if a["type"] == "list"}))
+        have = {a["name"] for a in m["answers"]}
+        return "".join(
+            self._field({**self._with_agents(hub.engine, run, step, f), "name": f"task:{f['name']}"},
+                        ctx["choices"].get(f["name"]), prefill.get(f["name"]))
+            for f in ctx["fields"] if f["name"] in have)
 
     def post_record(self, req, rtype, rid, verb):
         me, hub = req["me"], self.hub
@@ -3815,17 +4429,28 @@ class RecordPages:
             raise Invalid(f"there is no record type {rtype}")
         f = self.form(req)
         if verb == "edit":
-            before = hub.read_record(me, ref)
+            before = hub.read_record(me, ref, stored=True)
+            base = f.get("_base") or f.get("_version") or None  # the version this form was opened from
+            found: dict = {}
             try:
                 changes = self._from_form(rt, f, partial=True, before=before, op="edit")
+                changes, found = self._merge_edit(me, ref, f, changes, before, base)
+                if found.get("conflicts"):
+                    raise Conflict(found["said"])
                 if changes:
-                    hub.update_record(me, ref, changes, expected_version=f.get("_version") or None)
+                    hub.update_record(me, ref, changes, expected_version=(found.get("now") or f.get("_version")) or None)
             except Invalid as exc:  # the form again, saying why, with everything typed kept
                 from .server import Rendered
                 typed = self._typed(rt, f, op="edit", before=before)
-                page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept={"_typed": typed},
-                                        error=exc)
-                raise Rendered(422, page) from None
+                for k in found.get("theirs", []):  # what only the other person changed shows as they left it
+                    if k in before:
+                        typed[k] = before[k]
+                kept = {"_typed": typed, "_base": base, "_cancel": f.get("_cancel"), **{
+                    k: found[k] for k in ("conflicts", "who", "at") if found.get(k)}}
+                kept["picks"] = {k: f[f"_pick_{k}"] for k in found.get("conflicts", [])
+                                 if f.get(f"_pick_{k}") and not found.get("stale")}
+                page = self.page_record({**req, "query": {"edit": "1"}}, rtype, rid, kept=kept, error=exc)
+                raise Rendered(409 if found.get("conflicts") else 422, page) from None
             raise self._redirect(f"/records/{rtype}/{rid}")
         if verb == "move":
             return self._post_move(req, rt, ref, f)
@@ -3849,13 +4474,14 @@ class RecordPages:
         rtype, _, rid = ref.partition("/")
         if not rt.lifecycle:
             raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} has no lifecycle")
-        rec = hub.read_record(me, ref)
+        rec = hub.read_record(me, ref, stored=True)
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         st, to = schema.first(rec, rt.lifecycle["path"]), f.get("to", "")
         t = rt.transition(st, to)
         asked = t["asks"] if t else []
         needed = hub.move_assignments(ref, to, me) if t else []  # who does the work it sets going: chosen on its screen
-        screened = bool(t and (asked or t["comment"] or t.get("sign") or t["requires"] or needed))
+        answers = hub.move_answers(me, ref, to) if t else []  # a step the move does: its own fields, on the screen too
+        screened = bool(t and (asked or t["comment"] or t.get("sign") or t["requires"] or needed or answers))
         back = self.safe_back(f.get("_back"))  # from a board: back to it
         if f.get("_ask") and t and t["by"] == "workflow":  # a board's Move to… for an edge: the dialog of its step
             edge = self._edge_moves(rt, hub.records.read(rtype, rid) or rec, me, back).get(to)
@@ -3887,9 +4513,14 @@ class RecordPages:
                              "seen": f.get("_seen") or None}
             assign = {k[len("assign:"):]: (v[-1] if isinstance(v, list) else v) for k, v in f.items()
                       if k.startswith("assign:")}
+            task = {}
+            if answers:  # what the step the move does asks of its own, sent as task:<field>
+                lists = {a["name"] for a in answers if a["type"] == "list"}
+                task = self._form_output({k[len("task:"):]: v for k, v in f.items() if k.startswith("task:")}, lists)
             hub.move_record(me, ref, to, values, signature,
                             comment=(f.get("_comment") or None) if t and t["comment"] else None,
-                            expected_version=f.get("_version") or None, assign=assign, assign_required=True)
+                            expected_version=f.get("_version") or None, assign=assign, assign_required=True,
+                            answer=task)
         except (Denied, Invalid) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 422
             if f.get("_screen") or screened:  # the move's screen again, saying why, typed kept
@@ -3943,7 +4574,7 @@ class RecordPages:
             raise Invalid("choose a file to attach")
         name, ctype, data = form["file"]
         att = hub.add_file(me, rtype, data, name, ctype)
-        before = hub.read_record(me, ref)
+        before = hub.read_record(me, ref, stored=True)
         path = f["path"].removesuffix(".*")
         now = before.get(path)
         value = ([*now, att] if isinstance(now, list) else [att]) if f["path"].endswith(".*") else att
@@ -3952,6 +4583,7 @@ class RecordPages:
 
     def get_file(self, req, rtype, rid, blob):
         data, meta = self.hub.read_file(req["me"], f"{rtype}/{rid}", blob)
+        data, meta = self.hub.mark_obsolete(f"{rtype}/{rid}", data, meta)   # out of use: marked OBSOLETE, as it is downloaded
         return file_response(data, meta)
 
     def api_add_file(self, req, rtype):
@@ -4133,7 +4765,8 @@ class RecordPages:
             back = self.here(req)
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
-            named = (lambda k: self._state_words(srt, k)) if lifecycle else (lambda k: self._group_words(srt, w, k))
+            named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
+                     else (lambda k: self._group_words(srt, w, k)))
             placing = bool(live and w.get("rank") and srt and self._may_write(me, srt.id))  # in manual order
             cols = "".join(self._board_column(c, named, w, moving, back, me, placing)
                            for c in viewmod.board_columns(w.get("board_columns") or [], groups, counts,
@@ -4190,8 +4823,9 @@ class RecordPages:
         """One of a tree row's columns: a state as its lozenge, anything else in words."""
         rt = self.hub.record_type(r.get("resourceType") or "") or self.hub.record_type(w["type"] or "")
         lc = getattr(rt, "lifecycle", None) if w["source"] == "records" else None
-        if lc and c["path"] in (lc["path"], lc.get("field")):
-            return self._state_loz(schema.first(r, lc["path"]), rt)
+        if lc and c["path"] in (lc["path"], lc.get("field")):  # a record being revised: the state in use, as its page says
+            held = (w.get("in_force") or {}).get(f"{r.get('resourceType') or w['type']}/{r.get('id')}")
+            return self._state_loz(held or schema.first(r, lc["path"]), rt)
         x = w["value"](r, c["path"])
         return keep_dates(self._cell_words(x)) if x not in (None, "") else ""
 
@@ -4294,7 +4928,8 @@ class RecordPages:
             groups, counts = self._board_order(w["groups"], w["counts"], moving, w.get("reach"))
             lifecycle = bool(srt and srt.lifecycle and w["group_by"] in (srt.lifecycle["path"],
                                                                          srt.lifecycle.get("field")))
-            named = (lambda k: self._state_words(srt, k)) if lifecycle else (lambda k: self._group_words(srt, w, k))
+            named = ((lambda k: (w.get("stage_words") or {}).get(k) or self._state_words(srt, k)) if lifecycle
+                     else (lambda k: self._group_words(srt, w, k)))
             heads = "".join(self._board_column({**c, "rows": []}, named, w, None, "", me)
                             for c in viewmod.board_columns(spec, groups, counts, w.get("reach")))
             top = f"<div class='board lane-head' aria-label='Column limits, over all rows'>{heads}</div>"
@@ -4368,7 +5003,7 @@ class RecordPages:
             return self.record_href(f"{r.get('resourceType') or w['type']}/{r['id']}")
         if w["source"] == "signatures":  # a sign-off opens the record it is on
             return self.record_href(r["record"])
-        return f"/items/{r['id']}" if w["source"] == "items" else self.run_href(r)
+        return self.item_href(r) if w["source"] == "items" else self.run_href(r)
 
     def _cell_words(self, v) -> str:
         """A view's value as a person reads it: Yes or No, a number as written (200, 12.30), a time the hub kept in
@@ -4488,12 +5123,21 @@ class RecordPages:
         from ..views import shown_columns
         cols = shown_columns(w)
         first = w["value"](r, cols[0]["path"])
+        more = cols[1:]
+        title = self.hub.title(r) if w["source"] == "records" else ""
+        rtype = self.hub.record_type_for_reading(r.get("resourceType") or "") if title else None
+        if rtype is not None and title in (rtype.label, rtype.id) and not rtype.title:
+            title = ""  # a type nothing titles is named by its kind: that tells the cards apart no better than a column does
+        if title:  # the card is headed by the record's title, whatever column comes first (a status leads none)
+            if cols[0]["path"] != "title" and str(self._cell_words(first) or "") != title:
+                more = cols
+            first = title
 
         def said(c, x):  # a bare number on a card says what it counts by its column: "Revision 5", never "5"
             words = self._cell_words(x)
             number = isinstance(x, (int, float, decimals.Decimal)) and not isinstance(x, bool)
             return f"{c['label']} {words}" if number and c.get("label") else words
-        rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in cols[1:]) if x not in (None, ""))
+        rest = " · ".join(said(c, x) for c, x in ((c, w["value"](r, c["path"])) for c in more) if x not in (None, ""))
         inner = (f'<div class="t">{self._key_tag(w, r)}{keep_dates(self._cell_words(first) or r.get("id", ""))}</div>'
                  + (f'<div class="about">{keep_dates(rest)}</div>' if rest else ""))
         if not moving:
@@ -4539,8 +5183,13 @@ class RecordPages:
             if m.id in reasons:
                 act += f'<br><span class="muted module-why">{e(reasons[m.id][1][0].upper() + reasons[m.id][1][1:])}</span>'
             adds = sorted(m.type_sources) + [f"+ {did}" for (_, did) in m.extensions]
+            by, revs = hub.module_installed_by(m.id) if m.id in installed else None, hub.module_code_reviewers(m.id, m)
+            said = ([f"Installed by {self.who(by['by'])}, {self._at(by['at'])}"] if by else []) + (
+                ["Reviewed by " + ", ".join(self.who(r) for r in revs)] if revs else [])
             rows.append(f'<tr><td><b>{e(m.organization.get("name", m.id))}</b><br><span class="muted">{e(m.id)} '
-                        f'v{e(str(m.version))}</span></td><td>{e(m.organization.get("summary", ""))}</td>'
+                        f'v{e(str(m.version))}</span>'
+                        + (f'<br><span class="muted module-who">{". ".join(said)}.</span>' if said else "")
+                        + f'</td><td>{e(m.organization.get("summary", ""))}</td>'
                         f'<td>{e(", ".join(adds))}</td><td>{e(", ".join(packmod.needs_words(m)) or "—")}</td><td>{act}</td></tr>')
         warn = (f'<div class="card error" role="alert"><b>The organization pack</b>: {e(hub.pack_problem)}</div>'
                 if hub.pack_problem and may else "")
@@ -4591,6 +5240,7 @@ class RecordPages:
                 ("kept", "Proposed: the organization had changed these itself, so compare before approving"),
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),
+                ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
                 ("roles", "New roles"), ("data_classes", "New data classes"),
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]
@@ -4598,22 +5248,46 @@ class RecordPages:
                   "Not reviewed yet: a policy owner reviews the module (its code and definitions) before another one "
                   "puts it into force.")
         what = "Install" if not installed else "Upgrade"
-        heading = (f"Install version {e(plan['version'])}" if not installed else
-                   f"Upgrade to version {e(plan['version'])}" if plan["needs_review"] else
+        have = hub.module_version(mid) if installed else None
+        same_version = installed and str(have) == str(plan["version"])
+        again = (not installed) and bool(hub.track.trusted({"action": "module.removed", "subject": f"module:{mid}"}, limit=1))
+        heading = (f"Install version {e(plan['version'])}" + (" again" if again else "") if not installed else
+                   f"Version {e(plan['version'])} has changed since it was put in force" if plan["needs_review"] and same_version else
+                   (f"Upgrade from version {e(have)} to version {e(plan['version'])}" if have else
+                    f"Upgrade to version {e(plan['version'])}") if plan["needs_review"] else
                    f"Version {e(plan['version'])} is running" if st["running"] else
                    f"Version {e(plan['version'])} is installed, not running")
         out.append(f"<div class='section'><h2>{heading}</h2>")
+        needs = hub.module_needs(mid)
+        if needs:  # what must be installed first, and whether it is
+            said = {"running": "installed and running", "not_running": "installed, but not running here",
+                    "available": "not installed: install it first"}
+            out.append("<p>It builds on " + ", ".join(
+                f"<b>{e(n['module'])}</b> ({e(said[n['state']])})" for n in needs) + ".</p>")
         if installed and not plan["needs_review"]:
             out.append("<p class='muted'>" + ("The organization runs this module as it is on disk: there is nothing to "
                        "upgrade." if st["running"] else "Its files are the ones put into force, but this server is not "
                        "running its code.") + "</p>")
         else:
-            out.append(self._module_changes_html(plan))
-            out.append(f"<p>Its code (pack.py) is <b>{'changed' if plan['code_changed'] else 'unchanged'}</b>. "
-                       f"{review}</p>")
-            for key, label in rows:
+            if installed:
+                out.append(self._module_changes_html(plan))
+                out.append(f"<p>Its code (pack.py) is <b>{'changed' if plan['code_changed'] else 'unchanged'}</b>. "
+                           f"{review}</p>")
+                shown = rows
+            else:  # an install puts all of it in force at once: what arrives, not the changelog of an upgrade
+                out.append(f"<p>Its code (pack.py) runs once it is installed. {review}</p>")
+                arrives = sorted(x for k in ("new", "changed", "kept", "same", "remarked") for x in plan[k])
+                if arrives:
+                    out.append("<h3>Arrive in force when you install</h3><ul>" + "".join(
+                        f"<li>{e(x)}</li>" for x in arrives) + "</ul>")
+                out.append("<p class='muted'>Nothing waits for approval: another policy owner reviewed the module, and "
+                           "installing it is signed by you." + (" Records it left when it was removed open again, and "
+                           "people who held its roles hold them again." if again else "") + "</p>")
+                shown = [r for r in rows if r[0] in ("unread", "clashes", "roles", "data_classes", "grants_added")]
+            for key, label in shown:
                 if plan[key]:
-                    items = "".join(f"<li>{e(' '.join(x) if isinstance(x, list) else x)}</li>" for x in plan[key])
+                    items = "".join(f"<li>{e(self._grant_line(x) if key.startswith('grants_') else
+                                              ' '.join(x) if isinstance(x, list) else x)}</li>" for x in plan[key])
                     out.append(f"<h3>{e(label)}</h3><ul>{items}</ul>")
             buttons = ""
             if me["id"] not in reviewers:
@@ -4629,12 +5303,44 @@ class RecordPages:
                 buttons += "<p class='muted'>You reviewed it: another policy owner puts it into force.</p>"
             out.append(f"<div class='filters'>{buttons}</div>")
         out.append("</div>")
+        unheld = hub.module_roles_unheld(mid) if installed else hub.module_roles_unheld(mid, offered=[
+            {"id": r["id"], "name": r.get("name")} for r in packmod.load_module(mid, run_code=False).roles])
+        if unheld:
+            people = [m for m in hub.members("person") if m["status"] == "active" and m["id"] != me["id"]]
+            opts = "".join(f'<option value="{e(m["id"])}">{e(m["name"])}</option>' for m in people)
+            if installed:
+                rows_ = "".join(
+                    f'<li><b>{e(r["name"])}</b>: no one holds it. <form method="post" action="/modules/{e(mid)}/give-role" '
+                    f'class="inline"><input type="hidden" name="role" value="{e(r["id"])}"><select name="member" '
+                    f'aria-label="Give {e(r["name"])} to">{opts}</select> <button class="secondary">Give the role</button>'
+                    f'</form></li>' for r in unheld)
+                out.append(f"<div class='section'><h2>Roles no one holds</h2><p class='muted'>The module's work is given to "
+                           f"these roles. Giving one may wait for a second policy owner.</p><ul>{rows_}</ul></div>"
+                           if people else "")
+            else:
+                out.append("<div class='section'><h2>Roles it brings</h2><p class='muted'>No one holds these yet: give them "
+                           "from this page once it is installed.</p><ul>" + "".join(
+                               f"<li>{e(r['name'])}</li>" for r in unheld) + "</ul></div>")
         if installed:
-            out.append(f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
-                       f'retired, and what it added to other definitions is taken out. Records stay, with their '
-                       f'history and signatures. Access it gave is taken back.</p><form method="post" '
-                       f'action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" required></label>'
-                       f'<button class="danger" data-confirm="Remove {e(mid)}?">Remove the module</button></form></div>')
+            asked = hub.module_removal_request(mid)
+            if asked:
+                mine = asked["by"] == me["id"]
+                out.append(
+                    f'<div class="section"><h2>Removal is asked for</h2><p>{e(self.who(asked["by"]))} asked to remove '
+                    f'this module ({e(asked.get("reason") or "no reason given")}). A second policy owner approves it.</p>'
+                    + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
+                       f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
+                       f'</form> ')
+                    + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
+                      f'<button class="secondary">Withdraw the ask</button></form></div>')
+            else:
+                out.append(f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
+                           f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
+                           f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their roles, and '
+                           f'have them again if it is installed again. A second policy owner approves the removal.</p>'
+                           f'<form method="post" action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" '
+                           f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '
+                           f'remove the module</button></form></div>')
         return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
 
     def post_module(self, req):
@@ -4648,5 +5354,16 @@ class RecordPages:
         if verb == "upgrade":
             self.hub.upgrade_module(req["me"], mid)
             raise self._redirect("/modules")
+        if verb == "give-role":
+            form, hub = self.form(req), self.hub
+            who = hub.member(form.get("member", ""))
+            hub.set_roles(req["me"], who["id"], [*who["roles"], form.get("role", "")])
+            raise self._redirect(f"/modules/{mid}")
+        if verb == "approve-removal":
+            self.hub.approve_module_removal(req["me"], mid)
+            raise self._redirect("/modules")
+        if verb == "withdraw-removal":
+            self.hub.withdraw_module_removal(req["me"], mid)
+            raise self._redirect(f"/modules/{mid}")
         self.hub.uninstall_module(req["me"], mid, self.form(req).get("reason", ""))
-        raise self._redirect("/modules")
+        raise self._redirect(f"/modules/{mid}")

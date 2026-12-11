@@ -18,10 +18,11 @@
   "input": [
     {
       "name": "where",
-      "label": "Where to keep the template",
+      "label": "Location",
       "type": "reference",
       "target": ["DocumentSpace", "DocumentFolder"],
       "of_record": false,
+      "makes": "Template",
       "required": true,
       "help": "the document space or folder (outside this one) the new template is kept in"
     },
@@ -34,6 +35,7 @@
     }
   ],
   "start": {
+    "open": "make",
     "label": "Folder chosen",
     "do": [
       {

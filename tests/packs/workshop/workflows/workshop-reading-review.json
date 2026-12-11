@@ -413,6 +413,7 @@
           "id": "follow-up-now",
           "title": "Ask an assistant to call the customer now (critical result)",
           "when": "review-critical.outcome == 'call-customer'",
+          "run_anyway": true,
           "action": "workflow.start",
           "params": {
             "workflow": "workshop-customer-follow-up",

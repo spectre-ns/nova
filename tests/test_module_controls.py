@@ -1,0 +1,163 @@
+"""Removing a module is a decision of two policy owners, and what it leaves stays readable: its records open (the record page, its key,
+a search), its work under way is named when it stops the removal, and nothing of it is written any more."""
+
+import pytest
+
+from conftest import M
+from nova import pack as packmod
+from nova.hub import Denied, Hub, Invalid, member_ref
+from nova.web.server import App
+from test_load_order import make_module, make_root, modules_dir  # noqa: F401  (fixture)
+from test_overlay_replace import with_extras
+
+
+AUTOMATION = {"id": "fixture", "kind": "automation", "name": "Fixture", "status": "active"}
+
+
+@pytest.fixture
+def firm(tmp_path, modules_dir):  # noqa: F811
+    """An organization over the module alpha (a record type with a key, and a workflow) and beta; Lee and Kai are its policy owners."""
+    d = with_extras(modules_dir)
+    t = d / "types" / "Alpha.toml"
+    t.write_text(t.read_text().replace("strict = true", 'strict = true\nkey = "ALP"'))
+    make_module(modules_dir, "beta")
+    root = make_root(tmp_path, ["alpha", "beta"], requires=["beta"])
+    h = Hub(None, pack=str(root))
+    h.install(str(root))
+    return h
+
+
+def _asked(firm, **kw):
+    return firm.uninstall_module(M(firm, "lee"), "alpha", "not used", **kw)
+
+
+def test_asking_to_remove_a_module_waits_for_a_second_policy_owner(firm):
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    got = _asked(firm)
+    assert got["proposed"] is True and "alpha" in firm.installed_modules()
+    assert firm.module_removal_request("alpha")["by"] == "lee"
+    assert [w["what"] for w in firm.waiting_approvals(kai)] == ["Removing the alpha module"] and not firm.waiting_approvals(lee)
+    with pytest.raises(Invalid, match="already asked for"):
+        firm.uninstall_module(kai, "alpha")
+    with pytest.raises(Denied, match="does not approve it"):
+        firm.approve_module_removal(lee, "alpha")
+    assert "alpha" in firm.installed_modules()
+    firm.approve_module_removal(kai, "alpha")
+    assert "alpha" not in firm.installed_modules() and firm.module_removal_request("alpha") is None
+    (removed,) = [e for e in firm.track.list(limit=100) if e["action"] == "module.removed"]
+    assert removed["actor"] == "kai" and removed["data"]["asked_by"] == "lee" and removed["data"]["reason"] == "not used"
+    assert not firm.waiting_approvals(kai)   # answered: nothing waits any more
+    assert firm.track.verify()["ok"]
+
+
+def test_the_ask_to_remove_a_module_is_taken_back_by_whoever_asked(firm):
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    _asked(firm)
+    firm.withdraw_module_removal(lee, "alpha")
+    assert firm.module_removal_request("alpha") is None and "alpha" in firm.installed_modules()
+    with pytest.raises(Invalid, match="nobody has asked"):
+        firm.approve_module_removal(kai, "alpha")
+    assert not firm.waiting_approvals(kai)
+
+
+def test_a_module_is_refused_in_words_when_work_is_under_way_and_the_work_is_named(firm):
+    lee = M(firm, "lee")
+    alpha = firm.create_record(lee, "Alpha", {"name": "Boiler"})
+    run = firm.engine.start(lee, "alpha-flow", record=f"Alpha/{alpha['id']}")
+    with pytest.raises(Invalid) as e:
+        _asked(firm)
+    said = str(e.value)
+    assert "its work is under way (1 running)" in said and (run.get("title") or "alpha-flow") in said
+    assert firm.module_removal_request("alpha") is None
+
+
+def test_work_started_after_the_ask_stops_the_approval_and_names_it(firm):
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    _asked(firm)
+    alpha = firm.create_record(lee, "Alpha", {"name": "Pump"})
+    firm.engine.start(lee, "alpha-flow", record=f"Alpha/{alpha['id']}")
+    with pytest.raises(Invalid, match="its work is under way"):
+        firm.approve_module_removal(kai, "alpha")
+    assert "alpha" in firm.installed_modules()
+
+
+def test_a_removed_modules_records_open_by_page_key_and_search_and_are_not_written(firm):
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    made = firm.create_record(lee, "Alpha", {"name": "Boiler"})
+    ref = f"Alpha/{made['id']}"
+    key = firm.records.read("Alpha", made["id"])["meta"]["key"]
+    _asked(firm)
+    firm.approve_module_removal(kai, "alpha")
+    assert firm.record_type("Alpha") is None   # no longer a kind of record the organization makes
+    firm.authz.write([("data_class:alpha-data", "reader", member_ref("lee"))])   # the organization keeps them readable by its own grant (the removed role grants nothing any more)
+    assert firm.read_record(lee, ref)["name"] == "Boiler"
+    assert firm.find_key(lee, key)["ref"] == ref
+    assert ref in [f"Alpha/{r['id']}" for r in firm.search_records(lee, "Alpha", limit=None)]
+    page = str(App(firm, dev=False).page_record({"me": lee, "query": {}, "path": "/records/" + ref, "headers": {}}, "Alpha", made["id"]))
+    assert "Boiler" in page and key in page
+    assert "belongs to a module that was removed" in page, page[page.find("<main"):][:1500]   # it says the kind of record was taken out with its module
+    assert 'href="/records/Alpha/' + made["id"] + '/edit"' not in page
+    with pytest.raises(Invalid, match="no longer"):
+        firm.update_record(lee, ref, {"name": "Changed"})
+    with pytest.raises(Invalid, match="no longer"):
+        firm.create_record(lee, "Alpha", {"name": "New"})
+
+
+# ------------------------------------------------------------------------------------------- the module pages tell the truth
+def _req(who, path="/", **query):
+    return {"me": who, "query": query, "path": path, "headers": {}}
+
+
+def test_the_install_page_says_what_installing_does_and_what_it_needs_first(firm, modules_dir):  # noqa: F811
+    make_module(modules_dir, "gamma", requires=["delta"])
+    page = str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "gamma"))
+    assert "Install version 1" in page and "Upgrade" not in page
+    assert "builds on <b>delta</b> (not installed: install it first)" in page
+    assert "Arrive in force when you install" in page and "type Gamma" in page
+    assert "Nothing waits for approval" in page
+    assert "What changed in version" not in page and "is <b>changed</b>" not in page   # not an upgrade's changelog
+    assert "Gamma-lead" in page or "gamma-lead" in page   # its role, which no one holds yet
+
+
+def test_a_module_page_names_its_roles_no_one_holds_and_offers_to_give_them(firm):
+    assert [r["id"] for r in firm.module_roles_unheld("beta")] == ["beta-lead"]   # alpha's lead role is held by the owners
+    assert firm.module_roles_unheld("alpha") == []
+    page = str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "beta"))
+    assert "Roles no one holds" in page and 'action="/modules/beta/give-role"' in page and "Give the role" in page
+    assert "Roles no one holds" not in str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "alpha"))
+    firm.authz.write([("role:beta-lead", "assignee", "member:kai")])
+    assert firm.module_roles_unheld("beta") == []
+
+
+def test_the_module_list_says_who_installed_each_module(firm):
+    page = str(App(firm, dev=False).page_modules(_req(M(firm, "lee"))))
+    assert page.count("module-who") >= 2 and "Installed by" in page
+    by = firm.module_installed_by("alpha")
+    assert by and by["version"] == "1" and by["by"]
+
+
+def test_a_module_that_stops_running_is_said_on_the_home_page_and_on_its_records(firm):
+    lee = M(firm, "lee")
+    made = firm.create_record(AUTOMATION, "Beta", {"name": "Gauge"})
+    firm.authz.write([("data_class:beta-data", "reader", "role:alpha-lead#assignee")])   # Lee reads betas
+    app = App(firm, dev=False)
+    assert "has stopped" not in str(app.page_inbox(_req(lee)))
+    firm.module_problems["beta"] = "its files changed after they were reviewed"
+    home = str(app.page_inbox(_req(lee)))
+    assert "A module has stopped" in home and "<b>beta</b> is not running" in home and 'href="/modules/beta"' in home
+    page = str(app.page_record(_req(lee, "/records/Beta/" + made["id"]), "Beta", made["id"]))
+    assert "module, which is not running" in page and "its work and actions have stopped" in page
+    other = str(app.page_record(_req(lee), "Alpha", firm.create_record(AUTOMATION, "Alpha", {"name": "Fan"})["id"]))
+    assert "which is not running" not in other   # another module's record is not told it
+
+
+def test_a_definition_retired_in_the_browser_stays_retired_unless_the_module_changed_it(firm, modules_dir):  # noqa: F811
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    firm.retire(lee, "view", "alpha-board", "not used here")
+    firm.approve_retirement(kai, "view", "alpha-board")
+    plan = firm.module_plan("alpha")
+    assert "view alpha-board" in plan["stays_retired"] and "view alpha-board" not in plan["changed"]
+    view = modules_dir / "alpha" / "views" / "alpha-board.toml"
+    view.write_text(view.read_text().replace("The module's", "The module's new words"))
+    plan = firm.module_plan("alpha")
+    assert "view alpha-board" in plan["changed"] and "view alpha-board" not in plan["stays_retired"]

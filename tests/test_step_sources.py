@@ -20,7 +20,7 @@ from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
-from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, run_of, write_doc  # noqa: F401 - the fixture
+from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, released_proposal_template, run_of, write_doc  # noqa: F401 - the fixture
 from test_web_work import Client, _ctx, _runner, call
 
 DOC = "type:Document@in_use"
@@ -246,7 +246,7 @@ def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and
     docs = [{"name": n, "description": "d", "schema": {}} for n in ("sources_search", "sources_read")]
     ctx = _ctx()
     del ctx["internet"]            # a plain agent's step names no internet tool and the hub offers it none
-    ctx["sources"] = {"tools": docs, "of": [DOC], "calls": 0, "most": 60}
+    ctx["sources"] = {"tools": docs, "of": [DOC], "named": "Documents", "calls": 0, "most": 60}   # the hub says what kind of record they are
     client = Client()
     client.sources = lambda iid, name, args: client.made.append((name, args)) or {"body": f"[framed] {name}", "error": False}
     runner, client, gateway, sent = _runner([{"text": "", "calls": [call("sources_search", query="past proposals")]},
@@ -256,7 +256,7 @@ def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and
     assert [r["tool"] for r in got] == ["sources_search", "sources_read"] and not any(r["error"] for r in got)
     assert client.made == [("sources_search", {"query": "past proposals"}), ("sources_read", {"ref": "Document/x#body", "part": 0})]
     assert {t for _, _, tools in gateway.seen for t in tools} == {"sources_search", "sources_read"}   # no search, no fetch
-    assert "controlled documents" in gateway.seen[0][0] and "web" not in gateway.seen[0][0].replace("sources", "")
+    assert "Search the organization's own Documents" in gateway.seen[0][0] and "web" not in gateway.seen[0][0].replace("sources", "")
     # beside a web agent's tools they share the loop, each call going where it belongs
     ctx = _ctx()
     ctx["sources"] = {"tools": docs, "of": [DOC], "calls": 0, "most": 60}
@@ -292,7 +292,7 @@ def test_only_the_documents_in_force_are_found_never_a_draft_one_in_review_or_a_
     kept = h.engine.context(h.member(AGENT), item)["sources"]["read"]
     assert {d["key"] for d in kept} == {keys["past"], keys["guide"]} and all(set(d) == {"doc", "ref", "key", "number", "title"} for d in kept)
     # what a revision in progress does: a released document being revised leaves the sources until it is released again
-    h.update_record(h.member("priya"), refs["past"], {"status": "draft"})
+    h.update_record(h.member("priya"), refs["past"], {"status": "draft", "revision_reason": "Revised"})
     assert "No passage" in ask(h, item, "sensor fusion toolkit past proposal lidar")["body"]
 
 
@@ -545,3 +545,49 @@ def test_sources_survive_a_round_trip_through_bpmn():
     wf = wfmod.parse(_flow(f'"sources": ["{DOC}", "tree:Page/ab12"], "sources_for": "{{{{record.keeper}}}}"'))
     back = wfmod.parse(bpmn.import_bpmn(bpmn.export_bpmn(wf)).source)
     assert back.step("look").sources == wf.step("look").sources and back.step("look").sources_for == "{{record.keeper}}"
+
+
+# ----------------------------------------------------------------------------------------- forms are not knowledge
+FORM = "# Blank proposal form\n\nThe zanzibar form has a place for each fact. Fill in the capability here."
+
+
+def titles_of(h, specs):
+    return {d["title"] for d in sources.resolve(h, specs)}
+
+
+def test_a_type_source_leaves_out_a_document_marked_as_a_template_and_what_a_template_package_holds(firm):
+    h = firm
+    refs = library(h)
+    form = write_doc(h, "priya", "Blank proposal form", FORM)
+    h.update_record(h.member("priya"), form, {"template": True})
+    pack = released_proposal_template(h)                       # a released template package holding one skeleton document
+    assert titles_of(h, [{"kind": "tree", "ref": pack}]) >= {"Technical volume"}            # it is there to be read by name
+    for spec in ({"kind": "type", "type": "Document"}, {"kind": "type", "type": "Document", "in_use": True}):
+        got = titles_of(h, [spec])
+        assert "Blank proposal form" not in got and "Technical volume" not in got
+        assert {"Past proposal: sensor fusion", "Proposal guidance"} <= got                  # the company's own words stay
+    release(h, form, "priya", "ethan")                                                      # in force, and still a form
+    assert "Blank proposal form" not in titles_of(h, [{"kind": "type", "type": "Document", "in_use": True}])
+    assert h.record_type("SbirBatch").pattern_field == "template"                            # a kind under it keeps the rule
+    assert h.key_of(refs["past"])
+
+
+def test_a_source_that_names_a_template_still_reads_it(firm):
+    h = firm
+    form = write_doc(h, "priya", "Blank proposal form", FORM)
+    h.update_record(h.member("priya"), form, {"template": True})
+    release(h, form, "priya", "ethan")
+    pack = released_proposal_template(h)
+    assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}")])
+    assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}@in_use")])
+    assert "Technical volume" in titles_of(h, [sources.parse_source(f"tree:{pack}")])
+    assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}"), sources.parse_source(DOC)])
+
+
+def test_a_pattern_field_must_be_a_yes_no_field_of_the_type():
+    from nova import schema
+    base = {"id": "Form", "label": "Form", "data_class": "documents", "field": [{"name": "title", "type": "string"}, {"name": "blank", "type": "boolean"}]}
+    assert schema.parse(json.dumps({**base, "pattern_field": "blank"})).pattern_field == "blank"
+    for bad, says in (("title", "is string"), ("nothing", "there is no field")):
+        with pytest.raises(schema.DefinitionError, match=says):
+            schema.parse(json.dumps({**base, "pattern_field": bad}))

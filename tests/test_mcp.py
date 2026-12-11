@@ -283,7 +283,7 @@ def test_the_tool_list_is_filtered_to_the_member(hub):
     assert "create_customer" in jo and "create_customer" not in agent
     assert "start_workshop_new_customer_intake" in jo
     assert "search_claim" not in names(hub, "organization", "jo")  # billing data: not the front desk's
-    assert "propose_decision" in names(hub, "core", "intake-agent") and "propose_decision" not in names(hub, "core", "jo")
+    assert "propose_decision" not in names(hub, "core", "intake-agent") and "propose_decision" not in names(hub, "core", "jo")  # decisions are people's alone
     every = {n for sid in ("core", "organization") for m in ("rana", "jo", "intake-agent", "amara")
              for n in names(hub, sid, m)}
     assert not [n for n in every if n.startswith(("sign", "approve", "decide"))]
@@ -321,6 +321,8 @@ def test_create_search_and_move_go_through_the_hub_and_are_logged(hub, server):
     assert not out["isError"], out
     ref = out["structuredContent"]["ref"]
     assert out["structuredContent"]["state"] == "draft"
+    jo = M(hub, "jo")  # a document is its file: it is sent for review only once it has one
+    hub.update_record(jo, ref, {"file": hub.add_file(jo, "Document", b"Wash your hands.", "hygiene.txt", "text/plain")})
     found = call(hub, "dms", "jo", "search_document", {"text": "hygiene"})["structuredContent"]["records"]
     assert [r["ref"] for r in found] == [ref]
     rid = ref.split("/")[1]
@@ -387,66 +389,9 @@ def test_an_agent_cannot_sign_or_approve(hub):
     # a move into force is never offered to an agent, even a hand move a person may make
     assert all(not mcp.puts_in_force(rt, t) for t in mcp.moves_for(rt, {"kind": "agent"}))
     out = call(hub, "core", "jo", "propose_decision", {"item": "x", "outcome": "y", "seen": "z"})
-    assert out["isError"]  # people decide on the item's page
+    assert out["isError"]  # there is no such tool: people decide on the item's page
     out = call(hub, "dms", "intake-agent", "move_document", {"id": "x", "version": "1", "to": "released"})
     assert out["isError"]
-
-
-GATE = '''id = "mcp-check"
-title = "MCP check"
-record = "Customer"
-summary = "A low-risk check an agent may decide within its criteria."
-[trigger]
-starters = ["workshop-intake-coordinator"]
-[[input]]
-name = "kind"
-type = "string"
-required = true
-[start]
-to = "checking"
-[[state]]
-id = "checking"
-[[state.work]]
-id = "check"
-title = "Check it"
-kind = "gate"
-role = "%s"
-signer = "any"
-agent_criteria = "input.kind == 'routine'"
-skill = "%s"
-risk = "low"
-meaning = "I confirm the check"
-context = ["input.kind"]
-[[edge]]
-id = "ok"
-from = "checking"
-to = "checked"
-[[edge]]
-id = "not-ok"
-from = "checking"
-to = "checked"
-[[state]]
-id = "checked"
-'''
-
-
-def test_an_agents_decision_is_only_a_proposal_its_sponsor_signs(hub):
-    agent = M(hub, "intake-agent")
-    role, skill = agent["roles"][0], agent["profile"]["skills"][0]
-    p = hub.propose_workflow(M(hub, "jo"), GATE % (role, skill), "a check")
-    hub.approve_workflow(M(hub, "rana"), "mcp-check", p["version"])
-    pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
-    run = hub.engine.start(M(hub, "jo"), "mcp-check", record=pat, inputs={"kind": "routine"})
-    iid = hub.db.items.find_one({"run_id": run["id"], "step_id": "check"})["id"]
-    ctx = call(hub, "core", "intake-agent", "read_item", {"item": iid})
-    assert not ctx["isError"], ctx
-    out = call(hub, "core", "intake-agent", "propose_decision",
-               {"item": iid, "outcome": "ok", "seen": ctx["structuredContent"]["seen"]})
-    assert not out["isError"], out
-    assert hub.engine.item(iid)["status"] == "held"  # not decided: low risk or not, it waits
-    hold = hub.db.items.find_one({"run_id": run["id"], "kind": "hold"})
-    assert hold["assignee"] == agent["sponsor"] and hold["persons_only"]
-    assert "check" not in hub.engine.run(run["id"])["ctx"]
 
 
 # ------------------------------------------------------------------ the core names no module or organization

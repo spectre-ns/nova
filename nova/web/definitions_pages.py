@@ -19,7 +19,10 @@ from .. import views as viewmod
 from .. import decimals
 
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
-         "skills": ("skill", "Skills", "skill")}
+         "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
+         "blocks": ("block", "Blocks", "block")}
+# The pages of a workflow and of a block are their own (``/workflows``, ``/blocks``); here they are only retired.
+OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks"}
 HELP = {
     "type": ('<li><code>"field"</code>: a list of tables with <code>name</code>, <code>label</code>, <code>type</code> '
              '(text, number, date, datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
@@ -68,7 +71,8 @@ class DefinitionPages:
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
         R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)",
           self.post_definition_verb)
-        R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<verb>retire|approve-retire|withdraw-retire)",
+        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks)/(?P<did>[\w-]+)/"
+                  r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
 
     # ------------------------------------------------------------------------------------------ list
@@ -83,8 +87,8 @@ class DefinitionPages:
             if df is None:
                 what = "no longer passes the checks: " + (d.get("problem") or "")
             elif kind == "type":
-                what = f"{len(df.fields)} fields" + (f", {len(df.lifecycle['states'])} states" if df.lifecycle else "") \
-                    + (f", {len(df.signatures)} signatures" if df.signatures else "")
+                what = schema.counted(len(df.fields), "field") + (f", {schema.counted(len(df.lifecycle['states']), 'status', 'statuses')}" if df.lifecycle else "") \
+                    + (f", {schema.counted(len(df.signatures), 'signature')}" if df.signatures else "")
             elif kind == "view":
                 n = len(getattr(df, "widgets", []))
                 what = f"{n} widget{'' if n == 1 else 's'}: " + ", ".join(
@@ -124,7 +128,11 @@ class DefinitionPages:
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
         main = []
         if active:
-            main.append(f'<div class="section"><h2>In force: v{active["version"]}</h2>'
+            text = (f'<details class="section"><summary>The text of v{active["version"]} (JSON)</summary>'
+                    f'<pre class="code">{e(active["source"])}</pre></details>')
+            summary = self._type_summary(did, active["version"]) if kind == "type" else ""
+            main.append(summary + text if summary else
+                        f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
         rows = []
         for v in versions:
@@ -140,7 +148,9 @@ class DefinitionPages:
                                                       v["source"].splitlines(), "in force", f"v{v['version']}",
                                                       lineterm=""))
                 buttons = ""
-                if owner and v["author"] != me["id"]:
+                if (newer := hub.stale_by(v)) is not None:
+                    buttons += self._stale_note(newer)
+                elif owner and not hub.approval_refusal(me, v):
                     buttons += (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/approve" '
                                 f'class="inline"><button class="primary">Approve and sign</button></form>')
                 if v["author"] == me["id"] or owner:
@@ -164,7 +174,85 @@ class DefinitionPages:
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
                     + "</tbody></table></div></div>")
-        asked = hub.retire_request(kind, did) if active else None
+        main.append(self.retire_section(req, kinds, did, bool(active)))
+        name = self._name_of(kind, did, versions)
+        return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
+                           actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+
+    def _who_decides(self, did: str) -> list[tuple[str, list[str]]]:
+        """Who signs off the work on a record type, in one place: each role that holds a decision (a gate or an approval)
+        in a workflow that runs on its records, with the decisions it holds, "Approve the document for use (Controlled
+        document)". Said once here, not hunted for in each workflow and its prose."""
+        hub = self.hub
+        rt = hub.record_types().get(did)
+        held: dict[str, list[str]] = {}
+        for w in hub.workflows():
+            wf = w["workflow"]
+            try:
+                runs_on = did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))
+            except Exception:  # noqa: BLE001 - a workflow about something since removed: it holds nothing here
+                continue
+            if not runs_on:
+                continue
+            for st in wf.steps:
+                if st.kind in ("gate", "hold") and st.role:
+                    said = f"{st.title} ({wf.title})"
+                    if said not in held.setdefault(st.role, []):
+                        held[st.role].append(said)
+        return [((hub.db.roles.get(role) or {}).get("name") or role, what) for role, what in sorted(held.items())]
+
+    def _type_summary(self, did: str, version) -> str:
+        """A record type in force, read as a form is: what it has (its fields, states and signatures) and who decides,
+        in words. Its JSON is one fold below (``page_definition``), and "Propose a change" opens the form."""
+        rt = self.hub.record_types().get(did)
+        if rt is None:
+            return ""
+        out = [f'<div class="section"><h2>In force: v{e(str(version))}</h2>']
+        if rt.summary:
+            out.append(f"<p>{e(rt.summary)}</p>")
+        if rt.extends:
+            base = self.hub.record_types().get(rt.extends)
+            out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        rows = "".join(
+            f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
+            f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
+            for f in rt.fields if f.get("name") and not f.get("hidden"))
+        if rows:
+            out.append('<h3>What it keeps</h3><div class="tablewrap"><table><thead><tr><th scope="col">Field</th>'
+                       f'<th scope="col">Kind of value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
+        if rt.lifecycle and rt.lifecycle.get("states"):
+            states = ", ".join(e(rt.state_label(s)) for s in rt.lifecycle["states"])
+            out.append(f"<h3>Where it can be</h3><p>{states}</p>")
+        if rt.signatures:
+            out.append("<h3>What is signed</h3><ul>" + "".join(
+                f"<li>{e(str(g.get('meaning') or 'A signature'))}</li>" for g in rt.signatures) + "</ul>")
+        who = self._who_decides(did)
+        out.append("<h3>Who decides</h3>" + ("<ul>" + "".join(
+            f"<li><b>{e(role)}</b>: {e('; '.join(what))}</li>" for role, what in who) + "</ul>" if who else
+            '<p class="muted">No workflow asks anyone to decide on its records.</p>'))
+        out.append("</div>")
+        return "".join(out)
+
+    @staticmethod
+    def _field_kind(f: dict) -> str:
+        """A field's kind of value, in the words the form uses."""
+        words = {"string": "Short text", "text": "Long text", "markdown": "Formatted text", "number": "Number",
+                 "decimal": "Amount", "boolean": "Yes or no", "date": "Date", "datetime": "Date and time",
+                 "choice": "One of a list", "member": "A person", "reference": "A link to a record",
+                 "attachment": "A file", "table": "A table of rows"}
+        kind = words.get(str(f.get("type")), str(f.get("type") or ""))
+        return kind + (" (several)" if f.get("list") else "")
+
+    def retire_section(self, req, kinds: str, did: str, active: bool) -> str:
+        """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's or block's own): a
+        proposal waiting for a second policy owner (approve or withdraw it), or, for a policy owner, what keeps it in use
+        now (each with the page that changes it) or the form that proposes retiring it. A retired one says so."""
+        kind, _, noun = KINDS[kinds]
+        hub, me = self.hub, req["me"]
+        owner = me["kind"] == "person" and hub.is_policy_owner(me)
+        if not active:
+            return ""
+        asked = hub.retire_request(kind, did)
         if asked:
             btns = ""
             if owner and asked["by"] != me["id"]:
@@ -173,18 +261,46 @@ class DefinitionPages:
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
-            main.append(f'<div class="section"><h2>Retire</h2><div class="card"><p><b>Waiting for a second policy '
-                        f'owner:</b> {self.who(asked["by"])} proposed retiring it: {e(asked["reason"])}</p>'
-                        f'<div class="filters">{btns}</div></div></div>')
-        elif owner and active:
-            main.append(f'<div class="section"><h2>Retire</h2><p class="muted">Stop using it. Records of a retired '
-                        f'type stay readable, with their history and signatures, but are not written. Another policy '
-                        f'owner approves it before it stops.</p>'
-                        f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
-                        f'<input name="reason" required></label><button class="danger">Propose retiring it</button>'
-                        f'</form></div>')
-        return self.layout(req, did, "".join(main), crumbs=[(f"/define/{kinds}", title)],
-                           actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+            return (f'<div class="section" id="retire"><h2>Retire</h2><div class="card"><p><b>Waiting for a second policy '
+                    f'owner:</b> {self.who(asked["by"])} proposed retiring it: {e(asked["reason"])}</p>'
+                    f'<div class="filters">{btns}</div></div></div>')
+        if not owner:
+            return ""
+        table, col = hub.KINDS[kind]
+        mine = hub.db[table].find_one({col: did, "status": "active"}) or {}
+        if kind == "workflow" and hub.workflow_module(did, mine):
+            return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">This workflow comes with the '
+                    f'{e(hub.workflow_module(did, mine))} module, so it is not retired here: an organization that does not want it '
+                    f'leaves it out in its overlay (<code>leave_out</code>).</p></div>')
+        blockers = hub.retire_blockers(kind, did)
+        if blockers:
+            items = "".join("<li>" + (f'<a href="{e(href)}">{e(text)}</a>' if href else e(text)) + "</li>"
+                            for text, href in blockers)
+            return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">It cannot be retired while it is '
+                    f'in use:</p><ul>{items}</ul></div>')
+        what = {"workflow": "Stop using it. Work already under way finishes on the version it began on; the records "
+                            "it walked keep their history. Another policy owner approves it before it stops.",
+                "block": "Stop using it. Another policy owner approves it before it stops."}.get(
+            kind, "Stop using it. Records of a retired type stay readable, with their history and signatures, but are "
+                  "not written. Another policy owner approves it before it stops.")
+        return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">{e(what)}</p>'
+                f'<form method="post" action="/define/{kinds}/{e(did)}/retire"><label>Why *'
+                f'<input name="reason" required></label><button class="danger">Propose retiring it</button>'
+                f'</form></div>')
+
+    def _name_of(self, kind: str, did: str, versions: list[dict]) -> str:
+        """What a definition is called on its page: a record type's label (the newest text's when none is in force),
+        else its id."""
+        if kind != "type":
+            return did
+        rt = self.hub.record_types().get(did)
+        if rt is not None and rt.label:
+            return str(rt.label)
+        for v in versions:
+            label = _doc(v["source"]).get("label")
+            if isinstance(label, str) and label.strip():
+                return label
+        return schema.default_label(did)
 
     # ------------------------------------------------------------------------------------------ change one
     def _in_force(self, kind: str, did: str | None) -> str | None:
@@ -221,12 +337,12 @@ class DefinitionPages:
                 'own text; it changes with the module (upgrade or remove it).</p>' + "".join(parts) + '</aside>')
 
     def page_definition_edit(self, req, kinds, did=None, *, source=None, note="", problems=None):
-        """The editor: for a record type the form-based builder (``?as=toml``: the text, JSON); for others the text. Only
+        """The editor: for a record type the form-based builder (``?as=json``: the text); for others the text. Only
         what the organization owns is edited; what modules added is shown beside it, read only."""
         kind, title, noun = KINDS[kinds]
         in_force = self._in_force(kind, did)
         additions = schema.module_additions(in_force or "")
-        if kind == "type" and source is None and req["query"].get("as") != "toml":
+        if kind == "type" and source is None and req["query"].get("as") not in ("json", "toml"):
             own = schema.own_text(in_force) if in_force else ""
             doc = remarks.raw(own) if own.strip() else {}   # remarks and all: the form carries them as the keys it has no control for
             return self._builder(req, did, doc, note=note)
@@ -249,10 +365,11 @@ class DefinitionPages:
                   f'<div class="actions"><button class="primary">Propose</button>{to_form}</div></form>')
         body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
                 f'before the organization uses it.</p>{probs}'
-                f'<details class="card"><summary>How to write a {e(noun)}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
+                f'<details class="card"><summary>How to write {schema.a_an(e(noun))}</summary><ul>{HELP[kind]}{HELP_REMARK}</ul></details>'
                 + (f'<div class="fb-layout">{editor}{self._module_aside(additions)}</div>' if additions else editor))
-        crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", did)] if did else [])
-        return self.layout(req, f"Propose a change: {did}" if did else f"New {noun}", body, crumbs=crumbs)
+        name = self._name_of(kind, did, self.hub.definition_versions(kind, did)) if did else ""
+        crumbs = [(f"/define/{kinds}", title)] + ([(f"/define/{kinds}/{did}", name)] if did else [])
+        return self.layout(req, f"Propose a change: {name}" if did else f"New {noun}", body, crumbs=crumbs)
 
     def _check_status(self, kind, source) -> str:
         """The check's verdict on the text as the page opens, rendered here so the page never depends on a
@@ -307,7 +424,7 @@ class DefinitionPages:
         if apply_op(doc, verb, arg):
             return self._builder(req, did, doc, note=note, focus=focus_after(doc, verb, arg))
         source = json_dumps(doc)
-        if verb == "toml":
+        if verb in ("json", "toml"):  # "toml": the older name of the button
             return self.page_definition_edit(req, "types", did, source=source, note=note)
         try:
             if verb == "propose":
@@ -324,20 +441,38 @@ class DefinitionPages:
                              ok=True)
 
     def _builder(self, req, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
+        body, additions, labels = self._builder_form(did, doc, note=note, problems=problems, notice=notice, ok=ok,
+                                                     focus=focus)
+        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
+                f'before the organization uses it.</p>'
+                + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
+        name = labels.get(did, did) if did else ""
+        crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", name)] if did else [])
+        return self.layout(req, f"Propose a change: {name}" if did else "New record type", body, crumbs=crumbs)
+
+    def _builder_form(self, did, doc, *, note="", problems=None, notice="", ok=False, focus=""):
+        """The type builder's form for ``doc``, the module additions beside it, and the labels of the types."""
         hub = self.hub
         in_force = self._in_force("type", did)
         additions = schema.module_additions(in_force or "")
         mod_fields = [str(x.get("name")) for _, t in additions for x in _doc(t).get("field", [])
                       if isinstance(x, dict) and x.get("name")]
-        types = sorted(set(hub.record_types()) | set(schema.bases()))
+        known = hub.record_types()
+        types = sorted(set(known) | set(schema.bases()))
+        labels = {t: str(getattr(known.get(t) or schema.bases().get(t), "label", "") or t) for t in types}
+        ext = doc.get("extends")
+        parent = known.get(ext) if isinstance(ext, str) else None  # a type of the organization: its fields and lifecycle are inherited
+        saved = known.get(did) if did else None
+        workflow_moves = [t for t in (saved.lifecycle or {}).get("transition", []) if t.get("by") == "workflow"] \
+            if saved is not None and saved.lifecycle else []
         classes = [(d["id"], d.get("name") or d["id"]) for d in hub.data_classes()]
+        under = saved if saved is not None and saved.lifecycle else parent  # the lifecycle a type under another has
+        in_force = list((under.lifecycle or {}).get("transition", [])) if parent is not None and parent.lifecycle \
+            and under is not None else []
         body = render_builder(doc, did=did, types=types, classes=classes, module_fields=mod_fields,
-                              problems=problems or [], note=note, notice=notice, ok=ok, focus=focus)
-        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it '
-                f'before the organization uses it.</p>'
-                + (f'<div class="fb-layout"><div class="fb-main">{body}</div>{self._module_aside(additions)}</div>' if additions else body))
-        crumbs = [("/define/types", "Record types")] + ([(f"/define/types/{did}", did)] if did else [])
-        return self.layout(req, f"Propose a change: {did}" if did else "New record type", body, crumbs=crumbs)
+                              problems=problems or [], note=note, notice=notice, ok=ok, focus=focus, labels=labels,
+                              parent=parent, workflow_moves=workflow_moves, in_force_moves=in_force)
+        return body, additions, labels
 
     def api_definition_check(self, req, kinds):
         kind, _, _ = KINDS[kinds]
@@ -362,14 +497,16 @@ class DefinitionPages:
     def post_definition_retire(self, req, kinds, did, verb="retire"):
         """Propose retiring a definition; a second policy owner approves (or anyone of them withdraws) it."""
         kind, _, _ = KINDS[kinds]
+        own = OWN_PAGES.get(kinds)
+        page = f"{own}/{did}" if own else f"/define/{kinds}/{did}"
         if verb == "retire":
             self.hub.retire(req["me"], kind, did, self.form(req).get("reason", ""))
-            raise self._redirect(f"/define/{kinds}/{did}")
+            raise self._redirect(page)
         if verb == "approve-retire":
             self.hub.approve_retirement(req["me"], kind, did)
-            raise self._redirect(f"/define/{kinds}")
+            raise self._redirect(own or f"/define/{kinds}")
         self.hub.withdraw_retirement(req["me"], kind, did)
-        raise self._redirect(f"/define/{kinds}/{did}")
+        raise self._redirect(page)
 
 
 # ============================================================================================== the type builder
@@ -378,8 +515,11 @@ class DefinitionPages:
 # validator; what the form does not show (a field's path, a type's signatures...) rides along, unchanged, in hidden
 # inputs and is listed, so nothing is lost on the way through. Every button is a plain submit (``op``).
 TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "data_class", "order", "field",
-            "lifecycle", "screen")
-FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help")
+            "lifecycle", "screen", "unique", "check")
+FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help", "scale", "unit", "default", "identifier",
+              "column", "min_rows", "max_rows")
+COLUMN_FORM = ("name", "label", "type", "required", "choices", "scale")
+CHECK_FORM = ("when", "must", "message")
 LC_FORM = ("field", "states", "initial", "locked", "transition")
 TR_FORM = ("from", "to", "by", "label", "requires")
 SCREEN_FORM = ("id", "on", "tab", "fields", "label")
@@ -483,19 +623,17 @@ def doc_from_form(f: dict) -> dict:
         fd: dict = {"name": s(p + "name")}
         if s(p + "label"):
             fd["label"] = s(p + "label")
-        if s(p + "type") and s(p + "type") != "string":
-            fd["type"] = s(p + "type")
-        if s(p + "required"):
-            fd["required"] = True
+        _written_defaults(s, p, fd)
         choices = _many(f, p + "choices")
         choices += [c for c in _split(s(p + "add")) if c not in choices]
         if choices:
             fd["choices"] = choices
         target = _many(f, p + "target")
         if target:
-            fd["target"] = target[0] if len(target) == 1 and not s(p + "target_list") else target
+            fd["target"] = target[0] if len(target) == 1 and not s(p + "target_list") else target  # a list of one stays a list
         if s(p + "help"):
             fd["help"] = s(p + "help")
+        _field_extras(f, p, fd, s)
         for k, v in _json(_one(f, p + "more")).items():
             fd.setdefault(k, v)
         fields.append(fd)
@@ -516,8 +654,20 @@ def doc_from_form(f: dict) -> dict:
         doc["part_of"] = pf
     if fields:
         doc["field"] = fields
-    if s("lc.on"):
-        lc: dict = {"field": s("lc.field") or "status"}
+    if s("lc.narrow"):  # a type under another: only the moves it narrows are its own (the states are its parent's)
+        lc: dict = {}
+        rows = [_json(_one(f, f"tr.{i}.raw")) for i in range(_count(f, "tr.n"))]
+        lc_rows = [r for r in rows if r]
+        if s("nr.move") and s("nr.how") in ("drop", "workflow"):
+            lc_rows.append({"label": s("nr.move"), **({"drop": True} if s("nr.how") == "drop" else {"by": "workflow"})})
+        if lc_rows:
+            lc["transition"] = lc_rows
+        for k, v in _json(_one(f, "lc.more")).items():
+            lc.setdefault(k, v)
+        if lc:
+            doc["lifecycle"] = lc
+    elif s("lc.on"):
+        lc = {"field": s("lc.field") or "status"}
         states = _many(f, "lc.states")
         states += [x for x in _split(s("lc.add")) if x not in states]
         fd = next((x for x in fields if x["name"] == lc["field"]), None)
@@ -553,6 +703,30 @@ def doc_from_form(f: dict) -> dict:
     for k, v in keep.items():
         if (isinstance(v, dict) or _aot(v)) and k not in TOP_FORM:
             doc.setdefault(k, v)
+    if "u.n" in f:
+        keys = []
+        for i in range(_count(f, "u.n")):
+            names = _many(f, f"u.{i}.fields")
+            if names:
+                # one name stays a list when the stored key was one ([["number"]]): saved unchanged, it is no change
+                keys.append(names if len(names) > 1 or s(f"u.{i}.list") else names[0])
+        if keys:
+            doc["unique"] = keys
+    elif "unique" in keep:
+        doc["unique"] = keep["unique"]
+    if "c.n" in f:
+        checks = []
+        for i in range(_count(f, "c.n")):
+            p = f"c.{i}."
+            ck = {k: s(p + k) for k in CHECK_FORM if s(p + k)}
+            for k, v in _json(_one(f, p + "more")).items():
+                ck.setdefault(k, v)
+            if ck:
+                checks.append(ck)
+        if checks:
+            doc["check"] = checks
+    elif "check" in keep:
+        doc["check"] = keep["check"]
     screens = []
     for i in range(_count(f, "s.n")):
         p = f"s.{i}."
@@ -575,6 +749,62 @@ def doc_from_form(f: dict) -> dict:
     return doc
 
 
+def _written_defaults(s, p: str, fd: dict) -> None:
+    """A field's or column's type and whether it is required, as the controls say, keeping what the text wrote: a
+    ``"type": "string"`` or a ``"required": false`` the writer set out is only what the default says, but it was
+    written, so it stays (a hidden ``type_kept`` or ``required_kept`` rides along with it, ``_kept_defaults``)."""
+    typ = s(p + "type")
+    if typ and (typ != "string" or s(p + "type_kept")):
+        fd["type"] = typ
+    if s(p + "required"):
+        fd["required"] = True
+    elif s(p + "required_kept"):
+        fd["required"] = False
+
+
+def _kept_defaults(p: str, d: dict) -> str:
+    """The hidden controls that say the text wrote out what the default says (``_written_defaults``)."""
+    return ((f'<input type="hidden" name="{p}type_kept" value="1">' if d.get("type") == "string" else "")
+            + (f'<input type="hidden" name="{p}required_kept" value="1">' if d.get("required") is False else ""))
+
+
+def _field_extras(f: dict, p: str, fd: dict, s) -> None:
+    """What the form says of a field beyond its name, label, type, required, choices, target and help: its decimal
+    places and unit, whether it names a record, what a new record's form starts it with, and a table's columns and
+    rows. A control the field's type does not use is read only when it holds something, so the check says so."""
+    typ = fd.get("type", "string")
+    if s(p + "scale"):
+        fd["scale"] = int(s(p + "scale")) if re.fullmatch(r"\d{1,3}", s(p + "scale")) else s(p + "scale")
+    if s(p + "unit"):
+        fd["unit"] = s(p + "unit")
+    if s(p + "identifier"):
+        fd["identifier"] = True
+    dflt = {"date": "d.today", "datetime": "d.today", "member": "d.me", "boolean": "d.bool", "choice": "d.choice"}.get(typ)
+    if dflt and s(p + dflt):
+        v = s(p + dflt)
+        fd["default"] = (v == "true") if typ == "boolean" else v
+    for k in ("min_rows", "max_rows"):
+        if s(p + k):
+            fd[k] = int(s(p + k)) if re.fullmatch(r"\d{1,4}", s(p + k)) else s(p + k)
+    cols = []
+    for j in range(_count(f, p + "c.n")):
+        q = f"{p}c.{j}."
+        c: dict = {"name": s(q + "name")}
+        if s(q + "label"):
+            c["label"] = s(q + "label")
+        _written_defaults(s, q, c)
+        words = _split(s(q + "choices"))
+        if words:
+            c["choices"] = words
+        if s(q + "scale"):
+            c["scale"] = int(s(q + "scale")) if re.fullmatch(r"\d{1,3}", s(q + "scale")) else s(q + "scale")
+        for k, v in _json(_one(f, q + "more")).items():
+            c.setdefault(k, v)
+        cols.append(c)
+    if cols:
+        fd["column"] = cols
+
+
 def apply_op(doc: dict, verb: str, arg: str) -> bool:
     """Add, remove or move a part of the document, for a button of the builder; False for any other button."""
     nums = [int(x) for x in arg.split(".") if x.isdigit()]
@@ -593,6 +823,31 @@ def apply_op(doc: dict, verb: str, arg: str) -> bool:
             fields.pop(i)
         elif 0 <= j < len(fields):
             fields[i], fields[j] = fields[j], fields[i]
+    elif verb == "add-col":
+        if 0 <= i < len(fields):
+            fields[i]["column"] = list(fields[i].get("column") or []) + [{"name": ""}]
+    elif verb == "del-col":
+        cols = fields[i].get("column") if 0 <= i < len(fields) and isinstance(fields[i].get("column"), list) else []
+        if len(nums) > 1 and 0 <= nums[1] < len(cols):
+            cols.pop(nums[1])
+    elif verb == "add-unique":
+        doc["unique"] = list(doc.get("unique") or []) + [[]]
+    elif verb == "del-unique":
+        keys = doc.get("unique") if isinstance(doc.get("unique"), list) else []
+        if 0 <= i < len(keys):
+            keys.pop(i)
+            if not keys:
+                doc.pop("unique")
+    elif verb == "add-check":
+        doc["check"] = list(doc.get("check") or []) + [{"must": ""}]
+    elif verb == "del-check":
+        checks = doc.get("check") if isinstance(doc.get("check"), list) else []
+        if 0 <= i < len(checks):
+            checks.pop(i)
+            if not checks:
+                doc.pop("check")
+    elif verb == "add-narrow":
+        pass  # the move it narrows is read from the form (``doc_from_form``), with the rows it already has
     elif verb == "add-lifecycle":
         if lc is None:
             st = next((x for x in fields if x.get("name") == "status"), None)
@@ -669,8 +924,17 @@ def locate(problem: str, doc: dict) -> str | None:
             return None
         sub = ("choices" if "choice" in rest else "target" if "target" in rest or "record type" in rest
                else "type" if "unknown type" in rest else "name" if "a name is" in rest or "share this name" in rest
-               else "label" if "label" in rest else "help" if rest.strip().startswith("help") else "")
+               else "label" if "label" in rest else "help" if rest.strip().startswith("help") else
+               "scale" if "scale" in rest else "unit" if rest.strip().startswith("unit")
+               else "identifier" if rest.strip().startswith("identifier")
+               else {"choice": "default-choice", "boolean": "default-bool", "member": "default-me"}.get(
+                   str(fields[i].get("type", "string")), "default") if rest.strip().startswith("default")
+               else "min_rows" if "min_rows" in rest else "max_rows" if "max_rows" in rest else "")
         return f"b-f{i}-{sub}" if sub else f"b-f{i}"
+    if problem.startswith("unique"):
+        return "b-unique"
+    if problem.startswith("check"):
+        return "b-checks"
     if problem.startswith("lifecycle"):
         m = re.match(r"lifecycle\.transition to (['\"])(.*?)\1", problem)
         if m:
@@ -701,16 +965,150 @@ def locate(problem: str, doc: dict) -> str | None:
     return None
 
 
-def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus) -> str:
-    """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document."""
+def _column_form(p: str, a: str, j: int, c: dict, text, select, btn, title: str) -> str:
+    """One column of a table field, as controls: ``doc_from_form`` reads them back (``_field_extras``)."""
+    q, b = f"{p}c.{j}.", f"{a}-c{j}"
+    typ = str(c.get("type", "string"))
+    words = str(c.get("label") or (schema.default_label(str(c.get("name"))) if c.get("name") else "New column"))
+    ch = ", ".join(str(x) for x in c.get("choices") or [])
+    return (f'<fieldset class="fb-field fb-col"><legend>Column {j + 1}: {e(words)}</legend>{_kept_defaults(q, c)}'
+            f'<div class="fb-grid">'
+            + text(f"{b}-name", q + "name", "Name", c.get("name", ""), help_="Letters, digits, _.")
+            + text(f"{b}-label", q + "label", "Label", c.get("label", ""))
+            + select(f"{b}-type", q + "type", "Type", [(t, t) for t in schema.COLUMN_TYPES], typ)
+            + f'<div class="field fb-req"><label class="switch-row"><input type="checkbox" class="switch" '
+              f'name="{q}required" value="1"{" checked" if c.get("required") else ""}> Required</label></div></div>'
+            + '<div class="fb-grid">'
+            + text(f"{b}-choices", q + "choices", "Choices (for a choice)", ch, help_="Separate them with commas.")
+            + text(f"{b}-scale", q + "scale", "Decimal places (for a decimal)", c.get("scale", ""),
+                   extra=' inputmode="numeric"') + '</div>'
+            + more_hidden(q + "more", c, COLUMN_FORM)
+            + '<div class="actions fb-row-actions">' + btn(f"del-col:{a[3:]}.{j}", "Remove column",
+                                                          aria=f"Remove column {words} of {title}") + '</div></fieldset>')
+
+
+def more_hidden(name: str, d: dict, keys) -> str:
+    """What a part says that its controls do not: carried along, unchanged, in a hidden input."""
+    rest = {k: v for k, v in d.items() if k not in keys}
+    if not rest:
+        return ""
+    return (f'<input type="hidden" name="{name}" value="{e(json.dumps(rest, ensure_ascii=False, default=str))}">'
+            f'<p class="fb-more muted">Also in its text (edit as JSON to change): '
+            + " · ".join(f"<code>{e(_tk(str(k)))} = {e(_tv(v))}</code>" for k, v in rest.items()) + "</p>")
+
+
+def _ends_note(ends: list[str]) -> str:
+    return (f'<p class="muted" id="b-lc-final">End states: {", ".join(f"<b>{e(x)}</b>" for x in ends)}. No move leaves '
+            f'{"it" if len(ends) == 1 else "them"}, so {"it is" if len(ends) == 1 else "they are"} final: nothing '
+            f'starts after.</p>')
+
+
+def _move_words(t: dict) -> str:
+    """What a type under another says of one of its parent's moves (or one its workflow makes), in words."""
+    label = str(t.get("label") or "")
+    if t.get("drop") is True:
+        return f"Not offered: {label}. Its records never make this move."
+    if "to" in t:
+        frm = t.get("from")
+        frm = [frm] if isinstance(frm, str) else list(frm or [])
+        held = [w for w, k in (("a check", "check"), ("fields to fill", "requires")) if t.get(k)]
+        return (f"Its workflow's move {label}: from {', '.join(map(str, frm))} to {t['to']}"
+                + (f", held back by {' and '.join(held)}" if held else ""))
+    if t.get("by") == "workflow":
+        return f"Left to its workflow: {label}. No person makes it by hand."
+    return label + (f" (from {', '.join(map(str, [t['from']] if isinstance(t['from'], str) else t['from']))} only)"
+                    if t.get("from") else "")
+
+
+def _narrowing_form(parent, parent_words, lc, in_force, own_note, errs, at, err, select, btn, more) -> str:
+    """The lifecycle of a type under another: the states, and the moves, are its parent's; what it says is which of
+    those moves it narrows. Each row of its own text is kept exactly as it is (a move its workflow makes with its
+    checks included), whatever the form does not understand."""
+    pdoc = parent.doc.get("lifecycle") if isinstance(parent.doc.get("lifecycle"), dict) else {}
+    pwords = pdoc.get("labels") if isinstance(pdoc.get("labels"), dict) else {}
+    pmoves = [str(t.get("label") or pwords.get(t.get("to")) or schema.state_words(t.get("to")))
+              for t in pdoc.get("transition") or [] if isinstance(t, dict)]
+    moves = [t for t in lc.get("transition") or [] if isinstance(t, dict)]
+    said = {t.get("label") for t in moves}
+    states = [str(x) for x in parent.states()]
+    ends = end_states(states, in_force or [], (parent.lifecycle or {}).get("final") or []) if in_force else []
+    out = [f'<fieldset class="fb-lc fb-narrow"{at("b-lc")}><legend class="visually-hidden">Lifecycle</legend>{err("b-lc")}'
+           f'<input type="hidden" name="lc.on" value="1"><input type="hidden" name="lc.narrow" value="1">'
+           f'<p>Its lifecycle is {e(parent_words)}&#39;s, read only here: the states '
+           + ", ".join(f"<b>{e(x)}</b>" + (" (final)" if x in ends else "") for x in states)
+           + f'. A type under it narrows its moves, never changes them.</p>',
+           own_note, more("lc.more", lc, ("transition",)), '</fieldset>']
+    if ends:
+        out.insert(-1, _ends_note(ends))
+    out.append(f'<h3 class="fb-h3" id="b-lc-trans">Moves it narrows</h3>'
+               f'<input type="hidden" name="tr.n" value="{len(moves)}">')
+    if not moves:
+        out.append(f'<p class="muted">None: it makes every move {e(parent_words)} does.</p>')
+    for i, t in enumerate(moves):
+        a = f"b-tr{i}"
+        out.append(f'<div class="fb-field"{at(a)}>{err(a)}<p>{e(_move_words(t))}</p>'
+                   f'<input type="hidden" name="tr.{i}.raw" value="{e(json.dumps(t, ensure_ascii=False, default=str))}">'
+                   f'<div class="actions fb-row-actions">' + btn(f"del-trans:{i}", "Remove",
+                                                                aria=f"Remove {t.get('label') or 'move'}") + '</div></div>')
+    free = [m for m in pmoves if m not in said]
+    if free:
+        out.append('<div class="fb-grid">'
+                   + select("b-nr-move", "nr.move", "A move of " + parent_words, [(m, m) for m in free], "",
+                            blank="Choose…")
+                   + select("b-nr-how", "nr.how", "What happens to it",
+                            [("drop", "Not offered: its records never make it"),
+                             ("workflow", "Left to its workflow: nobody makes it by hand")], "", blank="Choose…")
+                   + '</div><div class="actions">' + btn("add-narrow", "Narrow it", cls="secondary") + '</div>')
+    return "".join(out)
+
+
+def end_states(states, moves, final=()) -> list[str]:
+    """The states no move leaves (an end by itself: nothing starts after it), in the order of ``states``. A move from
+    any state (``*``) leaves every state but a final one, as ``schema.leaves`` has it."""
+    out = []
+    for st in states:
+        if st in final:
+            out.append(st)
+            continue
+        for t in moves:
+            frm = t.get("from") if isinstance(t, dict) else None
+            frm = ["*"] if frm is None else [frm] if isinstance(frm, str) else list(frm)
+            if st in frm or "*" in frm:
+                break
+        else:
+            out.append(st)
+    return out
+
+
+def _type_options(types, labels) -> list[tuple[str, str]]:
+    """A type for each of ``types`` in its label's words; two with one label say which is which."""
+    words = {t: str((labels or {}).get(t) or t) for t in types}
+    return [(t, words[t] if list(words.values()).count(words[t]) == 1 else f"{words[t]} ({t})") for t in types]
+
+
+def render_builder(doc: dict, *, did, types, classes, module_fields, problems, note, notice, ok, focus, labels=None,
+                   parent=None, workflow_moves=(), in_force_moves=()) -> str:
+    """The builder's form for ``doc``: what ``doc_from_form`` reads back into the same document. ``parent``: the type
+    it extends, when that is one of the organization's (its fields show, read only, and its lifecycle is its own: the
+    form edits only the moves it narrows)."""
     fields = [x for x in doc.get("field") or [] if isinstance(x, dict)]
     names = [str(x.get("name", "")) for x in fields]
+    parent_words = str((labels or {}).get(parent.id) or parent.id) if parent is not None else ""
+    inherited = [x for x in (parent.fields if parent is not None else []) if x["name"] not in names]
+    narrow = parent is not None and bool(parent.lifecycle)
     pick = [n for n in names if n] + [n for n in module_fields if n not in names]
-    pick_opts = [(n, n + (" (module)" if n not in names else "")) for n in pick]
+    pick_opts = [(n, n + (" (module)" if n not in names else "")) for n in pick] \
+        + [(x["name"], f'{x["name"]} (from {parent_words})') for x in inherited if x["name"] not in pick]
+    pick = pick + [x["name"] for x in inherited if x["name"] not in pick]
+    uniq = doc.get("unique")
+    uniq_ok = uniq is None or (isinstance(uniq, list) and all(
+        isinstance(k, str) or (isinstance(k, list) and all(isinstance(n, str) for n in k)) for k in uniq))
+    checks = doc.get("check")
+    checks_ok = checks is None or (isinstance(checks, list) and all(isinstance(c, dict) for c in checks))
     lc = doc.get("lifecycle") if isinstance(doc.get("lifecycle"), dict) else None
     lcf = str((lc or {}).get("field") or "status")
     lcfd = next((x for x in fields if x.get("name") == lcf), None)
-    lc_owns = lc is not None and lcfd is not None and lcfd.get("type") == "choice"
+    lc_owns = lc is not None and not narrow and lcfd is not None and lcfd.get("type") == "choice"
     states = [str(x) for x in ((lc or {}).get("states") or (lcfd or {}).get("choices") or [])] if lc else []
     po = doc.get("part_of")
     pofd = next((x for x in fields if x.get("name") == po and x.get("type") == "reference"), None)
@@ -719,7 +1117,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         tg = pofd.get("target")
         owner = tg if isinstance(tg, str) else (tg or [""])[0]
     from_record = isinstance(doc.get("key"), dict)  # keyed from a record: its code starts each key
-    keep = {k: v for k, v in doc.items() if (k not in TOP_FORM or k == "key" and from_record)
+    keep = {k: v for k, v in doc.items() if (k not in TOP_FORM or k == "key" and from_record
+                                             or k == "unique" and not uniq_ok or k == "check" and not checks_ok)
             and not (k == "part_of" and pofd is not None)}
     errs: dict = {}
     loose = []
@@ -745,8 +1144,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     def select(a, name, label, options, chosen, *, blank=None, multiple=False, help_=""):
         chosen = [chosen] if isinstance(chosen, str) else [str(c) for c in chosen or []]
         opts = list(options) + [(c, c) for c in chosen if c and c not in [v for v, _ in options]]
-        if multiple:  # what was picked stays in the order it was written in: saving it unchanged changes nothing
-            opts = [(c, dict(opts)[c]) for c in chosen if c in dict(opts)] + [o for o in opts if o[0] not in chosen]
+        if multiple:  # the ones picked first, in the order they were saved: a browser posts them in this order
+            words = dict(opts)
+            opts = [(c, words[c]) for c in chosen if c in words] + [(v, t) for v, t in opts if v not in chosen]
         html_ = ((f'<option value="">{e(blank)}</option>' if blank is not None else "")
                  + "".join(f'<option value="{e(v)}"{" selected" if v in chosen else ""}>{e(t)}</option>'
                            for v, t in opts))
@@ -791,7 +1191,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             '<button type="submit" name="op" value="check" formnovalidate class="visually-hidden" tabindex="-1" '
             'aria-hidden="true">Check</button>',
             f'<input type="hidden" name="t.did" value="{e(did or "")}">',
-            '<div class="fb-head"><h2>Basics</h2>' + btn("toml", "Edit as JSON", cls="secondary") + '</div>']
+            '<div class="fb-head"><h2>Basics</h2>' + btn("json", "Edit as JSON", cls="secondary") + '</div>']
     if did:
         idf = text("b-id", "t.id", "Id", doc.get("id", did), extra=" readonly",
                    help_="The id stays: records of the type carry it.")
@@ -817,7 +1217,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + '</div>')
     tid = str(doc.get("id") or did or "")
     form.append('<fieldset class="fb-part"><legend>Kind of</legend><div class="fb-grid">'
-                + select("b-extends", "t.extends", "A kind of", [(t, t) for t in types if t != tid],
+                + select("b-extends", "t.extends", "A kind of", _type_options([t for t in types if t != tid], labels),
                          str(doc.get("extends") or ""), blank="Nothing: a type of its own",
                          help_="Its records are records of that type too: it has that type&#39;s fields, data class, "
                                "key and lifecycle, and adds its own fields or narrows that type&#39;s (a field it "
@@ -830,7 +1230,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     form.append(f'<div class="field"><label>Summary<textarea name="t.summary" rows="2"{at("b-summary")}>'
                 f'{e(str(doc.get("summary", "")))}</textarea></label>{err("b-summary")}</div>')
     form.append('<fieldset class="fb-part"><legend>Part of</legend><div class="fb-grid">'
-                + select("b-owner", "t.owner", "Owner type", [(t, t) for t in types], owner,
+                + select("b-owner", "t.owner", "Owner type", _type_options(types, labels), owner,
                          blank="Nothing: its records stand on their own",
                          help_="A record that exists only inside one record of this type.")
                 + text("b-part-field", "t.part_field", "Through the field", po if pofd is not None else "",
@@ -858,10 +1258,49 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
         opened = " open" if (not name or any(k == a or k.startswith(a + "-") for k in errs)
                              or focus.startswith(a + "-")) else ""
         gist = " · ".join([typ] + (["required"] if fd.get("required") else [])
+                          + ([f"narrows {parent_words}'s"] if parent is not None and parent.field(name) else [])
                           + ([", ".join(map(str, fd.get("choices") or []))] if fd.get("choices") and not is_lc else [])
                           + (["→ " + ", ".join(tg)] if tg else []))
+        dflt = fd.get("default")
+        cols = [c for c in fd.get("column") or [] if isinstance(c, dict)]
+        extras = (
+            f'<div class="fb-when" data-fb-for="decimal"{dis(typ == "decimal" or "scale" in fd)}>'
+            + text(f"{a}-scale", p + "scale", "Decimal places", fd.get("scale", ""), extra=' inputmode="numeric"',
+                   help_="Kept exactly, as many places after the point as this: 2 for money.") + '</div>'
+            + f'<div class="fb-when" data-fb-for="number decimal"{dis(typ in ("number", "decimal") or "unit" in fd)}>'
+            + text(f"{a}-unit", p + "unit", "Unit", fd.get("unit", ""), extra=' maxlength="20"',
+                   help_="Shown beside the value, e.g. kg or %.") + '</div>'
+            + f'<div class="fb-when" data-fb-for="string"{dis(typ == "string" or bool(fd.get("identifier")))}>'
+              f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}identifier" value="1"'
+              f'{at(f"{a}-identifier")}{" checked" if fd.get("identifier") else ""}> What people name a record by '
+              f'(a number or a code)</label></div>'
+            + f'<div class="fb-when" data-fb-for="date datetime"{dis(typ in ("date", "datetime") or dflt == "today")}>'
+              f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}d.today" value="today"'
+              f'{at(f"{a}-default")}{" checked" if dflt == "today" else ""}> A new record starts at today\'s date'
+              f'</label></div>'
+            + f'<div class="fb-when" data-fb-for="member"{dis(typ == "member" or dflt == "me")}>'
+              f'<label class="switch-row"><input type="checkbox" class="switch" name="{p}d.me" value="me"'
+              f'{at(f"{a}-default-me")}{" checked" if dflt == "me" else ""}> A new record '
+              f'starts as the person making it</label></div>'
+            + f'<div class="fb-when" data-fb-for="boolean"{dis(typ == "boolean" or isinstance(dflt, bool))}>'
+            + select(f"{a}-default-bool", p + "d.bool", "A new record starts as", [("true", "Yes"), ("false", "No")],
+                     "" if not isinstance(dflt, bool) else "true" if dflt else "false", blank="Not chosen") + '</div>'
+            + ("" if is_lc else
+               f'<div class="fb-when" data-fb-for="choice"{dis(typ == "choice" or isinstance(dflt, str) and dflt not in ("today", "me"))}>'
+               + select(f"{a}-default-choice", p + "d.choice", "A new record starts as",
+                        [(str(c), str(c)) for c in fd.get("choices") or []],
+                        dflt if isinstance(dflt, str) and dflt not in ("today", "me") else "",
+                        blank="Not chosen", help_="One of its choices, put in when a person makes a record.") + '</div>')
+            + f'<div class="fb-when fb-columns" data-fb-for="table"{dis(typ == "table" or bool(cols))}>'
+            + f'<input type="hidden" name="{p}c.n" value="{len(cols)}"><h4 class="fb-h3">Columns</h4>'
+            + "".join(_column_form(p, a, j, c, text, select, btn, title) for j, c in enumerate(cols))
+            + '<div class="actions">' + btn(f"add-col:{i}", "Add a column", aria=f"Add a column to {title}") + '</div>'
+            + '<div class="fb-grid">'
+            + text(f"{a}-min_rows", p + "min_rows", "Fewest rows", fd.get("min_rows", ""), extra=' inputmode="numeric"')
+            + text(f"{a}-max_rows", p + "max_rows", "Most rows", fd.get("max_rows", ""), extra=' inputmode="numeric"')
+            + '</div></div>')
         form.append(
-            f'<div class="fb-field fb-fd"{at(a)}><details{opened}><summary><b>{i + 1}. {e(title)}</b>'
+            f'<div class="fb-field fb-fd"{at(a)}>{_kept_defaults(p, fd)}<details{opened}><summary><b>{i + 1}. {e(title)}</b>'
             + (f' <code>{e(name)}</code>' if name else "") + f' <span class="muted">{e(gist)}</span></summary>'
             f'<div class="fb-body" role="group" aria-label="{e(title)}">{err(a)}<div class="fb-grid">'
             + text(f"{a}-name", p + "name", "Name", name, req=False, help_="The key in the record: letters, digits, _.")
@@ -873,8 +1312,9 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + f'<div class="fb-when" data-fb-for="choice"{dis(show_ch)}>{ch}</div>'
             + f'<div class="fb-when" data-fb-for="reference"{dis(show_tg)}>'
             + (f'<input type="hidden" name="{p}target_list" value="1">' if isinstance(fd.get("target"), list) else "")
-            + select(f"{a}-target", p + "target", "Points at", [(t, t) for t in types], tg, multiple=True,
+            + select(f"{a}-target", p + "target", "Points at", _type_options(types, labels), tg, multiple=True,
                      help_="The record types it may refer to (Ctrl or ⌘ to pick several).") + '</div>'
+            + extras
             + text(f"{a}-help", p + "help", "Help", fd.get("help", ""))
             + more(p + "more", fd, FIELD_FORM) + '</div></details>'
             + '<div class="actions fb-row-actions">'
@@ -882,36 +1322,55 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
             + (btn(f"down-field:{i}", "Move down", aria=f"Move {title} down", id_=f"{a}-down")
                if i < len(fields) - 1 else "")
             + btn(f"del-field:{i}", "Remove", aria=f"Remove {title}") + '</div></div>')
+    if inherited:
+        form.append(f'<details class="fb-inherited"><summary><b>Fields from {e(parent_words)}</b> '
+                    f'<span class="muted">{len(inherited)}, read only: change them on '
+                    f'<a href="/define/types/{e(urllib.parse.quote(parent.id))}">{e(parent_words)}</a></span></summary>'
+                    '<ul class="fb-mod-fields">' + "".join(
+                        f'<li><b>{e(str(x.get("label") or x["name"]))}</b> <code>{e(x["name"])}</code> '
+                        f'<span class="muted">{e(x["type"])}{", required" if x.get("required") else ""} · from '
+                        f'{e(parent_words)}</span></li>' for x in inherited)
+                    + '</ul><p class="muted">To change one for this type only, add a field of the same name above: it '
+                    'gives only what it changes.</p></details>')
     if module_fields:
         form.append(f'<p class="muted">Fields a module adds ({e(", ".join(module_fields))}) are listed beside the '
                     f'form: they are kept as they are.</p>')
     form.append('<div class="actions">' + btn("add-field", "Add field", cls="secondary") + '</div>')
     # ---- lifecycle
     form.append('<h2 class="fb-h">Lifecycle</h2>')
-    if lc is None:
+    own = doc.get("workflow")
+    own = str((own.get("id") if isinstance(own, dict) else own) or "")
+    own_note = ""
+    if own:  # its own workflow's edges are its moves too: said where they are changed, not listed here
+        own_note = (f'<p class="muted" id="b-lc-own">The moves its workflow makes are that workflow\'s edges, changed '
+                    f'at <a href="/workflows/{e(urllib.parse.quote(own))}">/workflows/{e(own)}</a>. The moves '
+                    f'listed here are the ones people make by hand.</p>')
+    if narrow:
+        form.append(_narrowing_form(parent, parent_words, lc or {}, in_force_moves, own_note, errs, at, err, select, btn,
+                                    more))
+    elif lc is None:
         form.append('<p class="muted">No lifecycle: its records have no states to move through.</p>'
                     '<div class="actions">' + btn("add-lifecycle", "Add a lifecycle", cls="secondary") + '</div>')
     else:
         moves = [t for t in lc.get("transition") or [] if isinstance(t, dict)]
+        ends = end_states(states, [*moves, *workflow_moves], lc.get("final") or []) if (moves or workflow_moves) else []
         st_opts = [(x, x) for x in states]
+        st_chips = [(x, x + (" (final)" if x in ends else "")) for x in states]
         form.append(f'<fieldset class="fb-lc"{at("b-lc")}><legend class="visually-hidden">Lifecycle</legend>'
                     f'{err("b-lc")}<input type="hidden" name="lc.on" value="1"><div class="fb-grid">'
                     + select("b-lc-field", "lc.field", "State field", pick_opts, lcf,
                              help_="The field that holds a record's state.")
                     + select("b-lc-initial", "lc.initial", "Starts in", st_opts, str(lc.get("initial") or ""),
                              blank="Choose…") + '</div>'
-                    + chips("b-lc-states", "lc.states", "States", st_opts, states,
+                    + chips("b-lc-states", "lc.states", "States", st_chips, states,
                             help_="In order. Untick a state to drop it.")
                     + text("b-lc-add", "lc.add", "Add states", "", help_="Separate them with commas.")
                     + chips("b-lc-locked", "lc.locked", "Locked in", st_opts, lc.get("locked") or [],
                             help_="States in which people change nothing but the state.")
                     + more("lc.more", lc, LC_FORM) + '</fieldset>')
-        own = doc.get("workflow")
-        own = str((own.get("id") if isinstance(own, dict) else own) or "")
-        if own:  # its own workflow's edges are its moves too: said where they are changed, not listed here
-            form.append(f'<p class="muted" id="b-lc-own">The moves its workflow makes are that workflow\'s edges, changed '
-                        f'at <a href="/workflows/{e(urllib.parse.quote(own))}">/workflows/{e(own)}</a>. The moves '
-                        f'listed here are the ones people make by hand.</p>')
+        if ends:
+            form.append(_ends_note(ends))
+        form.append(own_note)
         form.append(f'<h3 class="fb-h3" id="b-lc-trans">Moves</h3><input type="hidden" name="tr.n" value="{len(moves)}">')
         for i, t in enumerate(moves):
             p, a = f"tr.{i}.", f"b-tr{i}"
@@ -935,6 +1394,39 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                 + '</div></fieldset>')
         form.append('<div class="actions">' + btn("add-trans", "Add a move", cls="secondary")
                     + btn("del-lifecycle", "Remove the lifecycle") + '</div>')
+    # ---- unique
+    if uniq_ok:
+        keys = [[k] if isinstance(k, str) else list(k) for k in uniq or []]
+        form.append(f'<h2 class="fb-h" id="b-unique">Unique</h2><p class="muted">Fields, or groups of fields that '
+                    f'together, whose values no two records share (an invoice number; a part and its serial).</p>'
+                    f'<input type="hidden" name="u.n" value="{len(keys)}">{err("b-unique")}')
+        for i, names_ in enumerate(keys):
+            form.append(f'<div class="fb-field">'
+                        + (f'<input type="hidden" name="u.{i}.list" value="1">' if not isinstance(uniq[i], str) else "")
+                        + chips(f"b-u{i}", f"u.{i}.fields", f"Unique {i + 1}: fields", pick_opts,
+                                                          names_)
+                        + '<div class="actions fb-row-actions">' + btn(f"del-unique:{i}", "Remove",
+                                                                        aria=f"Remove unique {i + 1}") + '</div></div>')
+        form.append('<div class="actions">' + btn("add-unique", "Add a unique key", cls="secondary") + '</div>')
+    # ---- checks
+    if checks_ok:
+        rows = [c for c in checks or []]
+        form.append(f'<h2 class="fb-h" id="b-checks">Checks</h2><p class="muted">A rule a record must meet whenever it '
+                    f'is saved: a condition over <code>record</code> (<code>record.amount &gt; 0</code>), what to tell '
+                    f'the person when it fails, and optionally when it applies.</p>'
+                    f'<input type="hidden" name="c.n" value="{len(rows)}">{err("b-checks")}')
+        for i, ck in enumerate(rows):
+            p, a = f"c.{i}.", f"b-c{i}"
+            form.append(f'<fieldset class="fb-field"{at(a)}><legend>Check {i + 1}</legend>{err(a)}<div class="fb-grid">'
+                        + text(f"{a}-must", p + "must", "It must hold", ck.get("must", ""),
+                               help_="A condition over record.")
+                        + text(f"{a}-message", p + "message", "Otherwise say", ck.get("message", ""))
+                        + text(f"{a}-when", p + "when", "Only when", ck.get("when", ""),
+                               help_="Left empty: always.") + '</div>'
+                        + more(p + "more", ck, CHECK_FORM)
+                        + '<div class="actions fb-row-actions">' + btn(f"del-check:{i}", "Remove",
+                                                                        aria=f"Remove check {i + 1}") + '</div></fieldset>')
+        form.append('<div class="actions">' + btn("add-check", "Add a check", cls="secondary") + '</div>')
     # ---- screens
     screens = [x for x in doc.get("screen") or [] if isinstance(x, dict)]
     form.append(f'<h2 class="fb-h">Screens</h2><input type="hidden" name="s.n" value="{len(screens)}">')
@@ -973,7 +1465,7 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
     form.append(f'<h2 class="fb-h">Propose it</h2><label>What changes and why *<input name="note" value="{e(note)}" '
                 f'required></label><div class="actions">'
                 '<button type="submit" class="primary" name="op" value="propose">Propose</button>'
-                + btn("check", "Check", cls="secondary") + btn("toml", "Edit as JSON", cls="secondary")
+                + btn("check", "Check", cls="secondary") + btn("json", "Edit as JSON", cls="secondary")
                 + '</div></form>')
     out.append("".join(form))
     return "".join(out)

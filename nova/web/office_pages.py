@@ -20,6 +20,7 @@ from ..hub import Invalid, NotFound
 from ..integrations import collabora as cool
 from ..integrations import tapas
 from ..integrations.wopi import Wopi
+from .assets import on_tokens
 from .. import decimals
 from . import prefix as prefixmod
 
@@ -81,6 +82,13 @@ EDITOR_JS = r"""(() => {
     if (msg.MessageId === 'View_Added') { views.set(v.ViewId, v); draw(); }
     if (msg.MessageId === 'View_Removed') { views.delete(v.ViewId); draw(); }
     if (msg.MessageId === 'UI_Close') location.href = back;
+    if (msg.MessageId === 'Action_Save_Resp' && window.parent !== window) window.parent.postMessage({nova: 'saved'}, location.origin);
+  });
+  // the record's page asks for a save before it makes a move (``saveBeforeMove``): Collabora saves and answers
+  window.addEventListener('message', ev => {
+    if (ev.source === window.parent && ev.origin === location.origin && ev.data && ev.data.nova === 'save') {
+      post('Action_Save', {DontTerminateEdit: true, DontSaveIfUnmodified: true});
+    }
   });
   // Collabora opens in Nova's theme. A chosen theme is already in the form's address (the server put it there); with
   // none chosen Nova follows the system, so the frame is told what the system says now.
@@ -106,6 +114,7 @@ background:var(--surface);min-height:44px;flex-wrap:wrap}
 body.embed #office-frame{background:var(--surface)}
 @media (max-width:760px){body.embed .office-main{flex-direction:row;overflow:hidden}body.embed #office-frame{flex:1}}
 """
+EDITOR_CSS = on_tokens(EDITOR_CSS)   # sizes and widths on the page's tokens, like the main style sheet
 
 
 class OfficePages:
@@ -158,9 +167,11 @@ class OfficePages:
                 + "".join(out) + "</span>" + (f' <span class="lozenge">{e(note)}</span>' if note else ""))
 
     def office_embed_src(self, rec: dict, a: dict) -> str:
-        """Where a record's page frames a read-only view of an office file (its editor page with only the document
-        in it: ``?view=1&embed=1``); empty when Collabora is not configured, cannot be reached, or does not open
-        this kind of file."""
+        """Where a record's page frames an office file (its editor page with only the document in it: ``?embed=1``).
+        The frame is the editable one when the reader may edit this file (the same check as Edit together: the
+        permission, the record not locked, the field an office one, and the file the record holds now), else a read only
+        one (``&view=1``); empty when Collabora is not configured, cannot be reached, or does not open this kind of
+        file."""
         if not self.wopi or not rec.get("id") or not rec.get("resourceType"):
             return ""
         me = self.reader()
@@ -171,8 +182,9 @@ class OfficePages:
         f = self._office_field_of(rt, rec, a["blob"]) if rt else None
         if not f:
             return ""
+        edits = bool(self.collabora.action(ext, "edit")) and self.wopi.may_edit(me, rec, f["name"])
         return (f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}"
-                f"/office/{f['name']}/{a['blob']}?view=1&embed=1")
+                f"/office/{f['name']}/{a['blob']}?{'' if edits else 'view=1&'}embed=1")
 
     def _unsigned_note(self, me, ref: str, f: dict, blob: str) -> str:
         """When an earlier version of this file was signed and this one is not: a new blob is a new version."""
@@ -194,12 +206,14 @@ class OfficePages:
         return ""
 
     def office_new_html(self, rt, rec: dict, files: list[dict]) -> str:
-        """New document: a blank text document, spreadsheet or presentation in an attachment field, opened to edit.
+        """New document: a blank Word document, spreadsheet or presentation (OpenDocument ones when the organization chose
+        those) in an attachment field, opened to edit.
         Offered for a list field, or a single field that holds no file yet."""
         if not self.wopi or not self.office_ready():
             return ""
         free = [f for f in files if f.get("office") and (f["path"].endswith(".*") or not rec.get(f["path"]))]
-        kinds = [(k, lbl) for k, lbl in cool.BLANK_KINDS.items() if self.collabora.action(k, "edit")]
+        kinds = [(k, cool.BLANK_KINDS[k]) for k in cool.BLANK_OFFERED[self.hub.office_format()]
+                 if self.collabora.action(k, "edit")]
         if not free or not kinds:
             return ""
         url = f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office"
@@ -220,7 +234,7 @@ class OfficePages:
         field = str(form.get("field") or field)
         kind = str(form.get("kind") or "")
         if kind not in cool.BLANK_KINDS:
-            raise Invalid("pick a text document, a spreadsheet or a presentation")
+            raise Invalid("pick a Word document, a text document, a spreadsheet or a presentation")
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         f = rt.field(field) if rt else None
@@ -264,12 +278,21 @@ class OfficePages:
             raise NotFound("office documents are not set up here")
         ref = f"{rtype}/{rid}"
         self.wopi.settle(ref)
+        # an address from before the editor saved, followed to the record's file as it is now (a view too), but not the
+        # revision in force beside a draft, whose file the draft's session once began from
+        now = None if self.wopi.in_force_attachment(me, ref, field, blob) \
+            else self.wopi.successor(hub.read_record(me, ref), field, blob)
+        if now:
+            ask = urllib.parse.urlencode({k: v for k, v in req["query"].items()})
+            raise self._redirect(f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/office/"
+                                 f"{urllib.parse.quote(field)}/{now}" + (f"?{ask}" if ask else ""))
         sess = self.wopi.open(me, ref, field, blob)
         rec = hub.read_record(me, ref)
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
-        embed = bool(req["query"].get("embed"))  # only the document, read only, for a record's page to frame
-        want_view = bool(req["query"].get("view")) or embed
-        write = not want_view and self.wopi.may_edit(me, rec, field)
+        embed = bool(req["query"].get("embed"))  # only the document, for a record's page to frame
+        want_view = bool(req["query"].get("view"))  # (an embedded one edits where the person may, else it reads)
+        write = not want_view and self.wopi.may_edit(me, rec, field) \
+            and self.wopi.attachment(rec, field, blob) is not None  # the revision in force beside a draft is read only
         action = self.collabora.action(ext, "edit" if write else "view") if ext else None
         if not action:
             raise Invalid("Collabora does not open this kind of file")

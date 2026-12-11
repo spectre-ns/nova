@@ -552,10 +552,10 @@ def test_no_portal_kind_is_about_a_record_in_a_scope(hub):
     pack = types.SimpleNamespace(all_parts=lambda: [types.SimpleNamespace(type_sources=docs)])
     ab = {"type": "Audit", "when": "true", "input": "audit"}
     out = portal.about_problems("kinds.visit", ab, pack, ["Customer"], {"audit": {"type": "reference"}}, set())
-    assert out == ["kinds.visit.about.type: a Audit falls under a scope ([members] or [access]): a person on the portal is "
+    assert out == ["kinds.visit.about.type: an Audit falls under a scope ([members] or [access]): a person on the portal is "
                    "no member of one, so a kind is never about it"]
     out = portal.checklist_problems("checklists.x", {"label": "x", "type": "Audit", "items": "i"}, pack, ["Customer"])
-    assert out[-1] == ("checklists.x.type: a Audit falls under a scope ([members] or [access]): a person on the portal is "
+    assert out[-1] == ("checklists.x.type: an Audit falls under a scope ([members] or [access]): a person on the portal is "
                        "no member of one, so a checklist is never about it") or any("falls under a scope" in o for o in out)
     ab["type"] = "Plain"
     assert not any("falls under a scope" in o for o in portal.about_problems(
@@ -830,7 +830,41 @@ def test_an_id_taken_by_a_record_out_of_reach_is_only_said_to_be_taken(hub):
     assert str(e.value) == f"the id {taken} is already taken", str(e.value)
     with pytest.raises(Invalid) as e:
         new(amara, mine, "acme")
-    assert str(e.value).startswith(f"there is a Audit/{mine} already"), str(e.value)
+    assert str(e.value).startswith(f"there is an Audit/{mine} already"), str(e.value)
     with pytest.raises(Invalid) as e:
         new(AUTOMATION, taken, "bolt")
-    assert str(e.value).startswith(f"there is a Audit/{taken} already")
+    assert str(e.value).startswith(f"there is an Audit/{taken} already")
+
+
+ROLE_CLIENT = CLIENT.replace('override = ["workshop-assistant"]\n', 'roles = "reach"\n') + """[[field]]
+name = "reach"
+label = "Roles that may see it"
+type = "string"
+list = true
+people = true
+"""
+
+
+def test_a_role_a_scope_record_lists_reaches_that_record_alone_and_no_other(hub):
+    """Rule 2, for one record (core 1.26): a scope type with no override of its own, that says ``roles``, is reached by a
+    holder of a role the scope record lists, and only that record and what falls under it. A scope listing none stays
+    private to its people, as the filter and the record check agree."""
+    refs = _world(hub)
+    _in_force(hub, ROLE_CLIENT)
+    amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
+    assert hub.reach(noor).keeps_from(refs["audit_acme"])  # no scope lists the role yet
+    acme = hub.records.read(*refs["acme"].split("/"))
+    hub.update_record(amara, refs["acme"], {**acme, "reach": ["workshop-assistant"]})
+    assert _row(hub, refs["acme"])["scope_roles"] == ["workshop-assistant"] and _row(hub, refs["bolt"])["scope_roles"] == []
+    assert hub.read_record(noor, refs["audit_acme"])["title"] == "Audit of acme"  # Acme lists her role
+    assert hub.read_record(noor, refs["memo"])["text"] == "Seen"
+    with pytest.raises(Denied, match="not a member of this client"):
+        hub.read_record(noor, refs["audit_bolt"])  # Bolt lists none: private to Liam
+    assert hub.reach(liam).keeps_from(refs["audit_acme"])  # a role is no one else's key
+    every = {r["_id"] for r in hub.db.records.find({}, fields=["_id"])}
+    for who in ("amara", "liam", "noor", "rana"):
+        reach = hub.reach(M(hub, who))
+        got = {r["_id"] for r in hub.db.records.find(reach.filter() or {}, fields=["_id"])}
+        assert got == {ref for ref in every if not reach.keeps_from(ref)}, who
+    assert not hub.reach(noor).reaches_whole("Client")
+    assert "workshop-assistant" in hub.scope_override_roles(liam).get("Client", set())  # a role that reaches more than Liam does

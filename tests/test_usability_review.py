@@ -203,7 +203,7 @@ def test_start_work_has_no_implementation_language(hub, server):  # noqa: F811
 
 def test_plain_words_for_who_may_do_a_step(hub):
     out = Standin({})("m", "", "", {}, {"step": {"id": "draft", "kind": "task"}})
-    assert out["escalate"] and out["reason"] == "No agent can do this step; a person must"
+    assert out["escalate"] and out["reason"] == "The stand-in has no answer for this step; a person must"
     assert hub.subject_word() == hub.pack.subject["label"].lower()
 
 
@@ -246,8 +246,9 @@ def test_the_board_by_step(hub, server):  # noqa: F811
     code, page = call(server, "GET", "/board?group=step&workflow=workshop-appointment-request",
                       token(hub, "noor"))  # the assistant's: columns are drawn where the member may open an item
     assert code == 200
-    shown = [s.title for s in wf.steps if s.kind in ("task", "gate", "wait")]
-    assert shown and all(f'aria-label="{html.escape(t)}"' in page for t in shown)
+    # a workflow written as states has a column for each state with work, named as its strip names it, then the done ones
+    shown = [s["label"] for s in wf.shape["states"] if s.get("work")]
+    assert shown and all(f'aria-label="{html.escape(t)}"' in page for t in shown) and 'aria-label="Done recently"' in page
     assert '<option value="workshop-appointment-request" selected' in page
 
 

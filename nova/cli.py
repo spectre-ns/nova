@@ -851,7 +851,7 @@ def cmd_export(args):
               + (f"; {left} records you may not read were left out" if left else ""))
         return
     ext = out.suffix.lstrip(".").lower()  # the format the file's name says, else CSV
-    fmt = args.format or (ext if ext in ("csv", "ods") else "csv")
+    fmt = args.format or (ext if ext in ("csv", "ods", "xlsx") else "csv")
     x = export.records_list(hub, me, args.type, fmt, every=True)
     if out.is_dir():
         out = out / x.filename
@@ -1031,9 +1031,19 @@ def cmd_module_upgrade(args):
 
 def cmd_module_remove(args):
     hub = build_hub(args)
-    out = hub.uninstall_module(_person(hub, args.as_member), args.name, args.reason or "")
-    print(f"removed {out['module']}; its records stay, readable")
-    print(LIVE_HINT)
+    who = _person(hub, args.as_member)
+    if args.withdraw:
+        hub.withdraw_module_removal(who, args.name)
+        print(f"withdrew the ask to remove {args.name}")
+        return
+    if args.approve:
+        out = hub.approve_module_removal(who, args.name)
+        print(f"removed {out['module']}; its records stay, readable")
+        print(LIVE_HINT)
+        return
+    out = hub.uninstall_module(who, args.name, args.reason or "")
+    print(f"asked to remove {out['module']}: another policy owner approves it (nova module remove {args.name} "
+          f"--approve --as <them>)")
 
 
 def cmd_tick(args):
@@ -1305,8 +1315,8 @@ def main(argv=None):
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--type", help="every record of this type")
     g.add_argument("--all", action="store_true", help="every record of every type, one file per type")
-    p.add_argument("--format", choices=["ndjson", "csv", "ods"], help="csv (the default), ods; --all takes "
-                   "ndjson (JSON lines, its default) or csv")
+    p.add_argument("--format", choices=["ndjson", "csv", "ods", "xlsx"], help="csv (the default), ods or xlsx; "
+                   "--all takes ndjson (JSON lines, its default) or csv")
     p.add_argument("--out", required=True, help="the file to write (a directory with --all)")
     p.set_defaults(fn=cmd_export)
     p = sub.add_parser("import", help="records from a CSV or NDJSON file, as a mapping says (nothing is written if "
@@ -1406,10 +1416,12 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_module_upgrade)
-    p = mo.add_parser("remove", help="retire a module's definitions and take out what it added; records stay")
+    p = mo.add_parser("remove", help="ask to retire a module's definitions and take out what it added (records stay); a second policy owner approves")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--reason")
+    p.add_argument("--approve", action="store_true", help="a second policy owner approves the ask to remove it")
+    p.add_argument("--withdraw", action="store_true", help="take the ask back")
     p.set_defaults(fn=cmd_module_remove)
 
     p = sub.add_parser("tick", help="run scheduled workflows and flag overdue work (run it from cron)")

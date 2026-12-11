@@ -37,9 +37,10 @@ def normalize(spec: dict) -> dict:
     # ``empty``: a choice's own words for leaving it empty, as a type's field has them ("Left unplaced");
     # ``same``: a reference input's limit to the record's own scope: the name of a field the workflow's record and
     # each type the input takes both have (a parcel's site), and only a record with the same value of it
-    # may be picked
+    # may be picked; ``makes``: a reference input that names the place a record is kept (a space or a folder): the type of
+    # record the work makes there, so the picker offers only the places that type may be kept in (``nova/places.py``)
     for k in ("choices", "choices_from", "labels", "default", "max_length", "min", "max", "target", "of_record",
-              "active", "hidden", "scale", "unit", "roles", "agents", "outcomes", "empty", "same"):
+              "active", "hidden", "scale", "unit", "roles", "agents", "outcomes", "empty", "same", "makes"):
         if k in spec:
             f[k] = spec[k]
     return f
@@ -62,6 +63,10 @@ def check_spec(spec: dict) -> list[str]:
                                   and spec.get("type") == "choice"):
         problems.append(f"field {spec.get('name')!r}: empty is a few words (at most 60) for what leaving a choice "
                         f"empty means, e.g. \"Left unplaced\"")
+    makes = spec.get("makes")
+    if makes is not None and not (isinstance(makes, str) and makes and spec.get("type") == "reference"):
+        problems.append(f"field {spec.get('name')!r}: makes is for a reference input naming a place: the id of the record type "
+                        f"the work keeps there")
     roles = spec.get("roles")
     if roles is not None and not (isinstance(roles, list) and roles and all(isinstance(r, str) for r in roles)
                                   and spec.get("type") == "member"):
@@ -117,6 +122,11 @@ def choices_for(field: dict, ctx: dict) -> list | None:
     return None
 
 
+def blank(v) -> bool:
+    """Whether ``v`` says nothing: nothing, an empty list, or text of only spaces."""
+    return (v.strip() if isinstance(v, str) else v) in (None, "", [])
+
+
 def asked(field: dict, outcome) -> bool:
     """Whether a task's answer that ends with ``outcome`` asks this field: always, unless the field names the
     outcomes it is for (``outcomes``: why, only when a call was not reached). One not asked is neither required nor
@@ -148,7 +158,7 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
             out[name] = [] if typ == "list" else None
             continue
         val = raw.get(name, f.get("default"))
-        if val in (None, "", []) and typ != "boolean":
+        if blank(val) and typ != "boolean":
             if f.get("required"):
                 problems.append(f"{f['label']} is required")
             out[name] = [] if typ == "list" else None
@@ -207,6 +217,8 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
         except (TypeError, ValueError):
             problems.append(f"{f['label']}: {str(val)[:40]!r} is not a valid {typ}")
             continue
+        if f.get("required") and typ == "list" and not val:  # a list of only commas and spaces says nothing
+            problems.append(f"{f['label']} is required")
         out[name] = val
     if problems:
         raise FieldError(problems)

@@ -67,7 +67,7 @@ def test_the_work_offers_its_edges_and_the_edge_runs_its_automations():
     tell = wf.step("tell")
     assert tell.on_edge == "yes" and tell.needs == ["decide"] and tell.when == "decide.outcome == 'yes'"
     esc = wf.step("escalate")
-    assert esc.state == "held" and esc.after == ["decide"]  # it reads nothing "tell" made: it does not wait for it
+    assert esc.state == "held" and esc.after == ["decide", "tell"]  # an edge automation waits for every earlier one (it says run_anyway otherwise)
     assert arrive_after(wf) == ["decide", "tell", "escalate"]
     arrive = wf.step("yes--to")
     assert arrive.state == "done" and "not (input.big == true)" in arrive.when  # a diversion wins
@@ -558,3 +558,120 @@ def test_a_person_s_step_may_say_in_a_line_where_the_earlier_work_it_reads_is():
     assert "one short line" in problems(said.replace("own file.", "own\\nfile."))
     assert "one short line" in problems(said.replace('"The draft is this record\'s own file."', '"  "'))
     assert "reads none" in problems(said.replace('context = ["record"]\n', ""))
+
+
+SIDE_BY_SIDE = '''
+[start]
+to = "look"
+[[state]]
+id = "look"
+[[state.work]]
+id = "survey"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+[[state.work]]
+id = "quote"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+%s
+[[edge]]
+id = "on"
+from = "look"
+to = "next"
+label = "Send it on"
+[[state]]
+id = "next"
+[[state.work]]
+id = "sign"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+[[edge]]
+id = "fin"
+from = "next"
+to = "done"
+label = "Sign it off"
+[[state]]
+id = "done"
+'''
+
+
+def test_no_one_task_of_a_state_with_several_pieces_of_work_moves_the_record():
+    """A state's only task is its edge's move; where there is more work (two tasks, or a task once per person beside
+    another) each task is plain "Done", and the edge's own move waits for all of it."""
+    wf = parse(SIDE_BY_SIDE % "")
+    for sid in ("survey", "quote"):
+        w = wf.step(sid)
+        assert not w.state and not w.on_edge and not w.edge_label
+    assert wf.step("on--to").needs == ["survey", "quote"] and wf.step("on--to").state == "next"
+    alone = wf.step("sign")  # a state's only task is still the move along its edge
+    assert alone.state == "done" and alone.on_edge == "fin" and alone.edge_label == "Sign it off"
+    each = parse(SIDE_BY_SIDE.replace('id = "quote"\nkind = "task"', 'id = "quote"\nkind = "task"\nfor_each = "{{input.who}}"')
+                 % "").step("survey")
+    assert not each.state and not each.edge_label
+    one = parse(SIDE_BY_SIDE.replace('''[[state.work]]
+id = "quote"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+''', "") % "")
+    assert one.step("survey").state == "next" and one.step("survey").edge_label == "Send it on"
+
+
+def _cycle(order):
+    """a goes to b or c, both go to d, and d goes back to a: written with the states in the order given."""
+    task = ('[[state.work]]\nid = "t-%s"\nkind = "task"\nrole = "yard-lead"\n[[state.work.fields]]\nname = "done"\n'
+            'type = "boolean"\n')
+    states = {s: f'[[state]]\nid = "{s}"\n' + task % s for s in "abcd"}
+    edges = ('[[edge]]\nid = "a-b"\nfrom = "a"\nto = "b"\n[[edge]]\nid = "a-c"\nfrom = "a"\nto = "c"\n'
+             '[[edge]]\nid = "b-d"\nfrom = "b"\nto = "d"\n[[edge]]\nid = "c-d"\nfrom = "c"\nto = "d"\n'
+             '[[edge]]\nid = "d-a"\nfrom = "d"\nto = "a"\n')
+    wf = parse('[start]\nto = "a"\n' + "".join(states[s] for s in order) + edges)
+    return {e["id"]: e["ends_pass"] for e in wf.shape["edges"]}
+
+
+def test_only_the_edge_that_closes_a_cycle_is_a_loop_not_one_entering_it_from_a_side_branch():
+    """a to b or c, both to d, d back to a: d to a is the loop; c to d joins the branches and is a way forward
+    (the work at d waits for it), whatever order the states are written in."""
+    for order in ("abcd", "dcba", "cdab"):
+        ends = _cycle(order)
+        assert ends == {"a-b": [], "a-c": [], "b-d": [], "c-d": [], "d-a": ["a"]}, order
+
+
+def test_a_task_beside_other_work_does_not_move_the_record_even_where_it_says_it_moves_it():
+    """``moves`` makes a state's only task that move; where the state has other work, the edge's own move waits for
+    all of it, and finishing one task leaves the record where it is."""
+    both = SIDE_BY_SIDE.replace('id = "survey"\nkind = "task"', 'id = "survey"\nkind = "task"\nmoves = ["next"]') % ""
+    assert not parse(both).step("survey").state
+    one = both.replace('''[[state.work]]
+id = "quote"
+kind = "task"
+role = "clinic-physician"
+[[state.work.fields]]
+name = "done"
+type = "boolean"
+''', "")
+    assert parse(one).step("survey").state == "next"   # alone, it is that move
+
+
+def test_a_problem_names_its_state_and_its_work_by_title_not_by_id():
+    """The editor says "Open for review: work Decide ..." for a state labelled so, never state-1: work work-1."""
+    text = (HEAD + PICK).replace('id = "open"\n[[state.work]]', 'id = "open"\nlabel = "Open for review"\n[[state.work]]', 1) \
+        .replace('id = "decide"\n', 'id = "decide"\ntitle = "Decide"\non_edge = "yes"\n', 1) \
+        .replace('id = "tell"\n', 'id = "tell"\ntitle = "Tell the physician"\nparms = 1\n', 1)
+    with pytest.raises(wfmod.DefinitionError) as bad:
+        wfmod.parse(text)
+    said = bad.value.problems
+    assert any(p.startswith("state Open for review: work Decide: on_edge is the workflow's to work out") for p in said), said
+    assert any(p.startswith("edge yes: automation Tell the physician: unknown key") for p in said), said
+    assert not any("state open" in p or "work decide" in p or "automation tell" in p for p in said), said

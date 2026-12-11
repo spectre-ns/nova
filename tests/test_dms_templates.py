@@ -564,8 +564,8 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     assert made["status"] == "draft" and made["title"] == "Brief for the workshop move" and made["keeper"] == "rana"
     assert hub.key_of(mref).startswith("DOC-") and not made.get("template")  # keyed as any document is
     assert f"[[{ref}|" in made["body"] and f"[[Document/{other['id']}|" in made["body"]
-    assert {"rel": "mentions", "ref": mref} in hub.linked(rana, ref)  # the template's page shows the draft made from it
-    assert {"rel": "mentions", "ref": mref} in hub.linked(rana, f"Document/{other['id']}")  # and so does what it is for
+    assert {"rel": "mentions", "ref": mref, "hand": False} in hub.linked(rana, ref)  # the template's page shows the draft made from it
+    assert {"rel": "mentions", "ref": mref, "hand": False} in hub.linked(rana, f"Document/{other['id']}")  # and so does what it is for
     data, _ = hub.read_file(rana, mref, made["file"]["blob"])
     xml = document_xml(data)
     assert xml.count("Moving the workshop") == 2 and "Rana" in xml and "2026-12-31" in xml  # the same tag, both places
@@ -658,8 +658,9 @@ def test_a_start_is_refused_in_words_unless_it_is_a_released_docx_template_and_c
         start(pdf)
     with pytest.raises(Invalid, match="No file has no file"):
         start(f"Document/{bare['id']}")
-    with pytest.raises(Invalid, match="Give the new document a title"):
+    with pytest.raises(Invalid) as e:
         hub.engine.start(rana, "dms-template-fill", record=released, inputs={"title": " "})
+    assert e.value.problems == ["Title of the new document is required"]   # the start form asks for it before the guard is read
     with pytest.raises(Denied):  # only a document author starts it
         start(released, who=sam)
     assert runs(hub, "dms-template-fill", released) == [] and f.calls == []  # no run, and Collabora was not asked
@@ -909,9 +910,10 @@ def test_the_fill_in_asks_each_field_by_its_title_with_its_tag_below_and_no_json
     form_html = page.split("<form", 1)[1]
     for name, label in (("theme", "Theme"), ("owner", "Owner"), ("scope", "Scope")):
         assert f'name="{name}"' in form_html and f">{label}" in form_html  # one box for each, by its title
-    assert "Tag owner." in form_html and "It says now: Name the owner" in form_html  # its tag and its guidance below it
+    assert "Tag owner" not in form_html and "It says now" not in form_html                # no tag, no code words
+    assert "The template shows: Name the owner" in form_html                              # its guidance below it, in words
     # the guidance is a sentence of its own: closed with a full stop before what the field takes (walk 4)
-    assert "It says now: Name the owner. It takes " in form_html, form_html
+    assert "The template shows: Name the owner. It takes " in form_html, form_html
     assert 'name="values"' not in form_html and "JSON" not in form_html and "month" not in page.lower()
     step = hub.workflow("dms-document-fill")[0].step("supply")
     assert [f["name"] for f in hub.engine.fields_for(step, hub.engine.run(run["id"]))] == ["theme", "owner", "scope"]

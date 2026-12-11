@@ -49,8 +49,8 @@ has a state field), the moves people make by hand, and where a record goes when 
 repeats neither (``catalog.lifecycle_fit``).
 
 A lifecycle may loop (a document returned to its author, revised after it was approved). States are listed in the
-order a pass goes through them: an edge back to a state listed at or before the one it leaves, from which the record
-can come back round, is a loop (``ends_pass`` on the edge). Where it lands decides what happens:
+order a pass goes through them: an edge back into a state the walk of the graph from the start is still inside of
+(``_loops``) is a loop (``ends_pass`` on the edge). Where it lands decides what happens:
 
 - back to one of the record's statuses (a document revised after it was released), the move ends the pass. The record
   moves there and the run ends; the record's own workflow walks the next pass, a run of its own (``run.previous`` is
@@ -64,7 +64,11 @@ can come back round, is a loop (``ends_pass`` on the edge). Where it lands decid
   change of status, the loop's above or one from outside the run (a person's move by hand, another run's), which
   ``Hub._owner_follows_move`` picks up. The run keeps each time round (``run.laps``), so its history tells each one.
 
-A person's task whose ``moves`` names
+A state's only task is the move along its one edge (finishing it moves the record). A state with several tasks, or a
+task once per person beside another, has no task that moves the record: the edge's own move waits for all of the
+work, and each task's button says "Done".
+
+A person's task, alone in its state, whose ``moves`` names
 where its state's one edge goes is done by that move made by hand on the record's page (an author sending a draft
 for review there has done the task that asked them to).
 
@@ -82,9 +86,10 @@ A workflow may also only act (a sweep that must never move its record): its ``[s
 (``[[start.do]]``) and no ``to``, and it has no states and no edges. Its automations run as any edge's; nothing moves
 the record, and the run ends once they are done.
 
-``[start] open = "<automation>"`` names one of its automations that makes a record (``record.create``): a person who
-starts the workflow by hand is taken to that record's page, once it is made and when they may read it, instead of
-back to the record the work is about (work planned from a page opens what it made).
+``[start] open = "<automation>"`` names one of its automations that makes a record (``record.create``, or a module's
+action that answers the ``reference`` it made): a person who starts the workflow by hand is taken to that record's
+page, once it is made and when they may read it, instead of back to the record the work is about (work planned from a
+page opens what it made; Use this template opens its new package).
 """
 
 from __future__ import annotations
@@ -136,6 +141,14 @@ def resting_stops(shape: dict, statuses) -> dict[str, str]:
     return out
 
 
+def end_states(shape: dict) -> list[str]:
+    """The states of a workflow that no edge leaves, in the order it lists them: where a record ends. A state with no
+    edge out is an end by itself, whether or not its record's type lists it as ``final``: no pass of the workflow
+    starts there (``Hub._pick_up``), and the workflow's check lists them."""
+    out_of = {e.get("from") for e in shape.get("edges") or []}
+    return [st["id"] for st in shape.get("states") or [] if st.get("id") and st["id"] not in out_of]
+
+
 def came_along(shape: dict, stop: str) -> str | None:
     """Where every edge into ``stop`` comes from, when they all come from one state (None for a stop entered from
     several, or by the start alone): where a run at it came from, when it did not keep that itself (``run.came``)."""
@@ -156,11 +169,11 @@ KEYS = {
              "own_record_only",
              "fields", "review_of",
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "unsigned", "checked", "agent_criteria", "action", "params",
-             "persons_only", "block", "due", "escalate_to", "priority", "assign_to", "people_role", "for_each",
+             "persons_only", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "people_role", "for_each",
              "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "sources", "sources_for",
              "fields_from", "warn"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
-                   "after", "to", "on_fail", "unread"},
+                   "after", "to", "on_fail", "unread", "run_anyway"},
 }
 
 
@@ -184,7 +197,7 @@ def _either(parts) -> str | None:
 
 def _reads(step: dict, sid: str) -> bool:
     """Whether an automation reads what an earlier one on its edge produced (``{{sid.x}}``, or ``sid.x`` in its
-    condition): only then does it wait for it, so one that fails holds up only what needs it."""
+    condition): it waits for it even when it is marked ``run_anyway`` (what it reads is not there if that one failed)."""
     text = json.dumps({k: v for k, v in step.items() if k != "id"}, default=str)
     return re.search(rf"(?<![A-Za-z0-9_\-]){re.escape(sid)}\.", text) is not None
 
@@ -196,33 +209,92 @@ def _may_divert(edge: dict) -> bool:
     return any(isinstance(a, dict) and (a.get("to") or a.get("on_fail")) for a in edge["do"])
 
 
-def _loops(edges: list[dict], order: list[str]) -> set:
-    """The (edge, state) moves that go back round a loop: to a state listed at or before the one the edge leaves,
-    from which the record can come back to it. Such a move never counts as the way into its state (``lands``): to one
-    of the record's statuses it ends the pass (the run ends there, and its type's workflow walks the next pass, a run of
-    its own); to a stop inside a status, the run goes back round itself (``Engine._go_round``)."""
-    pos = {sid: i for i, sid in enumerate(order)}
+def stage_path(shape: dict, current: str | None = None) -> list[str]:
+    """The stages a record's page draws its workflow as, in order: where it starts, the main course, and where it
+    ends. The main course is the one the workflow's author lists: from where a record starts, each state's first
+    edge in the order they are written that is offered always (it has no ``when``) and does not go back round a
+    loop; a state with none leaves it. A record at a state off the main course (a branch, a loop's second pass) is
+    shown on its way there from the start (the fewest edges, none going back) and goes on from it by the same rule,
+    to the state it rejoins the main course at or to an end. Empty when the shape has no states. ``current``: the
+    state the record is at (None: the main course alone)."""
+    ids = [s["id"] for s in shape.get("states") or [] if s.get("id")]
+    first = (shape.get("start") or {}).get("to")
+    if first not in ids:
+        return []
+    edges = [e for e in shape.get("edges") or [] if e.get("from") in ids and e.get("to") in ids]
+    back = {(eid, to) for eid, to in _loops(
+        [{**e, "do": e.get("do") or []} for e in edges], ids, first)}
+    fwd = [e for e in edges if (e["id"], e["to"]) not in back and e["from"] != e["to"]]
+
+    def course(at: str, seen: list[str]) -> list[str]:
+        out = list(seen)
+        while at not in out:
+            out.append(at)
+            ahead = [e for e in fwd if e["from"] == at and e["to"] not in out]
+            pick = next((e for e in ahead if not e.get("when")), None)
+            if pick is None:
+                break
+            at = pick["to"]
+        return out
+
+    main = course(first, [])
+    if current is None or current in main or current not in ids:
+        return main
+    # the fewest edges from the start to where it is, then on from there by the same rule
+    came: dict = {first: None}
+    todo = [first]
+    while todo and current not in came:
+        x = todo.pop(0)
+        for e in fwd:
+            if e["from"] == x and e["to"] not in came:
+                came[e["to"]] = x
+                todo.append(e["to"])
+    if current not in came:
+        return [*main, current]
+    head, x = [], current
+    while x is not None:
+        head.append(x)
+        x = came[x]
+    head.reverse()
+    out = course(current, head[:-1])
+    return out
+
+
+def _loops(edges: list[dict], order: list[str], first=None) -> set:
+    """The (edge, state) moves that go back round a loop: a move into a state the walk is still inside of. The walk
+    goes depth first from the initial state(s) ``first`` (a state, or a list of them), along the edges as listed and
+    the diversions their automations make; states it never reaches are walked after, as listed, so the order the
+    states are written in does not matter. A move into a state still open on the walk's path closes a cycle: that
+    is a loop. A move into a state the walk has finished with, or reached by another way, is forward (it enters a
+    cycle from a side branch, or joins two branches). Such a loop move never counts as the way into its state
+    (``lands``): to one of the record's statuses it ends the pass (the run ends there, and its type's workflow walks
+    the next pass, a run of its own); to a stop inside a status, the run goes back round itself
+    (``Engine._go_round``)."""
     nxt: dict = {}
     for e in edges:
-        nxt.setdefault(e["from"], set()).update(
-            [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]])
+        nxt.setdefault(e["from"], []).append(e)
+    known = set(order)
+    roots = [x for x in ([first] if isinstance(first, str) else list(first or [])) if x in known]
+    done: set = set()
+    out: set = set()
 
-    def reaches(a, b) -> bool:
-        seen, todo = set(), [a]
-        while todo:
-            x = todo.pop()
-            if x == b:
-                return True
-            if x not in seen:
-                seen.add(x)
-                todo += list(nxt.get(x, ()))
-        return False
+    def walk(x) -> None:
+        done.add(x)
+        on_path.add(x)
+        for e in nxt.get(x, ()):
+            for to in [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]:
+                if to not in known:
+                    continue
+                if to in on_path:
+                    out.add((e["id"], to))
+                elif to not in done:
+                    walk(to)
+        on_path.discard(x)
 
-    out = set()
-    for e in edges:
-        for to in [e["to"], *[a.get(k) for a in e["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]:
-            if to in pos and e["from"] in pos and pos[to] <= pos[e["from"]] and reaches(to, e["from"]):
-                out.add((e["id"], to))
+    on_path: set = set()
+    for x in [*roots, *order]:
+        if x not in done:
+            walk(x)
     return out
 
 
@@ -379,15 +451,20 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     entry = {"id": START, "label": str(start.get("label") or "Filed"), "from": None, "to": start.get("to"),
              "when": None, "help": "", "do": _automations(start, "start", problems)}
     if "open" in start:  # the record a person who started it by hand is taken to: one its automations make
-        if not any(isinstance(d, dict) and d.get("id") == start["open"] and d.get("action") == "record.create"
-                   for d in entry["do"]):
-            problems.append("start: open names one of its automations that makes a record ([[start.do]] with "
-                            "action = \"record.create\"), e.g. open = \"make\"")
+        if not any(isinstance(d, dict) and d.get("id") == start["open"] and d.get("action") for d in entry["do"]):
+            problems.append("start: open names one of its automations that makes a record (a start automation with "
+                            "an action, as record.create, whose answer names the record it made), e.g. open = \"make\"")
         else:
             entry["open"] = start["open"]
     out_of: dict = {sid: [e for e in edges if e["from"] == sid] for sid in state_ids}
     names = {str(s.get("id", "")): str(s.get("label") or s.get("id", "")) for s in raw_states}
-    loops = _loops(edges, state_ids)
+
+    def state_said(sid: str) -> str:   # a problem names its state by its title ("Review"), by its id only when it has none
+        return f"state {names[sid]}" if names.get(sid) and names[sid] != sid else f"state {sid}"
+    # where a walk of the graph begins: the entry's state and the states its automations divert to; a start that
+    # only runs automations leads where its first real edge starts
+    seeds = [entry["to"], *[a.get(k) for a in entry["do"] if isinstance(a, dict) for k in ("to", "on_fail") if a.get(k)]]
+    loops = _loops(edges, state_ids, [x for x in seeds if x] or ([edges[0]["from"]] if edges else []))
     steps: list[dict] = []
     works: dict[str, list[dict]] = {}
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
@@ -396,32 +473,35 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for s in raw_states:
         sid = str(s.get("id", ""))
         if set(s) - {"id", "label", "tone", "work", "help"}:
-            problems.append(f"state {sid}: a state takes id, label, tone, help and work (what is done there)")
+            problems.append(f"{state_said(sid)}: a state takes id, label, tone, help and work (what is done there)")
         ws = s.get("work") or []
         ws = [ws] if isinstance(ws, dict) else ws
         if not isinstance(ws, list) or not all(isinstance(w, dict) for w in ws):
-            problems.append(f"state {sid}: work is what someone does while the record is here ([[state.work]])")
+            problems.append(f"{state_said(sid)}: work is what someone does while the record is here ([[state.work]])")
             ws = []
         outs = out_of.get(sid, [])
         if ws and not outs:
-            problems.append(f"state {sid}: work is done here, but no edge leads out of it")
+            problems.append(f"{state_said(sid)}: work is done here, but no edge leads out of it")
         if outs and not ws:
-            problems.append(f"state {sid}: edges lead out of it, but no one works it: give it work, or move the "
+            problems.append(f"{state_said(sid)}: edges lead out of it, but no one works it: give it work, or move the "
                             f"record on with an automation's diversion instead")
         compiled = []
         kinds = {w.get("kind", "task") for w in ws}
         automated = bool(ws) and kinds <= {"automation", "wait"}
         if kinds & {"automation", "wait"} and not automated:
-            problems.append(f"state {sid}: a state is worked by people or automated, not both: give the automation "
+            problems.append(f"{state_said(sid)}: a state is worked by people or automated, not both: give the automation "
                             f"a state of its own, or put it on an edge")
         if automated and len(outs) > 1:
             for e in outs[:-1]:
                 if not e["when"]:
-                    problems.append(f"state {sid}: it is automated, so the record leaves by the first edge whose "
+                    problems.append(f"{state_said(sid)}: it is automated, so the record leaves by the first edge whose "
                                     f"when holds: give edge {e['id']} its when (only the last edge may go without)")
+        # a state's only task is its edge's move; where there is more work (side by side, or once per person
+        # beside another task) the edge's own move step waits for all of it, and no one task moves the record
+        alone = len(ws) == 1
         for w in ws:
             w = dict(w)
-            where = f"state {sid}: work {w.get('id', '?')}"
+            where = f"{state_said(sid)}: work {w.get('title') or w.get('id', '?')}"
             if w.get("kind", "task") not in ("task", "gate", "automation", "wait"):
                 problems.append(f"{where}: the work on a state is a person's task, a signed decision, an "
                                 f"automation or a wait (kind = \"task\", \"gate\", \"automation\" or \"wait\")")
@@ -442,15 +522,15 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             elif w.get("kind") == "gate":
                 problems.append(f"{where}: a decision chooses between edges; this state has "
                                 f"{'one' if outs else 'none'}")
-            elif outs and w.get("kind", "task") == "task" and outs[0]["to"] in (w.get("moves") or []) \
+            elif alone and outs and w.get("kind", "task") == "task" and outs[0]["to"] in (w.get("moves") or []) \
                     and not _may_divert(outs[0]):
                 w["state"] = outs[0]["to"]  # moving the record along its one edge by hand does the task
             w["at_state"] = sid
-            if not automated and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
+            if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"] \
                     and not _may_divert(outs[0]):
                 # one way on: the task is that move, so moving the record along it on its page does the task
                 w["state"], w["on_edge"] = outs[0]["to"], outs[0]["id"]
-            if not automated and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
+            if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
                 w["edge_label"] = outs[0]["label"]  # what the button that does it says, as an outcome's label would
             compiled.append(w)
         works[sid] = compiled
@@ -485,7 +565,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"edge {e['id']}: do is a list of automations ([[edge.do]])")
                 continue
             a = dict(a)
-            where = f"edge {e['id']}: automation {a.get('id', j + 1)}"
+            said = e["label"] if e["label"] != e["id"].replace("-", " ").capitalize() else e["id"]   # by its title when it has one
+            where = f"edge {said}: automation {a.get('title') or a.get('id', j + 1)}"
             if a.get("kind", "automation") != "automation":
                 problems.append(f"{where}: an edge carries automations; a person's work goes on a state")
             _plain_id(where, a.get("id"), problems)
@@ -502,6 +583,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 if w not in done:
                     problems.append(f"{where}: after {w!r} is not an earlier automation of edge {e['id']}: an "
                                     f"automation waits only for one before it on its own edge")
+            anyway = a.pop("run_anyway", False)  # runs even if an earlier automation of the edge failed
+            if anyway not in (True, False):
+                problems.append(f"{where}: run_anyway is true or false")
+                anyway = False
             to = a.pop("to", None)
             on_fail = a.pop("on_fail", None)
             if on_fail is not None and on_fail not in known:
@@ -513,7 +598,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"{where}: a diversion says when it diverts the record (when = \"...\"); to always "
                                 f"send it there, make it the edge's own to")
             own = a.get("when")
-            a.update(kind="automation", after=first + [d for d in done if d in waits or _reads(a, d)], when=_cond(chosen, own),
+            a.update(kind="automation", after=first + [d for d in done if not anyway or d in waits or _reads(a, d)],
+                     when=_cond(chosen, own),
                      needs=list(anchors),
                      on_edge=e["id"])
             if to:
@@ -549,7 +635,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         for w in works.get(sid, []):
             w["after"] = list(lands.get(sid, []))
             if not w["after"]:
-                problems.append(f"state {sid}: no edge leads into it, so its work is never done")
+                problems.append(f"{state_said(sid)}: no edge leads into it, so its work is never done: add an edge whose "
+                                f"to is {sid!r}, or make it the start's to")
             work_steps.append(w)
     shape = {"start": entry, "states": shape_states, "edges": edges}
     return work_steps + list(routes.values()) + steps, shape

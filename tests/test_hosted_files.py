@@ -52,14 +52,14 @@ def test_the_default_keeps_files_from_a_model_off_the_premises_and_the_search_sa
     assert not h.may_read_file(bot, ref, blob) and h.may_read_file(bot, ref, blob, but_model=True)
     item = step(h, bot)
     got = h.engine.sources(bot, item, "sources_search", {"query": "paid vacation twenty days"})
-    assert "1 file(s) among these sources are not shown to you: your model runs off the premises and the organization " \
+    assert "3 file(s) among these sources are not shown to you: your model runs off the premises and the organization " \
            "has not let it read files. Their records' other fields are shown." in got["body"]
     assert "twenty days" not in got["body"] and "Handbook" not in got["body"]  # a count, never a name or a word
     ev = [e for e in h.db.events.find({"actor": "bot"}, sort="seq") if e["action"] == "agent.sources"][-1]
-    assert ev["data"]["files_withheld"] == 1
+    assert ev["data"]["files_withheld"] == 3   # the handbook's PDF and the Word files of the two released library documents
     # the records' other text still comes, with the same note
     got = h.engine.sources(bot, item, "sources_search", {"query": "sensor fusion toolkit lidar"})
-    assert "Phase I toolkit" in got["body"] and h.key_of(refs["past"]) in got["body"] and "1 file(s)" in got["body"]
+    assert "Phase I toolkit" in got["body"] and h.key_of(refs["past"]) in got["body"] and "3 file(s)" in got["body"]
     # reading the file by its key says why, and gives nothing of it
     key = f"{ref}#file:{blob[:16]}"
     said = h.engine.sources(bot, item, "sources_read", {"ref": key, "part": 0})

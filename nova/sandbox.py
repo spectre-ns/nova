@@ -160,8 +160,31 @@ def hook(event, args):
         return
     raise RuntimeError("%%s is not allowed in a block" %% (event,))
 
+class Plain(Exception):                            # a refusal already in words: said as it is
+    pass
+
 def main():
     import decimal
+    def plain(exc):                                # what stopped the block, in words, by the kind of error
+        kind, said = type(exc), str(exc)
+        more = (" (%%s)" %% said) if said else ""
+        if issubclass(kind, (Plain, RuntimeError)):
+            return said or "it was refused"
+        if issubclass(kind, KeyError):
+            return "it looked for %%s, which isn't there" %% (exc.args[0] if exc.args else "a value")
+        if issubclass(kind, ZeroDivisionError):
+            return "it divided by zero"
+        if issubclass(kind, NameError):
+            return "it used %%s, which is not defined" %% (getattr(exc, "name", None) or "a name")
+        if issubclass(kind, AttributeError):
+            return "it asked for %%s, which isn't there" %% (getattr(exc, "name", None) or "a property")
+        if issubclass(kind, IndexError):
+            return "it looked past the end of a list" + more
+        if issubclass(kind, TypeError):
+            return "it used a value of the wrong kind" + more
+        if issubclass(kind, ValueError):
+            return "it was given a value it cannot use" + more
+        return "it hit an error it has no plain words for (%%s%%s)" %% (kind.__name__, (": " + said) if said else "")
     def exact_in(d):                               # {"$decimal": "12.30"}: an exact number (decimals.tag)
         if len(d) == 1 and isinstance(d.get("$decimal"), str):
             return decimal.Decimal(d["$decimal"])
@@ -192,7 +215,8 @@ def main():
         code = compile(req["code"], "<block>", "exec")
     except BaseException as exc:
         code = None
-        error = "%%s: %%s" %% (type(exc).__name__, exc)
+        where = getattr(exc, "lineno", None)
+        error = "its code does not parse (%%s%%s)" %% (("line %%s: " %% where) if where else "", getattr(exc, "msg", None) or exc)
     lim(resource.RLIMIT_FSIZE, 0)
     lim(resource.RLIMIT_NPROC, 0)
     lim(resource.RLIMIT_NOFILE, 3)
@@ -202,15 +226,15 @@ def main():
     sys.addaudithook(hook)
     try:
         if code is None:
-            raise SyntaxError(error)
+            raise Plain(error)
         exec(code, ns)
         result = ns["run"](req["input"])
         if not isinstance(result, dict):
-            raise TypeError("run() returned %%s, not a dict" %% type(result).__name__)
+            raise Plain("run() returned %%s, not a dict" %% type(result).__name__)
         payload = {"ok": True, "output": result}
     except BaseException as exc:
         try:
-            payload = {"ok": False, "error": ("%%s: %%s" %% (type(exc).__name__, exc)).rstrip(": ")}
+            payload = {"ok": False, "error": ("the block stopped: %%s" %% plain(exc)).rstrip(": ")}
         except BaseException:
             payload = {"ok": False, "error": "the block failed"}
     try:

@@ -11,13 +11,17 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from nova import schema
+
 READ = "I have read and understood this document"   # the document's signature, and the training record's move
 DAYS = 30                                            # how long a person has to read a revision, unless it says
 OPEN = ("assigned", "overdue")                       # a training record still waiting to be read
 
 
-def summarize(rec: dict) -> str:
-    if rec.get("resourceType") != "Document":
+def summarize(rec: dict, is_a=None) -> str:
+    """A document's name with its number: any kind of document (a kind of the Document type) shows its document number."""
+    kind = rec.get("resourceType") or ""
+    if not (is_a(kind, "Document") if is_a else kind == "Document"):
         return ""
     num = f"{rec['number']} " if rec.get("number") else ""
     return f"{num}{rec.get('title', '')}".strip()
@@ -25,7 +29,7 @@ def summarize(rec: dict) -> str:
 
 def _ref(v) -> str:
     """A reference as stored ("Document/7", or ``{"reference": "Document/7"}``), as its text."""
-    return str(v.get("reference") or "") if isinstance(v, dict) else str(v or "")
+    return schema.ref_text(v)
 
 
 def _today(engine) -> date:
@@ -156,7 +160,7 @@ def act_ask_trainees(engine, run, step, params, actor):
         days = int(params.get("days") or DAYS)
     except (TypeError, ValueError):
         raise ValueError(f"dms.ask-trainees: days is a whole number of days, not {params.get('days')!r}") from None
-    one = _ref(params.get("document")) or (run.get("record") if str(run.get("record") or "").startswith("Document/")
+    one = _ref(params.get("document")) or (run.get("record") if hub.is_a(str(run.get("record") or "").split("/", 1)[0], "Document")
                                           else "")
     if one:
         doc = hub.records.read(*one.split("/", 1)) if "/" in one else None
@@ -193,6 +197,87 @@ def act_withdraw_training(engine, run, step, params, actor):
             _withdraw(hub, actor, run, ref, rec, why)
             done += 1
     return {"withdrawn": done, "summary": f"Withdrew {done} training record{'' if done == 1 else 's'}."}
+
+
+def _readers(hub, doc_ref: str, doc: dict) -> list[str]:
+    """Everyone the document concerns as a reader: each person asked to read any revision of it (a training record of
+    theirs that was not withdrawn), each person it names or whose role it names now, and each who signed that they read it."""
+    out: list[str] = []
+    for _ref_, rec in _trainings(hub, doc_ref):
+        if rec.get("status") != "withdrawn" and rec.get("trainee"):
+            out.append(str(rec["trainee"]))
+    out += list(_asked(hub, doc))
+    out += [e["actor"] for e in hub.db.events.find({"action": "record.signed", "subject": doc_ref})
+            if e.get("signature") and ((e.get("data") or {}).get("signed") or {}).get("meaning") == READ]
+    return list(dict.fromkeys(out))
+
+
+def act_notify(engine, run, step, params, actor):
+    """dms.notify: a notice, with words of the workflow's own, to people about a document (``document``: the run's record).
+    ``to`` is one or a list of: ``keeper`` (the document's keeper, or whoever wrote this revision when it has none),
+    ``readers`` (whoever it asks to read it, or read it), ``role:<id>`` (each person holding the role) and a member's id.
+    Only people who may read the document are told (``Engine.may_be_given``); when none is left, the escalation role's holders
+    who can, else the policy owners, else the escalation role. ``text`` is what it says. Only active people
+    are told, once each, and never the one who did what it tells of (``by``, when given). A notice is not a comment: it
+    is in each person's own notices, and done when they have read it."""
+    hub = engine.hub
+    ref = _ref(params.get("document")) or str(run.get("record") or "")
+    doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if doc is None:
+        raise ValueError(f"dms.notify: there is no document {ref}")
+    text = str(params.get("text") or "").strip()
+    if not text:
+        return {"told": [], "summary": "There was nothing to say: nobody was told."}
+    want = params.get("to")
+    want = [x for x in (want if isinstance(want, list) else [want]) if x]
+    who: list[str] = []
+    for name in want:
+        name = str(name).removeprefix("member:")
+        if name == "keeper":
+            keeper = str(doc.get("keeper") or "").removeprefix("member:")
+            who += [keeper] if keeper else sorted(hub.revision_authors(ref))
+        elif name == "readers":
+            who += _readers(hub, ref, doc)
+        elif name.startswith("role:"):
+            who += [m["id"] for m in hub.active_holders(name[5:], persons_only=True)]
+        else:
+            who.append(name)
+    skip = str(params.get("by") or "").removeprefix("member:")
+    told, unreached = [], False
+    for mid in dict.fromkeys(who):
+        m = hub.db.members.get(mid)
+        if not m or m.get("kind") != "person" or m.get("status") != "active" or mid == skip:
+            continue
+        if not engine.may_be_given(m, ref):  # a notice about a document out of someone's reach is not theirs to see
+            unreached = True
+            continue
+        engine.alert(run, step, text, assignee=mid)
+        told.append(m.get("name") or mid)
+    if not told and unreached:
+        # nobody who may read it was left: as a notice does, the escalation role's holders who can see it, then the policy
+        # owners, then the work waits on the escalation role
+        esc = hub.organization.get("escalation_role")
+        holders = hub.active_holders(esc, persons_only=True) if esc else []
+        next_up = [m for m in holders if engine.may_be_given(m, ref) and m["id"] != skip] or [
+            m for m in hub.members("person") if m["status"] == "active" and hub.is_policy_owner(m)
+            and engine.may_be_given(m, ref) and m["id"] != skip]
+        for m in next_up:
+            engine.alert(run, step, text, assignee=m["id"])
+            told.append(m.get("name") or m["id"])
+        if not next_up:
+            engine.alert(run, step, text, role=esc)
+        return {"told": told, "summary": ("Nobody who may read it was left to tell: " + (
+            "told " + ", ".join(told) if told else "its escalation role was told")) + "."}
+    return {"told": told, "summary": ("Told " + ", ".join(told) + ".") if told else "Nobody was left to tell."}
+
+
+def writes_revise(record: dict) -> dict:
+    """dms.revise-writes, on Revise: the reason it was opened for revision is what the revision's own summary of what
+    changed starts as, for its author to write over when it is sent for review."""
+    return {"change_summary": str(record.get("revision_reason") or "")}
+
+
+WRITES = {"dms.revise-writes": writes_revise}
 
 
 def _a_year_on(day: date) -> date:
@@ -463,9 +548,10 @@ def check_never_released(record: dict, hub, before=None) -> list[str]:
         return []
     if record.get("revision") not in (None, "") or (before or {}).get("revision") not in (None, ""):
         return ["It was released once, so it is not discarded: propose superseding it instead."]
-    rt = hub.record_type_for_reading("Document")
+    kind = record.get("resourceType") or "Document"   # the record's own type: a kind of document keeps its own history
+    rt = hub.record_type_for_reading(kind)
     live = ((rt.lifecycle if rt is not None else None) or {}).get("in_use") or "released"
-    if record.get("id") and hub.db.record_versions.find_one({"type": "Document", "id": record["id"], "data.status": live},
+    if record.get("id") and hub.db.record_versions.find_one({"type": kind, "id": record["id"], "data.status": live},
                                                            fields=["version"]):
         return ["It was released once, so it is not discarded: propose superseding it instead."]
     return []
@@ -560,7 +646,8 @@ UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-space
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
-           "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package}
+           "dms.release-package": act_release_package, "dms.withdraw-package": act_withdraw_package,
+           "dms.notify": act_notify}
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
@@ -571,15 +658,26 @@ STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 # What an action's params are, as a literal (read with ``ast`` where the code is not run; the shape docs/plans/actions-editor.md
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
 ACTION_PARAMS = {
+    "dms.notify": [
+        {"name": "to", "label": "Who is told", "type": "text", "required": True,
+         "help": "keeper (the document's keeper, or whoever wrote this revision), readers (whoever it asks to read it, or has read it), "
+                 "or a member's id; one or a list"},
+        {"name": "text", "label": "What it says", "type": "text", "required": True,
+         "help": "the notice's words; {{record.title}}, {{<step>.comment}} and {{<step>.by_name}} (the person's name) are filled in; {{<step>.by}} is their id"},
+        {"name": "by", "label": "Not told", "type": "string",
+         "help": "the member who did what it tells of (their id, {{<step>.by}}), who is left out"},
+        {"name": "document", "label": "Document", "type": "string",
+         "help": "Document/<id>, or {{run.record}} (the run's record when not given)"},
+    ],
     "dms.make-package": [
         {"name": "template", "label": "Template", "type": "string", "required": True,
          "help": "the template a package is made from: Template/<id>, its key, or its title (a released one first); or {{record.<field>}}"},
         {"name": "into", "label": "Where it is kept", "type": "string", "required": True,
-         "help": "a document space or folder: its reference, key or name, or a path such as SBIR documents/Proposals (the space, then folders); or {{record.<field>}}"},
+         "help": "a document space or folder: its reference, key or name, or a path such as Quality manual/Procedures (the space, then folders); or {{record.<field>}}"},
         {"name": "make_folders", "label": "Make the folders of the path", "type": "boolean",
          "help": "make a folder of the path that is not there (never the space); without it the package is not made and the note says why"},
-        {"name": "keeper", "label": "Who holds it", "type": "member",
-         "help": "a member, or {{record.<field>}} naming one; a list is tried in order, the first active member holds it. None: the one who started the run"},
+        {"name": "keeper", "label": "Owner", "type": "member",
+         "help": "a member, or {{record.<field>}} naming one; a list is tried in order, the first active member is its owner. None: the one who started the run"},
         {"name": "title", "label": "Title of the package", "type": "string",
          "help": "defaults to the record's title (what its page is called); or {{record.<field>}} and words around it"},
         {"name": "link", "label": "Record field for the package", "type": "string",
@@ -588,6 +686,10 @@ ACTION_PARAMS = {
          "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
         {"name": "values", "label": "Values the record already knows", "type": "text",
          "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), with the words to write into each document of a new package where that field is still unfilled; {{record.<field>}} in each value"},
+        {"name": "values_from", "label": "Where the values came from", "type": "string",
+         "help": "said by the fill-in form beside each field Nova filled, as 'Filled from SBIR-12': a short name of the record; or {{record.<field>}}"},
+        {"name": "no_task", "label": "No task for its owner", "type": "boolean",
+         "help": "the package gives its owner no task of its own to prepare it (the record that made it has the work); one that is returned to its owner gives one again"},
         {"name": "every_field_required", "label": "Every field required", "type": "boolean",
          "help": "the package is not sent for review, approved or released while any field of its documents is empty, still shows the template's guidance, or is marked {REQUIRES INPUT}"},
     ],

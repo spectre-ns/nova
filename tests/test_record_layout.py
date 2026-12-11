@@ -1,7 +1,8 @@
-"""A record's page, top to bottom, in one column: its header, a small workflow strip (where it came from, where it is,
-where it can go, with the move buttons on the strip), the open work only when it asks something of the viewer, its
-content (text, its file shown in the page, a lead view, what belongs to it, comments), and the tabs at the bottom
-(Details first: the fields, who follows it, the signatures at a glance, the record's facts)."""
+"""A record's page, top to bottom, in one column: its header (key and title, one action row), a small workflow strip (the
+workflow's stages: the one it is at ringed, the ones behind it plain, the ones ahead greyed, with the move buttons on the
+stage they lead to), its content (text, its file shown in the page, a lead view, what belongs to it), the open work the
+viewer is asked to do under it, the tabs at the bottom (Details first: one table of the fields and the record's facts) and
+the comments."""
 
 import html
 import re
@@ -67,44 +68,58 @@ def strip_of(page: str) -> str:
 
 
 def item_of(strip: str, state: str) -> str:
-    """The Next list's entry of a state."""
-    nxt = strip.split('class="wfs-next"', 1)[1]
-    parts = re.split(r"<li>(?=<span class=\"loz)", nxt)
-    return next(p for p in parts[1:] if f">{state}</span>" in p.split("</span>", 1)[0] + "</span>")
+    """The strip's list item of a stage: its words and the moves beside it."""
+    chunks = re.split(r'(?=<li class="wfs-(?:past|now|future)")', strip)
+    return next(c.split("</li>", 1)[0] for c in chunks[1:] if f">{state}</span>" in c.split("</li>", 1)[0])
 
 
-def test_the_strip_says_where_it_came_from_where_it_is_and_where_it_can_go_with_the_buttons_on_it(hub, server):
+def stages_of(strip: str) -> list[tuple[str, str]]:
+    """(how the strip draws it: past, now or future, its words) of each stage, in order."""
+    return re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
+                      r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', strip)
+
+
+def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons_on_the_stage_they_lead_to(hub, server):
     _in_force(hub, BRIEF)
     jo = M(hub, "jo")
     ref = f"Brief/{hub.create_record(jo, 'Brief', {'title': 'Rota'})['id']}"
     tok = token(hub, "jo")
     page = call(server, "GET", f"/records/{ref}", tok)[1]
     strip = strip_of(page)
-    assert '<ol class="wfs">' in strip
-    assert "Came from" not in strip  # it has never moved: nothing before it
+    assert '<ol class="wfs">' in strip and "Came from" not in strip
+    assert stages_of(strip) == [("now", "Draft"), ("future", "Review"), ("future", "Published")]   # the workflow's stages
     now = strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
-    assert 'aria-current="step"' in strip and "Now" in now and "Draft" in now and "wfs-ring" in now
-    nxt = strip.split('class="wfs-next"', 1)[1]
-    assert "Next" in nxt and "Review" in nxt and "Dropped" in nxt
-    assert "Published" not in nxt  # draft does not lead there
+    assert 'aria-current="step"' in strip and "wfs-ring" in now and "Now: " in now
     review = item_of(strip, "Review")
-    assert f'<form method="post" action="/records/{ref}/move" class="inline">' in review  # the move's own button
+    assert f'<form method="post" action="/records/{ref}/move" class="inline">' in review  # the move's own button, on its stage
     assert 'name="to" value="review"' in review and ">Send for review" in review
-    assert "Drop it" in item_of(strip, "Dropped")
+    assert "Drop it" in strip.split('class="wfs-more"', 1)[1]  # a move to no stage shown has a group of its own
     assert f'href="/records/{ref}/workflow" data-modal>View workflow</a>' in strip
     assert "wp-lifecycle" not in page and "issue-side" not in page  # no side column
-    # after a move: where it came from is read from its history
+    # after a move: the stage behind it is plain, the one ahead is greyed, and the one it is at is ringed
     code, _ = call(server, "POST", f"/records/{ref}/move", tok, form={"to": "review"})
     assert code == 303
     strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])
-    came = strip.split('class="wfs-came"', 1)[1].split("</li>", 1)[0]
-    assert "Came from" in came and "Draft" in came
-    assert "Review" in strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
+    assert stages_of(strip) == [("past", "Draft"), ("now", "Review"), ("future", "Published")]
     assert "Send back" in item_of(strip, "Draft")
     assert hub.came_from(jo, ref) == "draft"
     # and the moves were not changed: made from the strip, they ask and refuse as before
     code, _ = call(server, "POST", f"/records/{ref}/move", tok, form={"to": "draft"})
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "draft"
+
+
+def test_the_stages_say_how_they_stand_in_words_and_the_ringed_one_pulses_slowly_unless_motion_is_off(hub, server):
+    from nova.web import assets
+    _in_force(hub, BRIEF)
+    ref = f"Brief/{hub.create_record(M(hub, 'jo'), 'Brief', {'title': 'Rota'})['id']}"
+    hub.move_record(M(hub, "jo"), ref, "review")
+    strip = strip_of(call(server, "GET", f"/records/{ref}", token(hub, "jo"))[1])
+    assert "<span class=\"visually-hidden\"> (done)</span>" in item_of(strip, "Draft")
+    assert "<span class=\"visually-hidden\"> (not yet)</span>" in item_of(strip, "Published")
+    assert strip.count('aria-current="step"') == 1
+    css = assets.CSS
+    assert "animation:wfs-pulse 3s" in css and "prefers-reduced-motion:reduce){.wfs-ring{animation:none}" in css
+    assert ".wfs-future>.loz{" in css and "opacity" not in css.split(".wfs-future>.loz{", 1)[1].split("}", 1)[0]  # ahead: quiet colours, not faded
 
 
 def test_a_state_only_its_workflow_reaches_says_so_and_has_no_button(hub, server):
@@ -116,8 +131,8 @@ def test_a_state_only_its_workflow_reaches_says_so_and_has_no_button(hub, server
     page = call(server, "GET", f"/records/{ref}", tok)[1]
     strip = strip_of(page)
     published = item_of(strip, "Published")
-    assert "by its workflow" in published and "<button" not in published and "<a class=\"btn" not in published
-    assert "<button" in item_of(strip, "Draft") and "<button" in item_of(strip, "Dropped")
+    assert "<button" not in published and "<a class=\"btn" not in published and "by its workflow" not in strip
+    assert "<button" in item_of(strip, "Draft") and "Drop it" in strip
     assert "Its workflow moves it" not in page
 
 
@@ -161,7 +176,7 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     assert page.index('class="wf-strip"') < page.index('id="content"') < page.index('<nav class="tabs"')
     tabs = page.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
     labels = re.findall(r">([^<]+)</a>", tabs)
-    assert labels[:5] == ["Details", "Signatures", "Linked", "History", "Work"]
+    assert labels[:5] == ["Details", "Signatures (0)", "Linked (0)", "History (1)", "Work (0)"]  # a count on each that lists
     assert 'href="?tab=history#tabs"' in tabs and 'href="?tab=details#tabs"' in tabs
     assert re.search(r'href="\?tab=details#tabs" aria-current=page>Details<', tabs)  # the default
     assert "Text" in page.split('id="content"', 1)[1].split('<nav class="tabs"', 1)[0]
@@ -169,10 +184,10 @@ def test_the_page_is_one_column_the_tabs_are_at_the_bottom_and_land_on_themselve
     other = call(server, "GET", f"/records/{ref}?tab=history", tok)[1]
     assert other.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1] == \
         page.split('<nav class="tabs"', 1)[0].split('id="content"', 1)[1]
-    assert re.search(r'href="\?tab=history#tabs" aria-current=page>History<', other)
+    assert re.search(r'href="\?tab=history#tabs" aria-current=page>History \(\d+\)<', other)
 
 
-def test_the_details_tab_holds_the_fields_who_follows_the_signatures_and_the_records_facts(hub, server):
+def test_the_details_tab_is_one_table_of_the_fields_and_the_records_facts_with_no_cards(hub, server):
     _in_force(hub, BRIEF)
     jo = M(hub, "jo")
     ref = f"Brief/{hub.create_record(jo, 'Brief', {'title': 'Rota'})['id']}"
@@ -180,15 +195,14 @@ def test_the_details_tab_holds_the_fields_who_follows_the_signatures_and_the_rec
     tok = token(hub, "jo")
     page = call(server, "GET", f"/records/{ref}", tok)[1]
     above, tab = page.split('<nav class="tabs"', 1)
-    assert "<h2>Followers</h2>" not in above and "on this version" not in above and "Kept with" not in above
-    assert "<th>Title</th>" in tab  # the fields, as before
-    assert "<h2>Followers</h2>" in tab and "No one follows it yet." in tab
-    assert "/follow" in tab  # and Follow, beside them
-    assert "<h2>Signatures</h2><p>1 on this version" in tab
-    facts = tab.split('class="facts"', 1)[1].split("</dl>", 1)[0]
-    assert "<dt>Type</dt><dd>Brief</dd>" in facts and "<dt>Kept with</dt><dd>" in facts
-    assert "<dt>Version</dt><dd>2</dd>" in facts or "<dt>Version</dt>" in facts and "<dt>Last changed</dt>" in facts
-    assert re.search(r">Signatures \(1\)</a>", page)  # the count is on the tab
+    assert "Followers" not in above and "on this version" not in above and "Kept with" not in above
+    panel = tab.split('class="rec-tab"', 1)[1].split("</table>", 1)[0]
+    assert panel.count("<table") == 1 and "<th>Title</th>" in panel   # the fields, then the facts, in the one table
+    for row in ("Followers", "Type", "Kept with", "Version", "Last changed"):
+        assert f"<th>{row}</th>" in panel, row
+    assert "No one follows it yet." in panel and "<th>Type</th><td>Brief</td>" in panel
+    assert "rec-fact" not in tab and "<h2>Signatures</h2>" not in tab and "/follow" not in tab   # Follow is in the header only
+    assert re.search(r">Signatures \(1\)</a>", page)  # the count is on the tab, which has the signatures
 
 
 def test_the_recap_of_what_a_move_ran_is_in_the_history_tab_and_not_above_the_content(hub, server):
@@ -234,20 +248,23 @@ def test_an_image_is_shown_as_an_image(docs):
     assert "<iframe" not in content
 
 
-def test_an_office_file_is_framed_read_only_when_collabora_is_set_up(docs, mock_cool, monkeypatch):
+def test_an_office_file_is_framed_when_collabora_is_set_up_for_who_may_edit_it_the_editable_one(docs, mock_cool, monkeypatch):
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     app = App(hub, dev=True)
     page = _page(app, f"/records/{ref}")[2].decode()
     content = _content(page)
-    frame = f"/records/{ref}/office/file/{blob}?view=1&embed=1"
+    frame = f"/records/{ref}/office/file/{blob}?embed=1"   # a draft the person may edit: the embedded view is the editable one
     assert f'<iframe class="doc-frame doc-office" src="{frame.replace("&", "&amp;")}" title="Visitors.odt"' in content
     assert "Open" in content and "Edit together" in content  # the buttons beside it stay
-    # what the frame loads: the document alone, read only, no comments column, and the editor's own policy
+    assert content.count("<b>Visitors.odt</b>") == 1  # the file is listed once
+    details = page.split('class="rec-tab"', 1)[1]
+    assert "Visitors.odt" not in details.split("</table>", 1)[0]  # and not again among the values
+    # what the frame loads: the document alone, editable, no comments column, and the editor's own policy
     code, headers, framed = _page(app, frame)
     framed = framed.decode()
-    assert code == 200 and "permission=readonly" in framed and "closebutton" not in framed
+    assert code == 200 and "permission=readonly" not in framed and "closebutton" not in framed
     body = framed.split("<body", 1)[1]
     assert 'id="office-frame"' in body and "office-side" not in body and "office-bar" not in body
     assert f"frame-src {mock_cool}" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "same-origin"
@@ -255,21 +272,54 @@ def test_an_office_file_is_framed_read_only_when_collabora_is_set_up(docs, mock_
     full = _page(app, f"/records/{ref}/office/file/{blob}?view=1")[2].decode()
     assert "office-side" not in full and "closebutton=1" in full  # no comments beside the editor: they are on the record
     assert f'href="/records/{ref}#comments"' in full and "Back to the record" in full
-    # one who may only read it sees it framed too, without the editing button
+    # one who may only read it sees it framed too, read only, without the editing button
     reader = _page(app, f"/records/{ref}", "jo")[2].decode()
-    assert "doc-office" in _content(reader) and "Edit together" not in _content(reader)
+    seen = _content(reader)
+    assert "doc-office" in seen and "Edit together" not in seen
+    assert f"/office/file/{blob}?view=1&amp;embed=1" in seen
+    assert "permission=readonly" in _page(app, f"/records/{ref}/office/file/{blob}?view=1&embed=1", "jo")[2].decode()
 
 
-def test_a_page_with_the_viewer_frame_has_the_script_that_keeps_it_from_scrolling_the_page(docs, mock_cool, monkeypatch):
-    """Collabora takes focus a moment after it loads and the browser scrolls the page to it; the page's script holds the
-    scroll (checked in a real browser against a real Collabora: the page stays where the person put it)."""
+def test_the_frame_is_kept_from_taking_focus_and_skip_links_stand_before_and_after_it(docs, mock_cool, monkeypatch):
+    """Collabora takes focus as it loads: the page holds the frame inert until a click on it or Enter on "Work in the
+    document", so the first Tab goes to the page's own skip link; a "Skip the document" link comes before the frame and one
+    after it."""
     from nova.web import assets
     hub, ref, blob = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
     page = _page(App(hub, dev=True), f"/records/{ref}")[2].decode()
-    assert 'class="doc-frame doc-office"' in page and "/static/app.js" in page
-    assert 'document.querySelectorAll("iframe.doc-office")' in assets.JS and "holdOfficeScroll();" in assets.JS
+    fig = _content(page).split('<figure class="rec-file" data-doc>', 1)[1].split("</figure>", 1)[0]
+    before, rest = fig.split('<div class="doc-wrap">', 1)
+    frame, after = rest.split("</div>", 1)
+    assert 'Skip the document</a>' in before and "data-doc-work" in before and "Work in the document" in before
+    end = re.search(r'href="#(doc-end-\d+)">Skip the document', before).group(1)
+    assert f'id="{end}"' in after and 'href="#tabs">Skip the document</a>' in after   # the first jumps past, the last on to the tabs
+    assert '<nav class="tabs" id="tabs"' in page
+    assert "<iframe" in frame and " inert" not in frame  # the page's script makes it inert; with none it is as before
+    assert "frame.inert = true" in assets.JS and "wrap.addEventListener(\"pointerdown\"" in assets.JS
+    assert "if (focus) frame.focus()" in assets.JS and "docFocus();" in assets.JS
+
+
+def test_back_from_the_editor_the_embedded_view_opens_the_file_as_it_is_now(docs, mock_cool, monkeypatch):
+    """An address drawn before the editor saved names the file as it was: it is sent to the record's file now, whichever
+    way it came (a page left open, the way back from "Edit together")."""
+    from nova.integrations import collabora as cool
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    old = f"/records/{ref}/office/file/{blob}?view=1&embed=1"
+    assert _page(app, old)[0] == 200
+    sess = app.wopi.open(M(hub, "rana"), ref, "file", blob)
+    new = hub.add_file(M(hub, "rana"), "Document", cool.blank_document("odt") + b" ", "Visitors.odt", cool.mime_of("odt"))
+    app.wopi.db.update({"_id": sess["_id"]}, {"$set": {"working": new["blob"]}})
+    app.wopi.commit(M(hub, "rana"), app.wopi.open(M(hub, "rana"), ref, "file", blob))   # the editor saved a new version
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == new["blob"]
+    code, headers, _ = _page(app, old)
+    assert code == 303 and headers["Location"] == f"/records/{ref}/office/file/{new['blob']}?view=1&embed=1"
+    assert _page(app, headers["Location"])[0] == 200   # and the file it names now opens
+    assert _page(app, f"/records/{ref}/office/file/{'0' * 64}?view=1&embed=1")[0] == 404   # one the record never held does not
 
 
 def test_an_office_file_without_collabora_is_a_box_with_its_name_its_size_and_a_download(docs, monkeypatch):

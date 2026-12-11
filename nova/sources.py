@@ -5,7 +5,9 @@
     ``record:Type/id``   one record: its text fields (markdown, text) and the files it holds (a page, a document)
     ``files:Type/id``    the files a record holds, and not its fields
     ``tree:Type/id``     the record and every record under it (a folder and its tree)
-    ``type:Type``        every record of a type
+    ``type:Type``        every record of a type, but not a pattern: one its type marks as only a pattern to make others from
+                         (``pattern_field``, a blank form) or one a pattern package holds (``package.pattern``, its skeletons);
+                         a source that names such a record (``record:``, ``tree:``) still reads it
 
 Any of them may end ``@in_use`` (``type:Document@in_use``, or ``"in_use": true`` in the dict form): only the records that
 are in the state their type's lifecycle calls ``in_use`` (the approved, released revision people work from) are sources.
@@ -54,7 +56,6 @@ ABSENT = 0.6             # a word of the question that no passage has weighs thi
 KEEP = 0.30              # and this share of the best passage's score
 LIMIT = 10000            # characters of one tool result, with its frame
 READ_LIMIT = 4500
-RETIRED = frozenset({"archived", "obsolete", "retired", "withdrawn", "superseded", "deleted"})
 TALK = "agent.sources"  # the track's word for one use of the sources
 
 STOP = frozenset("""a about above after again all also am an and any are as at be because been before being below
@@ -217,6 +218,19 @@ def source_id(spec: dict) -> str:
     return base + (IN_USE if spec.get("in_use") else "")
 
 
+def named(hub, specs) -> str:
+    """The kinds of record a step's sources are, in words: "Documents and Templates". What an agent is told it is
+    searching, so it is never a kind of document this module happens to have."""
+    out: list[str] = []
+    for x in specs:
+        t = x["type"] if x["kind"] == "type" else x["ref"].partition("/")[0]
+        rt = hub.record_type_for_reading(t)
+        label = (getattr(rt, "plural", None) or schema.plural_of(rt.label)) if rt is not None and rt.label else t
+        if label not in out:
+            out.append(label)
+    return ", ".join(out[:-1]) + (" and " if len(out) > 1 else "") + out[-1] if out else "records"
+
+
 def _in_force(rt, rec) -> bool:
     """Whether the record is in the state its type's lifecycle calls ``in_use``: the released revision, the approved
     part. A type that names no such state has none in force."""
@@ -224,16 +238,21 @@ def _in_force(rt, rec) -> bool:
     want = lc.get("in_use")
     if not want:
         return False
-    return schema.first(rec, lc.get("path") or lc.get("field") or "") == want
+    return schema.first(rec, lc.get("path") or lc.get("field") or "") in (want if isinstance(want, (list, tuple, set)) else [want])
 
 
 def _retired(rt, rec) -> bool:
-    """A record in the state its type ends it in (archived, obsolete...) is no longer a source."""
+    """A record in a state its lifecycle ends it in is no longer a source: one it puts aside (``gone``), is final
+    in, or marks with the tone done or ended (superseded, discarded...), unless it is the state in use. The
+    lifecycle says it, not the words of any language."""
     lc = getattr(rt, "lifecycle", None) or {}
     st = schema.first(rec, lc.get("path") or lc.get("field") or "") if lc else None
-    if st is None:
+    in_use = lc.get("in_use")
+    if st is None or st in (in_use if isinstance(in_use, (list, tuple, set)) else [in_use]):
         return False
-    return str(st).lower() in RETIRED or (lc.get("tones") or {}).get(st) == "ended"
+    return (st in (lc.get("gone") or []) or st in (lc.get("final") or [])
+            or st in ((lc.get("obsolete") or {}).get("states") or [])   # superseded: muted (tone waiting), yet nobody follows it
+            or (lc.get("tones") or {}).get(st) in ("ended", "done"))
 
 
 def _record(hub, ref: str, memo: dict | None = None):
@@ -261,11 +280,18 @@ def _children(hub, ref: str) -> list[str]:
     return sorted(out)
 
 
+def _marked_pattern(hub, rec: dict) -> bool:
+    """Whether the record is ticked as a pattern by its type's ``pattern_field`` (a blank form): a form, not knowledge."""
+    rt = hub.record_type(rec.get("resourceType") or "")
+    path = getattr(rt, "pattern_field", None)
+    return bool(path and schema.first(rec, path))
+
+
 def _refs(hub, spec: dict, limit: int) -> list[str]:
     kind = spec["kind"]
     if kind == "type":
-        return [f"{r['resourceType']}/{r['id']}" for r in
-                hub.records.search(hub.family(spec["type"]), limit=limit + 1)]
+        rows = hub.without_patterns(hub.records.search(hub.family(spec["type"]), limit=limit + 1))
+        return [f"{r['resourceType']}/{r['id']}" for r in rows if not _marked_pattern(hub, r)]
     if kind != "tree":
         return [spec["ref"]]
     out, queue, seen = [], [spec["ref"]], set()
@@ -282,7 +308,8 @@ def _refs(hub, spec: dict, limit: int) -> list[str]:
 def _docs_of(hub, ref: str, rec: dict, *, text: bool, files: bool) -> list[dict]:
     from .hub import _files_in
     rt = hub.record_type_for_reading(ref.split("/", 1)[0])
-    title = hub.title(rec) or ref
+    with hub.reading_as(None):  # the index keeps it for every reader: it names only what is open to everyone
+        title = hub.title(rec) or ref
     out = []
     if text and rt is not None:
         for f in rt.fields:
@@ -346,7 +373,7 @@ def readable(hub, person: dict, d: dict, memo: dict, reach=None, *, but_model: b
     rec = _record(hub, ref, memo["rec"])
     if d["kind"] == "file":
         return hub.may_read_file(person, ref, d["blob"], but_model=but_model)
-    seen = visibility.redact(hub, person, rec, reach=reach)
+    seen = hub.face_of(person, rec, reach=reach)  # a record being revised, as they may see it: the revision in force, not the draft
     if not seen or visibility.withheld(seen):
         return False
     vals = [v for v in schema.get(seen, d["field"]) if isinstance(v, str) and v.strip()]

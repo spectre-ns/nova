@@ -10,7 +10,7 @@
   "id": "dms-package",
   "title": "Release a document package",
   "summary": [
-    "A package of documents from drafting to released: its keeper prepares the documents and sends them for review, a document",
+    "A package of documents from drafting to released: its owner prepares the documents and sends them for review, a document",
     "controller who wrote none of them approves the lot (and signs) or returns it with the reason, and approving it releases",
     "every document in it at once."
   ],
@@ -47,7 +47,7 @@
           "kind": "task",
           "role": "document-author",
           "assign_to": "{{record.keeper}}",
-          "when": "record.status == 'drafting'",
+          "when": "record.status == 'drafting' and (not record.no_task or (record.returned_because != null and record.returned_because != ''))",
           "moves": ["review", "withdrawn"],
           "due": "14d",
           "escalate_to": "document-controller",
@@ -76,12 +76,14 @@
           "remark": [
             "not_by: whoever wrote a document in the package never approves it (record.editors reads Hub.package_writers too).",
             "warn: the documents it holds whose fields are still to fill are listed above the decision; they do not stop it.",
+            "assign_to: the document controller the work that sent it for review picked (approver), else anyone who holds the role.",
             "moves: a package in review may still be withdrawn (by a person, or by work that no longer needs it: dms.withdraw-package)."
           ],
           "id": "approve",
           "title": "Approve the documents for release",
           "kind": "gate",
           "role": "document-controller",
+          "assign_to": "{{record.approver}}",
           "signer": "person",
           "not_by": ["record.editors"],
           "moves": ["withdrawn"],
@@ -93,7 +95,7 @@
           "escalate_to": "document-controller",
           "instructions": [
             "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return",
-            "the package to its keeper with what to change (your comment is written on it as the reason). A return is not signed:",
+            "the package to its owner with what to change (your comment is written on it as the reason). A return is not signed:",
             "it is kept in the history, with your name and your comment."
           ]
         }
@@ -143,7 +145,7 @@
     {
       "remark": "to: the next pass is the next run's",
       "id": "return",
-      "label": "Return to the keeper",
+      "label": "Return to the owner",
       "from": "review",
       "to": "drafting",
       "do": [

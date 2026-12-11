@@ -41,8 +41,10 @@ class DashboardPages:
             for f in rt.fields:
                 d = {"name": f["name"], "path": f["path"], "label": f["label"], "type": f["type"],
                      "choices": list(f.get("choices") or [])}
+                d["labels"] = {c: schema.choice_words(f, c) for c in d["choices"]}  # a choice in its own words
                 if rt.lifecycle and f["path"] == rt.lifecycle["path"] and states:
                     d["choices"] = states
+                    d["labels"] = {st: rt.state_label(st) for st in states}
                 # a filter reads the stored value at a plain path: not a list's entry, a list or an object
                 d["filter"] = f["type"] not in ("list", "object", "markdown") and not f.get("list") and not any(
                     p.isdigit() or p == "*" for p in f["path"].split("."))

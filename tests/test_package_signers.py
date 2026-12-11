@@ -108,7 +108,7 @@ def test_a_document_moved_out_of_a_package_still_counts_its_writer_until_the_nex
     t = proposal_template(h)
     release(h, t["template"])
     h.update_record(M(h, "sam"), t["template"], {"status": "draft"})
-    elsewhere = folder(h, "sam", "Elsewhere", space(h, "Other"))
+    elsewhere = folder(h, "sam", "Elsewhere", t["where"])   # a document stays in the space it is kept in
     # amara moves a document out of the template (she may write documents): that is a change of what it holds
     h.set_roles(M(h, "rana"), "amara", list(set(M(h, "amara")["roles"]) | {"document-author"}))
     h.update_record(M(h, "amara"), t["notes"], {"owned_by": link(elsewhere), "parent": link(elsewhere)})

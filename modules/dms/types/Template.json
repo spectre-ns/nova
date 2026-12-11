@@ -15,7 +15,8 @@
     "the release signature is needed before it is released, and what it covers is every folder and document below",
     "owner: a template is kept in a document space or a document folder, as any document is; a template never sits below another",
     "package (dms.folder-tree refuses it)",
-    "layout: a record page: what it holds is its owned tabs, and its page carries the move to use it"
+    "layout: a record page: what it holds is its owned tabs, and its page carries the move to use it",
+    "pattern: what a template holds is its own content (the skeletons a new set is made from): the Documents list and views leave it out, as they do not count it among the documents in use"
   ],
   "id": "Template",
   "extends": "Folder",
@@ -41,7 +42,8 @@
     "locked": ["review", "retiring"],
     "frozen": ["released", "withdrawn"],
     "signed": "I release this template for use",
-    "sign_before": ["released"]
+    "sign_before": ["released"],
+    "pattern": true
   },
   "field": [
     {
@@ -52,21 +54,21 @@
     },
     {
       "name": "parent",
-      "label": "In folder",
+      "label": "Folder",
       "type": "reference",
       "target": ["DocumentFolder"],
       "rel": "parent",
       "help": "the document folder this template is in (its owner); leave it empty for a template at the top of its space"
     },
     {
-      "remark": "name: the core's reference to the owner: only its words are said here",
+      "remark": "name: the core's reference to the owner: only its words are said here. Its form asks one Location (this field: a space, or a folder shown by its path, only places the record may go) and not the parent, which follows it",
       "name": "owned_by",
-      "label": "Kept in",
-      "help": "the document space this template is at the top of; a template in a folder is kept in it"
+      "label": "Location",
+      "help": "where it is kept: a space, or a folder in it"
     },
     {
       "name": "keeper",
-      "label": "Keeper",
+      "label": "Owner",
       "type": "member",
       "help": "who writes its revisions and holds it while it is drafted: each revision is their work"
     },
@@ -93,7 +95,7 @@
     {
       "remark": "by: the day its release put this revision in force (dms-template's publish): never typed",
       "name": "effective",
-      "label": "In use from",
+      "label": "Released on",
       "type": "date",
       "by": "workflow"
     },

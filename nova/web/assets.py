@@ -1,10 +1,10 @@
 """Static assets for the web UI: one stylesheet and one script, served from /static.
 
 The layout follows the familiar shape of a work tracker: a top bar, a sidebar of places, a board of columns, and a
-work item page with the content on the left and its details on the right. The look borrows common work-tracker
+record page with the workflow strip on top, the content next, then the details tabs and comments (no side column). The look borrows common work-tracker
 design patterns (tokens, lozenges, section messages, modals); the palette, corners and type are Nebari's (below). The script draws
 workflow diagrams, runs the visual workflow editor, the avatar menu and the confirmation dialog. It never evaluates
-anything: the editor only builds TOML text, and the server checks it.
+anything: the editor only builds the definition's JSON text, and the server checks it.
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ _DARK = """color-scheme:dark;
 --ki-task:#7498ff;--ki-gate:#45b2a9;--ki-notice:#dbb14e;--ki-hold:#f46f63;--ki-automation:#93a0ae;--ki-fg:#000000;
 --service:#f2d26e;--service-bg:#302501;
 --shadow-raised:0 0 0 1px var(--card-edge),0 1px 1px #00000080;
+--shadow-bar:0 1px 2px #0000004d;
 --shadow-overlay:0 0 0 1px #ffffff1a,0 8px 12px #0000005c,0 0 1px 1px #00000080;
 --backdrop:#00000099;
 --series-1:#7498ff;--series-2:#45b2a9;--series-3:#dbb14e;--series-4:#c575f4;--series-5:#28bc5c;--series-6:#f46f63;
@@ -103,12 +104,15 @@ unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+
 --ki-task:#375bfa;--ki-gate:#2c817a;--ki-notice:#8e6c03;--ki-hold:#d2161c;--ki-automation:#617388;--ki-fg:#ffffff;
 --service:#725600;--service-bg:#fcedcc;
 --shadow-raised:0 0 0 1px var(--card-edge),0 1px 2px #0000000f;
+--shadow-bar:0 1px 2px #0000000f;
 --shadow-overlay:0 0 0 1px #0000000f,0 8px 12px #26262826,0 0 1px #2626284f;
 --backdrop:#00000080;
 /* a chart's series, in a fixed order (each mode's steps checked against its surface), and its hairline grid */
 --series-1:#375bfa;--series-2:#319890;--series-3:#a78001;--series-4:#9547c0;--series-5:#00a148;--series-6:#e93f38;
 --series-7:#85858e;--series-8:#3d4956;--grid:#d4d4d7;
---radius:10px;--radius-md:8px;--radius-sm:6px;
+--radius:10px;--radius-md:8px;--radius-sm:6px;--radius-xs:2px;--radius-pill:999px;
+/* the type scale: six sizes (see ``on_tokens`` at the end of this file) */
+--fs-1:12px;--fs-2:14px;--fs-3:16px;--fs-4:20px;--fs-5:24px;--fs-6:32px;
 --font-sans:'Geist Variable',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
 --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 /* older names, kept so existing markup and the diagram keep working; they follow the tokens above */
@@ -134,6 +138,12 @@ code{font:12px/16px var(--font-mono);background:var(--neutral);padding:0 4px;
 border-radius:var(--radius-sm);overflow-wrap:anywhere}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* a focused thing is never under the sticky top bar (WCAG 2.4.11): the page scrolls it clear of the bar and a little more; the
+   settings' ribbon, a bar of its own under the top bar on a narrow screen, adds its height */
+html{scroll-padding-top:72px}
+@media (max-width:767px){html:has(.ribbon){scroll-padding-top:128px}}
+/* a placeholder is as legible as the secondary text, in both themes (the browser's own is lighter than 4.5:1 on a dark input) */
+::placeholder{color:var(--subtlest);opacity:1}
 .visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
 clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .muted{color:var(--subtlest)}.off{color:var(--danger-fg);font-weight:600}
@@ -152,7 +162,13 @@ color:var(--brand-fg);display:grid;place-items:center;font-size:11px;font-weight
 .mark.logo-img img{display:block;width:24px;height:24px;object-fit:contain;border-radius:var(--radius-sm)}
 .logo-current{display:flex;align-items:center;gap:8px}
 .logo-current .mark.logo-img{display:grid;width:24px;height:24px}
-.top form.search{flex:0 1 400px;margin:0 0 0 8px;min-width:0}
+.top form.search{flex:0 1 400px;margin:0 0 0 8px;min-width:0;position:relative}
+.search-suggest{position:absolute;left:0;right:0;top:100%;margin-top:2px;z-index:20;background:var(--overlay);
+  border-radius:var(--radius-md);box-shadow:var(--shadow-overlay);padding:4px;display:flex;flex-direction:column}
+.search-suggest[hidden]{display:none}
+.search-suggest a{padding:6px 8px;border-radius:var(--radius-sm);color:var(--fg);text-decoration:none}
+.search-suggest a:hover,.search-suggest a:focus-visible{background:var(--raised-hover)}
+.search-suggest a.all{color:var(--subtle);border-top:1px solid var(--border);margin-top:4px;border-radius:0 0 var(--radius-sm) var(--radius-sm)}
 .top form.search input{margin:0}
 .top .spacer{flex:1}
 .menu-toggle{display:none}
@@ -323,6 +339,8 @@ font-size:12px;line-height:16px;font-weight:700;text-transform:uppercase;backgro
 font-weight:700;color:var(--ki-fg);flex:none;vertical-align:middle}
 .ki.task{background:var(--ki-task)}.ki.gate{background:var(--ki-gate)}.ki.notice{background:var(--ki-notice)}
 .ki.hold{background:var(--ki-hold)}.ki.automation{background:var(--ki-automation)}
+/* waiting: an outlined square, in the text's own colour, so it shows on any surface and differs in shape, not only in colour */
+.ki.wait{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 2px var(--fg)}
 .key{font-size:12px;line-height:16px;color:var(--subtle);font-weight:600;white-space:nowrap}
 
 /* ---- section messages: .flash success|error|info|warning (role=status), .section-msg ..., and the older .ok/.error/.warn */
@@ -360,6 +378,8 @@ radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.35),transparent) right cen
 .card .tablewrap,.chart-section .tablewrap,.dash-cell .tablewrap,.details .tablewrap{--cover:var(--raised)}
 .tablewrap::-webkit-scrollbar{height:8px}.tablewrap::-webkit-scrollbar-thumb{background:var(--control-border);border-radius:var(--radius-sm)}
 @media print{.tablewrap{background:none;overflow:visible}}
+.obsolete-mark{display:none}
+@media print{.obsolete-mark{display:block;position:fixed;top:38%;left:0;right:0;text-align:center;font-size:9rem;font-weight:700;letter-spacing:.2em;color:rgba(190,0,0,.28);transform:rotate(-24deg);pointer-events:none;z-index:9999}}
 .tablewrap>table{margin:0}
 table{width:100%;border-collapse:collapse;border:0;background:transparent;margin:0 0 16px}
 th,td{text-align:left;padding:8px;vertical-align:top}
@@ -368,7 +388,9 @@ tbody tr:hover>td,table tr:hover>td{background:var(--neutral)}
 table.kv{width:auto;min-width:50%;margin:0}
 .prose{max-width:760px;font-size:16px;line-height:1.6;margin:16px 0}
 .prose h2,.prose h3,.prose h4,.prose h5{margin:24px 0 8px;line-height:1.3;scroll-margin-top:64px}
-.prose h2{font-size:20px}.prose h3{font-size:17px}.prose h4,.prose h5{font-size:15px}
+/* three heading steps on the six sizes: h3 16, h4 14 and h5 14 (quieter, lighter, in the secondary colour) */
+.prose h2{font-size:20px;font-weight:700}.prose h3{font-size:16px;font-weight:700}.prose h4{font-size:14px;font-weight:700}
+.prose h5{font-size:14px;font-weight:500;color:var(--subtle)}
 .prose p,.prose ul,.prose ol,.prose blockquote,.prose pre{margin:0 0 12px}
 .prose ul,.prose ol{padding-left:24px}
 .prose blockquote{border-left:3px solid var(--border-bold);padding:2px 0 2px 12px;color:var(--subtle)}
@@ -790,7 +812,7 @@ table.chart{margin:0}table.chart th{width:30%;font-weight:400;border-bottom:0}ta
 .tl-tick{fill:var(--subtlest);font-size:12px}.tl-band{fill:var(--fg);font-size:12px;font-weight:600}
 .tl-today{stroke:var(--danger-fg);stroke-width:2;stroke-dasharray:5 3}.tl-todaylabel{fill:var(--danger-fg);font-size:11px;font-weight:700}
 .tl-mark{fill:currentColor;stroke:var(--sunken);stroke-width:1}
-.tl-mark.tl-part{fill-opacity:.35}.tl-done{fill:currentColor;pointer-events:none}
+.tl-mark.tl-part{fill-opacity:.35;stroke:currentColor;stroke-width:1.5}.tl-done{fill:currentColor;pointer-events:none}
 .tl-name{fill:var(--fg);font-size:12px;paint-order:stroke;stroke:var(--sunken);stroke-width:3px;stroke-linejoin:round}
 .tl-bar:hover .tl-mark,.tl-bar:focus .tl-mark{stroke:var(--fg);stroke-width:2}.tl-bar:focus{outline:none}
 .tl-bar:hover .tl-name{text-decoration:underline}
@@ -939,28 +961,30 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .lc-node.removed rect{fill:var(--loz-removed-bg)}.lc-node.removed text{fill:var(--loz-removed-fg)}
 .lc-node.inprogress rect{fill:var(--loz-inprogress-bg)}.lc-node.inprogress text{fill:var(--loz-inprogress-fg)}
 .lc-node.start rect{stroke-width:2}
-.lc-node.current rect{stroke:var(--brand);stroke-width:3}
-.lc-node.dim{opacity:.5}.lc-node .lc-note{font-size:9px;font-weight:400;letter-spacing:0;opacity:.85}
+.lc-node.current rect{stroke:var(--link);stroke-width:3}
+/* a state not been in: the quiet surface and the quiet text, a dashed edge, never a faded copy (a faded pill is under 4.5:1) */
+.lc-node.dim rect{fill:var(--sunken);stroke:var(--border-bold);stroke-dasharray:4 3}.lc-node.dim text{fill:var(--subtle)}
+.lc-node .lc-note{font-size:9px;font-weight:400;letter-spacing:0}
 .lc-edge{fill:none;stroke:var(--border-bold);stroke-width:1.5;stroke-linejoin:round}
 .lc-edge.auto{stroke-dasharray:5 4}
-.lc-edge.dim{opacity:.4}
-.lc-edge.here{stroke:var(--brand);stroke-width:2}
+.lc-edge.dim{stroke:var(--subtle);stroke-width:1;stroke-dasharray:2 3}
+.lc-edge.here{stroke:var(--link);stroke-width:2}
 .lc-edge.route{stroke:var(--fg);stroke-width:2.5;opacity:1}
-.lc-head{fill:var(--border-bold)}.lc-head.here{fill:var(--brand)}.lc-head.route{fill:var(--fg)}
+.lc-head{fill:var(--border-bold)}.lc-head.here{fill:var(--link)}.lc-head.route{fill:var(--fg)}
 .lc-begin rect{fill:var(--surface);stroke:var(--border-bold);stroke-dasharray:3 3}
 .lc-begin text{fill:var(--subtle);font-size:11px;text-anchor:middle}
 .lc-tag text.lc-name{font-size:11px;fill:var(--fg);paint-order:stroke;stroke:var(--sunken);stroke-width:4px;stroke-linejoin:round}
-.lc-tag.here text.lc-name{fill:var(--brand)}
+.lc-tag.here text.lc-name{fill:var(--link);font-weight:700;text-decoration:underline}
 .lc-tag rect.lc-num{fill:var(--fg)}.lc-tag text.lc-num{fill:var(--surface);font-size:10px;font-weight:700;text-anchor:middle}
-.lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--loz-default-bg);opacity:.5}
+.lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--sunken);border:1px dashed var(--border-bold)}
 .wf-mark{font-size:12px;line-height:16px;color:var(--subtle);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 4px}
 .wf-mark.now{color:var(--brand);border-color:var(--brand)}
-.lc-moves .wf-state:not(.visited)>.wf-state-head .loz{opacity:.6}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
+.lc-moves .wf-state:not(.visited)>.wf-state-head .loz{background:transparent;color:var(--subtle);border:1px dashed var(--border-bold)}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
 .lc-any rect{fill:var(--surface);stroke:var(--border)}.lc-any text{fill:var(--subtle);font-size:10px;text-anchor:middle}
 .lc-any.here rect{stroke:var(--brand)}
 .lc-key{display:inline-block;width:18px;height:10px;vertical-align:middle;margin:0 4px 0 12px;border-radius:2px}
 .lc-key:first-child{margin-left:0}
-.lc-key.cur{border:3px solid var(--brand)}.lc-key.here{height:0;border-top:3px solid var(--brand)}
+.lc-key.cur{border:3px solid var(--link)}.lc-key.here{height:0;border-top:3px solid var(--link)}
 .lc-key.auto{height:0;border-top:2px dashed var(--border-bold)}
 .lc-moves tr.here td{background:var(--selected-bg)}
 .activity{list-style:none;padding:0;margin:0}.activity li{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
@@ -969,7 +993,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .subtasks{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
 .subtasks .row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
 .subtasks .row:last-child{border-bottom:0}.subtasks .row:hover{background:var(--neutral)}
-.subtasks .row .t{flex:1;min-width:0}.subtasks .row.skipped{opacity:.6}
+.subtasks .row .t{flex:1;min-width:0}.subtasks .row.skipped{color:var(--subtle)}
 
 /* ---- workflow diagram */
 .flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto;padding:4px}
@@ -982,7 +1006,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node text{fill:var(--fg);font:600 12px var(--font-sans)}.fl-node text.k{fill:var(--subtlest);font-size:10px;font-weight:700}
 .fl-node text.s{fill:var(--subtlest);font-size:11px;font-weight:500}
 .fl-node.st-done rect.box{fill:var(--success-bg);stroke:var(--success)}.fl-node.st-active rect.box{fill:var(--selected-bg);stroke:var(--brand)}
-.fl-node.st-failed rect.box{fill:var(--danger-bg);stroke:var(--danger)}.fl-node.st-skipped{opacity:.45}
+.fl-node.st-failed rect.box{fill:var(--danger-bg);stroke:var(--danger)}.fl-node.st-skipped rect.box{fill:var(--sunken);stroke-dasharray:4 3}.fl-node.st-skipped text{fill:var(--subtle)}
 .fl-node.sel rect.box{stroke:var(--brand);stroke-width:2.6}.fl-node.click{cursor:pointer}.fl-node.click:hover rect.box{stroke:var(--brand)}
 .fl-node:focus-visible{outline:2px solid var(--focus)}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
@@ -1161,6 +1185,19 @@ ICONS = {
     "access": '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1'
                 'M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    # one icon for one meaning: these keep the settings, the views, the filters and the charts from sharing a picture
+    "organization": '<path d="M4 21V5l8-2v18"/><path d="M12 9h8v12"/><path d="M8 8h1M8 12h1M8 16h1M16 13h1M16 17h1"/>',
+    "type": '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="9" cy="9" r="1.2"/>',
+    "structure": '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/>'
+                 '<rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>',
+    "view": '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    "plug": '<path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
+    "chart": '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+    "filter": '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+    "tag": '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+    "key": '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/>',
+    "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+    "sliders": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
 }
 
 JS = r"""
@@ -1382,8 +1419,8 @@ document.querySelectorAll("select[data-asks-note]").forEach((sel) => {
 document.querySelectorAll("select[data-fb-type]").forEach((sel) => {
   const row = sel.closest(".fb-field");
   sel.addEventListener("change", () => row.querySelectorAll("[data-fb-for]").forEach((box) => {
-    if (box.dataset.fbFor === sel.value) box.hidden = false;
-    else if (!box.querySelector("input:checked, option:checked")) box.hidden = true;
+    if (box.dataset.fbFor.split(" ").includes(sel.value)) box.hidden = false;
+    else if (!box.querySelector("input:checked, option:checked:not([value=''])")) box.hidden = true;
   }));
 });
 // A list's filter form: the field chosen shows its own list to pick the value from (the records, or the options), in
@@ -2605,6 +2642,7 @@ function editor(root, boot) {
       const edge = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: to === s.id ? "Again" : "To " + stateName(to), from: s.id, to, do: [] };
       const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);
       wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, edge);
+      place(edge);
       sel = { type: "edge", obj: edge }; changed(true);
     };
     document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
@@ -2637,16 +2675,17 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { redraw(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"]);
+      showProblems(res.problems || [res.error || "could not check"], res.ends);
       return res;
     } catch (e) {
       status.textContent = "Could not reach Nova to check the workflow.";
     }
   }
-  function showProblems(problems) {
+  function showProblems(problems, ends) {
     status.textContent = "";
     if (!problems.length) {
       status.append(el("span", { class: "loz success" }, "ready"), " Nova accepts this workflow. Say what changes and propose it.");
+      if (ends && ends.length) status.append(el("div", { class: "muted" }, "Where a record ends: " + ends.join(", ") + ". Nothing starts work there again."));
     } else {
       status.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p) => el("li", {}, p))));
@@ -2782,9 +2821,29 @@ function editor(root, boot) {
   const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   function fresh(prefix, taken) { let n = 1, id; do { id = `${prefix}-${n++}`; } while (taken.has(id)); return id; }
   const stepIds = () => new Set(allSteps().map((o) => o.id));
+  // A state goes where its edges put it: the first way into one that has none yet moves it to just after the state that
+  // way comes from (the order the states are written in is only how they are listed: the hub reads the forward order
+  // from the graph).
+  function place(e) {
+    const to = stateById(e.to), from = stateById(e.from);
+    if (!to || !from || to === from || wf.start.to === to.id) return;
+    if (wf.edge.some((x) => x !== e && x.to === to.id)) return;
+    const was = wf.state.indexOf(to);
+    wf.state.splice(was, 1);
+    wf.state.splice(wf.state.indexOf(from) + 1, 0, to);
+  }
+  // The types the workflow may be about: every one the hub offers this person; one the workflow already names (written
+  // as text, or by someone with wider reach) stays in the list, so touching the diagram never drops it.
+  function aboutOptions() {
+    const types = (cat.types && cat.types.length ? cat.types : (cat.subject ? [{ id: cat.subject, about: cat.subject_about || cat.subject_label }] : []))
+      .map((t) => [t.id, t.about || t.label]);   // the server writes the phrase ("a booking", "a work order"): one rule for the article
+    if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, human(wf.record).toLowerCase()]);   // not offered here: named without an article
+    return types;
+  }
   function addState() {
     const s = { id: fresh("state", new Set(wf.state.map((x) => x.id))), label: "New state", work: [] };
-    wf.state.push(s);
+    const at = sel && sel.type === "state" ? wf.state.indexOf(sel.obj) : -1;  // after the one being looked at
+    wf.state.splice(at < 0 ? wf.state.length : at + 1, 0, s);
     if (!wf.start.to && !wf.start.do.length) wf.start.to = s.id;
     sel = { type: "state", obj: s }; changed(true);
   }
@@ -2802,6 +2861,7 @@ function editor(root, boot) {
     const e = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: "Move on", from: s.id, to: other.id, do: [] };
     const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);  // with the others out of the same state
     wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, e);
+    place(e);
     sel = { type: "edge", obj: e }; changed(true);
   }
   function addDo(e) {
@@ -2924,7 +2984,7 @@ function editor(root, boot) {
       text("Label", e, "label", { help: "the button the person presses, and the history's word for the move" }),
       text("Id", e, "id", { onchange: (v) => renameEdge(e, v), help: "lower-case letters, digits and single dashes" }),
       select("From", e, "from", stateOptions(), { blank: "choose a state", rebuild: true }),
-      select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true }),
+      select("To", e, "to", stateOptions(), { blank: "choose a state", rebuild: true, after: () => place(e) }),
       text(auto ? "When" : "Offered only when", e, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: auto ? "the record leaves this way when it holds; the last way out may go without, as the otherwise"
           : "a condition on earlier work; without one it is always offered" }),
@@ -2970,8 +3030,8 @@ function editor(root, boot) {
     if (kind === "task" || kind === "gate") {
       const skills = Object.values(cat.skills).map((k) => [k.id, k.title]);
       put(el("fieldset", {}, el("legend", {}, "Who may do it"),
-        select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the sponsor is told"],
-          ["high", "high: held until the sponsor approves"]], {}),
+        select("Risk", s, "risk", [["low", "low: an agent's work goes ahead"], ["medium", "medium: goes ahead, the owner is told"],
+          ["high", "high: held until the owner approves"]], {}),
         blk ? null : select("Agent skill", s, "skill", skills, { blank: "none: people only", help: "an agent can take the work only with a skill it has" }),
         kind === "task" ? bool("People only, never an agent", s, "persons_only", { rebuild: false }) : null,
         checks("Not by whoever did", s, "not_by", others.map((o) => [o.id, stepTitle(o)]).concat([["run", "started this work"], ["record.editors", "wrote or changed its record"]]), { none: "no other work" })));
@@ -3021,8 +3081,15 @@ function editor(root, boot) {
         owner === wf.start ? null : select("Sends the record instead to", s, "to", stateOptions(), { blank: "nowhere else: it goes where the way goes", rebuild: true,
           help: "only when its condition holds: give it Only when as well" }),
         select("If it fails, the record goes to", s, "on_fail", stateOptions(), { blank: "nowhere: it waits, and the organization is told", rebuild: true }),
-        checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
-          help: "it already waits for an earlier one whose answers it reads" })));
+        s.run_anyway
+          ? checks("Also waits for", s, "after", earlier.map((o) => [o.id, stepTitle(o)]), { none: "no earlier automation on this way",
+              help: "it already waits for an earlier one whose answers it reads" })
+          : el("label", {}, "Also waits for", el("div", { class: "checks" }, earlier.length ? earlier.map((o) => el("label", {},
+              el("input", { type: "checkbox", checked: true, disabled: true }), stepTitle(o))) : el("span", { class: "muted" }, "no earlier automation on this way")),
+              el("small", {}, "if an earlier one fails this one does not run, and the record does not move")),
+        earlier.length ? el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!s.run_anyway,
+          onchange: (ev) => { if (ev.target.checked) s.run_anyway = true; else delete s.run_anyway; changed(true); } }),
+          "Run anyway when an earlier automation fails") : null));
     }
     put(removeButton(type === "do" ? "Remove automation" : "Remove work"));
   }
@@ -3039,7 +3106,7 @@ function editor(root, boot) {
     put(el("h2", {}, "Workflow"),
       text("Title", wf, "title"),
       text("Id", wf, "id", { help: boot.locked_id ? "changing the id makes a new workflow" : "lower-case letters, digits and dashes" }),
-      select("About", wf, "record", cat.subject ? [[cat.subject, `a ${cat.subject_label.toLowerCase()}`]] : [], { blank: "nothing in particular" }),
+      select("About", wf, "record", aboutOptions(), { blank: "nothing in particular" }),
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
         checks("Roles that may start it", wf.trigger, "starters", roles),
@@ -3927,15 +3994,114 @@ function holdOfficeScroll() {
   }, { passive: true });
 }
 
+// A frame of an office file in a record's page takes focus only on a click, or on Enter on "Work in the document":
+// until then it is inert (no focus, no keys, no pointer), so Collabora cannot take focus as the page loads and the
+// first Tab goes to the page's skip link. A click on it (it lands on the box round it while it is inert) or the
+// button wakes it and, for the button, puts focus in it. A browser that has no inert leaves the frame as it was (the
+// scroll hold above keeps the page where it is).
+function docFocus() {
+  const inert = "inert" in HTMLElement.prototype;
+  document.querySelectorAll("figure[data-doc]").forEach((fig) => {
+    const frame = fig.querySelector("iframe.doc-office"), wrap = fig.querySelector(".doc-wrap");
+    const btn = fig.querySelector("[data-doc-work]");
+    if (!frame || !wrap || !btn || !inert) return;
+    frame.inert = true;
+    btn.hidden = false;
+    const wake = (focus) => {
+      if (frame.inert) {
+        frame.inert = false;
+        wrap.classList.add("active");
+        btn.textContent = "Working in the document";
+        btn.setAttribute("aria-pressed", "true");
+      }
+      if (focus) frame.focus();
+    };
+    btn.addEventListener("click", () => wake(true));
+    wrap.addEventListener("pointerdown", () => wake(true));
+  });
+}
+
+// A move made from a record page that holds an editable office frame saves the document first: the frame is asked to save
+// (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
+// short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
+// record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+function saveBeforeMove() {
+  const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
+  let passing = false;
+  document.addEventListener("submit", (ev) => {
+    const form = ev.target;
+    if (passing || !form.action || !/[/]move$/.test(form.action.split("?")[0])) return;
+    const open = frames();
+    if (!open.length) return;
+    ev.preventDefault();
+    const submitter = ev.submitter;
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", heard);
+      passing = true;
+      try { form.requestSubmit ? form.requestSubmit(submitter || undefined) : form.submit(); } finally { passing = false; }
+    };
+    const heard = (m) => { if (m.origin === location.origin && m.data && m.data.nova === "saved") go(); };
+    window.addEventListener("message", heard);
+    open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
+    setTimeout(go, 2500);
+  }, true);
+}
+
+// The top bar's search: as words are typed, the server's own list of people, records and work (/search/suggest, a
+// fragment of links it draws) is put under the box. Arrow keys go through it, Escape closes it, Enter without a pick
+// searches as the form says. Without the script the box is the plain form.
+function searchSuggest(form) {
+  const input = form.querySelector("input[name=q]");
+  if (!input) return;
+  const menu = el("div", { class: "search-suggest", role: "listbox", id: "search-suggest", "aria-label": "Suggestions", hidden: true });
+  form.append(menu);
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", "search-suggest");
+  let timer = 0, asked = 0;
+  const close = () => { menu.hidden = true; menu.replaceChildren(); input.setAttribute("aria-expanded", "false"); };
+  async function look() {
+    const q = input.value.trim(), n = ++asked;
+    if (q.length < 2) { close(); return; }
+    let text = "";
+    try {
+      const r = await fetch("/search/suggest?q=" + encodeURIComponent(q), { credentials: "same-origin" });
+      if (r.ok) text = await r.text();
+    } catch (_) { /* the plain form still searches */ }
+    if (n !== asked) return;
+    if (!text.trim()) { close(); return; }
+    menu.innerHTML = text;  // the server's own markup: links it escaped
+    menu.hidden = false; input.setAttribute("aria-expanded", "true");
+  }
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(look, 150); });
+  const links = () => [...menu.querySelectorAll("a")];
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown" && !menu.hidden && links().length) { ev.preventDefault(); links()[0].focus(); }
+    else if (ev.key === "Escape") close();
+  });
+  menu.addEventListener("keydown", (ev) => {
+    const all = links(), i = all.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown") { ev.preventDefault(); all[Math.min(i + 1, all.length - 1)].focus(); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); if (i <= 0) input.focus(); else all[i - 1].focus(); }
+    else if (ev.key === "Escape") { close(); input.focus(); }
+  });
+  form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) close(); }, 100));
+}
+
 window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick };  // for the live editor's script, which follows
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
+  document.querySelectorAll(".top form.search").forEach(searchSuggest);
   const modal = formModal();
   if (document.querySelector(".board [data-moves]")) boards(modal);
   if (document.querySelector("[data-ranked] [data-place]")) ranked(modal);
   liveSections();
+  docFocus();
   holdOfficeScroll();
+  saveBeforeMove();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
   kindFields(document);
@@ -5308,10 +5474,13 @@ function atPicker(area, ref, place) {  // place(menu): where the list goes, if n
   const menu = el("ul", { class: "live-menu at-menu", role: "listbox", id, "aria-label": "Mention", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   area.after(menu, say);
+  // the box stays a text box (a textarea is not a combobox): it names the list it controls, whether it is open, and the option it is on
+  area.setAttribute("aria-autocomplete", "list"); area.setAttribute("aria-haspopup", "listbox");
+  area.setAttribute("aria-expanded", "false"); area.setAttribute("aria-controls", id);
   if (getComputedStyle(area.parentNode).position === "static") area.parentNode.style.position = "relative";
   let at = -1, idx = 0, rows = [], asked = 0;
   const query = () => area.value.slice(at + 1, area.selectionStart);
-  function close() { menu.hidden = true; at = -1; area.removeAttribute("aria-activedescendant"); area.removeAttribute("aria-controls"); }
+  function close() { menu.hidden = true; at = -1; area.removeAttribute("aria-activedescendant"); area.setAttribute("aria-expanded", "false"); }
   async function look() {
     const v = area.value, c = area.selectionStart, m = /(^|[\s(])@([a-z0-9_.-]{0,40})$/i.exec(v.slice(0, c));
     if (!m) { close(); return; }
@@ -5336,7 +5505,7 @@ function atPicker(area, ref, place) {  // place(menu): where the list goes, if n
     menu.hidden = false;
     if (place) place(menu);
     else { menu.style.top = (area.offsetTop + area.offsetHeight + 2) + "px"; menu.style.left = area.offsetLeft + "px"; }
-    area.setAttribute("aria-controls", id);
+    area.setAttribute("aria-expanded", "true");
     area.setAttribute("aria-activedescendant", id + "-" + idx);
     const r = rows[idx];
     say.textContent = rows.length + " members. " + r.name + (r.kind === "agent" ? ", agent" : "") + (r.may_read ? "" : ", " + r.why);
@@ -5369,6 +5538,7 @@ function atPickerCE(host, ref) {
   const menu = el("ul", { class: "live-menu at-menu at-float", role: "listbox", id, "aria-label": "Mention", hidden: true });
   const say = el("p", { class: "visually-hidden", "aria-live": "polite" });
   (host.closest("dialog") || document.body).append(menu, say);  // (in a dialog, outside it the list could not be reached)
+  host.setAttribute("aria-autocomplete", "list"); host.setAttribute("aria-haspopup", "listbox"); host.setAttribute("aria-controls", id);
   let spot = null, idx = 0, rows = [], asked = 0;
   function close() { menu.hidden = true; spot = null; host.removeAttribute("aria-activedescendant"); }
   async function look() {
@@ -5504,7 +5674,7 @@ display:flex;flex-direction:column;gap:6px}
 .page-comments .c-on{margin:0;padding-left:8px;border-left:3px solid var(--warning-icon);font-style:italic}
 ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread{padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
-.thread.active{outline:2px solid var(--brand)}.thread.resolved{opacity:.75}
+.thread.active{outline:2px solid var(--brand)}.thread.resolved{background:var(--sunken)}
 .thread p{margin:0 0 4px}.thread .c-by{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px}
 .thread .c-by .av{width:20px;height:20px;font-size:10px}
 .c-quote{margin:0 0 6px;padding:0 0 0 8px;border-left:3px solid var(--warning-icon);color:var(--subtle);font-style:italic}
@@ -5514,14 +5684,14 @@ ul.threads{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
 .thread .replies{margin:6px 0 0 12px;padding-left:8px;border-left:1px solid var(--border)}
 .thread details.c-reply summary{cursor:pointer;color:var(--link);font-size:12px}
 .thread form.inline{display:inline}
-.at{font-weight:600;gap:4px}.at .av{width:18px;height:18px;font-size:9px}.at .badge{font-size:10px}
+.at{font-weight:600;gap:4px}.at .av{width:24px;height:24px;font-size:12px}.at .badge{font-size:10px}
 mark.c-mark{background:var(--warning-bg);color:inherit;border-bottom:2px solid var(--warning-icon);cursor:pointer}
 mark.c-mark.active{outline:2px solid var(--brand);outline-offset:1px}
 .page-comments{max-width:780px;margin-top:32px;padding-top:16px;border-top:1px solid var(--border)}
 .c-pop{position:absolute;z-index:30;box-shadow:var(--shadow-overlay)}
 .live-people{display:inline-flex;margin-right:4px}.live-people .av{margin-left:-4px;box-shadow:0 0 0 2px var(--raised)}
 .live-people .av.me{outline:2px solid var(--brand);outline-offset:1px}
-.live-status{font-size:12px;color:var(--subtle);white-space:nowrap}.live-status.warn{color:var(--warning-fg)}
+.live-status{font-size:12px;color:var(--subtle);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}.live-status.warn{color:var(--warning-fg)}
 .live-status.error{color:var(--danger-fg)}
 /* the editor: the whole window, the page as it reads in the middle of it; a bar of formatting that stays put */
 body.live-editing{overflow:hidden}
@@ -5533,7 +5703,7 @@ body.live-editing{overflow:hidden}
 .live-modes button+button{border-left:1px solid var(--border-bold)}
 .live-modes button[aria-pressed=true]{background:var(--selected-bg);color:var(--selected-fg);font-weight:600}
 .live-toolbar{flex:none;display:flex;align-items:center;gap:2px;padding:4px 16px;min-height:44px;overflow-x:auto;
-scrollbar-width:thin;background:var(--raised);border-bottom:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+scrollbar-width:thin;background:var(--raised);border-bottom:1px solid var(--border);box-shadow:var(--shadow-bar)}
 .live-toolbar>*{flex:none}
 .live-toolbar .md-style{width:auto;height:32px;margin:0 4px 0 0;min-width:9.5em;font-size:13px}
 .live-toolbar select:disabled{opacity:.4}
@@ -5577,7 +5747,7 @@ background:var(--c);border-radius:var(--radius-sm) var(--radius-sm) var(--radius
 .slash-menu .live-ic{width:28px;height:28px;border:1px solid var(--border);border-radius:var(--radius);background:var(--raised)}
 @media (max-width:700px){
   .live-head{padding:0 8px;gap:6px}
-  .live-where,.live-status{display:none}
+  .live-where{display:none}   /* the status (role=status: Saved, or a warning) stays at every width */
   .live-head .live-modes{margin-right:auto}
   .live-toolbar{padding:4px 8px}
   .live-ins-w{display:none}
@@ -5608,7 +5778,7 @@ DASH_JS = r"""
 "use strict";
 // ------------------------------------------------------------------ the dashboard editor (web/dashboard_pages.py)
 // The view is a document (views.doc_of): widgets with a grid place, set up with pickers. Every change is sent to
-// /api/views/draft, which writes the TOML, checks it and previews each widget with the editor's own data. The script
+// /api/views/draft, which writes the JSON, checks it and previews each widget with the editor's own data. The script
 // never builds the condition text itself: a filter goes as pickers and the server writes it.
 const { el } = window.PH || {};
 if (!el) return;
@@ -6088,7 +6258,7 @@ function dashEditor(root) {
   function choicesOf(f) {
     if (!f) return [];
     if (f.type === "role") return cat.roles.map((r) => [r.id, r.name]);
-    return (f.choices || []).map((c) => [c, c]);
+    return (f.choices || []).map((c) => [c, (f.labels && f.labels[c]) || c]);
   }
   function filterPanel(w) {
     const box = el("fieldset", { class: "dz-filter" }, el("legend", {}, "Only those where"));
@@ -6113,13 +6283,16 @@ function dashEditor(root) {
         f.rules[i] = { path: v, op: "==" };
         const nf = fs.find((x) => x.path === v), ch = choicesOf(nf);
         if (ch.length) f.rules[i].value = ch[0][0]; else if (isDate(nf)) { f.rules[i].op = "<="; f.rules[i].today = ""; }
-        else if (nf && nf.type === "boolean") f.rules[i].value = true; else f.rules[i].value = "";
+        else if (nf && nf.type === "boolean") f.rules[i].value = true;
+        else if (nf && nf.type === "member") f.rules[i].me = true;
+        else f.rules[i].value = "";
         commit(true);
       });
       fsel.setAttribute("aria-label", `Condition ${i + 1}: field`);
       const osel = select_(opsFor(fd), r.op, (v) => {
         r.op = v;
-        if (v === "empty" || v === "set") { delete r.value; delete r.today; }
+        if (r.me && v !== "==" && v !== "!=") { delete r.me; r.value = ""; }
+        if (v === "empty" || v === "set") { delete r.value; delete r.today; delete r.me; }
         else if (v === "in" || v === "not in") { delete r.today; r.value = Array.isArray(r.value) ? r.value : r.value != null && r.value !== "" ? [r.value] : []; }
         else if (Array.isArray(r.value)) r.value = r.value[0] ?? "";
         else if (isDate(fd) && !("value" in r) && !("today" in r)) r.today = "";
@@ -6137,7 +6310,7 @@ function dashEditor(root) {
       el("button", { type: "button", class: "subtle", disabled: !fs.length, onclick: () => {
         const x = fs[0], ch = choicesOf(x);
         f.rules.push(ch.length ? { path: x.path, op: "==", value: ch[0][0] } : isDate(x) ? { path: x.path, op: "<=", today: "" }
-          : { path: x.path, op: "==", value: "" });
+          : x.type === "member" ? { path: x.path, op: "==", me: true } : { path: x.path, op: "==", value: "" });
         commit(true);
       } }, "+ Add a condition"),
       el("button", { type: "button", class: "link", onclick: async () => {
@@ -6191,6 +6364,17 @@ function dashEditor(root) {
         wrap.append(hs);
       };
       draw();
+      return wrap;
+    }
+    if (fd && fd.type === "member" && (r.op === "==" || r.op === "!=")) {  // the reader's own, written as the member, not as text
+      const wrap = el("div", { class: "dz-date" });
+      const who = select_([["me", "the person looking at it"], ["one", "a member (by id)"]], r.me ? "me" : "one", (v) => {
+        if (v === "me") { r.me = true; delete r.value; } else { delete r.me; r.value = ""; }
+        commit(true);
+      });
+      who.setAttribute("aria-label", lab);
+      wrap.append(who);
+      if (!r.me) wrap.append(input(r.value || "", (v) => { r.value = v; commit(); }, { type: "text", "aria-label": `${lab} (a member's id)` }));
       return wrap;
     }
     const numeric = fd && (fd.type === "number" || fd.type === "decimal" || fd.type === "integer");
@@ -6550,10 +6734,14 @@ ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-item
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
 @media (min-width:700px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:17px;font-size:20px;line-height:20px;color:var(--subtle)}}
-.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--brand);border-radius:var(--radius-sm)}
-.wfs-came .loz{opacity:.75}
-ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;padding:0}
-.wfs-moves>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
+.wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
+@keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
+@media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
+.wfs-future>.loz{background:var(--loz-default-bg,var(--sunken));color:var(--subtlest);border:1px solid var(--border)}
+.wfs-waits,.wfs-also{flex-basis:100%;margin:0}.wfs-waits{font-size:var(--fs-2,14px)}
+.wfs-also{color:var(--subtle)}.wfs-also .rs-item+.rs-item{margin-left:12px}
+.wfs-more{display:flex;flex-wrap:wrap;gap:4px}
+ol.wfs-stages{margin:12px 0}
 .wfs-do{display:flex;flex-wrap:wrap;gap:4px}.wfs-do form.inline{margin:0}
 .wfs-step{max-width:32ch;font-size:13px;line-height:18px;font-weight:600;overflow-wrap:anywhere}
 .wfs-act{padding-left:16px;border-left:2px solid var(--border)}.wfs-act>.wfs-k{text-transform:none;letter-spacing:0;font-size:13px;overflow-wrap:anywhere}
@@ -6573,19 +6761,22 @@ ul.wfs-moves{display:flex;flex-wrap:wrap;gap:10px 20px;list-style:none;margin:0;
 .doc-frame{display:block;width:100%;height:78vh;min-height:420px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
 .doc-image{display:block;max-width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-sm)}
 .rec-file-box{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sunken);padding:12px 16px}.rec-file-box p{margin:0}.rec-file-box p+p{margin-top:4px}
+.doc-skip{margin:0 0 6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:var(--fs-2,14px)}
+.doc-wrap{position:relative}.doc-wrap:not(.active) .doc-frame{cursor:pointer}
+.doc-wrap:not(.active)::after{content:"Click to work in the document";position:absolute;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--sunken);border:1px solid var(--border);font-size:var(--fs-1,12px);color:var(--subtle);pointer-events:none}
+.in-force-file{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px}.in-force-file>summary{cursor:pointer;color:var(--subtle);font-size:var(--fs-2,14px)}.in-force-file[open]>summary{margin-bottom:8px}
 .rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
 .rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;min-width:0}
 .rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}
-.rec-cards h2,.rec-fact h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
+.rec-cards h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0 0 4px}
 .rec-cards .count{font-size:12px;line-height:16px;background:var(--neutral);color:var(--fg);border-radius:8px;padding:0 6px;margin-left:4px;letter-spacing:0}
 #tabs{scroll-margin-top:72px}
 .rec-tab{margin:0 0 24px}
-.rec-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px;align-items:start}
-.rec-fact{border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;background:var(--surface);min-width:0}
-.rec-fact p{margin:0 0 4px}.rec-fact ul.followers{margin:0;padding:0}.rec-fact ul.followers li{margin:0 0 2px}
-.rec-fact form.inline{margin-top:8px}
 dl.facts{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}dl.facts dt{color:var(--subtle);font-size:12px;margin-top:6px}dl.facts dt:first-child{margin-top:0}dl.facts dd{margin:0;overflow-wrap:anywhere}
 .rw-ends{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px}
+.page-comments.record-comments{max-width:none}.record-comments .c-new textarea{width:100%;box-sizing:border-box}
+details.menu-pop>ul form.inline{margin:0}details.menu-pop>ul .btn{border:0;background:none;padding:0;min-height:0;font-weight:400;color:var(--link,inherit);cursor:pointer}
+.pagehead .rec-status{min-height:0;font-size:var(--fs-2,14px)}
 @media (max-width:640px){.wf-strip{padding:8px 10px}.doc-frame{height:70vh;min-height:360px}.wfs-end{margin-left:0}}
 """
 CSS = CSS + RECPAGE_CSS
@@ -6736,7 +6927,7 @@ padding:max(24px,8vh) 16px 48px}
 box-shadow:var(--shadow-raised);padding:32px}
 .auth-card.wide{max-width:760px}
 .auth-brand{display:flex;flex-direction:column;align-items:center;gap:8px;margin:0 0 20px;text-align:center}
-.auth-mark{display:block;width:40px;height:40px;border-radius:9px}
+.auth-mark{display:block;width:40px;height:40px;border-radius:var(--radius-md)}
 .auth-org{font-size:14px;line-height:20px;font-weight:600;color:var(--subtle);overflow-wrap:anywhere}
 .auth-card h1{font-size:24px;line-height:28px;text-align:center;margin:0 0 16px}
 .auth-card h2{font-size:14px;line-height:20px;margin:0 0 4px}
@@ -6775,6 +6966,13 @@ a.pick-card:hover{text-decoration:none;color:var(--fg)}
 """
 CSS = CSS + AUTH_CSS
 
+
+# The breakpoints, once (``on_tokens`` at the end of this file snaps every media query to them): a small phone, a phone, a
+# narrow screen (the sidebar is a drawer under it) and a mid one. The script's own: from the narrow screen to RAIL_MAX the
+# sidebar is a rail of icons, and under TREE_MIN the navigator starts folded.
+BREAKPOINTS = (480, 640, 900, 1100)
+RAIL_MAX = 1300
+TREE_MIN = 1366
 
 # ---- resizable columns: the sidebar, the navigator, the content. ``COLS_BOOT`` runs in the page before the shell is
 # drawn (so a saved width is there at first paint); ``COLS_JS`` (in app.js) makes the handles work. Both use the
@@ -6824,37 +7022,123 @@ COLS_CSS = r"""
 """
 CSS = CSS + COLS_CSS
 
+# Narrow screens (UI 7.4). From 901 px to RAIL_MAX the sidebar is a rail of icons (the script sets ``side-icons`` on the page;
+# each link keeps its name in its title and for a screen reader), and the navigator starts folded under TREE_MIN. Under 900 px the
+# top bar keeps a search, the navigator is a button above the page's content, a table is stacked rows (each cell says its
+# column) and a board scrolls by column, never the page.
+NARROW_CSS = r"""
+html.side-icons .side{padding:16px 4px;overflow-x:hidden}
+html.side-icons .side .organization,html.side-icons .side .legal{display:none}
+/* the law line leaves the rail with the words: it is the page's foot instead (also when the sidebar is hidden) */
+.main-legal{display:none;margin:32px 0 0;font-size:12px;line-height:16px;color:var(--subtlest)}
+html.side-icons .main-legal,html.side-hidden .main-legal{display:block}
+.side .mono{display:none}
+html.side-icons .side .sec{display:block;height:1px;margin:8px 8px;padding:0;overflow:hidden;font-size:0;line-height:0;background:var(--border)}
+html.side-icons .side a.nav{justify-content:center;gap:0;padding:10px 0;font-size:0}
+html.side-icons .side a.nav svg{width:20px;height:20px}
+/* in the rail a link is its icon: the words stay for a screen reader (clipped, not hidden) and show as a flyout beside the link on
+   hover and on keyboard focus (fixed, so the rail's own clipping cannot cut it; its height is where the link is); links that share an
+   icon carry a monogram of their words on it */
+html.side-icons .side a.nav .nav-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html.side-icons .side a.nav:hover .nav-t,html.side-icons .side a.nav:focus-visible .nav-t{position:fixed;left:60px;top:auto;width:auto;height:auto;
+  clip:auto;overflow:visible;margin-top:2px;padding:4px 8px;font-size:var(--fs-2);line-height:20px;font-weight:500;color:var(--fg);
+  background:var(--raised);border:1px solid var(--border-bold);border-radius:var(--radius-md);box-shadow:var(--shadow-raised);z-index:30}
+html.side-icons .side .mono{display:block;position:absolute;right:2px;bottom:0;min-width:16px;padding:0 2px;border-radius:var(--radius-xs);
+  background:var(--brand);color:var(--brand-fg);font-size:var(--fs-1);font-weight:700;line-height:14px;text-align:center}
+html.side-icons .side .count{position:absolute;top:0;right:2px;margin:0;min-width:16px;padding:0 4px;font-size:var(--fs-1);line-height:16px}
+html.side-icons .side .count.also{margin:0;right:22px}
+html.side-icons .col-resizer[data-col=side]{display:none}
+.search-icon{display:none}
+@media (max-width:900px){
+  .top form.search{display:block;position:relative;flex:1 1 120px;max-width:400px;margin:0 0 0 4px}
+  .pane-tab[data-col=nav]{display:block;position:static;order:1;width:auto;height:auto;padding:8px 16px 0;pointer-events:auto}
+  .pane-tab[data-col=nav] .pane-toggle{position:static;display:inline-flex;align-items:center;gap:8px;width:auto;height:32px;padding:0 12px;
+    border-radius:var(--radius-md);opacity:1;font:inherit;font-weight:600}
+  .pane-tab[data-col=nav] .pane-toggle{border:1px solid var(--border-bold);background:var(--raised);color:var(--subtle);cursor:pointer}
+  .pane-tab[data-col=nav] .pane-toggle:hover{background:var(--neutral);color:var(--fg)}
+  .pane-tab[data-col=nav] .pane-toggle svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;
+    stroke-linejoin:round;transform:rotate(-90deg)}
+  html.nav-hidden .pane-tab[data-col=nav] svg{transform:rotate(180deg)}
+  .shell>.subnav{order:2}.shell>main{order:3}
+  html.nav-hidden .subnav:not(.owner-rail){display:none}
+  .shell:has(.owner-rail) .pane-tab[data-col=nav]{display:none}
+}
+@media (min-width:901px){.pane-name{display:none}}
+@media (max-width:640px){
+  .top form.search{flex:0 0 36px;max-width:36px;margin:0 0 0 auto}
+  .top form.search input{width:36px;min-width:0;height:32px;padding:0;color:transparent;cursor:pointer;caret-color:transparent}
+  .top form.search input::placeholder{color:transparent}
+  .top .search-icon{display:block;position:absolute;left:9px;top:7px;width:18px;height:18px;pointer-events:none;stroke:var(--subtle);
+    fill:none;stroke-width:2;stroke-linecap:round}
+  .top form.search:focus-within{position:absolute;left:8px;right:8px;top:12px;z-index:3;flex:none;max-width:none;margin:0}
+  .top form.search:focus-within input{width:100%;padding:0 8px 0 36px;color:var(--fg);cursor:text;caret-color:auto}
+  .top form.search:focus-within input::placeholder{color:var(--subtlest)}
+  main table:not(.kv):not(.stacked){display:block;overflow-x:auto;white-space:nowrap}
+  main table.stacked:not(.kv),main table.stacked:not(.kv) tbody,main table.stacked:not(.kv) tr{display:block;white-space:normal}
+  main table.stacked:not(.kv){overflow:visible}
+  main table.stacked:not(.kv) tr.stack-head{display:none}
+  table.stacked tr{padding:8px 0;border-bottom:1px solid var(--border)}
+  /* a cell is one block whatever it holds ("Title <span>v3</span>"): its label floats in the padding, a column of 6rem that takes
+     no room of its own, and the content (text, spans, links) flows beside it, in one column */
+  main table.stacked:not(.kv) td,main table.stacked:not(.kv) th{display:flow-root;white-space:normal;padding:4px 8px 4px calc(6rem + 16px);
+    border:0;text-align:left;font-weight:400}
+  main table.stacked:not(.kv) td::before,main table.stacked:not(.kv) th::before{content:attr(data-label);float:left;width:6rem;
+    margin:0 8px 0 calc(-6rem - 8px);font-size:var(--fs-1);line-height:20px;font-weight:600;color:var(--subtle);overflow-wrap:anywhere}
+  main table.stacked:not(.kv) td:not([data-label]),main table.stacked:not(.kv) td[data-label=""],main table.stacked:not(.kv) th:not([data-label]),
+  main table.stacked:not(.kv) th[data-label=""]{padding-left:8px}
+  main table.stacked:not(.kv) td:not([data-label])::before,main table.stacked:not(.kv) td[data-label=""]::before,
+  main table.stacked:not(.kv) th:not([data-label])::before,main table.stacked:not(.kv) th[data-label=""]::before{display:none}
+  .board{grid-auto-columns:minmax(240px,85vw);scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+  .board>.col{scroll-snap-align:start}
+  .filters>*{max-width:100%}.filters select{width:100%!important}.filters input:not([type=checkbox]):not([type=radio]){flex:1 1 100%!important;min-width:0!important}
+  details.menu-pop>ul{max-width:calc(100vw - 32px)}
+  .mp-acts details>form{min-width:0}
+  main img,main video,main iframe{max-width:100%}main pre{max-width:100%;overflow-x:auto}
+}
+@media (max-width:480px){
+  .top .btn.create{padding:0 10px}.avatar-menu>button .chev{display:none}
+}
+"""
+CSS = CSS + NARROW_CSS
+
 COLS_BOOT = r"""(function(){
 var P=(window.NovaPrefix&&window.NovaPrefix.prefix)||"",root=document.documentElement,HAS_NAV=@HASNAV@;
 var D={side:{def:240,min:180,max:480,v:"--side-w"},nav:{def:340,min:160,max:640,v:"--nav-w"}},CONTENT=360,S=28;
 function key(c){return"nova.cols."+(P||"/")+"."+c}
 function get(c){try{var n=parseInt(localStorage.getItem(key(c)),10);return n>0?n:D[c].def}catch(e){return D[c].def}}
 function put(c,n){try{if(n===D[c].def)localStorage.removeItem(key(c));else localStorage.setItem(key(c),String(n))}catch(e){}}
-function got(c){try{return localStorage.getItem(key(c)+".hidden")==="1"}catch(e){return false}}
+function wide(){return root.clientWidth||innerWidth}
+/* the navigator starts folded below @TREE@ px (the content gets the room); a person's own choice, kept, wins */
+function dflt(c){return c==="nav"&&wide()<@TREE@}
+function got(c){try{var v=localStorage.getItem(key(c)+".hidden");if(v==="1")return true;if(v==="0")return false}catch(e){}return dflt(c)}
+/* from 901 px to @RAIL@ px the sidebar is a rail of icons, R wide: the content gets the room */
+var R=56;
+function icons(){var w=wide();return w>@NARROW@&&w<=@RAIL@}
 function cl(c,n,max){return Math.max(D[c].min,Math.min(max==null?D[c].max:Math.min(D[c].max,max),Math.round(n)))}
 function room(){return(root.clientWidth||innerWidth)-CONTENT}
 var want={side:get("side"),nav:get("nav")},now={},hid={side:got("side"),nav:HAS_NAV&&got("nav")};
-function eff(c){return hid[c]?S:now[c]}
+function eff(c){return hid[c]?S:c==="side"&&icons()?R:now[c]}
 function fit(){
-  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?S:D.side.min)):want.nav;
+  now.nav=HAS_NAV?cl("nav",want.nav,room()-(hid.side?S:icons()?R:D.side.min)):want.nav;
   now.side=cl("side",want.side,room()-(HAS_NAV?eff("nav"):0));
   if(HAS_NAV)now.nav=cl("nav",want.nav,room()-eff("side"));
   root.style.setProperty(D.side.v,eff("side")+"px");
   root.style.setProperty(D.nav.v,eff("nav")+"px");
   root.classList.toggle("side-hidden",hid.side);
+  root.classList.toggle("side-icons",icons()&&!hid.side);
   root.classList.toggle("nav-hidden",hid.nav);
 }
 function hide(c,v){
   if(c==="nav"&&!HAS_NAV)return;
   hid[c]=!!v;
-  try{if(v)localStorage.setItem(key(c)+".hidden","1");else localStorage.removeItem(key(c)+".hidden")}catch(e){}
+  try{if(!!v===dflt(c))localStorage.removeItem(key(c)+".hidden");else localStorage.setItem(key(c)+".hidden",v?"1":"0")}catch(e){}
   fit();
 }
 function maxOf(c){return c==="side"?Math.min(D.side.max,Math.max(D.side.min,room()-(HAS_NAV?eff("nav"):0))):
   Math.min(D.nav.max,Math.max(D.nav.min,room()-eff("side")))}
 window.NovaCols={D:D,want:want,now:now,hid:hid,eff:eff,hide:hide,fit:fit,put:put,maxOf:maxOf,hasNav:HAS_NAV};
 fit();
-})();"""
+})();""".replace("@TREE@", str(TREE_MIN)).replace("@RAIL@", str(RAIL_MAX)).replace("@NARROW@", str(BREAKPOINTS[2]))
 
 COLS_JS = r"""
 // The column handles: drag, arrow keys (Shift: bigger steps), double-click or Enter to go back to the default.
@@ -6950,6 +7234,142 @@ COLS_JS = r"""
 """
 JS = JS + COLS_JS
 
+# Tables as stacked rows on a phone, and refusals tied to their fields (UI 7.4, 7.3). A table with one header row and the same
+# cells in every row gets each cell's column name (``data-label``) and the class ``stacked``; the style sheet stacks it under 640 px.
+# A refusal's reason that starts with a field's label marks that field invalid and described by it (``aria-describedby``).
+NARROW_JS = r"""
+(function () {
+  const SKIP = ".kv,.fates,.parts,.connections,.rows,.cal,.chart,.nostack";
+  const INSIDE = ".nostack,.prose,fieldset.grid,.md-surface,.live-surface,[contenteditable]";
+  // a table is stacked once it has a header row and two rows of the same cells; it is checked again each time the page changes
+  // (a table drawn empty and filled by script, rows added to a stacked one), and ``data-stack`` is set only when it is stacked
+  function stack(t) {
+    if (t.matches(SKIP) || t.closest(INSIDE)) return;
+    const rows = [...t.rows];
+    if (rows.length < 2) return;
+    const head = rows[0], n = head.cells.length;
+    if (n < 2 || ![...head.cells].every((c) => c.tagName === "TH")) return;
+    if (rows.some((r) => r.cells.length !== n || [...r.cells].some((c) => c.colSpan > 1 || c.rowSpan > 1))) return;
+    const names = [...head.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim());
+    t.setAttribute("role", "table");
+    rows.forEach((r, i) => {
+      if (r.getAttribute("role") !== "row") r.setAttribute("role", "row");
+      [...r.cells].forEach((c, j) => {
+        if (!c.hasAttribute("role")) c.setAttribute("role", i === 0 ? "columnheader" : c.tagName === "TH" ? "rowheader" : "cell");
+        if (i && !c.hasAttribute("data-label")) c.setAttribute("data-label", names[j]);
+      });
+    });
+    head.classList.add("stack-head");
+    t.classList.add("stacked");
+    t.dataset.stack = "1";
+  }
+  // a refusal's reason is tied to a field of the form it belongs to: the form it is in, else the nearest form that follows it in
+  // the same dialog or page (a refusal is drawn above its form), else one that precedes it; never a field of another form
+  let forms = new WeakMap();   // a form's labelled fields, read once for each pass
+  function fieldsOf(form) {
+    if (forms.has(form)) return forms.get(form);
+    const fields = [];
+    form.querySelectorAll("label").forEach((l) => {
+      const c = l.querySelector("input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select,textarea");
+      if (!c) return;
+      const copy = l.cloneNode(true);
+      copy.querySelectorAll("input,select,textarea,small,.req,.visually-hidden").forEach((n) => n.remove());
+      const words = copy.textContent.replace(/[*:]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (words) fields.push([words, c]);
+    });
+    forms.set(form, fields);
+    return fields;
+  }
+  function match(fields, said) {
+    let best = null;
+    for (const f of fields) {
+      const w = f[0];
+      if (said.startsWith(w) && (said.length === w.length || !/[a-z0-9]/.test(said[w.length])) && (!best || w.length > best[0].length)) best = f;
+    }
+    return best;
+  }
+  function candidates(li) {
+    const own = li.closest("form");
+    if (own) return [own];
+    for (let n = li.parentElement; n; n = n.parentElement) {
+      const all = [...n.querySelectorAll("form")];
+      if (!all.length) continue;
+      const after = all.filter((f) => li.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return [...after, ...all.filter((f) => !after.includes(f)).reverse()];
+    }
+    return [];
+  }
+  function tie() {
+    forms = new WeakMap();
+    document.querySelectorAll("ul.problems li, .flash.error ul li").forEach((li, i) => {
+      if (li.dataset.tied) return;
+      const said = li.textContent.trim().toLowerCase();
+      let best = null;
+      for (const form of candidates(li)) { best = match(fieldsOf(form), said); if (best) break; }
+      if (!best) return;
+      li.dataset.tied = "1";
+      li.id = li.id || "form-problem-" + i;
+      const c = best[1], by = (c.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+      if (!by.includes(li.id)) by.push(li.id);
+      c.setAttribute("aria-invalid", "true");
+      c.setAttribute("aria-describedby", by.join(" "));
+      const clear = () => c.removeAttribute("aria-invalid");   // changing the field answers the refusal
+      c.addEventListener("input", clear, { once: true });
+      c.addEventListener("change", clear, { once: true });
+    });
+  }
+  let queued = false;
+  function run() {
+    queued = false;
+    document.querySelectorAll("main table, dialog table").forEach(stack);
+    tie();
+  }
+  function later() { if (!queued) { queued = true; requestAnimationFrame(run); } }
+  run();
+  new MutationObserver(later).observe(document.body, { childList: true, subtree: true });
+})();
+"""
+JS = JS + NARROW_JS
+
+# a file larger than a file input's limit is refused where it is chosen, before anything is sent (``data-max-bytes``)
+FILE_LIMIT_JS = """
+document.addEventListener("change", (ev) => {
+  const input = ev.target;
+  if (!input || input.type !== "file" || !input.dataset.maxBytes) return;
+  const max = Number(input.dataset.maxBytes), big = Array.from(input.files || []).find((f) => f.size > max);
+  const mb = (n) => (Math.round(n / 104857.6) / 10).toString().replace(/\\.0$/, "");
+  input.setCustomValidity(big ? "This file is " + mb(big.size) + " MB; a file may be at most " + mb(max) + " MB." : "");
+  if (big) input.reportValidity();
+});
+"""
+JS = JS + FILE_LIMIT_JS
+
+# every link to work lands on its record's Work tab at ``#work-<item>``: that row opens, and is scrolled to
+WORK_JS = """
+(function () {
+  function open() {
+    const m = /^#(work-[\\w-]+)$/.exec(location.hash || "");
+    const row = m && document.getElementById(m[1]);
+    if (!row || row.tagName !== "DETAILS") return;
+    row.open = true;
+    row.scrollIntoView({block: "start"});
+  }
+  window.addEventListener("hashchange", open);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", open); else open();
+})();
+"""
+JS = JS + WORK_JS
+
+WORK_CSS = """
+.work-rows{display:flex;flex-direction:column;gap:8px}
+.work-row{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:8px 16px}
+.work-row:target{border-color:var(--selected-fg)}
+.work-row>summary{cursor:pointer}
+.work-body{margin-top:8px}
+.work-body p{margin:4px 0}
+"""
+CSS = CSS + WORK_CSS
+
 # first in the script: what the page says about the app's prefix (``prefix.py``), or addresses as they are
 from .prefix import JS_SHIM  # noqa: E402
 JS = JS_SHIM + JS
@@ -6958,3 +7378,65 @@ JS = JS_SHIM + JS
 from .outline_assets import OUTLINE_CSS, OUTLINE_JS  # noqa: E402
 CSS = CSS + OUTLINE_CSS
 JS = JS + OUTLINE_JS
+
+# ---- the tokens, once: type scale, radii and breakpoints
+# The style sheet is written in pieces, by many hands; this is the one place that holds it to the tokens (the type scale
+# --fs-1..6, the radii and ``BREAKPOINTS``), so a size or width written by hand lands on the nearest of them. A diagram's
+# text (SVG, drawn in the diagram's own units) keeps its size.
+import re  # noqa: E402
+
+TYPE_SCALE = (12, 14, 16, 20, 24, 32)
+_RADII = {1: "xs", 2: "xs", 6: "sm", 7: "sm", 8: "md", 9: "pill", 10: "", 16: "pill", 999: "pill"}
+_SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:wf-node|wf-elabel|lc-\w+|fl-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
+                       r"|vl-tick|vl-label)\b.*)$")
+
+
+def _scale_of(px: int) -> int:
+    """The step of the type scale (1..6) nearest a size; between two, the larger."""
+    return 1 + min(range(len(TYPE_SCALE)), key=lambda i: (abs(TYPE_SCALE[i] - px), -TYPE_SCALE[i]))
+
+
+def _is_svg_text(selector: str) -> bool:
+    for part in selector.split(","):
+        for word in re.split(r"[\s>+~]+", part.strip()):
+            if _SVG_PART.match(word) or any(_SVG_PART.match(w) for w in re.findall(r"(?:^|(?<=\)))text(?:\.[\w-]+)+", word)):
+                return True
+    return False
+
+
+def _snap_media(m: re.Match) -> str:
+    """A width query lands on a breakpoint so that the rule never applies more widely than it was written: a ``max-width`` goes
+    down to the breakpoint at or below it (700 -> 640, 767 -> 640), a ``min-width`` up to the one just over a breakpoint at or
+    above it (700 -> 901). One past the last breakpoint, or under the first, is left as written."""
+    def one(w: re.Match) -> str:
+        kind, n = w.group(1), int(w.group(2))
+        if kind == "max":
+            down = [b for b in BREAKPOINTS if b <= n]
+            return f"max-width:{down[-1]}px" if down else w.group(0)
+        up = [b + 1 for b in BREAKPOINTS if b + 1 >= n]
+        return f"min-width:{up[0]}px" if up else w.group(0)
+    return re.sub(r"(max|min)-width:\s*(\d+)px", one, m.group(0))
+
+
+def on_tokens(css: str) -> str:
+    """``css`` with every media width on a breakpoint, every font size on the scale (``var(--fs-n)``) and every plain corner
+    radius a radius token."""
+    kept: list[str] = []
+    css = re.sub(r"/\*.*?\*/", lambda m: kept.append(m.group(0)) or f"\0{len(kept) - 1}\0", css, flags=re.S)
+
+    def rule(m: re.Match) -> str:
+        selector, body = m.group(1), m.group(2)
+        if not _is_svg_text(selector):
+            body = re.sub(r"font-size:(\d+)px", lambda f: f"font-size:var(--fs-{_scale_of(int(f.group(1)))})", body)
+            body = re.sub(r"(font:(?:[^;}]*?\s)?)(\d+)px(?=[/\s])", lambda f: f"{f.group(1)}var(--fs-{_scale_of(int(f.group(2)))})", body)
+        body = re.sub(r"border-radius:(\d+)px(?=\s*(?:;|$|!important))",
+                      lambda r: f"border-radius:var(--radius{'-' + _RADII[int(r.group(1))] if _RADII.get(int(r.group(1))) else ''})"
+                      if int(r.group(1)) in _RADII else r.group(0), body)
+        return f"{selector}{{{body}}}"
+
+    css = re.sub(r"@media[^{]*", _snap_media, css)
+    css = re.sub(r"([^{}]*)\{([^{}]*)\}", rule, css)
+    return re.sub(r"\0(\d+)\0", lambda m: kept[int(m.group(1))], css)
+
+
+CSS = on_tokens(CSS)
