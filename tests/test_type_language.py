@@ -712,7 +712,7 @@ def _extended(hub):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
 
 
-def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_threads(hub):
+def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_threads(hub, monkeypatch):
     """Reading a type under another reads its parent first. Requests read types at the same moment, and none of
     them may be told a type is not there (or is broken) because another is reading its parent just then."""
     import threading
@@ -733,7 +733,8 @@ def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_thr
             if real(tid) is None:
                 got.append(tid)
 
-    schema.parse, threads = slowly, [threading.Thread(target=reader, args=(t,)) for t in ("Family", "Lodger") * 3]
+    monkeypatch.setattr(schema, "parse", slowly)
+    threads = [threading.Thread(target=reader, args=(t,)) for t in ("Family", "Lodger") * 3]
     try:
         for t in threads:
             t.start()
@@ -742,7 +743,6 @@ def test_a_type_under_another_is_read_the_same_while_others_read_it_in_other_thr
         stop.set()
         for t in threads:
             t.join()
-        schema.parse = slow
     assert got == []
     assert not getattr(hub, "broken_types", {})
 

@@ -119,10 +119,10 @@ def test_a_rank_between_two_ranks_sorts_between_them_and_a_place_is_split_again_
     first = ranks.between("", None)
     assert ranks.between(first, None) > first and ranks.between("", first) < first
     held = [first]
-    random.seed(7)
+    rng = random.Random(7)  # its own: the process's generator is nobody's to seed
     for _ in range(500):
         held.sort()
-        i = random.randrange(len(held) + 1)
+        i = rng.randrange(len(held) + 1)
         low, high = (held[i - 1] if i else ""), (held[i] if i < len(held) else None)
         made = ranks.between(low, high)
         assert ranks.valid(made) and made > low and (high is None or made < high), (low, high, made)

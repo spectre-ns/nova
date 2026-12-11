@@ -164,6 +164,39 @@ def _database(monkeypatch, request):
             _put_back(name)
 
 
+@pytest.fixture(autouse=True)
+def _nothing_remembered(monkeypatch):
+    """Every cache that lives in a module, or on a class, for the whole process starts each test empty, so what a test
+    sees never depends on which tests ran before it in this process (a split of the suite into shards changes which
+    do). What a Hub (or an Engine, a Restrictions, a ModelGateway, an App) keeps on itself needs nothing here: each
+    test has a Hub of its own, made over its documents (``snapshot_hub``) and cooled (``_cooled``) when it is not
+    new: the 2 s restrictions cache, the engine's zone, ``Hub._off_premises`` (60 s), ``Hub._internet_read``, the
+    model servers' lists, Collabora's discovery (``Collabora._cached``) and the notes kept for the next page load.
+    Left alone because they are pure functions of their key: ``web_access._CHECKED``, ``remarks``' ``lru_cache``,
+    ``schema.bases()``, ``sandbox._boundary``. Left alone because they are the process's own plumbing, not a result:
+    the Mongo clients and the lease table (``store``, ``anchors``)."""
+    from nova import internet, mcp_client, models, remarks, restrictions, web_access
+    from nova.engine import Engine
+    from nova.integrations import collabora
+    from nova.web import module_pages, portal_app, prefix
+    collabora.reset_conversion()    # the 30 s memo that Collabora could not be reached
+    web_access.forget_tools()       # what an outside server listed, kept for a while
+    models._NEAR.clear()            # hosts found on the premises (a DNS answer)
+    prefix.forget()                 # the prefixes a gateway was seen to send
+    remarks._told.clear()           # the TOML files already warned about, once per process
+    mcp_client._TEST_ALLOW.clear()
+    monkeypatch.setattr(internet, "_TEST_REACHABLE", frozenset())
+    # and no cache runs out of time in the middle of a test: a count of reads, or a value read, would then depend on how
+    # long the test took (a 2 s cache expiring between two askings made a read count 10 or 11). A cache here is kept
+    # until the code that changes what it holds says so, or the test that wants it to run out sets its own duration.
+    forever = 1e9
+    for owner, name in [(restrictions, "_TTL"), (Hub, "OFF_PREMISES_FOR"), (Hub, "INTERNET_FRESH"), (Engine, "ZONE_FOR"),
+                        (collabora, "DOWN_FOR"), (collabora.Collabora, "TTL"), (collabora.Collabora, "RETRY"),
+                        (web_access, "KEEP_SECONDS"), (web_access, "KEEP_FAILED_SECONDS"), (models.ModelGateway, "OFFERED_FOR"),
+                        (models.LiteLLM, "ROUTES_FOR"), (module_pages, "SAID_FOR"), (portal_app, "CONFIG_SECONDS")]:
+        monkeypatch.setattr(owner, name, forever)
+
+
 def one_item_per_run(db) -> None:
     """Each run that has its item has that one item at the top (one key, one history), and every other piece of
     work on it (parallel steps, a step once per person) is a child of it. Notices and sponsor holds are apart."""
@@ -176,23 +209,31 @@ def one_item_per_run(db) -> None:
 
 
 _KEYS = [{"$project": {"k": {"$objectToArray": "$$ROOT"}}}, {"$unwind": "$k"}, {"$group": {"_id": "$k.k"}}]
-_READ: set = set()  # (collection, dbHash of its documents): documents already read, by any test of this process
+_READ: dict = {}  # (collection, dbHash of its documents) -> what was wrong with them (None: nothing): read once per process
 
 
 def stored_as_written_down(name: str) -> None:
     """Every collection in the database ``name``, and every field of its documents, is one ``nova/db.py``
     names (``SHAPES``): the data model is what is written down there, and a field added in passing fails here.
-    Only what a test changed is read (one dbHash says what); the same documents are not read twice.
+    Only what a test changed is read (one dbHash says what); the same documents are not read twice, but the verdict
+    on them is kept, so every test that ends with those documents fails the same way, whichever tests ran before it
+    in this process (a split of the suite into shards changes nothing about which tests fail).
     A test that stores documents of its own making, not the hub's, says so: ``@pytest.mark.own_shapes``."""
     from nova import db as model
     database = _db(name)
     for coll, md5 in _hashes(name).items():
-        if coll.startswith(("system.", "files.")) or md5 == _EMPTY_MD5 or (coll, md5) in _READ:
+        if coll.startswith(("system.", "files.")) or md5 == _EMPTY_MD5:
             continue
-        assert coll in model.SHAPES, f"the collection {coll} is not written down in nova/db.py (SHAPES)"
-        extra = sorted({r["_id"] for r in database[coll].aggregate(_KEYS)} - model.fields(coll))
-        assert not extra, f"{coll}: {', '.join(extra)} is not written down in nova/db.py (SHAPES)"
-        _READ.add((coll, md5))
+        if (coll, md5) not in _READ:
+            problem = None
+            if coll not in model.SHAPES:
+                problem = f"the collection {coll} is not written down in nova/db.py (SHAPES)"
+            else:
+                extra = sorted({r["_id"] for r in database[coll].aggregate(_KEYS)} - model.fields(coll))
+                if extra:
+                    problem = f"{coll}: {', '.join(extra)} is not written down in nova/db.py (SHAPES)"
+            _READ[(coll, md5)] = problem
+        assert not _READ[(coll, md5)], _READ[(coll, md5)]
 
 
 @pytest.fixture
@@ -393,10 +434,27 @@ def _as_built(h, modules) -> None:
     from nova import pack as packmod
     for name in modules:  # what install_module did in memory: the module's code runs in this hub
         packmod.add_module(h.pack, packmod.load_module(name))
+    _cooled(h)
+
+
+def _cooled(h) -> None:
+    """The hub's in-memory state with nothing remembered from before its documents were put there: the parse of the
+    definitions, and every cache that is kept for a few seconds of the clock (restrictions, the organization's zone,
+    whether a model is off the premises, the internet list, what the model servers offered). Whichever test built a
+    hub, and however long ago its caches were filled, the test gets this."""
+    from nova.restrictions import Restrictions
     h._defs_reset()
     h._sealed_ok = set()
     h._subjects()
-
+    h.restrictions = Restrictions(h)
+    h.engine._zone = None
+    for name in ("_off_premises", "_internet_read"):
+        h.__dict__.pop(name, None)
+    models = getattr(h, "models", None)
+    if hasattr(models, "_asked"):
+        models._asked.clear()
+    if hasattr(models, "_routes"):
+        models._routes = None
 
 
 _WORKSHOP: dict = {}
@@ -449,8 +507,9 @@ def workshop_overlay(dest: Path | None = None, requires=()) -> str:
 
 def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
     """The path of a copy of the test overlay ``base_pack`` that also runs ``modules`` and attaches ``connectors`` (a dict:
-    connector id -> its settings table), written once into a directory named for what it holds, shared by every test
-    process (the copy keeps the overlay's directory name: its scripts' ids start with it). A connector comes with an
+    connector id -> its settings table), written once into a directory named for what it holds (a hash of every file of
+    the overlay and of the pack.json made), shared by every test process and never removed or changed while any runs
+    (the copy keeps the overlay's directory name: its scripts' ids start with it). A connector comes with an
     overlay, not by installing it on a running hub (connectors/<id>/)."""
     import hashlib
     import shutil
@@ -460,18 +519,20 @@ def overlay_on(base_pack: str, modules=(), connectors=None) -> str:
     for cid, table in (connectors or {}).items():
         data.setdefault("connectors", {})[cid] = dict(table)
     text = remarks.dumps(data)
-    d = Path(tempfile.gettempdir()) / "nova-test-overlays" / hashlib.sha256((str(src) + text).encode()).hexdigest()[:16] / src.name
-    if not (d / "pack.json").exists() or (d / "pack.json").read_text() != text:
-        stage = d.parent / f"{src.name}.{os.getpid()}"
-        shutil.rmtree(stage, ignore_errors=True)
+    h = hashlib.sha256(f"{src.name}\0{text}".encode())
+    for p in sorted(src.rglob("*")):
+        if p.is_file() and p.name != "pack.json" and "__pycache__" not in p.parts:
+            h.update(b"\0" + str(p.relative_to(src)).encode() + b"\0" + p.read_bytes())
+    d = Path(tempfile.gettempdir()) / "nova-test-overlays" / h.hexdigest()[:16] / src.name
+    if not (d / "pack.json").exists():  # a directory is renamed into place whole, so one that is there is complete
+        d.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix="stage-", dir=d.parent))
+        shutil.rmtree(stage)
         shutil.copytree(src, stage, ignore=shutil.ignore_patterns("__pycache__"))
         (stage / "pack.json").write_text(text)
-        d.parent.mkdir(parents=True, exist_ok=True)
-        if d.exists():
-            shutil.rmtree(d, ignore_errors=True)
         try:
             os.rename(stage, d)
-        except OSError:  # another process made it first
+        except OSError:  # another process made it first: what it holds is the same bytes
             shutil.rmtree(stage, ignore_errors=True)
     return str(d)
 
@@ -490,26 +551,24 @@ def snapshot_hub(key: str, pack: str, build, modules=(), *, result: bool = False
     else:
         got = None
     _TEST["next"] = _take(name)
-    out = []
     if got is None:  # this process has not got it yet: build it, or take the run's copy
+        out = []
+
         def make():
+            h = Hub(None, pack=pack)
             out.append(build(h))
             return _snapshot(h), copy.deepcopy(out[0])
-        h = Hub(None, pack=pack)
         got, made = _shared(key, make)
-        if made:
+        if made:  # the database holds what was built: the test is given a new Hub over it, as every other test is
             _BASELINE[name] = (got[0], _hashes(name))
-            return (h, out[0]) if result else h
-        _fill(name, got[0])
+            _TEST["next"] = name  # the hub that built it took the name
+        else:
+            _fill(name, got[0])
     elif _BASELINE[name][0] is not got[0]:
         _fill(name, got[0])
-        h = None
-    else:
-        h = None
-    if h is None:
-        h = Hub(None, pack=pack)
-    else:
-        h._defs_reset()
+    # the Hub is made last, over the documents it will have in the test, whichever process built them and whenever:
+    # never the one that built them (its caches are warm), never one made before they were put there (its are stale)
+    h = Hub(None, pack=pack)
     _as_built(h, modules)
     return (h, copy.deepcopy(got[1])) if result else h
 
@@ -524,8 +583,9 @@ def snapshot_onto(h, key: str, build, modules=()):
         out.append(build(h))
         return _snapshot(h), copy.deepcopy(out[0])
     got, made = _shared(key, make)
-    if made:
-        return out[0]
+    if made:  # ``h`` is the hub that built it, with warm caches and its modules already in: as a copy's hub is, but cooled
+        _cooled(h)
+        return copy.deepcopy(got[1])
     snap, _ = _BASELINE[h.db.name]
     db = h.db.db
     for coll in db.list_collection_names():

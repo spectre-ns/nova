@@ -6381,6 +6381,8 @@ def test_today_is_the_organizations_date_not_the_servers(hub, monkeypatch):
     from datetime import datetime
     from zoneinfo import ZoneInfo
     from nova import expr
+    import os
+    was = os.environ.get("TZ")
     monkeypatch.setenv("TZ", "Asia/Tokyo")  # whatever the server's own zone is, it is never used
     time.tzset()
     try:
@@ -6408,8 +6410,11 @@ def test_today_is_the_organizations_date_not_the_servers(hub, monkeypatch):
         hub.engine._now = None
         hfx = datetime.now(ZoneInfo("America/Halifax")).replace(tzinfo=None)
         assert abs((hub.engine.now() - hfx).total_seconds()) < 60
-    finally:
-        monkeypatch.delenv("TZ")
+    finally:  # the process's zone back as it was, not left as the C library last read it
+        if was is None:
+            monkeypatch.delenv("TZ")
+        else:
+            monkeypatch.setenv("TZ", was)
         time.tzset()
 
 

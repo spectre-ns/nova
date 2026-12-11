@@ -181,16 +181,12 @@ def test_every_get_route_renders_for_every_kind_of_member(firm, member):
 
 
 # ----------------------------------------------------------------------------------------------------------- the portal
-def test_the_portal_says_it_needs_a_subject_when_there_is_none(firm):
+def test_the_portal_says_it_needs_a_subject_when_there_is_none(firm, monkeypatch):
     hub, _ids = firm
     pack = hub.pack
-    original = pack.portal
-    try:
-        pack.portal = {"member": "sophie", "privacy": "kept here"}
-        said = check_config(pack)
-        assert any("names no [[subjects]]" in p and "cannot have a portal yet" in p for p in said), said
-    finally:
-        pack.portal = original
+    monkeypatch.setattr(pack, "portal", {"member": "sophie", "privacy": "kept here"})
+    said = check_config(pack)
+    assert any("names no [[subjects]]" in p and "cannot have a portal yet" in p for p in said), said
 
 
 # ------------------------------------------------------------------------------------------- a hub that pinned a subject

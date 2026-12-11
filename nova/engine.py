@@ -977,10 +977,12 @@ _PAGES_LOCK = threading.Lock()
 
 
 class Engine:
+    ZONE_FOR = 2  # seconds ``zone`` goes on with the time zone it read before it reads the setting again
+
     def __init__(self, hub):
         self.hub = hub
         self._now = None
-        self._zone = None  # (until, the organization's ZoneInfo): ``zone`` reads the setting at most every 2 seconds
+        self._zone = None  # (until, the organization's ZoneInfo): ``zone`` reads the setting at most every ``ZONE_FOR`` seconds
         self._advancing: set = set()  # runs advancing now (a record change inside one does not re-enter it)
         # (the workflow, the record) whose ``record.advance`` is finishing the open work of that record: that record's own
         # events (event.by_workflow) are the asking workflow's; what else changes while it runs is made by whoever made it
@@ -1011,7 +1013,7 @@ class Engine:
         hub = self.hub
         name = hub.organization.get("timezone") or ((hub.pack.organization or {}).get("timezone") if hub.pack else None)
         tz = clock.zone(name)
-        self._zone = (time.monotonic() + 2, tz)  # a page shows many times: read the setting once, not per time
+        self._zone = (time.monotonic() + self.ZONE_FOR, tz)  # a page shows many times: read the setting once, not per time
         return tz
 
     def now(self) -> datetime:
