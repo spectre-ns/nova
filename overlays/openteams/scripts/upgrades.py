@@ -20,4 +20,19 @@ def upgrade_space_roles(hub, actor):
     return {"spaces": 1}
 
 
-UPGRADES = {"openteams-1-sbir-space-roles": upgrade_space_roles}
+def upgrade_templates(hub, actor):
+    """openteams-4-sbir-templates: the two Word templates a batch's and a proposal's own file are made from (``sbir_templates``) are
+    made as drafts in the SBIR space's Templates folder, kept by the lead, for a person to send for review and have released; a
+    template that exists already (a document marked as one with its title) is left as it is, so a second run makes nothing. A batch or
+    a proposal is made from a template only once it is released: until then it is written as a plain document, as before. None
+    until document control's folders and documents are in force."""
+    if hub.record_type("Document") is None or hub.record_type("DocumentFolder") is None:
+        return None
+    try:
+        cfg = scripts.sbir_config.settings(hub)   # noqa: F821
+    except ValueError:
+        return {"templates": 0}
+    return {"templates": len(scripts.sbir_templates.make_drafts(hub, actor, cfg))}   # noqa: F821
+
+
+UPGRADES = {"openteams-1-sbir-space-roles": upgrade_space_roles, "openteams-4-sbir-templates": upgrade_templates}

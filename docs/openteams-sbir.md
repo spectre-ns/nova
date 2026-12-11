@@ -13,7 +13,7 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 
 | What | Is |
 |---|---|
-| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"): a note on who drafted and who kept it, then the monthly summary, then the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead ("I close this month's batch": the batch has no read-and-understood signature), when it closes |
+| SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and two files. The document itself is a Word file ("Summary and review"), made from the monthly summary template (below): a note on who drafted and who kept it, then the template's fields (the month, the number of new topics, their programs, the lead and the date), the summary of what people decided and the review. The topics workbook (`workbook`, an Excel file, "Topics") has one row a topic: the topic's details, the analyst's fit, recommendation and reason once the review is kept, the Assignee the lead picks and the key of the proposal made for it. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead ("I close this month's batch": the batch has no read-and-understood signature), when it closes |
 | SBIR proposal (`SbirProposal`, key `SBIR`), a kind of `Document`, kept in the `Proposals` folder of its batch's month | The proposal for one topic: its SME, the application (its own Word file, "Application"), its manager, when it was submitted and the agency's answer. A draft while the SME writes, in review for management and then for its package, released when its package is released (the manager's sign-off is its signature), or discarded when it is withdrawn before submission |
 | `openteams-sbir-withdraw-late` | By hand, by management or a lead: withdraws a proposal already submitted for its package (unsigned, with a reason) |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (a lead may also start it by hand; a second batch in a month is refused, in words) |
@@ -111,7 +111,9 @@ controller who holds no SBIR role cannot release the space's packages. The analy
       "keywords": ["open-source", "python", "machine learning"],
       "max_topics": 30,
       "lead": "priya",
-      "space": "SBIR documents"
+      "space": "SBIR documents",
+      "summary_template": "SBIR monthly summary template",
+      "proposal_template": "SBIR proposal document template"
     }
   }
 }
@@ -119,8 +121,9 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 
 - `name` begins each batch's title; `space` is the private document space (name or key) each month's batch goes in, made when it is not there.
 - **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
-  `name`, `lead`, `space` and the names of a month's three folders (`topics_folder`, `proposals_folder`, `submissions_folder`; Topics,
-  Proposals and Submissions when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
+  `name`, `lead`, `space`, the names of a month's three folders (`topics_folder`, `proposals_folder`, `submissions_folder`; Topics,
+  Proposals and Submissions when left empty) and the titles of the two Word templates (`summary_template`, `proposal_template`; the defaults
+  above when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
   keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
   used for the folders of the months that follow.
 - The roles `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them.
@@ -129,10 +132,12 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   "SBIR proposal template", held by its SME (with none, whoever started the run), with every field required and the fields Nova knows
   filled (below); it is named in the record's `package`, and a package that cannot be made leaves a `package_note` that says why and the work goes on.
 - Each edge of `openteams-sbir-batch` that releases the batch (accept, reject, no new topics found, release without topics) runs `openteams.sbir-write-summary`,
-  which puts a "Monthly summary" into the batch's Word file right after its note (with no file yet, it makes one holding the summary alone): the month in words, the number of topics, their programs and two or three sentences
-  made only of what people decided (who kept or dropped the review and their note, who was given which topic by proposal key, or who rejected the batch
-  and why) with the number of topics the analyst recommended. The analyst's own words are never copied into it. The batch closes whether or not the
-  summary could be written, and a step tried again does not write it twice.
+  which fills the summary fields of the batch's Word file (made from the monthly summary template, below): the month in words, the number of topics, their programs,
+  the lead, the date and two or three sentences made only of what people decided (who kept or dropped the review and their note, who was given which topic by proposal
+  key, or who rejected the batch and why) with the number of topics the analyst recommended. A field a person wrote in stays as they wrote it. A file with no such fields
+  (a plain document, written when there was no released template) has a "Monthly summary" section put right after its note instead. A batch with no file yet gets the
+  template with those fields filled and a body saying no topics were reviewed (with no released template, a plain document holding the summary alone, and a note that says so).
+  The analyst's own words are never copied into it. The batch closes whether or not the summary could be written, and a step tried again does not write it twice.
 - `stand_in`: true in a demo (no call is made; the overlay makes invented topics numbered `DEMO`).
 - `agencies`: the agencies asked for topics, until the organization has an Agency record. From then on the Agency records are the agencies
   followed (each by its code, else its name), those not **retired** (Retired on the agency's page: it stays on record and the proposals
@@ -149,6 +154,37 @@ done. The demo's stand-in (`stand_in`) offers only the solicitations of those ag
 batch and waited out (5 minutes, then 30); after three in a row, or three days with nothing read, the batch says why and the
 lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
 narrowed by and how many topics it left out.
+
+## The two Word templates
+
+What a batch's and a proposal's own Word file looks like is document control's to own, not this code's. Each is made from a **template**: a
+controlled document marked as a template (`Template` ticked on it), whose file is a Word file with fill-in fields (Word content controls), kept
+in the **Templates** folder of the SBIR document space, reviewed and released like any other. Their titles are the settings `summary_template`
+(*SBIR monthly summary template*) and `proposal_template` (*SBIR proposal document template*). A document is made from the template's **latest
+released revision**, never a draft one, so a new revision applies to the next batch review or application written, and what was written already is not changed.
+
+| Template | Fields | Places for a body |
+|---|---|---|
+| SBIR monthly summary template | `month`, `topic_count`, `programs`, `lead`, `date` | `summary` (what people decided, written when the batch closes), `review` (the analyst's kept review: headings, paragraphs, lists and tables) |
+| SBIR proposal document template | `proposal_key`, `topic_number`, `topic_title`, `agency`, `program_phase`, `sme`, `lead`, `month` | `application` (the agent's application text), `gaps` (what it could not establish) |
+
+- **The batch.** The analyst's review draft is written into a copy of the monthly template (`openteams.sbir-write-draft`, and again for a redraft, and
+  for a review the lead drops: the month's topics): the month, the number of topics, their programs and the lead are filled, the review goes in its place, and the
+  summary and date wait for the close. The draft note ("no person has checked it") and the outside-words mark are kept, what people are typing in the office editor
+  is saved first, and History keeps each version. The record's comment and the action's note say which template and revision it was made from.
+- **The proposal.** The application draft (`openteams.sbir-write-application-draft`) is written into a copy of the proposal template: the fields Nova knows
+  (`sbir_release.known_values`: the key, the topic's number and title, the agency, the program and phase, the SME; and the lead and the month) are filled, the
+  agent's own answers (`fields`, `TAG | value`) fill what Nova does not know, the application and the gaps go in their places, and every field still unfilled holds
+  `{REQUIRES INPUT}` in red, as a package's fields do, for the SME to write. A proposal's document package is unchanged: it still comes from the template
+  folder "SBIR proposal template".
+- **No released template.** When the template is missing, was never released, or cannot be used (its file has no place for the body), the plain document is
+  written as before and says so in words, in the action's note and the record's comment: "No released SBIR monthly summary template, so the review was written as
+  a plain document." A batch or a proposal is never held back for it.
+- **Made by.** The demo (`init --overlay openteams`) makes both templates and releases them through document control's own path, each kept by one demo
+  person who may write documents and released by another who may release them (Priya and Ethan, one each way): the two-person rule holds. An overlay upgrade
+  (`openteams-4-sbir-templates`) makes them as **drafts** on an existing organization, kept by the lead, for a person to send for review and have released; it makes
+  nothing where a template with that title exists. Both are invented, built in code: no Word file is kept in the repository.
+- The two are controlled documents in force once released, so, like any released document of the SBIR space, the analyst may read them with the company's own.
 
 ## The agent only drafts
 
@@ -282,6 +318,12 @@ without them.
 
 ## Changes
 
+- 2026-12-11 (the batch's and the proposal's own Word file come from released templates; overlay version 4): two invented Word templates, the SBIR
+  monthly summary template and the SBIR proposal document template (controlled documents marked as templates, in the SBIR space's Templates folder; titles are the
+  new settings `summary_template` and `proposal_template`). The batch's review draft, its close (the summary fields) and the proposal's application draft are made
+  from their latest released revision; with none, the plain document is written as before and the note says so. The demo releases both with two people; the upgrade
+  `openteams-4-sbir-templates` makes drafts on an existing organization. Needs the dms module at version 40 (`word_write.fill_place`).
+
 - 2026-12-11 (a submitted proposal can always leave its wait; no overlay `version` key exists, so the change is recorded here): withdraw
   by management or a lead from With document control, Package in review and Package to fix; a package withdrawn by document control
   withdraws the proposal and tells the lead; a returned package, or a refused move to review, gives the SME the task "Fix the package and
@@ -327,4 +369,4 @@ without them.
   not by @mentions in a page's text. No migration is needed: the overlay is not in production, and the demo database is rebuilt.
   The overlay's `pack.json` has no `version`, so the change is recorded here.
 
-Tests: `tests/test_openteams_sbir.py`.
+Tests: `tests/test_openteams_sbir.py`, `tests/test_openteams_sbir_templates.py`.

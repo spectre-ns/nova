@@ -1,4 +1,5 @@
-"""The SBIR demo: the agencies, the SBIR document space, and the roles in a demo that holds none. It makes no company material: the
+"""The SBIR demo: the agencies, the SBIR document space with the two invented Word templates a batch's and a proposal's own file are made from (released by two different
+people), and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
 The private document space "SBIR documents" (each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
 when the month's batch is opened: the batch in Topics, the proposals picked from it in Proposals, each proposal's package in
@@ -73,3 +74,4 @@ def make(hub) -> None:
     if maker is not None:   # the document space each batch and its package are kept in (a document controller makes a space)
         ensure_document_space(hub, maker)
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
+    lb.sbir_templates.make_demo(hub, cfg)   # the two Word templates a batch's and a proposal's file are made from, released by two people

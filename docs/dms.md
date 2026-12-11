@@ -256,6 +256,16 @@ stopped by it.
 **Fill in its fields** counts a marked field as still to fill, so the button is offered for a document that holds a mark.
 Typing over a mark in the office editor fills the field, but the words keep the red until the person changes their colour.
 
+## Write a body into a template's place (version 40)
+
+`lib/word_write.py` `fill_place(data, tag, markdown, link=None)` writes a body into a Word file's place for one: a fill-in field tagged `tag`
+that is a rich-text field on a line of its own (or one Collabora handed back as plain text alone in its paragraph, which is made a rich-text field
+again). The markdown is headings, paragraphs, lists and tables, as `document` writes them, in the file's own styles (what it needs is added as for
+`insert_after_note`); the field stays, holding words, so it is found again by its tag, and its placeholder look is left off. A file with no such place,
+or one that shares its line with other words, is refused in words (`OfficeError`). It is for an overlay or module that makes a document from a released
+template with more than a line in a field; one line is `package_fields.fill_file`, and the two together fill a copy (`word_controls.put_block` is the
+field half). It is reached as `next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_write`.
+
 ## Version 11 (from 10)
 
 | Before | Now |
