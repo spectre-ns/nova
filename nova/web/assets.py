@@ -4021,16 +4021,20 @@ function docFocus() {
   });
 }
 
-// A move made from a record page that holds an editable office frame saves the document first: the frame is asked to save
+// A move (or an answer, a decision, a hand-over: SAVES_FIRST) made from a record page that holds an editable office frame saves the document first: the frame is asked to save
 // (Collabora's Action_Save, through the editor page inside the frame) and the move goes on when it answers, or after a
 // short wait. Without this, Collabora's own exit save would race the move, and a text typed last would be refused by the
 // record the move had locked. (The server commits what Collabora already put before any move, with or without this.)
+// Every form on a record's page that moves the record, answers or decides its work, hands it on, or signs what is
+// written (a move, a task's answer, a decision, taking or giving up work, a run's cancel or retry, a signature) saves
+// first: each of them can lock the record, or change who may write it, before Collabora's own exit save arrives.
+const SAVES_FIRST = /[/](?:move|sign|(?:items|runs)[/][\w-]+[/](?:complete|decide|claim|release|take-over|ask-again|cancel|move-to-version-in-force)|runs[/][\w-]+[/]steps[/][\w-]+[/]retry)$/;
 function saveBeforeMove() {
   const frames = () => [...document.querySelectorAll("iframe.doc-office")].filter((f) => !/[?&]view=1/.test(f.src));
   let passing = false;
   document.addEventListener("submit", (ev) => {
     const form = ev.target;
-    if (passing || !form.action || !/[/]move$/.test(form.action.split("?")[0])) return;
+    if (passing || !form.action || !SAVES_FIRST.test(form.action.split("?")[0])) return;
     const open = frames();
     if (!open.length) return;
     ev.preventDefault();
@@ -4048,6 +4052,19 @@ function saveBeforeMove() {
     open.forEach((f) => { try { f.contentWindow.postMessage({ nova: "save" }, location.origin); } catch (_) { /* a frame not ready */ } });
     setTimeout(go, 2500);
   }, true);
+}
+
+// A form marked data-leave-guard (a record's Edit page) asks before it is left with changes not saved: the browser's own
+// question, once something in the form was typed or chosen; sending the form is not leaving it.
+function leaveGuard() {
+  document.querySelectorAll("form[data-leave-guard]").forEach((form) => {
+    let dirty = false;
+    const mark = () => { dirty = true; };
+    form.addEventListener("input", mark);
+    form.addEventListener("change", mark);
+    form.addEventListener("submit", () => { dirty = false; });
+    window.addEventListener("beforeunload", (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ""; } });
+  });
 }
 
 // The top bar's search: as words are typed, the server's own list of people, records and work (/search/suggest, a
@@ -4102,6 +4119,7 @@ document.addEventListener("DOMContentLoaded", () => {
   docFocus();
   holdOfficeScroll();
   saveBeforeMove();
+  leaveGuard();
   document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(document);
   kindFields(document);

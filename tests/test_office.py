@@ -594,3 +594,72 @@ def test_someone_who_may_not_edit_a_draft_is_given_a_read_only_frame_on_its_page
     assert ">Edit together<" not in theirs and "view=1&amp;embed=1" in theirs and "you can comment" in theirs
     mine = _page(app, f"/records/{ref}", "rana")[2].decode()
     assert ">Edit together<" in mine and "view=1&amp;embed=1" not in mine
+
+
+def _version_of(hub, ref):
+    return str(hub.records.read(*ref.split("/", 1))["meta"]["versionId"])
+
+
+def test_a_move_after_the_persons_own_save_of_the_open_document_is_not_a_conflict_but_another_persons_change_is(docs, mock_cool, monkeypatch):
+    """The page saves the open document before a move, so the move's form holds the version from before that save: the
+    person's own save is not a change made by someone else (it was refused as "Rana Haddad changed this record")."""
+    from nova.hub import Conflict
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    rana = M(hub, "rana")
+    amara = M(hub, "amara")
+    # another person's save of the document, or any other change of theirs, since the form was drawn: still the guard's
+    opened = _version_of(hub, ref)
+    assert _save(app.wopi, hub, ref, blob, "by amara", who="amara")[0] == 200
+    with pytest.raises(Conflict, match="Amara Okafor changed this record"):
+        hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)
+    opened = _version_of(hub, ref)
+    hub.update_record(amara, ref, {"title": "Visitors, again"})
+    with pytest.raises(Conflict):
+        hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)
+    assert hub.records.read(*ref.split("/", 1))["status"] == "draft"
+    # the person's own save, then the move from the form drawn before it: goes through
+    opened = _version_of(hub, ref)   # the version the page's form holds
+    now = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    assert _save(app.wopi, hub, ref, now, "typed first")[0] == 200   # the page's save before the move: a new version
+    assert _version_of(hub, ref) != opened
+    hub.update_record(rana, ref, {"status": "review"}, expected_version=opened)   # not refused
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"
+
+
+def test_a_save_the_record_refused_is_said_on_its_page_to_the_person_whose_text_it_was(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    assert "were not kept" not in _page(app, f"/records/{ref}")[2].decode()
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})   # locks the record
+    held = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    with pytest.raises(Denied):
+        _save(app.wopi, hub, ref, held, "too late")
+    page = _page(app, f"/records/{ref}")[2].decode()
+    assert "data-save-refused" in page and "Your last changes to this file were not kept: the record was locked" in page
+    assert "data-save-refused" not in _page(app, f"/records/{ref}", "amara")[2].decode()   # not her text
+
+
+def test_every_form_that_moves_or_answers_work_saves_the_open_document_first_and_the_edit_page_guards_leaving():
+    """The page script's own text: the forms it saves before (a move, a task's answer, a decision, taking work, a
+    signature) and the guard on the Edit page."""
+    from nova.web import assets
+    m = re.search(r"const SAVES_FIRST = /(.*)/;\n", assets.JS)
+    assert m
+    saves = re.compile(m.group(1).replace("[/]", "/"))   # the script's own pattern, read as Python reads it
+    for url in ("/records/Document/ab12/move", "/items/item-9f2c/complete", "/items/item-9f2c/decide",
+                "/items/item-9f2c/claim", "/items/item-9f2c/take-over", "/items/item-9f2c/release",
+                "/runs/run-1/cancel", "/records/Document/ab12/sign"):
+        assert saves.search(url), url
+    for url in ("/records/Document/ab12/edit", "/items/item-9f2c/ack", "/records/Document/ab12/attach"):
+        assert not saves.search(url), url
+    assert "function leaveGuard()" in assets.JS and "leaveGuard();" in assets.JS and "beforeunload" in assets.JS
+
+
+def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    page = _page(App(hub, dev=True), f"/records/{ref}?edit=1")[2].decode()
+    assert re.search(r'<form[^>]*action="/records/Document/[^"]*/edit"[^>]*data-leave-guard', page)
