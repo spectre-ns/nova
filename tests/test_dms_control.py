@@ -142,6 +142,31 @@ def test_what_an_approval_covers_names_each_stop_since_a_revision_and_its_resend
     assert "it moved to Draft, then In review" in covers(), covers()
 
 
+def test_the_signatures_tab_counts_every_row_and_names_the_revision_each_approval_signed(dms):
+    """NEW2: the first approval signs what becomes revision 0, which the move numbers, so the version it was given on held no
+    revision and the tab fell back to the record's write count ("3"); and the tab counted only the signatures that still cover
+    the record while it listed all of them."""
+    from nova.web.server import App
+    h = dms
+    d = released(h, "Spills", space(h, "Policies"))
+    first = next(s for s in h._signatures_of(d, read(h, d)) if s["meaning"].lower().startswith("i approve"))
+    assert read(h, d)["revision"] == 0 and first["version"] > 1
+    assert h.version_words(M(h, "amara"), d, first["version"]) == ("version", str(first["version"]))   # what the old column said
+    assert h.version_words(M(h, "amara"), d, first["version"], signed=True) == ("revision", "0")
+    h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The spill kit changed"}, assign={"dms-document/revise": "sam"})
+    h.move_record(M(h, "sam"), d, "review", {"change_summary": "New kit"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    assert read(h, d)["revision"] == 1
+
+    def tab() -> str:
+        return str(App(h, dev=False).page_record({"me": M(h, "amara"), "query": {"tab": "signatures"}, "path": f"/records/{d}"},
+                                                  *d.split("/", 1)))
+    page = tab()
+    rows = re.findall(r"<tr><td>.*?</tr>", page, re.S)
+    assert len(rows) == 2 and "Signatures (2)" in page                                # the count is the rows
+    assert [re.findall(r"<td>(\d+)</td><td>", r)[0] for r in rows] == ["1", "0"]       # newest first: revision 1, then revision 0
+
+
 # ------------------------------------------------------------------------------------------------ a return needs its reason
 def test_a_return_needs_its_reason_stays_unsigned_and_tells_its_author(dms):
     h = dms

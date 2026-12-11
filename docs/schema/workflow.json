@@ -231,6 +231,7 @@
                 "warn": {},
                 "when": {},
                 "where": {},
+                "why_words": {},
                 "remark": {
                   "anyOf": [
                     {

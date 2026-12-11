@@ -5907,7 +5907,7 @@ class Engine:
                 raise Invalid(f"the decision is one of: {', '.join(said)}")
             self._require_links(run, step, outcome)
             if outcome in step.say_why and not str(comment or "").strip():
-                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: say why.")
+                raise Invalid(f"{self.outcome_label(step, outcome)} needs a comment: {step.why_words.get(outcome) or 'say why'}.")
             values = {"outcome": outcome, "comment": comment or ""}
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed

@@ -1026,7 +1026,9 @@ says `requires_core` 1.24.
 
 A gate takes one thing besides the choice, an optional comment. `"say_why": ["decline"]` lists the choices that need
 one: deciding them without a comment is refused, in words, before anything is signed (an unsigned edge in `say_why`
-still needs its comment). `"checked": true` (on a gate that
+still needs its comment). The dialog marks that comment required and says "Required: say why"; for a comment that is
+not a reason, `"why_words": { "submitted": "give the confirmation the portal showed" }` (core 1.40) says what it is for, in the dialog
+and in the refusal. `"checked": true` (on a gate that
 names a `skill`) has the skill's guard look at the decision, as it looks at a task's answer, before it is signed; the
 answer the guard sees is `{ "outcome": ..., "comment": ... }`, and a refusal leaves the gate open and nothing signed.
 

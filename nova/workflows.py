@@ -307,6 +307,7 @@ class Step:
     meanings_if_did: dict = field(default_factory=dict)  # earlier step -> what signing says when its doer signs
     checked: bool = False            # a gate: its skill's guard checks the decision before it is signed (the answer is {outcome, comment})
     say_why: list = field(default_factory=list)    # the gate's outcomes whose decision needs a comment (a send-back, a withdrawal)
+    why_words: dict = field(default_factory=dict)  # outcome of say_why -> what its comment is for, when it is not why ("give the receipt")
     # the gate's outcomes decided without a signature (a decline: a send-back, a return): recorded, by whom and with the
     # comment, in the history, but no passphrase is asked and no signature is made; every other outcome is signed
     unsigned: list = field(default_factory=list)
@@ -576,6 +577,7 @@ def parse(source: str, catalog=None) -> Workflow:
             if isinstance(raw.get("meanings_if_did"), dict) else {},
             checked=raw.get("checked") is True,
             say_why=[str(o) for o in raw["say_why"]] if isinstance(raw.get("say_why"), list) else [],
+            why_words={str(k): str(v).strip() for k, v in raw["why_words"].items()} if isinstance(raw.get("why_words"), dict) else {},
             unsigned=[str(o) for o in raw["unsigned"]] if isinstance(raw.get("unsigned"), list) else [],
             agent_criteria=raw.get("agent_criteria"), action=raw.get("action"), params=dict(raw.get("params", {}) or {}),
             persons_only=bool(raw.get("persons_only", False)), block=raw.get("block") or None,
@@ -761,6 +763,10 @@ def parse(source: str, catalog=None) -> Workflow:
                 problems.append(f"{where}: checked is true, on a decision that names a skill (its guard checks the decision before it is signed)")
             if raw.get("say_why") is not None and not (isinstance(raw.get("say_why"), list) and all(o in step.outcomes for o in step.say_why)):
                 problems.append(f"{where}: say_why is the list of the gate's own outcomes whose decision needs a comment")
+            if raw.get("why_words") is not None and not (isinstance(raw.get("why_words"), dict) and all(
+                    k in step.say_why and isinstance(v, str) and v.strip() for k, v in raw["why_words"].items())):
+                problems.append(f"{where}: why_words is a table of outcome = \"what its comment is for\" (give the receipt), "
+                                f"for outcomes that are in say_why")
             if raw.get("unsigned") is not None:
                 if not (isinstance(raw.get("unsigned"), list) and all(isinstance(o, str) for o in raw["unsigned"])):
                     problems.append(f"{where}: unsigned is the list of the gate's own outcomes decided without a "

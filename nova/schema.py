@@ -4367,14 +4367,15 @@ def reopened_by(rt: RecordType, st) -> dict[str, list[str]]:
 
 def reopened_words(rt: RecordType, st) -> str:
     """What changes a record locked in ``st``, in a sentence its page and a refused edit both say: the move a person
-    makes back (``Revise to change it.``); else what a workflow does; else that it only moves on (``reopened_by``)."""
+    makes back (``Revise to change it.``); else that only the work on it sends it back; else that it only moves on (``reopened_by``)."""
     ways = reopened_by(rt, st)
     cancel = f"once its work is cancelled (back to {' or '.join(ways['cancelled'])})" if ways["cancelled"] else ""
     if ways["hand"]:
         return f"{' or '.join(ways['hand'])} to change it."
     if ways["workflow"]:
-        return (f"It changes once a workflow reopens it: {'; '.join(ways['workflow'])}"
-                + (f", or {cancel}." if cancel else "."))
+        # not the move's name: it is the workflow's, and no one is offered it here, so a page that named it would
+        # tell a person of something they cannot do
+        return ("It is edited again only if the work on it sends it back" + (f", or {cancel}." if cancel else "."))
     if cancel:
         return f"It changes only {cancel}."
     if ways["on"]:

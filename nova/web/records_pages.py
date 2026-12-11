@@ -3591,7 +3591,6 @@ class RecordPages:
                                        in_force=lc["in_use"] if used and not editing else None, beside=beside)
         status, work, alerts = parts["head"], parts["open"], parts["alerts"]
         sigs = hub.signatures(me, ref)
-        cur = [s for s in sigs if s["current"]]
         title = hub.short_title(face, seen=True)
         owner = hub.owner_of(rec)
         part_crumbs = self.owner_crumbs(me, rt, rec)
@@ -3698,7 +3697,7 @@ class RecordPages:
             links_html, n_links = "", self._links_count(me, rt, rec, ref)
         n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
         # a count on each tab that lists things: what is in it before it is opened
-        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(cur)})"), ("links", f"Linked ({n_links})"),
+        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(sigs)})"), ("links", f"Linked ({n_links})"),
                 ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
                 *views_tabs]
         if tab not in dict(tabs):
@@ -3976,7 +3975,7 @@ class RecordPages:
             if not s["valid"]:
                 covers += ' <span class="loz removed">does not verify</span>'
             return (f'<tr><td>{self.who(s["by"])}</td><td>“{e(s["meaning"] or "")}”{decided}</td>'
-                    f'<td>{e(hub.version_words(me, ref, s["version"])[1])}</td><td>{covers}</td>'
+                    f'<td>{e(hub.version_words(me, ref, s["version"], signed=True)[1])}</td><td>{covers}</td>'
                     f'<td class="muted">{self._at(s["at"])}</td><td>{e(s["comment"])}</td>'
                     f'<td><a href="/track/{s["seq"]}">#{s["seq"]}</a></td></tr>')
         rows = "".join(row(s) for s in sigs)

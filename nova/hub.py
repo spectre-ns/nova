@@ -8877,11 +8877,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           + (f"it is at {now[0]} {now[1]}" if now != (word, was) else "it has changed since")
                           + ": update the pin, then sign")
 
-    def version_words(self, member: dict | None, ref: str, version: int | None = None) -> tuple[str, str]:
+    def version_words(self, member: dict | None, ref: str, version: int | None = None, signed: bool = False) -> tuple[str, str]:
         """How a version of a record (None: the one now) is named to ``member``, as (word, value): by the field its
         type numbers its versions by (``version``: a document's revision), as that version held it, ("revision",
         "4"); else, or where they may not read that field, by the hub's own count of the record's writes ("version",
-        "3"), which is what a pin keeps."""
+        "3"), which is what a pin keeps. ``signed``: the version is one a signature was given on: a revision is numbered
+        by the move the signature approves, so where that version holds no number yet it is the one the record held at
+        the next version that does (the first approval of a document signs what becomes its revision 0)."""
         n = self.record_version(ref) if version is None else version
         rtype, rid = ref.split("/", 1)
         rt = self.record_type_for_reading(rtype)
@@ -8889,6 +8891,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if f is not None and member is not None and self.may_read(member, rtype) and visibility.may_field(self, member, f):
             row = self.db.record_versions.find_one({"type": rtype, "id": rid, "version": n})
             v = schema.first(row["data"], f["path"]) if row else None
+            if v in (None, "") and signed and row:   # numbered by the move it was signed for: the next version that holds one
+                for later in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$gt": n}},
+                                                          sort=[("version", ASC)], fields=["version", "data"]):
+                    v = schema.first(later["data"], f["path"])
+                    if v not in (None, ""):
+                        break
             if v not in (None, "") and not isinstance(v, (bool, dict, list)):
                 return (f["label"] if f["label"][:2].isupper() else f["label"].lower()), str(v)
         return "version", str(n)
@@ -9504,7 +9512,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         before T-4 was linked and Amount changed"). A signature covers its version and what its own
         work did after it (a decision carried out, an approved record published); the rest changed after it, a
         workflow's notes on the record (``note = true``) aside."""
-        word, num = self.version_words(member, ref, sig.get("version") or None) if sig.get("version") else ("version", "")
+        word, num = self.version_words(member, ref, sig.get("version") or None, signed=True) if sig.get("version") else ("version", "")
         if sig.get("current"):
             return f"This {word}"   # "revision" where the type numbers its revisions: one number, as the page says it
         ver = sig.get("version")
