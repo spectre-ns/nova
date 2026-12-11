@@ -3,7 +3,7 @@
 
 No module ships a live page, so what the page does for any kind that has one (the live editor, comments and mentions on its
 words, versions compared and restored, the tree and its navigator beside it, links by title) is tried on these. A note is in
-the controlled documents' data class, so whoever holds ``document-author`` writes notes (the demo gives it to every person),
+the controlled documents' scheme, so whoever is in the group ``document-author`` writes notes (the demo gives it to every person),
 a ``document-controller`` publishes one whose keeper has left, and everyone reads."""
 
 import pytest
@@ -14,7 +14,7 @@ NOTEBOOK = '''id = "Notebook"
 key = "NBK"
 label = "Notebook"
 plural = "Notebooks"
-data_class = "documents"
+scheme = "documents"
 title = "{name}"
 order = 19
 [[field]]
@@ -35,7 +35,7 @@ owner = ["Notebook", "Note"]
 key = "NTE"
 label = "Note"
 plural = "Notes"
-data_class = "documents"
+scheme = "documents"
 title = "{title}"
 parent = "parent"
 flag = "status"
@@ -97,14 +97,14 @@ label = "Restore"
 
 
 def build(hub) -> None:
-    """Document control installed (the class and the roles notes use), the two types in force, every person a writer, and the
+    """Document control installed (the scheme and the groups notes use), the two types in force, every person a writer, and the
     demo notes: two notebooks, Workshop and IT. For ``snapshot_onto(hub, key, build, modules=["dms"])``."""
     from nova.hub import member_ref
     hub.approve_module_code(M(hub, "amara"), "dms")
     hub.install_module(M(hub, "rana"), "dms")
     for tid, src in (("Notebook", NOTEBOOK), ("Note", NOTE)):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
-    hub.authz.write([("role:document-author", "assignee", member_ref(m["id"]))
+    hub.authz.write([("group:document-author", "member", member_ref(m["id"]))
                      for m in hub.members("person") if m["status"] == "active"])
     for m in hub.pack.modules:
         m.module.demo(hub)

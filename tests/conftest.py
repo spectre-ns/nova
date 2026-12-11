@@ -743,6 +743,24 @@ def M(hub, mid):
     return hub.member(mid)
 
 
+def set_access(hub, wid, *, start=None, exits=None, by="rana", approved_by="amara"):
+    """Say who may start workflow ``wid`` (``start``: a list of group ids) and who takes each exit (``exits``: an edge id to
+    its list of group ids), as the organization does: ``by`` proposes the lists, another policy owner approves them. For a
+    workflow a test proposes itself (a workflow of the overlay says its lists in the overlay's ``access``)."""
+    lists = {**({"start": list(start)} if start is not None else {}),
+             **({"exits": {k: list(v) for k, v in exits.items()}} if exits else {})}
+    row = hub.propose_access(M(hub, by), ("workflow", wid), lists)
+    return hub.approve_policy(M(hub, approved_by), "access", f"workflow:{wid}", row["version"])
+
+
+def give_workflow_to(hub, wid, group, *, start=True, **who):
+    """``group`` starts workflow ``wid`` (unless ``start`` is False) and takes every exit out of a state that has work for a
+    person (what a step's ``role`` once said), as ``set_access`` puts it."""
+    exits = {e: [group] for st in hub.workflow(wid)[0].steps if st.kind in ("task", "gate") for e in st.exits}
+    if start or exits:
+        set_access(hub, wid, start=[group] if start else None, exits=exits, **who)
+
+
 def remove_module(hub, actor, name, reason=""):
     """Take a module out as the organization does: ``actor`` asks, another active policy owner approves it."""
     hub.uninstall_module(actor, name, reason)
@@ -833,24 +851,17 @@ name = "Kits"
 version = "1"
 summary = "A test module: kits made of kits."
 
-[[data_classes]]
+[[schemes]]
 id = "kits"
 name = "Kits"
 description = "Kits and what they are made of."
-
-[grants.workshop-manager]
-read = ["kits"]
-write = ["kits"]
-
-[grants.workshop-assistant]
-read = ["kits"]
 '''
 
 KIT_TYPE = '''id = "Kit"
 key = "KIT"
 label = "Kit"
 plural = "Kits"
-data_class = "kits"
+scheme = "kits"
 title = "{code}"
 summary = "A kit, made of other kits."
 
@@ -899,6 +910,11 @@ def kit_module(hub, monkeypatch, tmp_path):
     monkeypatch.setattr(packmod, "MODULES_DIR", d)
     hub.approve_module_code(M(hub, "amara"), "kits")
     hub.install_module(M(hub, "rana"), "kits")
+    # a module names no groups: the organization says who may do what with kits (managers work on them, assistants read)
+    row = hub.propose_access(M(hub, "rana"), ("scheme", "kits"),
+                             {"view": ["workshop-manager", "workshop-assistant"], "create": ["workshop-manager"],
+                              "edit": ["workshop-manager"], "delete": ["workshop-manager"], "move": ["workshop-manager"]})
+    hub.approve_policy(M(hub, "amara"), "access", "scheme:kits", row["version"])
     return hub.record_type("Kit")
 
 
