@@ -30,7 +30,7 @@ def test_a_run_whose_first_work_was_answered_is_begun_and_is_not_withdrawn_when_
     assert hub.db.events.exists({"run_id": run["id"], "action": "item.completed"})
     handed = f"Customer/{hub.create_record(jo, 'Customer', BODY)['id']}"
     (back,) = runs(handed)
-    hub.engine.take_over(rana, item_for(hub, back, "greet"), "Back to the queue", to="queue")   # moved, never claimed
+    hub.engine.take_over(rana, item_for(hub, back, "greet"), "Jo has it today", to="jo")   # given to a named person, never claimed
     for ref in (answered, handed, untouched):
         hub.update_record(jo, ref, {"gender": "male"})
     assert hub.engine.run(back["id"])["status"] == "running"                       # moving work is a beginning too
