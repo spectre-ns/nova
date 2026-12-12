@@ -266,7 +266,7 @@ def test_whoever_issued_a_policy_owners_passphrase_does_not_approve_that_owners_
     hub, _ = yard
     una, finn = hub.member("una"), hub.member("finn")
     link = hub.propose("type", una, _add_link(_app(hub), "Photo of the hull")[0], "a link")["version"]
-    klass = hub.propose_data_class(una, "survey-notes", "Survey notes", "What the surveyor wrote", "a class")
+    lists = hub.propose_access(una, ("scheme", "yardwork"), {"edit": ["yard-lead"]}, "a tighter edit list")
     hub.db.set_setting("module_removal:crm", {"by": "una", "at": "2026-12-10T09:00:00+00:00"})
     assert hub.approval_refusal(finn, hub.db.type_versions.get(f"Job@{link}")) is None   # nothing issued yet
     hub.issue_passphrase(finn, "una")   # finn can sign in as una now
@@ -274,8 +274,8 @@ def test_whoever_issued_a_policy_owners_passphrase_does_not_approve_that_owners_
     with pytest.raises(Denied, match=why):
         hub.approve(finn, "type", "Job", link)                                           # a definition
     with pytest.raises(Denied, match=why):
-        hub.approve_policy(finn, "data_class", "survey-notes", klass["version"])         # a policy change
+        hub.approve_policy(finn, "access", "scheme:yardwork", lists["version"])           # a policy change
     with pytest.raises(Denied, match=why):
         hub.approve_module_removal(finn, "crm")                                          # a module's removal
-    assert not [w for w in hub.waiting_approvals(finn) if "Yard job" in w["what"] or "Survey notes" in w["what"]
+    assert not [w for w in hub.waiting_approvals(finn) if "Yard job" in w["what"] or "access to" in w["what"]
                 or "crm" in w["what"]]                                                    # and none is offered to them

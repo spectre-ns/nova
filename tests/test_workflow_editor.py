@@ -18,19 +18,19 @@ from test_web import call, server, token  # noqa: F401
 # false checkboxes) included
 MODEL = {
     "id": "built-in-editor", "title": "Built in the editor", "record": "Customer", "summary": "",
-    "trigger": {"starters": ["workshop-front-desk"], "event": "", "schedule": ""},
+    "trigger": {"event": "", "schedule": ""},
     "input": [{"name": "reason", "type": "text", "required": True, "label": "Reason"}],
     "start": {"to": "checking", "label": "Filed", "do": []},
     "state": [
         {"id": "checking", "label": "Checking", "tone": "active", "work": [
             {"id": "wait-a-day", "title": "Wait a day", "kind": "wait", "for": "1d", "until": "", "when": ""}]},
         {"id": "sorting", "label": "To sort", "tone": "waiting", "help": "", "work": [
-            {"id": "sort", "title": "Sort it", "kind": "task", "role": "workshop-front-desk", "risk": "low",
+            {"id": "sort", "title": "Sort it", "kind": "task", "risk": "low",
              "persons_only": False, "not_by": [], "context": ["input"],
              "fields": [{"name": "urgent", "type": "boolean", "label": "Urgent", "required": False},
                         {"name": "note", "type": "text", "required": True}]}]},
         {"id": "deciding", "label": "To decide", "work": [
-            {"id": "decide", "title": "Decide", "kind": "gate", "role": "workshop-manager", "signer": "person",
+            {"id": "decide", "title": "Decide", "kind": "gate", "signer": "person",
              "meaning": "I approve this"}]},
         {"id": "closed", "label": "Closed", "tone": "done", "work": []},
     ],
@@ -63,7 +63,7 @@ def test_the_editors_model_is_written_as_states_and_edges():
     assert tell.state == "closed" and "tell" in tell.after
     # what an empty control leaves is not written; what was said reads back the same
     back = remarks.raw(source)
-    assert "summary" not in back and "event" not in back["trigger"] and "do" not in back["start"]
+    assert "summary" not in back and "trigger" not in back and "do" not in back["start"]
     assert "persons_only" not in back["state"][1]["work"][0] and "required" not in back["state"][1]["work"][0]["fields"][0]
     assert back["edge"][1]["do"][1] == {k: v for k, v in MODEL["edge"][1]["do"][1].items()}
     # the states, then the ways out of each in the order of the states
@@ -121,12 +121,11 @@ def test_the_editor_opens_a_workflow_as_states(hub, server):  # noqa: F811
 OLD = '''id = "old-form"
 title = "Old form"
 [trigger]
-starters = ["workshop-front-desk"]
+event = "visit.arrived"
 [[steps]]
 id = "do-it"
 title = "Do it"
 kind = "task"
-role = "no-such-role"
 '''
 
 
@@ -144,9 +143,9 @@ def test_the_old_form_is_never_opened_in_the_diagram(hub, server):  # noqa: F811
 
 def _loop_model(order):
     """draft -> review -> draft (sent back), the states listed in ``order``."""
-    work = {"draft": [{"id": "write", "title": "Write it", "kind": "task", "role": "workshop-front-desk",
+    work = {"draft": [{"id": "write", "title": "Write it", "kind": "task",
                        "fields": [{"name": "note", "type": "text", "required": True}]}],
-            "review": [{"id": "check", "title": "Check it", "kind": "task", "role": "workshop-front-desk",
+            "review": [{"id": "check", "title": "Check it", "kind": "task",
                         "fields": [{"name": "ok", "type": "boolean", "required": True}]}]}
     return {"id": "loopy", "title": "Loopy", "record": "Customer", "start": {"to": "draft"},
             "state": [{"id": sid, "label": sid.capitalize(), "work": work[sid]} for sid in order],
@@ -169,7 +168,7 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
     finds no loop and no state without a way in."""
     model = _loop_model(["draft", "review"])
     model["state"].append({"id": "state-1", "label": "New state", "work": [
-        {"id": "look", "title": "Look it over", "kind": "task", "role": "workshop-front-desk",
+        {"id": "look", "title": "Look it over", "kind": "task",
          "fields": [{"name": "seen", "type": "boolean", "required": True}]}]})
     model["edge"] = [{"id": "send", "label": "Send", "from": "draft", "to": "state-1"},
                      {"id": "onward", "label": "Onward", "from": "state-1", "to": "review"},
@@ -182,7 +181,7 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
 def test_a_state_without_a_way_in_says_what_to_do():
     model = _loop_model(["draft", "review"])
     model["state"].append({"id": "lost", "label": "Lost", "work": [
-        {"id": "find", "title": "Find it", "kind": "task", "role": "workshop-front-desk",
+        {"id": "find", "title": "Find it", "kind": "task",
          "fields": [{"name": "found", "type": "boolean", "required": True}]}]})
     model["edge"].append({"id": "out", "label": "Out", "from": "lost", "to": "draft"})
     with pytest.raises(DefinitionError) as exc:

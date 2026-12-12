@@ -5,7 +5,7 @@ import pytest
 from nova import schema
 from nova.workflows import DefinitionError
 
-HEAD = 'id = "Leaflet"\ndata_class = "workshop-service"\nlabel = "Leaflet"\n'
+HEAD = 'id = "Leaflet"\nscheme = "workshop-service"\nlabel = "Leaflet"\n'
 FILE = '[[field]]\nname = "file"\ntype = "attachment"\n'
 KIND = 'id = "Flyer"\nextends = "Leaflet"\n'
 

@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, give_workflow_to
 from nova import expr
 from nova.hub import Duplicate
 from nova.models import Standin
@@ -19,7 +19,6 @@ CALLBACK = '''id = "callback"
 title = "Call back"
 record = "Customer"
 [trigger]
-starters = ["workshop-front-desk"]
 one_open_per = "input.phone"
 allow_duplicate = true
 [[input]]
@@ -34,7 +33,6 @@ id = "to-call"
 id = "call"
 title = "Call them back"
 kind = "task"
-role = "workshop-front-desk"
 [[state.work.fields]]
 name = "note"
 label = "What was said"
@@ -56,6 +54,7 @@ def _install(hub, src):
     wid = src.split('"')[1]
     p = hub.propose_workflow(M(hub, "jo"), src, "usability review")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
+    give_workflow_to(hub, wid, "workshop-front-desk")   # the front desk's to start and to do
     return wid
 
 

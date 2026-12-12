@@ -4,11 +4,10 @@ not an attachment, or a record of a class the step does not read, gives the step
 
 import pytest
 
-from conftest import M, item_for
-from test_engine_timing import _install
+from conftest import M, item_for, give_workflow_to
 
 DOSSIER = '''id = "Dossier"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -20,8 +19,6 @@ type = "attachment"
 READ = '''id = "read-dossier"
 title = "Read a dossier"
 record = "Dossier"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "reading"
 [[state]]
@@ -30,7 +27,6 @@ id = "reading"
 id = "read"
 title = "Read it"
 kind = "task"
-role = "workshop-technician"
 context = ["record:%(classes)s", "file:%(field)s"]
 [[state.work.fields]]
 name = "done"
@@ -42,6 +38,14 @@ to = "read"
 [[state]]
 id = "read"
 '''
+
+
+def _install(hub, src):
+    """The workflow in force, which the technicians start and take the work of."""
+    wid = src.split('"')[1]
+    hub.approve_workflow(M(hub, "rana"), wid, hub.propose_workflow(M(hub, "jo"), src, "dossiers")["version"])
+    give_workflow_to(hub, wid, "workshop-technician")
+    return wid
 
 
 def context_of(hub, dossier_file, *, classes="workshop-service", field="file", wid="read-dossier"):

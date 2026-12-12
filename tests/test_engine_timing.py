@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, give_workflow_to, item_for
 from nova.engine import _slot
 from nova.workflows import DefinitionError, parse
 
@@ -28,15 +28,18 @@ def _problems(src):
     return exc.value.problems
 
 
-def _install(hub, src):
+def _install(hub, src, *, start=True):
+    """The workflow in force, and the front desk's lists: it starts it (unless ``start`` is False) and takes every exit out of a
+    state that has work for a person."""
     wid = src.split('"')[1]
     p = hub.propose_workflow(M(hub, "jo"), src, "timing")
     hub.approve_workflow(M(hub, "rana"), wid, p["version"])
+    give_workflow_to(hub, wid, "workshop-front-desk", start=start)
     return wid
 
 
 def _wf(wid, steps, *, extra="", inputs=""):
-    return (f'id = "{wid}"\ntitle = "Timing check"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\n'
+    return (f'id = "{wid}"\ntitle = "Timing check"\nrecord = "Customer"\n'
             f'{extra}{inputs}{steps}')
 
 
@@ -50,7 +53,7 @@ def _walk(*works):
     return out + '[[state]]\nid = "done"\n'
 
 
-TASK = 'kind = "task"\nrole = "workshop-front-desk"\n[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
+TASK = 'kind = "task"\n[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'
 
 
 def _pat(hub):
@@ -73,7 +76,7 @@ def test_a_wait_waits_for_one_thing_and_says_how():
     assert any("at is one placeholder" in p for p in _problems(HEAD + 'at = "{{input.x}} - 1 day"\n'))
     assert any("timeout ends a wait on until" in p for p in _problems(HEAD + 'for = "1d"\ntimeout = "2d"\n'))
     assert any("timeout is how long" in p for p in _problems(HEAD + 'until = "false"\ntimeout = "a while"\n'))
-    task = TOP + _walk(("a", 'kind = "task"\nrole = "r"\nfor = "1d"\n[[state.work.fields]]\nname = "x"\ntype = "string"\n'))
+    task = TOP + _walk(("a", 'kind = "task"\nfor = "1d"\n[[state.work.fields]]\nname = "x"\ntype = "string"\n'))
     assert any("for is for wait steps" in p for p in _problems(task))
 
 
@@ -124,7 +127,7 @@ def test_a_schedule_every_15_minutes_starts_one_run_per_stretch(hub):
     pid = _pat(hub).split("/")[1]
     wid = _install(hub, 'id = "pulse"\ntitle = "Pulse"\nrecord = "Customer"\n[trigger]\nschedule = "every 15m"\n'
                         f'for_each = "Customer"\nwhere = "record.id == \'{pid}\'"\n'
-                        + _walk(("w", 'kind = "wait"\nfor = "1h"\n')))
+                        + _walk(("w", 'kind = "wait"\nfor = "1h"\n')), start=False)
     runs = lambda: hub.db.runs.count({"workflow_id": wid})
     hub.engine.tick(datetime(2026, 11, 23, 10, 1))
     assert runs() == 1
@@ -286,7 +289,7 @@ def test_the_workflow_page_shows_its_schedule_deadline_and_timers_in_words(hub):
     from http.server import ThreadingHTTPServer
     from test_web import call, token
     from nova.web.server import App, make_handler
-    src = ('id = "timed"\ntitle = "Timed"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-front-desk"]\nschedule = "weekly mon,wed,fri 08:00"\n'
+    src = ('id = "timed"\ntitle = "Timed"\nrecord = "Customer"\n[trigger]\nschedule = "weekly mon,wed,fri 08:00"\n'
            + DEADLINE + _walk(("chase", 'kind = "wait"\nuntil = "false"\ntimeout = "2d"\n'),
                              ("pause", 'kind = "wait"\nfor = "3d"\n')))
     wid = _install(hub, src)
@@ -311,7 +314,7 @@ def test_work_s_due_badge_reads_the_time_it_was_given_as_it_opens_and_says_when_
     from nova.web.server import App
     start = _utc(2026, 11, 23, 15, 0)
     hub.engine._now = start
-    wid = _install(hub, _wf("badge", _walk(("two", 'kind = "task"\nrole = "workshop-front-desk"\ndue = "2d"\n'
+    wid = _install(hub, _wf("badge", _walk(("two", 'kind = "task"\ndue = "2d"\n'
                                                    '[[state.work.fields]]\nname = "done"\ntype = "boolean"\n'))))
     run = hub.engine.start(M(hub, "jo"), wid, record=_pat(hub))
     iid = item_for(hub, run, "two")

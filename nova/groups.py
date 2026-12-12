@@ -27,6 +27,7 @@ def group_type_source() -> str:
         "plural": "Groups",
         "extends": "Group",
         "scheme": GROUP_SCHEME,
+        "title": "{name}",   # the list's title column says it: no Name column beside it
         "key": "GRP",   # its own: a key made from the label (GRO) would clash with a type of the organization's, and refuse it
         "summary": "A group of members that access is given to.",
         "order": 900,

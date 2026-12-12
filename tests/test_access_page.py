@@ -96,8 +96,11 @@ def test_the_page_follows_a_change_to_the_lists_and_names_everyone_where_the_lis
     una, finn = M(hub, "una"), M(hub, "finn")
     row = hub.propose_access(una, ("scheme", "berths"), {"view": ["everyone"], "delete": ["yard-lead"]})
     hub.approve_policy(finn, "access", "scheme:berths", row["version"])
+    assert [m["kind"] for m in hub.group_members("online-desk")] == ["service"]
     online = _get(hub, "una", "/settings/access?by=group&id=online-desk")[2]
-    assert _cells(online, "Berth holder")[1:] == ["Yes", "—", "—", "—", "—"]        # view, through Everyone only
+    assert _cells(online, "Berth holder")[1:] == ["—"] * 5                           # Everyone is every person, never an agent
+    shipwright = _get(hub, "una", "/settings/access?by=group&id=shipwright")[2]
+    assert _cells(shipwright, "Berth holder")[1:] == ["Yes", "—", "—", "—", "—"]    # view, through Everyone only
     lead = _get(hub, "una", "/settings/access?by=group&id=yard-lead")[2]
     assert _cells(lead, "Berth holder")[4] == "Yes"
     for mid in ("mel", "bo"):                                                       # the page agrees with the checker

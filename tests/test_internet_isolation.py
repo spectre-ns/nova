@@ -89,9 +89,9 @@ def fakes(monkeypatch):
 
 
 def arm(hub, mid):
-    """Force every write power onto a member the way a pack never would: the roles that write and administer, and
+    """Force every write power onto a member the way a pack never would: the groups that write and administer, and
     direct writes in its profile. A web agent is refused anyway, because the refusal is in the core."""
-    hub.authz.write([(f"role:{r}", "assignee", member_ref(mid)) for r in
+    hub.authz.write([(f"group:{r}", "member", member_ref(mid)) for r in
                      ("document-author", "document-controller", "sbir-lead", "sbir-manager", "director")])
     hub.db.members.set(mid, {"profile": {**hub.member(mid)["profile"], "direct_writes": True}})
     return hub.member(mid)
@@ -120,6 +120,7 @@ def test_the_pack_pins_its_internet_table_and_an_overlay_may_set_it():
     assert not [(sid, a) for sid, one in lists.items() for a, groups in one.items() if a != "view" and WEB in groups]
     assert not [power for power, groups in (p.access.get("organization") or {}).items() if WEB in groups]
     (agent,) = [m for m in p.members if m["id"] == WEB]
+    assert agent["roles"] and not [what for r in agent["roles"] for what in web_access.powers(p.all_parts(), r, {})]  # its groups write and administer nothing
     assert agent["kind"] == "agent" and not agent["profile"].get("direct_writes")
     neutral = str(Path(__file__).parent / "packs" / "neutral")
     assert packmod.load(neutral, run_code=False, run_modules=False).internet == {}  # only an overlay that says so names web agents
@@ -161,21 +162,34 @@ def test_the_table_is_read_strictly_and_each_refusal_says_why():
             web_access.parse(bad, "pack.toml")
 
 
-def fake_pack(members, grants=None, workflows=None, internet=None, escalation="", **more):
-    part = SimpleNamespace(members=members, grants=grants or {}, workflow_sources=workflows or {}, type_sources={})
+def fake_pack(members, access=None, workflows=None, internet=None, escalation="", **more):
+    """A pack of one part: its ``members``, its ``access`` (lists of groups), and ``workflows`` (see ``flow``, which says
+    who starts it and who takes its exit: written into the access as the overlay's would be)."""
+    access = {"schemes": {}, "organization": {}, **(access or {})}
+    access["workflows"] = {**(access.get("workflows") or {})}
+    for wid, src in (workflows or {}).items():
+        access["workflows"][wid] = {"start": list(src.start), **({"exits": {"done": [src.group]}} if src.group else {})}
+
+    def takers(step):   # who takes a step's work: the groups its exits list (Pack.step_takers, for this one workflow)
+        listed = (access["workflows"].get(getattr(step, "workflow", "")) or {}).get("exits") or {}
+        return list(dict.fromkeys(g for e in getattr(step, "exits", None) or [] for g in listed.get(e) or []))
+    part = SimpleNamespace(members=members, access=access, workflow_sources=workflows or {}, type_sources={})
     return SimpleNamespace(dir=SimpleNamespace(name="acme"), all_parts=lambda: [part], organization={
         "escalation_role": escalation}, internet=web_access.parse(internet or {"agents": ["bot"]}, "x"),
-        outside={}, unread={}, providers={}, actions={}, **more)
+        outside={}, unread={}, providers={}, actions={}, access=access, step_takers=takers, **more)
 
 
-def flow(role="", **step):
+class Flow(str):
+    """The source of a workflow, with the group that starts it (``start``) and the group that takes its one exit."""
+    group, start = "", ("boss",)
+
+
+def flow(role="", *, start="boss", **step):
     extra = "".join(f'{k} = "{v}"\n' for k, v in step.items())
-    return f"""id = "look"
+    out = Flow(f"""id = "look"
 title = "Look"
 record = "Client"
 summary = "x"
-[trigger]
-starters = ["boss"]
 [start]
 to = "open"
 [[state]]
@@ -186,7 +200,6 @@ tone = "active"
 id = "look"
 title = "Look"
 kind = "task"
-{f'role = "{role}"' if role else ""}
 instructions = "Look."
 {extra}[[state.work.fields]]
 name = "seen"
@@ -203,31 +216,34 @@ to = "closed"
 id = "closed"
 label = "Closed"
 tone = "done"
-"""
+""")
+    out.group, out.start = role, (start,)
+    return out
 
 
 BOT = {"id": "bot", "kind": "agent", "roles": ["reader"], "profile": {}}
 PEOPLE = {"id": "ann", "kind": "person", "roles": ["boss"]}
+# who may do what: ``reader`` views the notes; ``boss`` also creates, edits, deletes and moves them, and owns policy
+READS = {"schemes": {"notes": {"view": ["reader", "boss"], "create": ["boss"], "edit": ["boss"], "delete": ["boss"], "move": ["boss"]}},
+         "organization": {"policy_owner": ["boss"]}}
+ONLY_READS = {"schemes": {"notes": {"view": ["reader", "boss"], "create": [], "edit": [], "delete": [], "move": []}}}
 
 
 def test_a_pack_that_gives_a_web_agent_a_write_or_work_is_refused_saying_why():
-    reads = {"reader": {"read": ["notes"]}, "boss": {"write": ["notes"], "policy_owner": True}}
-    web_access.check_pack(fake_pack([BOT, PEOPLE], reads))  # reads only: fine
+    web_access.check_pack(fake_pack([BOT, PEOPLE], READS))  # reads only: fine
     cases = [
-        (dict(members=[{**BOT, "roles": ["boss"]}, PEOPLE], grants=reads), "writes notes.*is a policy owner"),
-        (dict(members=[{**BOT, "roles": ["reader", "boss"]}, PEOPLE], grants={"boss": {"member_admin": True}}),
+        (dict(members=[{**BOT, "roles": ["boss"]}, PEOPLE], access=READS), "writes notes.*is a policy owner"),
+        (dict(members=[{**BOT, "roles": ["reader", "boss"]}, PEOPLE], access={"organization": {"member_admin": ["boss"]}}),
          "manages members"),
-        (dict(members=[{**BOT, "roles": ["clerk"]}, PEOPLE], grants={"clerk": {"break_glass": True}}),
+        (dict(members=[{**BOT, "roles": ["clerk"]}, PEOPLE], access={"organization": {"break_glass": ["clerk"]}}),
          "may break the glass"),
-        (dict(members=[{**BOT, "profile": {"direct_writes": True}}, PEOPLE], grants=reads), "direct_writes"),
-        (dict(members=[{**BOT, "roles": ["starter"]}, PEOPLE], grants={"starter": {"read": ["notes"]}},
-              workflows={"look": flow("reader")}), "starts look"),
-        (dict(members=[PEOPLE], grants=reads), "which is not an agent of the organization"),
-        (dict(members=[BOT, PEOPLE], grants=reads, internet={"agents": ["bot", "ann"]}), "ann, which is not an agent"),
+        (dict(members=[{**BOT, "profile": {"direct_writes": True}}, PEOPLE], access=READS), "direct_writes"),
+        (dict(members=[{**BOT, "roles": ["starter"]}, PEOPLE], access=ONLY_READS,
+              workflows={"look": flow("reader", start="starter")}), "starts look"),
+        (dict(members=[PEOPLE], access=READS), "which is not an agent of the organization"),
+        (dict(members=[BOT, PEOPLE], access=READS, internet={"agents": ["bot", "ann"]}), "ann, which is not an agent"),
     ]
     for kw, says in cases:
-        if "starts look" in says:
-            kw["workflows"] = {"look": flow("boss").replace('starters = ["boss"]', 'starters = ["starter"]')}
         with pytest.raises(ValueError, match=says) as err:
             web_access.check_pack(fake_pack(**kw))
         assert "nothing in Nova but the draft of a step" in str(err.value) or "not an agent" in str(err.value)
@@ -236,7 +252,7 @@ def test_a_pack_that_gives_a_web_agent_a_write_or_work_is_refused_saying_why():
 def test_work_for_a_web_agent_is_allowed_in_a_pack_only_as_a_draft_a_person_decides_on():
     """What the pack check used to refuse outright (work for a role a web agent holds, assigned or escalated to one) is
     now judged by where the workflow leads what it writes (the rules are shown in tests/test_web_work.py)."""
-    reads = {"reader": {"read": ["notes"]}, "boss": {"write": ["notes"], "policy_owner": True}}
+    reads = READS
     web_access.check_pack(fake_pack([BOT, PEOPLE], reads, {"look": flow("reader")}))           # no skill: no agent takes it
     web_access.check_pack(fake_pack([BOT, PEOPLE], reads, {"look": flow("boss", assign_to="bot")}))
     web_access.check_pack(fake_pack([BOT, PEOPLE], reads, {"look": flow("boss", due="1d", escalate_to="reader")}))
@@ -247,8 +263,7 @@ def test_work_for_a_web_agent_is_allowed_in_a_pack_only_as_a_draft_a_person_deci
 
 
 def test_a_role_a_person_holds_too_may_be_given_work_that_is_not_outside_work():
-    reads = {"reader": {"read": ["notes"]}, "boss": {"read": ["notes"]}}
-    web_access.check_pack(fake_pack([BOT, {**PEOPLE, "roles": ["boss", "reader"]}], reads, {"look": flow("reader")}))
+    web_access.check_pack(fake_pack([BOT, {**PEOPLE, "roles": ["boss", "reader"]}], ONLY_READS, {"look": flow("reader")}))
 
 
 def test_a_real_overlay_that_gives_the_web_agent_a_write_role_is_not_loaded(tmp_path):
@@ -280,10 +295,10 @@ def test_a_web_agent_is_given_no_write_role_by_the_team_page_nor_when_it_is_made
 def test_a_web_agent_is_refused_at_every_mutation_path_even_when_forced_to_hold_every_write_role(team):
     h = team
     ref = a_document(h)
-    assert h.can(M(h, "priya"), "editor", "scheme:documents")  # the control: a person who holds the role may write
+    assert h.allowed(M(h, "priya"), "edit", ("scheme", "documents"))  # the control: a person who holds the group may write
     R = arm(h, WEB)
     assert "director" in R["roles"] and R["profile"]["direct_writes"]
-    for rel, obj in (("writer", "data_class:documents"), ("policy_owner", "organization:main"),
+    for rel, obj in (("editor", "scheme:documents"), ("policy_owner", "organization:main"),
                      ("member_admin", "organization:main"), ("break_glass", "organization:main"),
                      ("starter", "workflow:dms-document")):
         assert not h.can(R, rel, obj), (rel, obj)

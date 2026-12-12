@@ -93,13 +93,13 @@ def test_registering_the_same_client_twice_is_noticed(firm):
 def test_a_pack_type_keeps_the_base_contract_or_is_refused():
     from nova import schema
     from nova.workflows import DefinitionError
-    head = 'id = "Visit"\ndata_class = "x"\nextends = "Booking"\n'
+    head = 'id = "Visit"\nscheme = "x"\nextends = "Booking"\n'
     for bad, says in ((head + '[base]\nstart = "when"\n[[field]]\nname = "when"\ntype = "number"\n', "start is datetime"),
                       (head + '[base]\nstart = false\n', "Booking needs it"),
                       (head + '[base]\ncolour = "x"\n', "has no field 'colour'"),
                       (head + '[base]\ncancelled = { when = "record.status ==" }\n', "base.cancelled"),
-                      ('id = "Lot"\ndata_class = "x"\nextends = "Patient"\n', "neither one of the core's base types"),
-                      ('id = "Lot"\nabstract = true\n', "data_class: say which access class")):
+                      ('id = "Lot"\nscheme = "x"\nextends = "Patient"\n', "neither one of the core's base types"),
+                      ('id = "Lot"\nabstract = true\n', "scheme: say which access scheme")):
         with pytest.raises(DefinitionError, match=says):
             schema.parse(bad)
     # the base fields it does not name are inherited, as the base declares them
@@ -110,7 +110,7 @@ def test_a_pack_type_keeps_the_base_contract_or_is_refused():
 def test_a_module_reference_to_subject_takes_the_organizations_subjects(firm):
     """A module says target = ["Subject"] (a CAPA about whoever the work is about): any type extending it fits."""
     from nova import schema
-    capa = schema.parse('id = "Finding"\ndata_class = "profile"\n[[field]]\nname = "about"\ntype = "reference"\n'
+    capa = schema.parse('id = "Finding"\nscheme = "profile"\n[[field]]\nname = "about"\ntype = "reference"\n'
                         'target = ["Subject"]\n', catalog=firm)
     kim = firm.member("kim")
     client = firm.create_record(kim, "Client", {"name": [{"text": "Avery Boudreau"}]})

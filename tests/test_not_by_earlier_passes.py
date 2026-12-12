@@ -4,12 +4,12 @@ whether they did it themselves or a workflow finished the work they held for the
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, set_access
 from nova.hub import Denied, member_ref
 from test_advance import CLOSER
 
 MEMO = '''id = "Memo"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 {top}
 [[field]]
@@ -30,8 +30,6 @@ abandoned = { "draft" = "draft", "review" = "review" }
 MEMO_FLOW = '''id = "memo-flow"
 title = "Memo"
 record = "Memo"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "draft"
 [[state]]
@@ -41,7 +39,6 @@ label = "Draft"
 id = "write"
 title = "Write it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -56,7 +53,6 @@ label = "Review"
 id = "approve"
 title = "Approve it"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I approve it"
 not_by = ["write"]
 [[edge]]
@@ -81,10 +77,13 @@ def memos(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     for who in WRITERS:
         hub.add_member(rana, {"id": who, "name": who.title(), "roles": []})
-        hub.authz.write([("role:workshop-technician", "assignee", member_ref(who))])
+        hub.authz.write([("group:workshop-technician", "member", member_ref(who))])
     try:
         hub.approve(amara, "type", "Memo", hub.propose("type", rana, MEMO.replace("{top}", ""), "memos")["version"])
         hub.approve_workflow(amara, "memo-flow", hub.propose_workflow(rana, MEMO_FLOW, "memos")["version"])
+        set_access(hub, "memo-flow", start=["workshop-technician"],
+                   exits={"written": ["workshop-technician"], "approved": ["workshop-technician"],
+                          "revise": ["workshop-technician"]})
         flow = 'workflow = { id = "memo-flow", when = "record.status in [\'draft\', \'review\']" }'
         hub.approve(amara, "type", "Memo", hub.propose("type", rana, MEMO.replace("{top}", flow), "walked")["version"])
     except Exception as bad:
@@ -141,6 +140,7 @@ def test_whoever_held_the_work_a_workflow_finished_for_them_in_an_earlier_pass_i
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(
         M(hub, "rana"), CLOSER.replace("{wid}", wid).replace("{to}", "review").replace("{rtype}", "Memo")
         + '[start.do.params.answer]\nnote = "done for her"\n', "closer")["version"])
+    set_access(hub, wid, start=["workshop-technician"])
     closer = hub.engine.run(hub.engine.start(M(hub, "amara"), wid, record=ref, inputs={"target": ref})["id"])
     assert closer["steps"]["close"]["state"] == "done", closer["steps"]["close"]
     assert hub.records.read(*ref.split("/", 1))["status"] == "review"

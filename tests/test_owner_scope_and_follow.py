@@ -4,7 +4,7 @@ or of the owner's workflow hands over: only the records that follow it and have 
 
 import pytest
 
-from conftest import M
+from conftest import M, set_access
 from nova.hub import Invalid
 from test_owner import do, make, owned, project, ref, running, tree, under  # noqa: F401 - the fixture
 
@@ -12,7 +12,6 @@ QUAY_ONLY = '''id = "quay-only"
 title = "Quay only"
 record = "Bug"
 [trigger]
-starters = ["yard-lead"]
 where = "scope.code == 'QUAY'"
 [start]
 label = "Go"
@@ -47,6 +46,7 @@ def test_what_a_workflow_where_reads_as_scope_is_the_record_its_code_comes_from_
     quay = project(h, "Quay", "QUAY")
     nova = project(h, "Harbour", "NOVA")
     h.approve_workflow(M(h, "finn"), "quay-only", h.propose_workflow(una, QUAY_ONLY, "quay")["version"])
+    set_access(h, "quay-only", start=["yard-lead"], by="una", approved_by="finn")
     epic_q, epic_n = (make(h, "Epic", {"title": "Epic", **under(p)}) for p in (quay, nova))
     story_q, story_n = (make(h, "Story", {"title": "Story", **under(e)}) for e in (epic_q, epic_n))
     bug_q = make(h, "Bug", {"title": "Bug", **under(quay)})
