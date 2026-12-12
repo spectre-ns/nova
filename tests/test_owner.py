@@ -19,7 +19,7 @@ from test_core_is_neutral import NEUTRAL
 # ------------------------------------------------------------------------------------------------ the types
 PROJECT = """id = "Project"
 label = "Project"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{name}"
 [[field]]
 name = "name"
@@ -36,7 +36,7 @@ choices = ["issue-simple", "issue-review"]
 ISSUE = """id = "Issue"
 label = "Issue"
 abstract = true
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{title}"
 [[field]]
 name = "title"
@@ -64,7 +64,7 @@ def _issue(tid: str, owner: str, wf: str) -> str:
 
 def _alone(tid: str, owner: str, wf: str = "") -> str:
     """The same type read with no parent: what it inherits from Issue, said again."""
-    return _issue(tid, owner, wf).replace('extends = "Issue"\n', 'data_class = "yardwork"\n') + (
+    return _issue(tid, owner, wf).replace('extends = "Issue"\n', 'scheme = "yardwork"\n') + (
         '[[field]]\nname = "status"\ntype = "choice"\nchoices = ["todo"]\n[lifecycle]\nfield = "status"\ninitial = "todo"\n')
 
 
@@ -73,7 +73,7 @@ ISSUE_TYPES = {"Epic": ("Project", EPIC_OWN), "Story": ("Epic", FOLLOWS), "Bug":
                "Subtask": ("Story", FOLLOWS)}
 JOURNAL = """id = "Journal"
 label = "Journal"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{name}"
 [[field]]
 name = "name"
@@ -81,7 +81,7 @@ required = true
 """
 ENTRY = """id = "Entry"
 label = "Entry"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{title}"
 owner = ["Journal", "Entry"]
 [[field]]
@@ -90,7 +90,7 @@ required = true
 """
 NOTE = """id = "Note"
 label = "Note"
-data_class = "yardwork"
+scheme = "yardwork"
 owner = "Project"
 hidden = true
 [[field]]
@@ -100,8 +100,6 @@ name = "text"
 SIMPLE = """id = "issue-simple"
 title = "Simple issue"
 record = "Issue"
-[trigger]
-starters = ["yard-lead"]
 [start]
 to = "todo"
 
@@ -113,7 +111,6 @@ tone = "waiting"
 id = "begin"
 title = "Begin the work"
 kind = "task"
-role = "yard-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -130,7 +127,6 @@ tone = "active"
 id = "finish"
 title = "Finish the work"
 kind = "task"
-role = "yard-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -162,7 +158,6 @@ tone = "attention"
 id = "check"
 title = "Review the work"
 kind = "task"
-role = "yard-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -265,13 +260,13 @@ def test_a_type_with_no_owner_has_no_owner_field():
 
 
 def test_an_owner_is_a_type_or_a_list_of_types():
-    base = 'id = "X"\ndata_class = "x"\n'
+    base = 'id = "X"\nscheme = "x"\n'
     for bad in ('owner = 3\n', 'owner = []\n', 'owner = ["A", 2]\n', 'owner = ["A", "A"]\n', 'owner = "a b"\n'):
         assert any(" owner: " in p for p in refused(base + bad)), bad
 
 
 def test_part_of_and_owner_are_not_both_said_and_hidden_needs_an_owner():
-    head, field = 'id = "X"\ndata_class = "x"\n', '[[field]]\nname = "p"\ntype = "reference"\ntarget = "P"\nrequired = true\n'
+    head, field = 'id = "X"\nscheme = "x"\n', '[[field]]\nname = "p"\ntype = "reference"\ntarget = "P"\nrequired = true\n'
     assert any("part_of: is the older way to say owner" in p for p in refused(head + 'part_of = "p"\nowner = "P"\n' + field))
     assert any("hidden: " in p and "give it an owner" in p for p in refused(head + "hidden = true\n" + field))
     assert any("hidden: true or false" in p for p in refused(head + 'owner = "P"\nhidden = "yes"\n' + field))
@@ -288,7 +283,7 @@ def test_the_owner_field_takes_only_its_words_from_the_type():
 
 def test_part_of_stays_as_an_owner_that_is_hidden():
     src = """id = "Allergy"
-data_class = "x"
+scheme = "x"
 part_of = "patient"
 [[field]]
 name = "patient"
@@ -318,7 +313,7 @@ def test_an_owner_may_be_its_own_kind_for_a_tree_but_not_when_hidden():
 
 
 def test_a_type_under_another_inherits_its_owner_and_may_narrow_it():
-    parent = ('id = "A"\nabstract = true\ndata_class = "x"\nowner = ["P", "Q"]\nkey = { from = "owner" }\n'
+    parent = ('id = "A"\nabstract = true\nscheme = "x"\nowner = ["P", "Q"]\nkey = { from = "owner" }\n'
               '[[field]]\nname = "t"\n')
     same = parse_all(A=parent, B='id = "B"\nextends = "A"\n')["B"]
     assert same.owner["target"] == ["P", "Q"] and same.field("owned_by")["target"] == ["P", "Q"] and same.key_from["owner"]
@@ -331,7 +326,7 @@ def test_a_type_under_another_inherits_its_owner_and_may_narrow_it():
 
 
 def test_an_owner_is_said_by_a_type_under_one_with_none():
-    got = parse_all(A='id = "A"\nabstract = true\ndata_class = "x"\n', B='id = "B"\nextends = "A"\nowner = "P"\n')
+    got = parse_all(A='id = "A"\nabstract = true\nscheme = "x"\n', B='id = "B"\nextends = "A"\nowner = "P"\n')
     assert got["B"].owner["target"] == ["P"]
 
 
@@ -339,7 +334,7 @@ def test_the_key_and_the_workflow_may_come_from_the_owner_and_only_of_a_type_tha
     rt = parse_all(Story=_alone("Story", "Epic", FOLLOWS))["Story"]
     assert rt.key_from == {"field": "owned_by", "path": "owned_by", "code": None, "target": "Epic", "owner": True}
     assert rt.workflow["from"] == "owned_by.workflow" and rt.workflow["owner"] is True
-    plain = 'id = "X"\ndata_class = "x"\n'
+    plain = 'id = "X"\nscheme = "x"\n'
     assert any('"owner" is the owner' in p for p in refused(plain + 'key = { from = "owner" }\n'))
     assert any('"owner" is the workflow the owner' in p for p in refused(
         plain + 'workflow = { id = "w", from = "owner" }\n[[field]]\nname = "status"\ntype = "choice"\nchoices = ["a"]\n'
@@ -562,7 +557,7 @@ def _put(h, src: str) -> None:
 
 FOLIO = """id = "{tid}"
 label = "{tid}"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{{title}}"
 owner = ["Journal", "{tid}"]
 parent = "owned_by"

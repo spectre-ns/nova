@@ -224,7 +224,7 @@ def test_a_timeline_with_no_dated_record_says_nothing_is_drawn_and_counts_what_i
 
 
 PHASE = '''id = "Phase"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -237,7 +237,7 @@ name = "due"
 type = "date"
 '''
 STEP = '''id = "Step"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"

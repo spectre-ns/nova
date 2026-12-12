@@ -13,11 +13,11 @@ code (``parcels.not-held``, a pack's code, standing in here) and ship asks for a
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, give_workflow_to, set_access
 from nova.hub import Invalid
 
 PARCEL = '''id = "Parcel"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 {top}
 [[field]]
@@ -59,8 +59,6 @@ message = "say why it is dropped"
 PARCEL_FLOW = '''id = "parcel-flow"
 title = "Parcel"
 record = "Parcel"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "open"
 [[state]]
@@ -70,7 +68,6 @@ label = "Open"
 id = "pack"
 title = "Pack it"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "tag"
 type = "text"
@@ -116,8 +113,6 @@ label = "Dropped"
 
 CLOSER = '''id = "{wid}"
 title = "Close parcels"
-[trigger]
-starters = ["workshop-technician"]
 [[input]]
 name = "target"
 type = "string"
@@ -143,6 +138,7 @@ def parcels(hub, monkeypatch):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_FLOW, "parcels")["version"])
+    give_workflow_to(hub, "parcel-flow", "workshop-technician")
     flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", flow), "walked")["version"])
 
@@ -210,6 +206,7 @@ def _go(hub, ref, to):
     wid = f"close-{hub._closers}"
     src = CLOSER.replace("{wid}", wid).replace("{to}", to)
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "closer")["version"])
+    set_access(hub, wid, start=["workshop-technician"])
     return hub.engine.run(hub.engine.start(M(hub, "amara"), wid, record=ref, inputs={"target": ref})["id"])
 
 
@@ -254,6 +251,7 @@ def test_deciding_a_gate_whose_edge_move_is_refused_is_refused_before_anything_i
     assert 'kind = "gate"' in PARCEL_GATE and "fields" not in PARCEL_GATE
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", ""), "parcels")["version"])
     hub.approve_workflow(amara, "parcel-flow", hub.propose_workflow(rana, PARCEL_GATE, "parcels")["version"])
+    give_workflow_to(hub, "parcel-flow", "workshop-technician")
     flow = 'workflow = { id = "parcel-flow", when = "record.status == \'open\'" }'
     hub.approve(amara, "type", "Parcel", hub.propose("type", rana, PARCEL.replace("{top}", flow), "walked")["version"])
     monkeypatch.setitem(hub.pack.checks, "parcels.not-held", lambda record: [HELD] if record.get("hold") == "yes" else [])

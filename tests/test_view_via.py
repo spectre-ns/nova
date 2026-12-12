@@ -16,19 +16,19 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CLIENT = '''id = "Client"
 key = "CLN"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 '''
 OFFICE = '''id = "Office"
 key = "OFC"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 '''
 ENGAGEMENT = '''id = "Engagement"
 key = "ENG"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
@@ -400,7 +400,7 @@ def test_a_reference_in_a_view_s_condition_is_the_record_it_names_however_it_is_
 # ------------------------------------------------------------------------------------------ a tree by its tree field
 FOLDER = '''id = "Binder"
 key = "FLD"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{name}"
 parent = "up"
 [[field]]
@@ -412,7 +412,7 @@ type = "reference"
 target = ["Binder", "Sheet"]
 rel = "up"
 '''
-SHEET = FOLDER.replace('"Binder"\nkey = "FLD"\ndata_class = "workshop-visits"', '"Sheet"\nkey = "SHT"\ndata_class = "workshop-service"', 1)
+SHEET = FOLDER.replace('"Binder"\nkey = "FLD"\nscheme = "workshop-visits"', '"Sheet"\nkey = "SHT"\nscheme = "workshop-service"', 1)
 
 BELOW = '''id = "below"
 title = "Below"

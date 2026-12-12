@@ -149,7 +149,7 @@ def test_one_outline_across_every_kind_of_page(pages, monkeypatch):  # noqa: F81
 def test_a_type_with_its_own_tree_gets_an_outline(yard):  # noqa: F811
     hub, _ = yard
     una, finn = hub.member("una"), hub.member("finn")
-    src = ('id = "Berth"\nlabel = "Berth"\nplural = "Berths"\ndata_class = "berths"\nparent = "under"\n'
+    src = ('id = "Berth"\nlabel = "Berth"\nplural = "Berths"\nscheme = "berths"\nparent = "under"\n'
            '[[field]]\nname = "name"\ntype = "string"\nrequired = true\n'
            '[[field]]\nname = "under"\ntype = "reference"\ntarget = ["Berth"]\nrel = "up"\n')
     hub.approve(finn, "type", "Berth", hub.propose("type", una, src, "tree")["version"])
@@ -162,7 +162,7 @@ def test_a_type_with_many_fields_and_no_screen_gets_one_built_from_them(yard):  
     una, finn = hub.member("una"), hub.member("finn")
     fields = "".join(f'[[field]]\nname = "f{i}"\nlabel = "Field {i}"\ntype = "string"\n' +
                      ('required = true\n' if i < 2 else "") for i in range(9))
-    src = f'id = "Mooring"\nlabel = "Mooring"\nplural = "Moorings"\ndata_class = "berths"\n{fields}'
+    src = f'id = "Mooring"\nlabel = "Mooring"\nplural = "Moorings"\nscheme = "berths"\n{fields}'
     hub.approve(finn, "type", "Mooring", hub.propose("type", una, src, "wide")["version"])
     rt = hub.record_type("Mooring")
     app = _app(hub)
@@ -175,7 +175,7 @@ def test_a_type_with_many_fields_and_no_screen_gets_one_built_from_them(yard):  
     assert app._on_screen(job, "create") is None                         # few fields: as they are
     code, page = _get(app, "/records/Mooring/new")
     assert code == 200 and "Details" in page and 'name="f8"' in page
-    own = ('id = "Mooring"\nlabel = "Mooring"\nplural = "Moorings"\ndata_class = "berths"\n' + fields +
+    own = ('id = "Mooring"\nlabel = "Mooring"\nplural = "Moorings"\nscheme = "berths"\n' + fields +
            '[[screen]]\nid = "create"\nfields = ["f0", "f1"]\n')
     hub.approve(finn, "type", "Mooring", hub.propose("type", una, own, "screen")["version"])
     assert [t["label"] for t in app._on_screen(hub.record_type("Mooring"), "create")] == [""]   # its own wins

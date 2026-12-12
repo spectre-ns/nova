@@ -7,6 +7,7 @@ import urllib.parse
 import pytest
 
 from conftest import M
+from nova import pack as packmod
 from nova.hub import Denied, Invalid
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 
@@ -35,7 +36,7 @@ def _lists(hub, sid="yardwork"):
 
 
 # ------------------------------------------------------------------------------------------ the lists as they stand
-def test_a_schemes_lists_are_read_from_the_tuples_the_old_keys_wrote(yard):  # noqa: F811
+def test_a_schemes_lists_are_read_from_the_tuples_the_organizations_access_wrote(yard):  # noqa: F811
     hub, _ = yard
     lists = _lists(hub)
     assert lists["edit"] == ["dock-office", "online-desk", "shipwright", "yard-lead"] == lists["create"] == lists["move"]
@@ -143,7 +144,8 @@ def test_what_was_changed_here_is_put_back_after_the_pack_writes_its_lists_again
     una, finn = M(hub, "una"), M(hub, "finn")
     row = hub.propose_access(una, ("scheme", "yardwork"), {"delete": ["yard-lead"]})
     hub.approve_policy(finn, "access", "scheme:yardwork", row["version"])
-    hub.authz.write(hub._grant_tuples(hub.pack))            # an upgrade of the organization writes what its pack says
+    fresh = packmod.load(str(hub.pack.dir), run_code=False, run_modules=False)   # an upgrade reads the pack's files again
+    hub.authz.write(hub._grant_tuples(fresh))                # and writes what they say
     assert _lists(hub)["delete"] != ["yard-lead"]
     assert hub.keep_access_lists() is True
     assert _lists(hub)["delete"] == ["yard-lead"] and hub.keep_access_lists() is False

@@ -1,6 +1,7 @@
 """A thin root: an overlay on the base organization that is only the organization (its words, people, portal, calendar and
-subjects) over a domain module it requires (``[organization] requires``), which holds the trade: the subject type, roles,
-data classes, grants, workflows and code. Every setting of the root that names a role, a data class, a type or a
+subjects, groups and the lists of who may do what) over a domain module it requires (``[organization] requires``), which
+holds the trade: the subject type, schemes, workflows and code (a module names no groups: the root does). Every setting of
+the root that names a group, a scheme, a type or a
 workflow may name the module's, the module's ``facts`` answers for its own subjects, and a root with no code of its own
 is reviewed, installed and upgraded as one with code is. The fixtures: tests/packs/thin-root (marina) over tests/packs/thin-modules/kit."""
 
@@ -103,20 +104,20 @@ def test_the_subject_pages_run_and_a_widget_is_registered(marina):
     assert code == 200 and "Kit says" in page and f"widget {made['id']}" in page  # the module's facts head the page
 
 
-def test_a_workflow_of_the_module_is_started_on_a_subject_and_done_by_the_module_s_role(marina):
+def test_a_workflow_of_the_module_is_started_on_a_subject_and_done_by_the_group_that_takes_its_exit(marina):
     dale, wren = M(marina, "dale"), M(marina, "wren")
     w = marina.create_record(dale, "Widget", {"name": "Bell", "serial": "S-9", "phone": "902 555 0100"})
     run = marina.engine.start(dale, "kit-inspect", record=f"Widget/{w['id']}")
     item = marina.db.items.find_one({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}})
     assert item["role"] == "kit-worker"
-    with pytest.raises(Denied):  # the desk holds none of the worker's role
+    with pytest.raises(Denied):  # the desk is not in the group that takes its exit
         marina.engine.complete(dale, item["id"], {"finding": "fine"})
     marina.engine.claim(wren, item["id"])
     marina.engine.complete(wren, item["id"], {"finding": "Sound"})
     assert marina.engine.run(run["id"])["status"] == "completed"
 
 
-def test_the_workflow_editor_offers_the_module_s_roles_data_classes_and_skills(marina):
+def test_the_workflow_editor_offers_the_groups_schemes_and_skills(marina):
     app = _app(marina)
     cat = app._catalog()
     assert {"kit-lead", "kit-worker"} <= {r["id"] for r in cat["roles"]}
@@ -132,7 +133,7 @@ def test_the_portal_names_the_module_s_workflow_and_subject(marina):
 
 
 def test_each_setting_of_the_root_that_names_a_module_s_thing_is_checked_against_the_module(tmp_path):
-    """The names are checked, not waved through: a role or a workflow neither the root nor its module has is
+    """The names are checked, not waved through: a group or a workflow neither the root nor its module has is
     refused as it is for any pack."""
     def broken(edit):
         d = tmp_path / "thin"
@@ -212,9 +213,9 @@ def test_a_root_with_no_code_opens_with_no_problem_about_code(tmp_path):
     assert again.pack_problem is None and again.pack.module is None
 
 
-def test_a_grant_the_root_gives_a_module_s_role_is_taken_back_when_a_reviewed_upgrade_drops_it(marina, tmp_path):
-    """The root's own lists (here, who views the module's data class) are the root's to give and to drop; the lists of
-    its other schemes stay."""
+def test_a_list_the_root_gives_is_taken_back_when_a_reviewed_upgrade_drops_it(marina, tmp_path):
+    """A group in a list of the root's ``access`` (here, the desk in what may view the shop's messages) is taken out of it by a
+    reviewed upgrade that drops it; the same group in another scheme's list stays."""
     lee, kai = M(marina, "lee"), M(marina, "kai")
     held = lambda: {tuple(t) for t in marina.authz.read()}  # noqa: E731
     root_grant = ("scheme:kit-notes", "viewer", "group:kit-desk#member")

@@ -3,7 +3,7 @@ that state by the next pass of its workflow, with the work of that state, and no
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, give_workflow_to, item_for
 from nova.hub import member_ref
 from test_not_by_earlier_passes import MEMO, MEMO_FLOW, WRITERS, _barred
 
@@ -17,12 +17,13 @@ def memos(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     for who in WRITERS:
         hub.add_member(rana, {"id": who, "name": who.title(), "roles": []})
-        hub.authz.write([("role:workshop-technician", "assignee", member_ref(who))])
+        hub.authz.write([("group:workshop-technician", "member", member_ref(who))])
     flow = MEMO_FLOW.replace(APPROVED, APPROVED + PUBLISH)
     assert flow != MEMO_FLOW
     walked = 'workflow = { id = "memo-flow", when = "record.status in [\'draft\', \'review\']" }'
     hub.approve(amara, "type", "Memo", hub.propose("type", rana, MEMO.replace("{top}", ""), "memos")["version"])
     hub.approve_workflow(amara, "memo-flow", hub.propose_workflow(rana, flow, "memos")["version"])
+    give_workflow_to(hub, "memo-flow", "workshop-technician")
     hub.approve(amara, "type", "Memo", hub.propose("type", rana, MEMO.replace("{top}", walked), "walked")["version"])
     return hub
 

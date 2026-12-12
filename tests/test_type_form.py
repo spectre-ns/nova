@@ -16,7 +16,7 @@ from conftest import M
 from test_web import _BuilderForm, _modules, _textarea, call, server, token  # noqa: F401 (server: a fixture)
 
 JOB = {
-    "id": "Job", "key": "JOB", "label": "Work order", "plural": "Work orders", "data_class": "documents",
+    "id": "Job", "key": "JOB", "label": "Work order", "plural": "Work orders", "scheme": "documents",
     "field": [
         {"name": "title", "required": True, "identifier": True},
         {"name": "status", "type": "choice", "choices": ["open", "doing", "done"]},
@@ -192,7 +192,7 @@ def test_a_narrowed_field_reads_as_the_field_it_narrows_and_saves_without_a_type
 
 def test_a_missing_choices_is_one_clear_problem_and_not_a_cascade():
     """A choice with no choices, the lifecycle's field and everything that names it: one problem, the first."""
-    doc = {"id": "Box", "data_class": "documents", "key": "BOX",
+    doc = {"id": "Box", "scheme": "documents", "key": "BOX",
            "field": [{"name": "title"}, {"name": "status", "type": "choice"}],
            "lifecycle": {"field": "status", "initial": "open", "transition": [{"from": ["open"], "to": "done"}]},
            "unique": ["status"], "screen": [{"id": "create", "on": ["create"], "tab": [{"fields": ["title", "status"]}]}]}
@@ -207,14 +207,14 @@ def test_a_missing_choices_is_one_clear_problem_and_not_a_cascade():
 
 
 def test_a_choice_default_must_be_one_of_the_choices_and_the_state_field_takes_none():
-    base = {"id": "Box", "data_class": "documents", "key": "BOX",
+    base = {"id": "Box", "scheme": "documents", "key": "BOX",
             "field": [{"name": "size", "type": "choice", "choices": ["s", "l"], "default": "s"}]}
     assert schema.parse(remarks.dumps(base)).field("size")["form_default"] == "s"
     base["field"][0]["default"] = "xl"
     with pytest.raises(DefinitionError) as exc:
         schema.parse(remarks.dumps(base))
     assert any("a choice field (one of its choices)" in p for p in exc.value.problems)
-    state = {"id": "Box", "data_class": "documents", "key": "BOX",
+    state = {"id": "Box", "scheme": "documents", "key": "BOX",
              "field": [{"name": "status", "type": "choice", "choices": ["a", "b"], "default": "a"}],
              "lifecycle": {"field": "status", "initial": "a", "transition": [{"from": ["a"], "to": "b"}]}}
     with pytest.raises(DefinitionError) as exc:

@@ -26,7 +26,7 @@ from nova.engine import Engine
 from nova.hub import Denied, Hub, Invalid, member_ref
 from test_internet_isolation import BOT as PACK_BOT  # noqa: E402
 from test_internet_isolation import PEOPLE  # noqa: E402
-from test_internet_isolation import fake_pack, fakes, flow, internet_on  # noqa: F401 - fixtures
+from test_internet_isolation import fakes, internet_on  # noqa: F401 - fixtures
 
 PACK = SimpleNamespace(outside={"mail": "the text of an email someone outside wrote"},
                        unread={"note.add": {"params": ["body"], "words": "adds the agent's words to the record's notes"}},
@@ -36,8 +36,6 @@ DRAFTING = '''id = "look"
 title = "Look"
 record = "Client"
 summary = "x"
-[trigger]
-starters = ["boss"]
 [start]
 to = "draft"
 %(start_do)s
@@ -48,7 +46,6 @@ label = "Draft"
 id = "write"
 title = "Write"
 kind = "task"
-role = "reader"
 skill = "writer"
 %(work)s
 [[state.work.fields]]
@@ -68,7 +65,6 @@ label = "Review"
 id = "check"
 title = "Check"
 kind = "task"
-role = "boss"
 persons_only = true
 context = [%(ctx)s]
 [[state.work.fields]]
@@ -100,8 +96,25 @@ def source(**kw) -> str:
     return DRAFTING % {**base, **kw}
 
 
+# Who takes each step's work is the groups that take the exits out of its state (the organization's ``access``), and a workflow
+# read alone has no hub to ask: these tests say it, as the lists of a small organization would.
+TAKES = {"write": ["reader"], "rewrite": ["reader"], "check": ["boss"], "check-again": ["boss"], "after": ["boss"],
+         "send-it": ["boss"]}
+
+
+def taken(wf, takes=None):
+    """The workflow, its steps given the groups that take them (``TAKES``)."""
+    for st in wf.steps:
+        st._resolve = lambda s, t=takes or TAKES: list(t.get(s.id, []))
+    return wf
+
+
+def parsed(text: str):
+    return taken(wfmod.parse(text))
+
+
 def wf_of(**kw):
-    return wfmod.parse(source(**kw))
+    return parsed(source(**kw))
 
 
 def problems(wf, roles=READER, pack=PACK) -> list[str]:
@@ -122,21 +135,21 @@ def test_a_draft_led_to_a_person_who_is_shown_it_is_allowed_and_anything_else_is
          "the edge to-review runs x before a person has decided")
     says(wf_of(more='[[edge]]\nid = "alt"\nfrom = "draft"\nto = "done"\n'), "must have exactly one way out")
     says(wf_of(work='internet = ["search"]\nrisk = "medium"'), "so its risk is low (it is medium)")
-    says(wf_of(), "no agent with internet access holds the role reader", roles=frozenset())
+    says(wf_of(), "no agent with internet access is in a group that takes it", roles=frozenset())
     # the person's task is for a person only: a role with no skill does not say so
     open_task = source().replace("persons_only = true", "persons_only = false")
-    says(wfmod.parse(open_task), "where not everything is for a person only")
+    says(parsed(open_task), "where not everything is for a person only")
     # nobody but the deciding work, and what follows that decision, may read what the agent wrote
     for src, who in (
             (source(start_do='[[start.do]]\nid = "s"\naction = "message.send"\nparams = { body = "{{write.body}}" }'),
              "step s"),
             (source(more='[[on_cancel]]\nid = "tell"\naction = "message.send"\nparams = { body = "{{write.body}}" }'),
              "step tell"),
-            (source(more='[[state.work]]\nid = "after"\ntitle = "After"\nkind = "task"\nrole = "boss"\n'
+            (source(more='[[state.work]]\nid = "after"\ntitle = "After"\nkind = "task"\n'
                          'persons_only = true\ncontext = ["write"]\n[[state.work.fields]]\nname = "z"\nlabel = "Z"\n'
                          'type = "text"\nrequired = false\n[[edge]]\nid = "fin"\nfrom = "done"\nto = "end"\n'
                          '[[state]]\nid = "end"\nlabel = "End"\n'), "step after")):
-        says(wfmod.parse(src), f"{who}: reads what write wrote, an agent's draft from outside words, before a person "
+        says(parsed(src), f"{who}: reads what write wrote, an agent's draft from outside words, before a person "
                                f"has decided on it")
 
 
@@ -144,15 +157,15 @@ def test_the_draft_does_not_pick_the_person_who_decides_on_it():
     """A placeholder over the draft in what says who is given the deciding work (its assign_to, people_role,
     escalate_to, role, for_each) lets the agent's words choose the decider."""
     base = source()
-    assert problems(wfmod.parse(base)) == []
+    assert problems(parsed(base)) == []
     for line, key in (('assign_to = "{{write.body}}"', "assign to"), ('people_role = "{{write.body}}"', "people role"),
                       ('due = "1d"\nescalate_to = "{{write.body}}"', "escalate to")):
         src = base.replace('persons_only = true\ncontext = ["write"]', f'persons_only = true\ncontext = ["write"]\n{line}')
         assert src != base
-        says(wfmod.parse(src), f"check reads what write wrote to say who is given it ({key}): the person who decides "
+        says(parsed(src), f"check reads what write wrote to say who is given it ({key}): the person who decides "
                                f"on a draft is not picked by the draft")
     ok = base.replace('persons_only = true\ncontext = ["write"]', 'persons_only = true\ncontext = ["write"]\nassign_to = "{{run.started_by}}"')
-    assert problems(wfmod.parse(ok)) == []   # a person picked by something else is as before
+    assert problems(parsed(ok)) == []   # a person picked by something else is as before
     # where a failed unread send falls to a person, who also is not picked by the draft
     fall = falling('context = ["write"]\nassign_to = "{{write.body}}"\n')
     assert any("is not picked by the draft" in p for p in problems(fall))
@@ -178,7 +191,7 @@ def test_a_web_agent_is_given_a_step_that_reads_a_stranger_s_text_the_same_way()
     wf = wf_of(work=work)
     assert problems(wf, roles=frozenset()) == []  # led to a person, shown it: allowed whoever does it
     leak = source(work=work, edge_do='[[edge.do]]\nid = "x"\naction = "message.send"\nparams = { body = "{{write.body}}" }\n')
-    says(wfmod.parse(leak), "before a person has decided", roles=frozenset())
+    says(parsed(leak), "before a person has decided", roles=frozenset())
     assert web_access.outside_kind(wf.step("write"), frozenset(), PACK.outside) == "words"
     assert web_access.outside_kind(wf.step("write"), READER, {}) == "web"
     assert web_access.outside_kind(wf.step("check"), READER, PACK.outside) is None  # a person's task is not outside work
@@ -207,11 +220,11 @@ def test_one_unread_automation_may_send_the_agent_s_words_as_they_are_and_nothin
 
 AGAIN = ('[[edge]]\nid = "again"\nfrom = "review"\nto = "redo"\n'
          '[[state]]\nid = "redo"\nlabel = "Redo"\n[[state.work]]\nid = "rewrite"\ntitle = "Rewrite"\nkind = "task"\n'
-         'role = "reader"\nskill = "writer"\ninternet = ["search"]\n[[state.work.fields]]\nname = "body"\n'
+         'skill = "writer"\ninternet = ["search"]\n[[state.work.fields]]\nname = "body"\n'
          'label = "Body"\ntype = "text"\nrequired = true\n'
          '[[edge]]\nid = "redrafted"\nfrom = "redo"\nto = "review-again"\n%s'
          '[[state]]\nid = "review-again"\nlabel = "Review again"\n[[state.work]]\nid = "check-again"\ntitle = "Check again"\n'
-         'kind = "task"\nrole = "boss"\npersons_only = true\ncontext = ["rewrite"]\n[[state.work.fields]]\nname = "ok"\n'
+         'kind = "task"\npersons_only = true\ncontext = ["rewrite"]\n[[state.work.fields]]\nname = "ok"\n'
          'label = "Ok"\ntype = "text"\nrequired = false\n'
          '[[edge]]\nid = "done-again"\nfrom = "review-again"\nto = "done"\n')
 
@@ -241,7 +254,7 @@ def test_each_piece_of_outside_work_may_have_its_own_unread_automation_and_only_
 
 FALLS = UNREAD.replace('params = { body = "{{write.body}}" }', 'params = { body = "{{write.body}}" }\non_fail = "by-hand"')
 FALL_WORK = ('[[state]]\nid = "by-hand"\nlabel = "By hand"\n[[state.work]]\nid = "send-it"\ntitle = "Send it"\n'
-             'kind = "task"\nrole = "boss"\npersons_only = true\n%s[[state.work.fields]]\nname = "z"\nlabel = "Z"\n'
+             'kind = "task"\npersons_only = true\n%s[[state.work.fields]]\nname = "z"\nlabel = "Z"\n'
              'type = "text"\nrequired = false\n')
 
 
@@ -251,7 +264,7 @@ LEAVE = '[[edge]]\nid = "by-hand-done"\nfrom = "by-hand"\nto = "done"\n'
 def falling(work_extra="", out=LEAVE, tail="", **kw):
     """The unread send, with where it falls to a person if it fails (that person's work given ``work_extra``, one edge
     out of it ``out``), and ``tail`` after."""
-    return wfmod.parse(source(edge_do=FALLS, more=FALL_WORK % work_extra + out + tail, **kw))
+    return parsed(source(edge_do=FALLS, more=FALL_WORK % work_extra + out + tail, **kw))
 
 
 def test_where_a_failed_unread_send_falls_to_a_person_that_person_is_shown_the_draft():
@@ -274,7 +287,7 @@ def test_a_state_a_failed_send_falls_to_is_for_a_person_only_and_nothing_else_re
     # work an agent could take there is refused
     src = source(edge_do=FALLS, more=(FALL_WORK % 'context = ["write"]\n').replace("persons_only = true", 'skill = "k"')
                  + LEAVE)
-    got = problems(wfmod.parse(src))
+    got = problems(parsed(src))
     assert any("on_fail names by-hand, which is not a state for a person only" in p for p in got), got
 
 
@@ -284,7 +297,7 @@ def test_only_a_person_decides_on_a_draft_so_no_workflow_takes_that_work():
     for sid in ("check", "send-it"):  # the person's task after the draft, and where a failed unread send falls to
         assert web_access.decides_on_draft(wf, wf.step(sid), READER, PACK), sid
     assert not web_access.decides_on_draft(wf, wf.step("write"), READER, PACK)  # the agent's own step reads no draft
-    plain = wfmod.parse(source().replace('context = ["write"]', "context = []"))
+    plain = parsed(source().replace('context = ["write"]', "context = []"))
     assert not web_access.decides_on_draft(plain, plain.step("check"), READER, PACK)  # it reads none (and is refused elsewhere)
     assert not web_access.decides_on_draft(wf_of(work=""), wf_of(work="").step("check"), frozenset(), PACK)  # no outside work
 
@@ -329,6 +342,7 @@ def _engine(hub):
 def _fit_hub(web=frozenset()):
     return SimpleNamespace(pack=PACK, web_roles=lambda: web,
                            is_web_agent=lambda m: m["id"] == "bot", can=lambda *a: True,
+                           takes_work=lambda m, step: "reader" in m["roles"],   # the group that takes the step's exit
                            db=SimpleNamespace(members=SimpleNamespace(get=lambda i: {"id": i, "status": "active"})))
 
 
@@ -357,21 +371,69 @@ def test_giving_an_agent_without_internet_access_a_role_of_outside_work_is_refus
     hub._refuse_web_roles({"id": "bot", "kind": "agent", "name": "Bot"}, ["reader"])    # a web agent: its own bars apply
 
 
+def _flow(skill=None) -> str:
+    """A one-step workflow (``look``) that a group takes (the pack's access lists say which: ``_pack``)."""
+    extra = f'skill = "{skill}"\n' if skill else ""
+    return f"""id = "look"
+title = "Look"
+record = "Client"
+summary = "x"
+[start]
+to = "open"
+[[state]]
+id = "open"
+label = "Open"
+tone = "active"
+[[state.work]]
+id = "look"
+title = "Look"
+kind = "task"
+instructions = "Look."
+{extra}[[state.work.fields]]
+name = "seen"
+label = "Seen"
+type = "text"
+required = true
+
+[[edge]]
+id = "done"
+label = "Done"
+from = "open"
+to = "closed"
+[[state]]
+id = "closed"
+label = "Closed"
+tone = "done"
+"""
+
+
+def _pack(members, takers, workflows, **more):
+    """A pack of its own members, the groups that take the exit ``done`` out of the workflow ``look`` (``takers``), and
+    each group's lists: what ``check_pack`` reads."""
+    access = {"schemes": {"notes": {"view": ["reader", "clerk", "boss"], "create": ["boss"], "edit": ["boss"],
+                                    "delete": ["boss"], "move": ["boss"]}},
+              "workflows": {"look": {"start": ["boss"], "exits": {"done": list(takers)}}},
+              "organization": {"policy_owner": ["boss"]}}
+    part = SimpleNamespace(members=members, access=access, workflow_sources=workflows, type_sources={})
+    return SimpleNamespace(dir=SimpleNamespace(name="acme"), all_parts=lambda: [part], organization={"escalation_role": ""},
+                           internet=web_access.parse({"agents": ["bot"]}, "x"), outside={}, unread={}, providers={},
+                           actions={}, step_takers=lambda step: list(takers) if step.id == "look" else [], **more)
+
+
 def test_a_pack_whose_agent_without_internet_access_holds_a_role_of_outside_work_is_refused():
-    reads = {"reader": {"read": ["notes"]}, "clerk": {"read": ["notes"]}, "boss": {"read": ["notes"]}}
     other = {"id": "other", "kind": "agent", "roles": ["clerk"], "profile": {}}
-    words = flow("clerk", skill="writer").replace('instructions = "Look."', 'instructions = "Look."\ncontext = ["provider:mail"]')
+    words = _flow("writer").replace('instructions = "Look."', 'instructions = "Look."\ncontext = ["provider:mail"]')
     mail = {"mail": "the text of an email someone outside wrote"}
     with pytest.raises(ValueError, match="the agent other is not among the agents with internet access, and it holds a role whose work is "
-                                         "outside work \\(step look of workflow look \\(role clerk\\) reads words written "
+                                         "outside work \\(step look of workflow look \\(group clerk\\) reads words written "
                                          "outside the organization\\).*List it among the agents with internet access"):
-        web_access.check_pack(fake_pack([PACK_BOT, other, PEOPLE], reads, {"look": words}, outside_read=mail))
+        web_access.check_pack(_pack([PACK_BOT, other, PEOPLE], ["clerk"], {"look": words}, outside_read=mail))
     # the same pack with the agent listed (the supported set-up) passes this check; with no outside table the step is plain work
-    web_access.check_pack(fake_pack([PACK_BOT, other, PEOPLE], reads, {"look": flow("clerk", skill="writer")}, outside_read=mail))
+    web_access.check_pack(_pack([PACK_BOT, other, PEOPLE], ["clerk"], {"look": _flow("writer")}, outside_read=mail))
     # work that reads a web agent's role is refused for a plain agent that holds the same role
     shared = {**other, "roles": ["reader"]}
     with pytest.raises(ValueError, match="the agent other is not among the agents with internet access"):
-        web_access.check_pack(fake_pack([PACK_BOT, shared, PEOPLE], reads, {"look": flow("reader", skill="writer")}))
+        web_access.check_pack(_pack([PACK_BOT, shared, PEOPLE], ["reader"], {"look": _flow("writer")}))
 
 
 # ------------------------------------------------------------------------- tables read where the code is not run
@@ -528,7 +590,7 @@ def test_the_tables_a_pack_s_code_gives_are_read_strictly():
 
 def test_internet_and_unread_survive_a_round_trip_through_bpmn():
     wf = wf_of(edge_do=UNREAD)
-    back = wfmod.parse(bpmn.import_bpmn(bpmn.export_bpmn(wf)).source)
+    back = parsed(bpmn.import_bpmn(bpmn.export_bpmn(wf)).source)
     assert back.step("write").internet == ["search", "fetch"]
     assert back.step("note").unread is True and back.step("write").unread is False
     assert problems(back) == []
@@ -937,7 +999,7 @@ def test_outside_work_may_not_sit_on_an_edge_that_moves_the_record():
         assert web_access.work_problems(wf, READER, PACK, states) == []   # the edge lands on a stop only the run keeps
     # a words reader (not a web agent) is outside work in the same way
     mail = source(work='context = ["provider:mail"]')
-    assert any("would move the record" in p for p in web_access.work_problems(wfmod.parse(mail), frozenset(), PACK,
+    assert any("would move the record" in p for p in web_access.work_problems(parsed(mail), frozenset(), PACK,
                                                                                frozenset({"review"})))
     # the unread exception does not let the record move either
     assert any("would move the record" in p for p in web_access.work_problems(
@@ -958,7 +1020,7 @@ def test_the_states_of_the_record_s_type_are_those_of_its_family_and_none_withou
 NOTE = """id = "Note"
 label = "Note"
 plural = "Notes"
-data_class = "profile"
+scheme = "profile"
 strict = true
 title = "{title}"
 
@@ -1006,9 +1068,6 @@ title = "Research a note"
 record = "Note"
 summary = "An agent drafts the note from outside words; the partner keeps it or not."
 
-[trigger]
-starters = ["partner"]
-
 [start]
 to = "researching"
 
@@ -1020,7 +1079,6 @@ label = "Researching"
 id = "draft"
 title = "Draft the note"
 kind = "task"
-role = "drafter"
 skill = "office-note-draft"
 risk = "low"
 
@@ -1037,7 +1095,6 @@ label = "Review"
 id = "decide"
 title = "Read the draft and decide"
 kind = "task"
-role = "partner"
 persons_only = true
 context = ["draft"]
 [[state.work.fields]]
@@ -1069,20 +1126,17 @@ type = "text"
 required = true
 """
 NOTE_PACK = """
-[[roles]]
+[[groups]]
 id = "drafter"
 name = "Drafter"
 description = "Reads outside words and drafts."
-
-[grants.drafter]
-read = ["profile"]
 
 [[members]]
 id = "researcher"
 kind = "agent"
 name = "Research agent"
 sponsor = "lee"
-roles = ["drafter"]
+groups = ["drafter"]
 profile = { model = "standin", max_risk = "low", skills = ["office-note-draft"] }
 
 [internet]
@@ -1110,6 +1164,11 @@ def note_pack(tmp_path_factory):
 
     def add(pack):
         next(c for c in pack["schemes"] if c["id"] == "profile")["record_types"].append("Note")
+        # who may do what: the drafter reads profile records; the partner starts the workflow and keeps the note, the drafter
+        # takes the exit out of its drafting
+        access = pack["access"]
+        access["schemes"]["profile"]["view"].append("drafter")
+        access["workflows"]["note-research"] = {"start": ["partner"], "exits": {"drafted": ["drafter"], "keep": ["partner"]}}
         for key, value in extra.items():
             if isinstance(value, list):
                 pack.setdefault(key, []).extend(value)
@@ -1155,7 +1214,7 @@ def firm(monkeypatch, note_pack, *, sees: bool):
 
     def build(h):
         h.install(note_pack)
-        h.authz.write([("role:drafter", "assignee", member_ref("researcher"))])
+        h.authz.write([("group:drafter", "member", member_ref("researcher"))])
     h = snapshot_hub("web-work:notes", note_pack, build)
     if sees:
         monkeypatch.setattr(web_access, "record_states", real)
@@ -1183,7 +1242,7 @@ def test_a_workflow_that_moves_the_record_on_an_agent_s_draft_is_refused_when_pr
     reason = web_access.work_barred(h, agent, task, h.workflow("note-research")[0], h.workflow("note-research")[0].step("draft"))
     assert reason and "finishing it would move the record" in reason
     # a role is not given while a workflow of it would move the record on the agent's draft
-    h.authz.delete([("role:drafter", "assignee", member_ref("researcher"))])
+    h.authz.delete([("group:drafter", "member", member_ref("researcher"))])
     with pytest.raises(Denied, match="finishing it would move the record"):
         h._web_role_problems(agent, ["drafter"])
 

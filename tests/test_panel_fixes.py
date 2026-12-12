@@ -49,9 +49,9 @@ def test_a_message_about_a_restricted_file_is_kept_from_those_the_directive_excl
     liam, amara, noor = M(hub, "liam"), M(hub, "amara"), M(hub, "noor")
     assert "7.2" in full["body"]
     assert hub.may_read_message(liam, full)
-    # they read the message's data classes; the directive is what keeps it from them
+    # they view the message's schemes; the directive is what keeps it from them
     for excluded in (amara, noor):
-        assert all(hub.can(excluded, "reader", f"data_class:{c}") for c in full["classes"])
+        assert all(hub.allowed(excluded, "view", ("scheme", c)) for c in full["classes"])
         assert not hub.may_read_message(excluded, full)
         assert not hub.may_deliver_by_hand(excluded, full)
         with pytest.raises(Denied):
@@ -73,7 +73,7 @@ def test_the_outbox_page_shows_neither_the_words_nor_the_subject_line_of_a_kept_
 
 def test_the_connector_still_carries_a_kept_message_to_whom_it_is_for(hub):
     """A lockbox keeps a file from people and agents; the pager gateway delivers the page to the technician it is
-    addressed to, as long as it reads the message's data classes (the existing rule)."""
+    addressed to, as long as it views the message's schemes (the existing rule)."""
     _, run = _critical_potassium_for_locked_ellen(hub)
     full = hub.db.outbox.find_one({"run_id": run["id"], "channel": "page", "recipient": "member:liam"})
     rana = M(hub, "rana")
@@ -83,7 +83,7 @@ def test_the_connector_still_carries_a_kept_message_to_whom_it_is_for(hub):
     pager = M(hub, "pager")
     assert not hub.message_restricted(pager, full)
     assert hub.may_read_message(pager, full) == all(
-        hub.can(pager, "reader", f"data_class:{c}") for c in full["classes"])
+        hub.allowed(pager, "view", ("scheme", c)) for c in full["classes"])
 
 
 # ------------------------------------------------------------------------------------------- a file is read only by those it is for
@@ -226,7 +226,7 @@ def test_an_agent_changes_records_only_through_the_work_it_is_given(hub):
     from nova import mcp
     body, charge = _sams_charge(hub)
     agent = M(hub, "billing-agent")
-    assert hub.can(agent, "writer", "data_class:workshop-billing") and not agent["profile"].get("direct_writes")
+    assert hub.allowed(agent, "edit", ("scheme", "workshop-billing")) and not agent["profile"].get("direct_writes")
     assert not hub.may_write(agent, "ChargeItem")
     with pytest.raises(Denied, match="through the work it is given"):
         hub.update_record(agent, charge, {"code": {"text": "9999"}})

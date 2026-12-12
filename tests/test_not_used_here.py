@@ -198,7 +198,7 @@ def test_the_overlays_own_leave_out_entries_show_as_not_used_here_and_can_be_bro
     assert hub._active_row("type", "Note") and hub._active_row("view", "yard-notes") and hub._active_row("workflow", "yard-survey")
     assert hub.pack.left_out == {} and hub.left_out_local()["back"] == {"workflows": ["yard-survey"], "types": ["Note"],
                                                                      "views": ["yard-notes"]}
-    assert hub.class_of("Note") == "yard-data"                              # in its data class again
+    assert hub.class_of("Note") == "yard-data"                              # in its scheme again
     hub.create_record(lee, "Note", {"text": "Check the keel"})
     # after a restart the overlay's file still leaves them out, and what was brought back here wins
     hub = Hub(state)
@@ -241,7 +241,7 @@ def test_an_overlay_upgrade_does_not_overwrite_a_change_made_here(tmp_path, modu
 
 def test_a_person_who_is_not_a_policy_owner_sees_no_button_and_cannot_propose(tmp_path, modules):
     root, state, hub = _yard(tmp_path, {"workflows": ["yard-survey"]},
-                             members=[{"id": "mo", "name": "Mo Chiasson", "roles": []}])
+                             members=[{"id": "mo", "name": "Mo Chiasson", "groups": []}])
     app, mo = _app(hub), M(hub, "mo")
     for path in ("/workflows", "/workflows/yard-job"):
         code, page = _page(app, path, "mo")

@@ -4,7 +4,7 @@ A policy owner stops using, or replaces, the model the overlay lists; and, agent
 internet with and whether it answers a mention. A second policy owner approves, the overlay's checks run again on approval, and
 the organization's own version stands over an overlay upgrade, which comes as a proposal with a diff. The organization is the
 neutral boatyard, copied with its own pack: a read-only agent with internet access and a listed model, a second agent that holds
-a role that writes, and a third that can read only.
+a group that writes, and a third that can read only.
 """
 import urllib.parse
 
@@ -27,7 +27,7 @@ HOSTED = [{"provider": "Anthropic", "region": "outside Canada", "models": [OPUS]
 def _edit(d):
     d["groups"].append({"id": "scout", "name": "Scout", "description": "Reads berths and nothing else."})
     d["access"]["schemes"]["berths"]["view"].append("scout")
-    agent = lambda mid, name, roles, **profile: {"id": mid, "kind": "agent", "name": name, "sponsor": "una", "groups": roles,
+    agent = lambda mid, name, groups, **profile: {"id": mid, "kind": "agent", "name": name, "sponsor": "una", "groups": groups,
                                                   "profile": {"model": "standin", "max_risk": "low", "skills": [], **profile}}
     d["members"] += [agent("scout-agent", "Scout agent", ["scout"], model=OPUS),
                      agent("writer-agent", "Writer agent", ["shipwright"]),

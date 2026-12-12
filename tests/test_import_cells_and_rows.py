@@ -11,7 +11,7 @@ from nova import importer
 TICKET = '''id = "Ticket"
 label = "Ticket"
 key = "TKX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{ref}"
 [[field]]
 name = "ref"
