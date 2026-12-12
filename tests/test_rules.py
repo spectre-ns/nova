@@ -13006,7 +13006,7 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     gw.allow_external = False
     n = len(asked)
     item, _ = look()
-    assert len(asked) == n and "does not allow models hosted outside" in item["note"] and len(used()) == 1
+    assert len(asked) == n and "hosted models are off for this organization" in item["note"] and len(used()) == 1
     # the pack no longer lists it for this agent: nothing is sent either
     gw.allow_external = True
     monkeypatch.setattr(hub.pack, "models", {"hosted": [{**HOSTED["hosted"][0], "agents": ["intake-agent"]}]})
