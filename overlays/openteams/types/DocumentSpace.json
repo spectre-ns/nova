@@ -49,7 +49,7 @@
       "name": "private",
       "label": "Private",
       "type": "boolean",
-      "help": "a private space, and everything kept in it, is seen only by the people and roles listed below: the SBIR documents are"
+      "help": "a private space, and everything kept in it, is seen only by the people and groups listed below; the SBIR document spaces are private"
     },
     {
       "name": "people",
@@ -57,15 +57,15 @@
       "type": "member",
       "list": true,
       "agents": false,
-      "help": "the people who may see a private space and what is in it, besides the roles listed below"
+      "help": "the people who may see a private space and what is in it, besides the groups listed below"
     },
     {
       "name": "reach_roles",
-      "label": "Roles that may see it",
-      "type": "string",
+      "label": "Groups that may see it",
+      "type": "choice",
+      "choices_from": "groups",
       "list": true,
-      "people": true,
-      "help": "roles whose holders may see a private space and what is in it (the SBIR spaces list the SBIR roles)"
+      "help": "the groups whose members may see a private space and what is in it (the SBIR spaces list the SBIR groups)"
     }
   ]
 }
