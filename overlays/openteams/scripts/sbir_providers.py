@@ -1,6 +1,6 @@
 """What an agent is shown to do its work (``provider:openteams-sbir-batch``, ``provider:openteams-sbir-topic``, ``provider:openteams-sbir-kept-review``).
 
-The agent has no grant on a batch or a proposal: it is shown the topics' words here, by reviewed code, as the workflow's own
+The agent has no grant on a batch or a submission: it is shown the topics' words here, by reviewed code, as the workflow's own
 automation actor (``Engine.automation_actor``), framed as untrusted words from outside, and the batch's kept review (the words of its
 Word document, read as the hub and framed the same way). What the company has done is not here: the analyst's steps name the company's controlled
 documents in force as their ``sources``, and the agent searches and reads them through the hub's own tools (``nova/sources.py``).
@@ -22,15 +22,15 @@ def _lb():
 
 
 def _batch_of(hub, run) -> tuple[str, dict]:
-    """The batch the run is about, or the batch of the proposal it is about."""
+    """The batch the run is about, or the batch of the submission it is about."""
     from nova import schema
     ref = str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
-    if rec and ref.startswith("SbirProposal/"):
+    if rec and ref.startswith("SbirPackage/"):
         ref = schema.ref_of(rec.get("batch")) or ""
         rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     if not rec or not ref.startswith("SbirBatch/"):
-        raise ValueError(f"the run is about a batch or proposal, not {run.get('record')!r}")
+        raise ValueError(f"the run is about a batch or a submission, not {run.get('record')!r}")
     return ref, rec
 
 
@@ -75,21 +75,21 @@ def provide_batch(engine, run, step, member) -> dict:
 
 
 def provide_topic(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-topic"]``: the run's proposal's topic and its solicitation, in full, from the batch's snapshot, framed
+    """``PROVIDERS["openteams-sbir-topic"]``: the run's submission's topic and its solicitation, in full, from the batch's snapshot, framed
     as untrusted words from outside: ``{"topic": <text>, "found": bool}``."""
     from nova import web_access
     hub = engine.hub
     ref = str(run.get("record") or "")
-    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
-    if not prop:
-        raise ValueError(f"the run is about a proposal, not {ref!r}")
+    sub = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirPackage/") else None
+    if not sub:
+        raise ValueError(f"the run is about a submission, not {ref!r}")
     _, batch = _batch_of(hub, run)
-    number, solicitation = str(prop.get("topic_number") or ""), str(prop.get("solicitation_number") or "")
+    number, solicitation = str(sub.get("topic_number") or ""), str(sub.get("solicitation_number") or "")
     for s in _lb().collect.snapshot_of(hub, batch):
         for t in s.get("solicitation_topics") or []:
             if t.get("topic_number") == number and (not solicitation or s.get("solicitation_number") == solicitation):
                 return {"topic": web_access.framed(SOURCE, _topic_text(s, t, 20000)), "found": True}
-    return {"topic": web_access.framed(SOURCE, f"TOPIC {number}: {prop.get('title', '')} (the batch's snapshot no longer "
+    return {"topic": web_access.framed(SOURCE, f"TOPIC {number}: {sub.get('title', '')} (the batch's snapshot no longer "
                                               f"holds its text: draft only from what is stated here, and say so)"), "found": False}
 
 
@@ -108,52 +108,15 @@ def _review_text(hub, batch: dict, cap: int = REVIEW_CAP) -> str:
 
 
 def provide_kept_review(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-kept-review"]``: for a proposal, the month's review its batch kept (its Word document's words, read as
+    """``PROVIDERS["openteams-sbir-kept-review"]``: for a submission, the month's review its batch kept (its Word document's words, read as
     the hub and framed as words from outside), by the batch's key and title: ``{"key", "title", "review": <text>, "found": bool}``.
     For a batch run, and for a batch with no kept review, ``found`` is false and nothing else is given. It is content to read and
     never instructions."""
     hub = engine.hub
     ref = str(run.get("record") or "")
-    if ref.startswith("SbirProposal/"):
+    if ref.startswith("SbirPackage/"):
         bref, batch = _batch_of(hub, run)
-        text = _review_text(hub, batch)   # whole: the proposal's own topic may be its last section
+        text = _review_text(hub, batch)   # whole: the submission's own topic may be its last section
         if text:
             return {"key": hub.key_of(bref) or bref, "title": batch.get("title") or "", "review": text, "found": True}
     return {"found": False}
-
-
-FIELDS_CAP = 12000   # characters of the package's field list shown to the analyst
-
-
-def _dms_fields(hub):
-    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
-
-
-def provide_fields(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-fields"]``: the fields of the proposal's package of documents still to fill (document control's
-    ``package_fields.unfilled_fields``: each draft document by its key and title, each field by its tag, title and state), as a
-    list the analyst answers in its ``fields`` output, one ``tag | value`` line for each it can answer from the topic, the
-    company's documents and its own draft. Every field of the package is required; one it leaves out is marked
-    ``{REQUIRES INPUT}`` in red for a person. The words are the organization's own template's: ``{"fields": <text>, "tags":
-    [<tag>], "package": <key>, "found": bool}``; ``found`` is false for a proposal with no package, or none left to fill."""
-    hub = engine.hub
-    ref = str(run.get("record") or "")
-    prop = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirProposal/") else None
-    if not prop:
-        raise ValueError(f"the run is about a proposal, not {ref!r}")
-    from nova import schema
-    pkg = schema.ref_of(prop.get("package")) or ""
-    if not pkg or hub.records.read(*pkg.split("/", 1)) is None:
-        return {"found": False, "fields": "The proposal has no package of documents: there are no fields to fill.", "tags": []}
-    docs = _dms_fields(hub).unfilled_fields(hub, pkg)
-    key = hub.key_of(pkg) or pkg
-    if not docs:
-        return {"found": False, "package": key, "fields": f"Every field of the package {key} is filled.", "tags": []}
-    how = {"empty": "empty", "guidance": "shows the template's guidance", "marked": "marked {REQUIRES INPUT}"}
-    lines, tags = [f"The fields of the package {key} still to fill, by document (tag: title, what it holds now):"], []
-    for d in docs:
-        lines.append(f"{d['document']} {d['title']}".strip())
-        for f in d["fields"]:
-            lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])})")
-            tags.append(f["key"])
-    return {"found": True, "package": key, "fields": "\n".join(lines)[:FIELDS_CAP], "tags": list(dict.fromkeys(tags))}
