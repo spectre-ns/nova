@@ -71,7 +71,7 @@
           "instructions": [
             "Fill the chunk of the submission's documents shown under What this step reads (the form): answer each of its tags, one line each,",
             "from the topic, the month's kept review, the digest of what the package already says and the company's own controlled documents",
-            "(search them for what the chunk asks about). Leave a tag's value empty when you cannot establish it: it is then marked for a person.",
+            "(search them for what the chunk asks about). Leave a tag's value empty when it cannot be established from these: it is then marked for a person.",
             "Never guess, and never write a placeholder. Nova writes your answers into the document, and then asks for the next chunk."
           ]
         }
