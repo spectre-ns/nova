@@ -55,13 +55,26 @@ def known_values(hub, row: dict, sme: str) -> dict:
     return {k: _one(v) for k, v in words.items() if v not in (None, "") and _one(v)}
 
 
+def fill_own_key(hub, actor, run, package: str) -> int:
+    """The field tagged ``proposal_key`` (the proposal's key in Nova) in each document of a submission just made is the submission's own
+    key ("SBIR-3"): there is no step that makes a proposal first. It is known only once the package exists, so it is written after it
+    is made, each document's history saying it was filled from the submission's own key (as the other known values say where they came
+    from). A field that already holds words is left as it is. How many fields were filled."""
+    key = hub.key_of(package)
+    if not key:
+        return 0
+    fields = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
+    return fields.fill_package(hub, actor, package, {"proposal_key": key}, run_id=run.get("id"),
+                               said=f"Filled from the submission's own key ({key})", source="the submission's own key")["filled"]
+
+
 def act_accept_batch(engine, run, step, params, actor):
     """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse, and makes one SBIR
     submission for each assigned topic, by document control's own ``dms.make-package`` code: a package of the released submission
     template's documents (the edge's ``template`` param, "SBIR submission template" when it names none) kept in the Submissions folder
     of the batch's month, as an ``SbirPackage`` whose own fields come from the batch's row (its topic, fit and reason; ``sme`` the
     assignee, who also keeps it; ``lead`` the lead who accepted, who submits it; ``batch`` this batch), every field of every document required, the fields Nova already knows filled
-    in (``known_values``, each saying it was filled from the batch), and no task for its keeper (the submission's workflow gives it
+    in (``known_values``, each saying it was filled from the batch; ``fill_own_key`` adds the submission's own key, once it has one), and no task for its keeper (the submission's workflow gives it
     work when the analyst agent is done). The package's workflow starts at once. Each submission is written into its row of the
     batch's topics (the table in its Word document is written by the edge's next step).
 
@@ -104,6 +117,7 @@ def act_accept_batch(engine, run, step, params, actor):
             why = _one((got or {}).get("summary")) or "nothing said why"
             raise ValueError(f"{NOT_ACCEPTED} The submission for {ident} could not be made. {why} Nothing was made.")
         made.append(pref)
+        fill_own_key(hub, actor, run, pref)
         keys.append(hub.key_of(pref) or pref.split("/", 1)[1])
         row.update({"assignee": sme, "submission": {"reference": pref}})
     shown = ", ".join(keys)

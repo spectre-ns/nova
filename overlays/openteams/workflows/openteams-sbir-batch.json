@@ -89,21 +89,21 @@
               "label": "Headline",
               "type": "string",
               "required": true,
-              "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a proposal)"
+              "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a submission)"
             },
             {
               "name": "body",
               "label": "Review",
               "type": "text",
               "required": true,
-              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
+              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a submission"
             },
             {
               "name": "assessments",
               "label": "Topic by topic",
               "type": "list",
               "required": true,
-              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a proposal), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
+              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a submission), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
             },
             {
               "name": "gaps",
@@ -115,7 +115,7 @@
           "instructions": [
             "Measure each topic against what the company's own controlled documents say it has done (its capability statements, past",
             "performance, past proposals): search them for each topic, cite each document you rely on, and say plainly when they hold",
-            "nothing that fits. Then say which topics are worth a proposal. Your review goes into the batch's Word document as you wrote",
+            "nothing that fits. Then say which topics are worth a submission. Your review goes into the batch's Word document as you wrote",
             "it, under a note that says who drafted it, and the lead reads it there and keeps it, asks for another, or drops it."
           ]
         }
@@ -185,21 +185,21 @@
               "label": "Headline",
               "type": "string",
               "required": true,
-              "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a proposal)"
+              "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a submission)"
             },
             {
               "name": "body",
               "label": "Review",
               "type": "text",
               "required": true,
-              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a proposal"
+              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a submission"
             },
             {
               "name": "assessments",
               "label": "Topic by topic",
               "type": "list",
               "required": true,
-              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a proposal), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
+              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a submission), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
             },
             {
               "name": "gaps",
@@ -257,7 +257,7 @@
           "escalate_to": "sbir-manager",
           "instructions": [
             "Open the batch's Word document and, in its table of topics, pick a person (an SME) from the list in the Assignee drop-down",
-            "of each topic worth a proposal. Then accept the batch: each assigned topic becomes a submission of its own, a package of the",
+            "of each topic worth a submission. Then accept the batch: each assigned topic becomes a submission of its own, a package of the",
             "submission template's documents with that person as its SME and its key written in the table's Submission column, and the analyst fills it. Or",
             "reject the whole batch, and say why in your comment. Either way your decision signs that you close this month's batch."
           ],

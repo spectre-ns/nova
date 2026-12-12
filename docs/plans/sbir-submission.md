@@ -48,20 +48,20 @@ one CI run, and one browser walk on a fresh `init --overlay openteams --demo` wi
 
 ## 2. Workflow `openteams-sbir-submission`
 
-Record SbirPackage. It starts when the package is made, in state `filling`.
+Record SbirPackage. It starts when the package is made, in state `filling` (Being filled). The State column gives each state as the screen labels it, with its id.
 
 | State | Status | Who | What happens |
 | --- | --- | --- | --- |
-| `filling` | drafting | the sbir-analyst agent | Step `fill`, skill `openteams-sbir-fill`. Context providers: `dms-next-to-fill`, `openteams-sbir-topic` and `openteams-sbir-kept-review`. Sources: released Documents, as `record.sme` may read them. Edge `filled` runs the unread action `openteams.sbir-fill-document` and goes to `next`. `on_fail` goes to `drafting`: if on_fail may not name a lifecycle state, add a stop `fill-stopped` for people only, which moves only to drafting. |
-| `next` | drafting | automations only | `dms.package-fields` with `package: {{run.record}}`. Edge `more` (when its result's `next` is true) goes back to `filling`. Edge `done` goes to `drafting` and tells the SME. |
-| `drafting` | drafting | task for `record.sme` (people only), due close_date − 10 days | Edge `to-management` goes to `review`. The lifecycle's `dms.package-filled` check refuses it while any field is empty, still shows guidance, or is marked. Edge `withdraw` goes to `withdrawn` (asks why). |
-| `review` | review (locked) | signed gate for sbir-manager, due close_date − 3 days, escalating to sbir-lead | `approve` (signed "I approve this submission for the agency") records `manager` and goes to `controller`. `send-back` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
-| `controller` | review | signed gate for document-controller, not_by record.editors | `approve` (signed "I approve these documents for release") goes to `approved`. `return` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
-| `approved` | approved | automation | `dms.release-package`, then `released`. |
-| `released` | released | task "To submit" for sbir-lead (people only) | `submitted` (asks `confirmation`, sets `submitted_on`) goes to `with-agency`. `withdraw` goes to `withdrawn-after`. |
-| `with-agency` | released | task `answer` for sbir-lead | `accept` sets result `selected` and `result_on`, tells the managers, and goes to `selected`. `reject` sets result `not-selected` and goes to `not-selected`. `withdraw` sets result `withdrawn` and goes to `withdrawn-after`. |
-| `selected`, `not-selected`, `withdrawn-after` | released | (end) | |
-| `withdrawn` | withdrawn | (end) | `dms.withdraw-package` with the reason, and the lead is told (`openteams.sbir-tell`). |
+| Being filled (`filling`) | drafting | the sbir-analyst agent | Step `fill`, skill `openteams-sbir-fill`. Context providers: `dms-next-to-fill`, `openteams-sbir-topic` and `openteams-sbir-kept-review`. Sources: released Documents, as `record.sme` may read them. Edge `filled` runs the unread action `openteams.sbir-fill-document` and goes to `next`. `on_fail` goes to `drafting`: if on_fail may not name a lifecycle state, add a stop `fill-stopped` for people only, which moves only to drafting. |
+| Checking what is left (`next`) | drafting | automations only | `dms.package-fields` with `package: {{run.record}}`. Edge `more` (when its result's `next` is true) goes back to `filling`. Edge `done` goes to `drafting` and tells the SME. |
+| With the SME (`drafting`) | drafting | task for `record.sme` (people only), due close_date − 10 days | Edge `to-management` goes to `review`. The lifecycle's `dms.package-filled` check refuses it while any field is empty, still shows guidance, or is marked. Edge `withdraw` goes to `withdrawn` (asks why). |
+| Management review (`review`) | review (locked) | signed gate for sbir-manager, due close_date − 3 days, escalating to sbir-lead | `approve` (signed "I approve this submission for the agency") records `manager` and goes to `controller`. `send-back` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
+| With document control (`controller`) | review | signed gate for document-controller, not_by record.editors | `approve` (signed "I approve these documents for release") goes to `approved`. `return` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
+| Approved (`approved`) | approved | automation | `dms.release-package`, then `released`. |
+| Released, to submit (`released`) | released | task "To submit" for sbir-lead (people only) | `submitted` (asks `confirmation`, sets `submitted_on`) goes to `with-agency`. `withdraw` goes to `withdrawn-after`. |
+| With the agency (`with-agency`) | released | task `answer` for sbir-lead | `accept` sets result `selected` and `result_on`, tells the managers, and goes to `selected`. `reject` sets result `not-selected` and goes to `not-selected`. `withdraw` sets result `withdrawn` and goes to `withdrawn-after`. |
+| Selected for award (`selected`), Not selected (`not-selected`), Withdrawn after it was submitted (`withdrawn-after`) | released | (end) | |
+| Withdrawn (`withdrawn`) | withdrawn | (end) | `dms.withdraw-package` with the reason, and the lead is told (`openteams.sbir-tell`). |
 
 Send-back and return are unsigned moves with a comment, as the declining rule requires. Approvals are signed. Groups are what
 exits list. "Role" means group throughout.
