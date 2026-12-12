@@ -250,6 +250,7 @@
           "id": "submit",
           "title": "Submit it to the agency and write down the confirmation",
           "kind": "task",
+          "assign_to": "{{record.lead}}",
           "persons_only": true,
           "instructions": [
             "The submission's documents are released. Submit them to the agency on its portal, then say the confirmation the portal gave. Or withdraw the",
@@ -289,6 +290,7 @@
           "id": "answer",
           "title": "Record the result when the agency tells you",
           "kind": "task",
+          "assign_to": "{{record.lead}}",
           "persons_only": true,
           "instructions": [
             "The submission is with the agency. When they answer, record it: selected for award or not selected, the day you heard, and what they said.",

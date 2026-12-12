@@ -159,7 +159,17 @@
       "roles": [
         "sbir-sme"
       ],
-      "help": "answers for the submission: finishes the documents the analyst agent filled and records the agency's answer"
+      "help": "answers for the submission: finishes the documents the analyst agent filled"
+    },
+    {
+      "name": "lead",
+      "label": "Lead",
+      "type": "member",
+      "by": "workflow",
+      "roles": [
+        "sbir-lead"
+      ],
+      "help": "the lead who accepted the batch it was made from: submits it to the agency and records the agency's answer"
     },
     {
       "name": "manager",

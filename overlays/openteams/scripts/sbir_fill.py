@@ -145,6 +145,7 @@ def guard_fill(values, ctx, hub=None):
 
 
 # --------------------------------------------------------------------------------------------------------- stand-in
+DATES = {"start", "begin", "begins", "date", "end", "ends", "on"}   # a tag naming a day is given one
 NUMBERS = {"rate": "85", "price": "100000", "cap": "150000", "duration": "12", "fringe": "30", "ga": "10"}   # by a word of the tag
 HEAD = re.compile(r"^TOPIC (.+?): (.*)$", re.M)
 SOLICITATION = re.compile(r"^Solicitation: (\S+)(?: .*?)? \(([^,()]*), ([^()]*)\), ([^,\n]*)", re.M)
@@ -193,6 +194,8 @@ def _answer(tag: str, facts: dict) -> str:
     for word, number in NUMBERS.items():
         if word in has:
             return number
+    if has & DATES:
+        return "2027-02-01"
     name = " ".join(words) or "this field"
     topic = f" for topic {facts['number']}" if facts.get("number") else ""
     return f"This is the company's plain statement of its {name}{topic}, written by the demo's stand-in analyst."
@@ -252,7 +255,7 @@ def act_fill_document(engine, run, step, params, actor):
         if tag in shown:
             given.setdefault(tag, value)
     values = {t: v for t, v in given.items() if v and not _placeholder(v)}
-    empty = {t for t in shown if t not in values}   # an answer it left out, or left empty, is marked for a person
+    empty = set(shown)   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, and one whose answer the document refused (a sentence for a date)
     docref = str(chunk["document"])
     doc = hub.records.read(*docref.split("/", 1))
     if doc is None:

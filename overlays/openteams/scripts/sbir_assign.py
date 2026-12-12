@@ -60,7 +60,7 @@ def act_accept_batch(engine, run, step, params, actor):
     submission for each assigned topic, by document control's own ``dms.make-package`` code: a package of the released submission
     template's documents (the edge's ``template`` param, "SBIR submission template" when it names none) kept in the Submissions folder
     of the batch's month, as an ``SbirPackage`` whose own fields come from the batch's row (its topic, fit and reason; ``sme`` the
-    assignee, who also keeps it; ``batch`` this batch), every field of every document required, the fields Nova already knows filled
+    assignee, who also keeps it; ``lead`` the lead who accepted, who submits it; ``batch`` this batch), every field of every document required, the fields Nova already knows filled
     in (``known_values``, each saying it was filled from the batch), and no task for its keeper (the submission's workflow gives it
     work when the analyst agent is done). The package's workflow starts at once. Each submission is written into its row of the
     batch's topics (the table in its Word document is written by the edge's next step).
@@ -85,11 +85,12 @@ def act_accept_batch(engine, run, step, params, actor):
     template = _one(params.get("template")) or TEMPLATE
     make = hub.pack.actions.get("dms.make-package")
     rows = [dict(r) for r in batch.get("topics") or []]
+    lead = str(actor.get("id") or "") if actor.get("kind") == "person" else str(batch.get("keeper") or "")   # who accepted: they submit each one
     made, keys = [], []
     for k, sme, ident in picks:
         row = rows[k]
         fields = {f: row[f] for f in SUBMISSION_FIELDS if row.get(f) not in (None, "")}
-        fields.update({"batch": {"reference": ref}, "sme": sme})
+        fields.update({"batch": {"reference": ref}, "sme": sme, **({"lead": lead} if lead else {})})
         agency = find_agency(hub, row.get("agency"))
         if agency:
             fields["agency_record"] = {"reference": agency}
