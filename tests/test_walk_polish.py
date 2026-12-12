@@ -63,3 +63,36 @@ def test_the_notice_that_gave_work_is_done_when_a_move_of_the_record_does_the_wo
     assert code == 303, page
     assert hub.records.read("Document", d["id"])["status"] == "review"
     assert set(n["status"] for n in _told(hub, "rana")) == {"done"}
+
+
+# ------------------------------------------------------------------------------ hosted models off: the model never ran
+def test_work_passed_up_because_hosted_models_are_off_says_so_and_not_that_the_model_failed(hub):
+    from conftest import M, item_for, quiet
+    from nova.agents.runner import AgentRunner, LocalClient
+    from nova.models import ModelError, ModelGateway, NotAllowed
+
+    class Off(ModelGateway):
+        def __init__(self, hub, error):
+            super().__init__(hub, standins={})
+            self.error = error
+
+        def answer(self, *a, **k):
+            raise self.error
+
+    people = iter(hub.records.search("Customer"))
+
+    def passed_up(error, allow_external):
+        pat = next(people)
+        run = hub.engine.start(M(hub, "jo"), "workshop-appointment-request", record=f"Customer/{pat['id']}",
+                               inputs={"reason": "annual check-up", "urgency": "routine"})
+        gw = Off(hub, error)
+        gw.allow_external = allow_external
+        AgentRunner(LocalClient(hub, "scheduling-agent"), gw, quiet).work_once()
+        ev = hub.db.events.find_one({"action": "item.escalated", "subject": f"item:{item_for(hub, run, 'propose')}"})
+        return ev["data"]["note"]
+
+    said = passed_up(NotAllowed("anthropic/x sends organization data off the premises"), False)
+    assert said == "hosted models are off for this organization, so the model was not called and the work goes to people"
+    listed = passed_up(NotAllowed("anthropic/x is not listed for this agent"), True)
+    assert listed.startswith("the model was not called: anthropic/x is not listed") and "failed" not in listed
+    assert passed_up(ModelError("the server did not answer"), True) == "model failed: the server did not answer"
