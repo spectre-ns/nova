@@ -584,6 +584,15 @@ class Live:
             return {**c, "body": "", "replies": replies, "mentions": [], "outside": False, "kept": False}
         return {**c, "replies": replies} if len(replies) != len(c.get("replies") or []) else c
 
+    def _own_note(self, member: dict, ref: str, run: str) -> bool:
+        """Whether this comment is the workflow's own note: ``run`` is a run that exists, it is about ``ref``, and ``member`` is
+        that run's own automation actor (``Engine.automation_actor``). Nothing else is let past the view, reach and mention
+        checks: another automation actor, or a run of another record, is refused as any member that is no person or agent."""
+        if member.get("kind") != "automation" or not run:
+            return False
+        row = self.hub.db.runs.get(run)
+        return bool(row) and str(row.get("record") or "") == ref and member.get("id") == self.hub.engine.automation_actor(row)["id"]
+
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
                 field: str = "", run: str = "", outside: bool = False) -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
@@ -591,12 +600,12 @@ class Live:
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
         read as a comment on the record that names the file). ``run``: the workflow run that writes it for a person's
         move (a send-back or decline note): it is marked, as part of the record of that decision, and not deleted.
-        The workflow itself (``member`` the run's automation actor, with ``run``) may leave a note on the record it runs
-        on, for words that are no person's or agent's to sign (what an agent that cannot write could not establish): it
+        The workflow itself (``member`` the run's automation actor, with ``run``, a run that exists, about this record: see
+        ``_own_note``) may leave a note on the record it runs on, for words that are no person's or agent's to sign (what an agent that cannot write could not establish): it
         names nobody (an ``@`` in it notifies no one), and ``outside`` marks it as words written after reading words
         from outside, which the page says."""
         rtype, rid = ref.split("/", 1)
-        own = member.get("kind") == "automation" and bool(run)
+        own = self._own_note(member, ref, run)
         if not own:
             self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
         self._record(ref)

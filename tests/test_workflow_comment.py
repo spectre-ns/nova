@@ -32,3 +32,20 @@ def test_the_workflow_leaves_no_note_without_its_run_and_nobody_else_who_is_no_p
     with pytest.raises(Denied):
         live_of(hub).comment({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, ref, "A note.")
     assert not live_of(hub).comments(M(hub, "amara"), ref)
+
+
+def test_a_note_by_an_automation_actor_is_refused_for_a_run_of_another_record_or_one_that_is_not_the_run_s_own(memos):
+    hub = memos
+    ref = f"Memo/{hub.create_record(M(hub, 'amara'), 'Memo', {'title': 'Safety round'})['id']}"
+    other = f"Memo/{hub.create_record(M(hub, 'amara'), 'Memo', {'title': 'Fire plan'})['id']}"
+    run = _running(hub, ref)
+    own = hub.engine.automation_actor(run)
+    with pytest.raises(Denied):                                                     # the run is about another record
+        live_of(hub).comment(own, other, "A note.", run=run["id"])
+    with pytest.raises(Denied):                                                     # a run that is not there
+        live_of(hub).comment(own, ref, "A note.", run="run-not-there")
+    with pytest.raises(Denied):                                                     # an automation actor that is not this run's own
+        live_of(hub).comment({**own, "id": "workflow:made-up@v1"}, ref, "A note.", run=run["id"])
+    assert not live_of(hub).comments(M(hub, "amara"), ref) and not live_of(hub).comments(M(hub, "amara"), other)
+    live_of(hub).comment(own, ref, "A note.", run=run["id"])                         # its own run, its own record: written
+    assert len(live_of(hub).comments(M(hub, "amara"), ref)) == 1
