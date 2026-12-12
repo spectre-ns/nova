@@ -55,7 +55,7 @@ def test_a_title_is_refused_when_empty_too_long_or_from_a_reader(notes):  # noqa
     assert call(srv, "POST", url, token(hub, "jo"), body={"title": "  "})[0] == 422
     assert call(srv, "POST", url, token(hub, "jo"), body={"title": "x" * 201})[0] == 422
     from nova.hub import member_ref
-    hub.authz.delete([("role:document-author", "assignee", member_ref("sam"))])
+    hub.authz.delete([("group:document-author", "member", member_ref("sam"))])
     assert call(srv, "POST", url, token(hub, "sam"), body={"title": "Mine"})[0] in (403, 422)
     assert hub.records.read("Note", d["id"])["title"] == "A new page"
 
