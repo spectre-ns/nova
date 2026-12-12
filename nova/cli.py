@@ -90,7 +90,16 @@ def _is_empty(store) -> bool:
     return not store.file_ids() and not any(store[c].exists() for c in store.collections())
 
 
-def build_hub(args, pack: str | None = None) -> Hub:
+def say_access_warnings(hub: Hub) -> None:
+    """What the organization's access lists get wrong, said on stderr (only meaningful once the organization is installed:
+    on an empty database no workflow is in force yet)."""
+    for why in hub.access_warnings():
+        print(f"warning: access: {why}", file=sys.stderr)
+
+
+def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hub:
+    """The hub on the database. ``access_warnings=False``: the caller says them itself, once it has installed
+    (``nova init``: before the install nothing is in force and every list would be warned of)."""
     sd = state_dir(args)
     authorizer = records = None
     if os.environ.get("OPENFGA_URL"):
@@ -108,8 +117,8 @@ def build_hub(args, pack: str | None = None) -> Hub:
         print(f"warning: {what} is not running: {why}", file=sys.stderr)
     for why in hub.pack_warnings:
         print(f"warning: the organization pack: {why}", file=sys.stderr)
-    for why in hub.access_warnings():
-        print(f"warning: access: {why}", file=sys.stderr)
+    if access_warnings:
+        say_access_warnings(hub)
     return hub
 
 
@@ -164,9 +173,10 @@ def cmd_init(args):
             print(f"The anchors of the track it replaced are kept in {kept}.")
         seedmod.load(args, Path(seed_dir), manifest, path)
         return
-    hub = build_hub(args, pack=path)
+    hub = build_hub(args, pack=path, access_warnings=False)
     hub.install(path, demo=args.demo)
     hub.db.set_setting("overlay", str(hub.pack.dir))  # alongside `pack`: later commands know the overlay
+    say_access_warnings(hub)  # now that its workflows are in force
     p = hub.organization
     print(f"{p.get('name')} is set up in the database {name} (state in {sd}/) with the {overlay} "
           f"overlay: "
