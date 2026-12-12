@@ -40,19 +40,19 @@ the agency's answer is recorded on the submission in its `result` field while it
 
 ### A submission's states
 
-The workflow `openteams-sbir-submission` starts when the submission is made, in **Filling**.
+The workflow `openteams-sbir-submission` starts when the submission is made, in **Being filled**.
 
 | State | Status | Who | What happens |
 |---|---|---|---|
-| Filling | Draft | the analyst agent (skill `openteams-sbir-fill`) | Fills one chunk of one document (below), then goes to Next. If it cannot, the run goes to Drafting, for people |
-| Next | Draft | automations only | Looks for the next chunk (`dms.package-fields`): more to fill goes back to Filling; none left goes to Drafting, where the SME's task waits |
-| Drafting | Draft | the SME, a task due ten days before the topic closes | The SME writes what is left and reads the rest. **To management** is refused, in words, while any field is empty, still shows the template's guidance or is marked `{REQUIRES INPUT}`. The SME may also withdraw it, with a reason |
+| Being filled | Draft | the analyst agent (skill `openteams-sbir-fill`) | Fills one chunk of one document (below), then goes to Checking what is left. If it cannot, the run goes to Drafting, for people |
+| Checking what is left | Draft | automations only | Looks for the next chunk (`dms.package-fields`): more to fill goes back to Being filled; none left goes to With the SME, where the SME's task waits |
+| With the SME | Draft | the SME, a task due ten days before the topic closes | The SME writes what is left and reads the rest. **Send to management** is refused, in words, while any field is empty, still shows the template's guidance or is marked `{REQUIRES INPUT}`. The SME may also withdraw it, with a reason |
 | Management review | In review (locked) | a manager, due three days before the topic closes, then the lead | **Approve** (signed: "I approve this submission for the agency") records the manager and goes on. **Send back** (unsigned, with a comment) goes to Drafting. **Withdraw** ends it |
 | Document control | In review | a document controller who wrote none of it | **Approve** (signed: "I approve these documents for release") goes on. **Return** (unsigned, with a comment) goes to Drafting. **Withdraw** ends it |
 | Approved | Approved | automation | Releases every document of the package (`dms.release-package`) and goes on |
-| Released | Released | the lead who accepted the batch (the submission's `lead`), a task "To submit" | **Submitted** asks for the portal's confirmation, sets the day submitted and goes to With the agency. **Withdraw** goes to Withdrawn after release |
-| With the agency | Released | the same lead, a task for the answer | **Accept** records the result "selected" and the day, tells the managers and ends. **Reject** records "not selected" and ends. **Withdraw** records "withdrawn" and goes to Withdrawn after release |
-| Selected, Not selected, Withdrawn after release | Released | (end) | |
+| Released, to submit | Released | the lead who accepted the batch (the submission's `lead`), a task "To submit" | **Submitted to the agency** asks for the portal's confirmation, sets the day submitted and goes to With the agency. **Withdraw** goes to Withdrawn after it was submitted |
+| With the agency | Released | the same lead, a task for the answer | **Selected for award** records the result "selected" and the day, tells the managers and ends. **Not selected** records "not selected" and ends. **Withdraw** records "withdrawn" and goes to Withdrawn after it was submitted |
+| Selected for award, Not selected, Withdrawn after it was submitted | Released | (end) | |
 | Withdrawn | Withdrawn | (end) | Withdrawn before release: the package is withdrawn (`dms.withdraw-package`) with the reason, and the lead is told |
 
 Send back and Return are declines, so they are not signed and keep their comment; the approvals are signed. Each exit lists the groups that may take it.
