@@ -863,8 +863,8 @@ def a_an(words: str) -> str:
 
 
 def with_article(noun: str) -> str:
-    """``noun`` with its article: "a design project", "an internal audit"."""
-    return f"{'an' if noun[:1].lower() in 'aeiou' else 'a'} {noun}"
+    """``noun`` with its article, as it is said (``a_an``): "a design project", "an internal audit", "an SOP"."""
+    return a_an(noun)
 
 
 _PAST = {"written": "wrote", "done": "did", "run": "ran", "taken": "took", "given": "gave", "drawn": "drew",
