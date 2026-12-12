@@ -386,7 +386,7 @@
       "label": "Nothing left to fill",
       "from": "next",
       "to": "drafting",
-      "when": "not left.next"
+      "remark": "Taken when the edge above, more, does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none. It has no condition so that the strip, which follows only the edges always offered, draws the whole course through here to the end."
     },
     {
       "id": "to-management",

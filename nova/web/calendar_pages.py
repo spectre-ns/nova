@@ -98,7 +98,7 @@ class CalendarPages:
             out["kind"] = str(b.get("kind") or "")
             out["overbooked"] = str(b.get("overbooked") or "")
             st = str(schema.first(b["record"], rt.lifecycle["path"]) or "") if rt and rt.lifecycle else ""
-            out["state"] = self._state_words(rt, st).lower() if st else ""  # in words: in progress, not in-progress
+            out["state"] = schema.mid_sentence(self._state_words(rt, st)) if st else ""  # in words: in progress, not in-progress
         return out
 
     @staticmethod

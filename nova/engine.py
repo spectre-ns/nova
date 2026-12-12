@@ -568,9 +568,9 @@ def act_record_advance(engine, run, step, params, actor):
     rt = hub.type_for(rt, rec)
     where = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
     if where == to:
-        return no(f"already {rt.state_label(to).lower()}", "already")
+        return no(f"already {schema.mid_sentence(rt.state_label(to))}", "already")
     if rt.is_final(where):
-        return no(f"it is {rt.state_label(where).lower()}, which is final", "final")
+        return no(f"it is {schema.mid_sentence(rt.state_label(where))}, which is final", "final")
     if wstep.kind != "task":
         return no(f"'{wstep.title}' is a decision, signed by a person: a workflow does not take it", "decision")
     if web_access.decides_on_draft(wf, wstep, hub.web_roles(), hub.pack):
@@ -583,7 +583,7 @@ def act_record_advance(engine, run, step, params, actor):
     if len(fit) > 1 and len([e for e in fit if e["to"] == to]) == 1:
         fit = [e for e in fit if e["to"] == to]
     if not fit:
-        return no(f"no edge there: nothing in '{wstep.title}' leads to {rt.state_label(to).lower()}", "no-edge")
+        return no(f"no edge there: nothing in '{wstep.title}' leads to {schema.mid_sentence(rt.state_label(to))}", "no-edge")
     if len(fit) > 1:
         return no(f"more than one edge leads there ({', '.join(e['id'] for e in fit)})", "ambiguous")
     edge = fit[0]
@@ -657,9 +657,9 @@ def act_record_advance(engine, run, step, params, actor):
     now = schema.first(hub.records.read(rtype, rid) or {}, rt.lifecycle["path"]) if rt.lifecycle else None
     words = f"finished '{wstep.title}' by {edge['label'].lower()}"
     if now == to:
-        return {"advanced": True, "why": f"{words}: it is {rt.state_label(to).lower()}", "code": None}
+        return {"advanced": True, "why": f"{words}: it is {schema.mid_sentence(rt.state_label(to))}", "code": None}
     return {"advanced": True, "code": None,
-            "why": f"{words}: it is {rt.state_label(now).lower()}, not yet {rt.state_label(to).lower()}"}
+            "why": f"{words}: it is {schema.mid_sentence(rt.state_label(now))}, not yet {schema.mid_sentence(rt.state_label(to))}"}
 
 
 CORE_ACTIONS = {
@@ -1455,11 +1455,11 @@ class Engine:
         rec = self.hub.records.read(*record.split("/", 1))
         state = schema.first(rec, rt.lifecycle["path"]) if rec else None
         if schema.sealed(rt, state):
-            return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(state).lower()} is final: no work is started on "
+            return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(state))} is final: no work is started on "
                     f"it, and {wf.title} would change it")
         if state not in rt.lifecycle.get("locked", []) or schema.starts_workflow(rt, rec) == wf.id:
             return None
-        return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(state).lower()} is not started again: it is kept as "
+        return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(state))} is not started again: it is kept as "
                 f"it is, and {wf.title} would take it back to its first step")
 
     def _refuse_start_over(self, wf, record: str | None) -> None:
@@ -1499,7 +1499,7 @@ class Engine:
         if pkg is None or pkg.hold != "frozen":
             return None
         return (f"{hub.short_title(rec)} is kept as it was when {hub._package_name(pkg)} was "
-                f"{pkg.rt.state_label(pkg.state).lower()}: no work is started on it")
+                f"{schema.mid_sentence(pkg.rt.state_label(pkg.state))}: no work is started on it")
 
     def where_refusal(self, wf, record: str | None) -> str | None:
         """Why ``wf`` is not started by hand about ``record``, or None. A workflow its schedule starts for each
@@ -2022,7 +2022,7 @@ class Engine:
             return None
         rt = self.hub.type_for(rt, rec)
         t = rt.transition(schema.first(rec, rt.lifecycle["path"]), step.state)
-        return (rt.label, rt.state_label(step.state).lower(), t["sign"]) if t and t.get("sign") else None
+        return (rt.label, schema.mid_sentence(rt.state_label(step.state)), t["sign"]) if t and t.get("sign") else None
 
     @staticmethod
     def cant(step, refused: str) -> str:
@@ -6296,7 +6296,7 @@ class Engine:
         closing = rt.is_final(state) or ((rt.lifecycle or {}).get("tones") or {}).get(state) in ("done", "ended")
         if change == "transitioned" and closing:
             self.close_notices_about([f"{t}/{rec['id']}" for t in kin], actor, cause,
-                                     f"the {schema.mid_sentence(rt.label)} it is about is {rt.state_label(state).lower()}")
+                                     f"the {schema.mid_sentence(rt.label)} it is about is {schema.mid_sentence(rt.state_label(state))}")
         if change in ("updated", "transitioned"):
             self.withdraw_unmet(rec, ref, actor, cause)
         events = {f"record.{change}:{t}" for t in kin}

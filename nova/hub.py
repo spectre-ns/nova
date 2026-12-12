@@ -948,7 +948,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r, x in ((before, self.record_type_for_reading(old_type)), (there, rt)):
                 st = schema.first(r, x.lifecycle["path"]) if r and x and x.lifecycle else None
                 if x and schema.sealed(x, st):  # nothing changes it: not a person, a workflow nor an upgrade
-                    raise Invalid(f"{r['resourceType']}/{r['id']} is {x.state_label(st).lower()}: nothing changes "
+                    raise Invalid(f"{r['resourceType']}/{r['id']} is {schema.mid_sentence(x.state_label(st))}: nothing changes "
                                   f"it, so it keeps its type and is not converted")
             body = schema.exact(rt, {k: v for k, v in data.items() if k not in ("resourceType", "meta")})
             body = schema.with_references_held(rt, body)
@@ -1163,7 +1163,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if old.lifecycle:
                 st = schema.first(before, old.lifecycle["path"])
                 if st in old.lifecycle.get("locked", []):
-                    raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} that is {old.state_label(st).lower()} is not edited, and "
+                    raise Invalid(f"{schema.a_an(schema.mid_sentence(old.label))} that is {schema.mid_sentence(old.state_label(st))} is not edited, and "
                                   f"keeps its kind")
             top = new.top_keys()
             dropped = {k: v for k, v in before.items() if k not in top and k not in ("id", "meta", "resourceType")}
@@ -6558,10 +6558,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         Raises ``Invalid`` in words."""
         st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
         if schema.sealed(rt, st):
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is final: nothing links "
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is final: nothing links "
                           f"or unlinks it")
         if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
-            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not linked or unlinked")
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is not linked or unlinked")
 
     def may_unlink(self, member: dict, ref: str, rec: dict | None = None) -> bool:
         """Whether an unlink from the record ``ref`` would be allowed now, for a page that offers it only then: the
@@ -6587,7 +6587,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         st = schema.first(target, trt.lifecycle["path"]) if trt.lifecycle else None
         if st is not None and st in (x.get("refuse_states") or []):
             raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))}'s {label} is never linked to {schema.a_an(schema.mid_sentence(trt.label))} "
-                          f"that is {trt.state_label(st).lower()}: {self.title(target)} is")
+                          f"that is {schema.mid_sentence(trt.state_label(st))}: {self.title(target)} is")
         owner = self.owner_of(rec) if x.get("same_owner") else None
         if owner and self.owner_of(target) != owner and not self.db.links.exists({"from_ref": to, "to_ref": owner}):
             raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))}'s {label} is linked only to {schema.a_an(schema.mid_sentence(trt.label))} of "
@@ -7271,7 +7271,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             + [f"{schema.a_an(schema.mid_sentence(self.role(r)['name'] if self._role_known(r) else r))}" for r in by["roles"]]
         words = ", ".join(who[:-1]) + (" or " if len(who) > 1 else "") + who[-1]
         return (f"Only {words} edits {schema.a_an(schema.mid_sentence(rt.label))} while it is "
-                f"{rt.state_label(state).lower()}: you can comment on it instead")
+                f"{schema.mid_sentence(rt.state_label(state))}: you can comment on it instead")
 
     def comment_state(self, rt: schema.RecordType, rec: dict) -> bool:
         """Whether the record is in a state its lifecycle's ``comment_by`` names (a document in review): its file is
@@ -7301,7 +7301,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
             self.group_words(r) + " group" for r in by["roles"]]
-        return f"only the {' or the '.join(who)} may move it to {rt.state_label(t['to']).lower()} ({t['label']})"
+        return f"only the {' or the '.join(who)} may move it to {schema.mid_sentence(rt.state_label(t['to']))} ({t['label']})"
 
     def _check_record(self, rt: schema.RecordType, rec: dict, before: dict | None = None,
                       member: dict | None = None) -> None:
@@ -7503,7 +7503,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 lc = (ort.lifecycle if ort is not None else None) or {}
                 st = schema.first(other, lc["path"]) if lc else None
                 if st is not None and ort is not None:  # a holder with a status is named with it, so "withdrawn" says why the number stays taken
-                    problems.append(f"{labels}: {shown} is held by '{named}', which is {ort.state_label(st).lower()}")
+                    problems.append(f"{labels}: {shown} is held by '{named}', which is {schema.mid_sentence(ort.state_label(st))}")
                 else:
                     problems.append(f"{labels}: another {kind} already has {shown} ({named})")
         if problems:
@@ -7958,7 +7958,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if how == "step" and self._step_by_move(rt, ref, rec, member, t, cause):
             runs = []  # the move was the step: its run has gone on from it
         if runs and how not in ("until", "step") and ("*" in t["from"] or closing):
-            why = f"moved to {rt.state_label(t['to']).lower()}" + (" (a correction)" if "*" in t["from"] else "")
+            why = f"moved to {schema.mid_sentence(rt.state_label(t['to']))}" + (" (a correction)" if "*" in t["from"] else "")
             for r in runs:
                 self.engine.stop(member, r, why, cause)
             return
@@ -8272,11 +8272,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 # module's demo) may write one in any of its states
                 t = rt.transition(None, st)
                 if t is None:
-                    raise Invalid(f"a new {schema.mid_sentence(rt.label)} starts as {rt.state_label(lc['initial']).lower()}, "
-                                  f"not {rt.state_label(st).lower()}")
+                    raise Invalid(f"a new {schema.mid_sentence(rt.label)} starts as {schema.mid_sentence(rt.state_label(lc['initial']))}, "
+                                  f"not {schema.mid_sentence(rt.state_label(st))}")
                 if t["by"] == "workflow" and not self._by_workflow(member, run_id):
                     raise Denied(f"only a workflow makes {schema.a_an(schema.mid_sentence(rt.label))} "
-                                 f"{rt.state_label(st).lower()}")
+                                 f"{schema.mid_sentence(rt.state_label(st))}")
         self._check_number_kept(rt, None, data)
         if member.get("kind") != "automation":  # an import brings a record in as it was; nobody else stamps one
             self._check_stamps_kept(rt, {}, data)
@@ -8672,10 +8672,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     # a workflow's entry (where a run starting on the record again puts it) is no move of a person's
                     if t is None or t.get("entry") and not self._by_workflow(member, run_id) and _signature is None:
                         raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} does not move from "
-                                      f"{rt.state_label(old).lower()} to {rt.state_label(new).lower()}")
+                                      f"{schema.mid_sentence(rt.state_label(old))} to {schema.mid_sentence(rt.state_label(new))}")
                     if t["by"] == "workflow" and not self._by_workflow(member, run_id) and _signature is None:
                         raise Denied(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to "
-                                     f"{rt.state_label(new).lower()}")
+                                     f"{schema.mid_sentence(rt.state_label(new))}")
                     why = self.state_move_refusal(rt, ref, t, after, run_id) if _signature is None else None
                     if why is None and member.get("kind") != "automation" and not getattr(self, "_upgrading", False) \
                             and run_id is None:  # a workflow's own move and Nova's are not limited to some people
@@ -8684,7 +8684,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             and not self._by_workflow(member, run_id) \
                             and self.state_move_waited_on(rt, ref, after, new) == "moves":
                         # a state the open work lists in ``moves`` is a person's to move it to, by hand
-                        why = (f"moving it to {rt.state_label(new).lower()} while its work is open is a person's "
+                        why = (f"moving it to {schema.mid_sentence(rt.state_label(new))} while its work is open is a person's "
                                f"to do, by hand")
                     if why:
                         raise Denied(why)
@@ -8992,7 +8992,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         if bare:
             return f"fill in {', '.join(empty)}"
-        return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {rt.state_label(t['to']).lower()}, "
+        return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))}, "
                 f"fill in {', '.join(empty)}")
 
     def move_check_refusal(self, rt, ref: str, t: dict, rec: dict, *, bare: bool = False) -> str | None:
@@ -9026,7 +9026,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return schema.Sentence(" ".join(failed))
         if bare:
             return "; ".join(failed)
-        return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {rt.state_label(t['to']).lower()}: "
+        return (f"to move {schema.with_article(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))}: "
                 f"{'; '.join(failed)}")
 
     def code_check_problems(self, rt, code: str, record: dict, today: str, before: dict | None = None) -> list[str]:
@@ -9118,7 +9118,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ev = self.db.events.find_one({"_id": signature}) if signature is not None else None
         sg = ((ev or {}).get("data") or {}).get("signed") or {}
         if not ev or not ev.get("signature") or ev.get("actor_kind") != "person" or sg.get("meaning") != t["sign"]:
-            raise Denied(f"moving {schema.a_an(schema.mid_sentence(rt.label))} to {rt.state_label(t['to']).lower()} is signed "
+            raise Denied(f"moving {schema.a_an(schema.mid_sentence(rt.label))} to {schema.mid_sentence(rt.state_label(t['to']))} is signed "
                          f"{t['sign']!r} by the person who moves it")
 
     # ------------------------------------------------------------------ signatures on any record
@@ -9352,7 +9352,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return True
         label = schema.mid_sentence(rt.label)
         if rt.is_final(old):
-            raise Invalid(f"{schema.a_an(label)} that is {rt.state_label(old).lower()} is final: nothing changes it"
+            raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} is final: nothing changes it"
                           + (f"; make {schema.a_an(label)} that reverses it" if rt.reverses else ""))
         t = rt.transition(old, new) if old != new else None
         asked = [rt.field(n)["path"] for n in (t or {}).get("asks", []) if rt.field(n)]
@@ -9362,7 +9362,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 r = schema.put(r, path, None)
             return bare(r)
         if t is None or not t.get("sign") or strip(before) != strip(after):
-            raise Invalid(f"{schema.a_an(label)} that is {rt.state_label(old).lower()} closes a period: nothing changes it "
+            raise Invalid(f"{schema.a_an(label)} that is {schema.mid_sentence(rt.state_label(old))} closes a period: nothing changes it "
                           f"until a signed move reopens it")
         return False
 
@@ -9391,7 +9391,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{schema.a_an(label)} reverses another {label}; there is no {now}")
         st = schema.first(target, rt.lifecycle["path"])
         if not rt.is_final(st):
-            raise Invalid(f"{self.key_of(now) or now} is {rt.state_label(st).lower()}: {schema.a_an(label)} reverses one that "
+            raise Invalid(f"{self.key_of(now) or now} is {schema.mid_sentence(rt.state_label(st))}: {schema.a_an(label)} reverses one that "
                           f"is final; change this one instead")
         f = rt.field(r["field"])
         other = self.db.links.find_one({"to_ref": now, "rel": f["rel"], "from_ref": self.family_rx(root)})
@@ -9423,7 +9423,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rec = self.records.read(*owner.split("/", 1))
         st = schema.first(rec, ort.lifecycle["path"]) if rec else None
         if schema.sealed(ort, st) or (st in ort.lifecycle.get("locked", []) and not self._by_workflow(member, run_id)):
-            raise Invalid(f"{self.key_of(owner) or owner} is {ort.state_label(st).lower()}: its {schema.mid_sentence(rt.plural)} "
+            raise Invalid(f"{self.key_of(owner) or owner} is {schema.mid_sentence(ort.state_label(st))}: its {schema.mid_sentence(rt.plural)} "
                           f"are not added or changed while it is")
 
     def _governed(self, rt, rec: dict) -> bool:
@@ -9442,12 +9442,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _package_said(self, pkg) -> str:
         """``PKG-12 is in review (locked)``: where a package is and what that holds, in words."""
-        return f"{self._package_name(pkg)} is {pkg.rt.state_label(pkg.state).lower()} ({pkg.hold.replace('_', ' ')})"
+        return f"{self._package_name(pkg)} is {schema.mid_sentence(pkg.rt.state_label(pkg.state))} ({pkg.hold.replace('_', ' ')})"
 
     @staticmethod
     def _not_edited_words(rt, st: str) -> str:
         """``A document that is released is not edited.`` and what reopens it (``rt``: the type the record follows)."""
-        return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is not edited. {schema.reopened_words(rt, st)}"
+        return f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is not edited. {schema.reopened_words(rt, st)}"
 
     def edit_lock_refusal(self, member: dict, rt, rec: dict, *, run_id: str | None = None) -> str | None:
         """Why an edit to ``rec`` (a change to its words, not a move) would be refused now for a lock, in words, or None.
@@ -9505,7 +9505,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if pkg.governs and changed_state and ran != pkg.ref \
                     and not (pkg.hold == "editable" and schema.first(after, rt.lifecycle["path"]) in (rt.lifecycle.get("gone") or ())):
                 raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} in {self._package_name(pkg)} is moved by that "
-                              f"package's own workflow while it is {pkg.rt.state_label(pkg.state).lower()}, not by hand")
+                              f"package's own workflow while it is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}, not by hand")
         if before is not None and now and now.governs and (was is None or was.ref != now.ref):
             ref = f"{rt.id}/{before['id']}"
             run = self.db.runs.find_one({"record": ref, "status": "running"}, fields=["id", "title"])
@@ -9580,7 +9580,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if any(x["current"] for x in sigs):
             return None
         name = self.key_of(ref) or self.title(rec) or ref
-        where = rt.state_label(to).lower()
+        where = schema.mid_sentence(rt.state_label(to))
         if not sigs:
             return f"{name} must be signed {meaning!r} before it is {where}: no one has signed it yet"
         return f"{name} must be signed {meaning!r} again before it is {where}: {self.signed_covers(member, ref, sigs[0])}"
@@ -9607,12 +9607,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def package_closed_words(self, pkg) -> str:
         """Why a package that let go of what it held (it is released) takes nothing new: ``DPKG-1 is released: it takes
         nothing new.`` The Location pick, a start's guard and the write all say it."""
-        return f"{self._package_name(pkg)} is {pkg.rt.state_label(pkg.state).lower()}: it takes nothing new."
+        return f"{self._package_name(pkg)} is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: it takes nothing new."
 
     def package_lock_words(self, pkg) -> str:
         """The one banner of a record a package locks: ``Locked: part of the template TPL-1, which is released. Revise
         TPL-1 to change it.`` (what changes the package, by the move a person makes: the same words as a record's own lock)."""
-        name, state = self._package_name(pkg), pkg.rt.state_label(pkg.state).lower()
+        name, state = self._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         ways = schema.reopened_by(pkg.rt, pkg.state)
         how = f"{' or '.join(ways['hand'])} {name} to change it." if ways["hand"] else schema.reopened_words(pkg.rt, pkg.state)
         return f"Locked: part of the {schema.mid_sentence(pkg.rt.label)} {name}, which is {state}. {how}"
@@ -9644,7 +9644,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         word, number = self.version_words(member, pkg.ref) if pkg.rt.version else ("version", "")
         shown = f", {word} {number}" if word != "version" and pec.get(pkg.rt.version) not in (None, "") else ""   # a number it was given
         hold = f" ({pkg.hold.replace('_', ' ')})" if pkg.hold in ("editable", "locked") else ""
-        name, state = self._package_name(pkg), pkg.rt.state_label(pkg.state).lower()
+        name, state = self._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         kept = f". Kept as it was when {name} was {state}: nothing in it changes" if pkg.hold == "frozen" else ""
         return (f"Part of {name}, {state}{shown}{hold}" + (f", held by {holder}" if holder else "") + kept)
 
@@ -9780,8 +9780,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 st = schema.first(rec, rt.lifecycle["path"])
                 if st not in kind["states"]:
                     raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is signed {meaning!r} only while it is "
-                                  f"{' or '.join(rt.state_label(x).lower() for x in kind['states'])} "
-                                  f"(it is {rt.state_label(st).lower()})")
+                                  f"{' or '.join(schema.mid_sentence(rt.state_label(x)) for x in kind['states'])} "
+                                  f"(it is {schema.mid_sentence(rt.state_label(st))})")
             why = self.not_by_refusal(kind.get("not_by"), member, ref, self.records.read(rtype, rid))
             if why:
                 self.track.append(member, "access.denied", ref, data={"what": f"sign {meaning}", "why": why})

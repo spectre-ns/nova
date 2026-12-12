@@ -192,7 +192,7 @@ class PassPages:
         if base is None:
             if on_record or len(versions) < 2:
                 return ""
-            state = rt.state_label(lc["in_use"]).lower()
+            state = schema.mid_sentence(rt.state_label(lc["in_use"]))
             return f'<p class="muted">It has not been {e(state)} before: all of it is new.</p>'
         changes = []
         for f in rt.fields:

@@ -3279,13 +3279,13 @@ class RecordPages:
         this” while it is in review", never the role's id or the status's code."""
         who = " or ".join(schema.a_an(schema.mid_sentence((self.hub.db.roles.get(r) or {}).get("name") or r))
                           for r in g["roles"]) if g["roles"] else "Anyone"
-        when = (" while it is " + " or ".join(rt.state_label(x).lower() for x in g["states"])) if g["states"] else ""
+        when = (" while it is " + " or ".join(schema.mid_sentence(rt.state_label(x)) for x in g["states"])) if g["states"] else ""
         return f"{who[:1].upper()}{who[1:]} signs “{g['meaning']}”{when}"
 
     def _draft_name(self, me, rt, rec: dict, ref: str, st) -> str:
         """What a revision being written is called beside the one in force: "Revision 2 (draft, not in force)"."""
         word, number = self.hub.version_words(me, ref)
-        return f"{word.capitalize()} {number} ({rt.state_label(st).lower()}, not in force)"
+        return f"{word.capitalize()} {number} ({schema.mid_sentence(rt.state_label(st))}, not in force)"
 
     def _holds_work_on(self, me, ref: str) -> bool:
         """Whether the member has work to do on the record now: an open step is theirs (named or claimed by them, or one
@@ -4404,8 +4404,8 @@ class RecordPages:
         if m is None:
             no = next((x for x in screen["may_not"] if x["to"] == to), None)
             if no is None:
-                raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} does not move to {rt.state_label(to).lower()} from "
-                              f"{rt.state_label(screen['state']).lower()}")
+                raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} does not move to {schema.mid_sentence(rt.state_label(to))} from "
+                              f"{schema.mid_sentence(rt.state_label(screen['state']))}")
             # refused: it reads "Can't release 3.0" (the move's one word and the record), then why, said once; a move
             # of several words ("Send for review") keeps the record to the line below
             said = str(problem) == no["why"]
