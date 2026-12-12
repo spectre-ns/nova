@@ -7,7 +7,7 @@
     "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that says",
     "who drafted it (an agent's is marked as not checked by a person); the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
     "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee drop-down of each topic to pursue, in",
-    "the table of topics in the batch's Word document, and accepts the batch, which makes a proposal for each",
+    "the table of topics in the batch's Word document, and accepts the batch, which makes a submission (a package of the released submission template's documents, filled by the analyst agent) for each",
     "assigned topic and writes its key in the table; or rejects the whole batch. Every way the",
     "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
     "new topics, and puts the month's summary into its Word document, right after the note. The batch is",
@@ -257,8 +257,8 @@
           "escalate_to": "sbir-manager",
           "instructions": [
             "Open the batch's Word document and, in its table of topics, pick a person (an SME) from the list in the Assignee drop-down",
-            "of each topic worth a proposal. Then accept the batch: each assigned topic becomes a proposal of its own, with that person as",
-            "its SME, its key written in the table's Proposal column, and the analyst drafts its application. Or",
+            "of each topic worth a proposal. Then accept the batch: each assigned topic becomes a submission of its own, a package of the",
+            "submission template's documents with that person as its SME and its key written in the table's Submission column, and the analyst fills it. Or",
             "reject the whole batch, and say why in your comment. Either way your decision signs that you close this month's batch."
           ],
           "signer": "person",
@@ -478,8 +478,8 @@
                 "weight": 13
               },
               {
-                "label": "Proposal",
-                "field": "proposal",
+                "label": "Submission",
+                "field": "submission",
                 "weight": 9
               }
             ]
@@ -570,8 +570,8 @@
                 "weight": 13
               },
               {
-                "label": "Proposal",
-                "field": "proposal",
+                "label": "Submission",
+                "field": "submission",
                 "weight": 9
               }
             ]
@@ -685,8 +685,8 @@
                 "weight": 13
               },
               {
-                "label": "Proposal",
-                "field": "proposal",
+                "label": "Submission",
+                "field": "submission",
                 "weight": 9
               }
             ]
@@ -771,8 +771,8 @@
                 "weight": 13
               },
               {
-                "label": "Proposal",
-                "field": "proposal",
+                "label": "Submission",
+                "field": "submission",
                 "weight": 9
               }
             ]
@@ -805,14 +805,17 @@
         },
         {
           "id": "make",
-          "title": "Make a proposal for each topic assigned in the table of the batch's Word document, each with a copy of the released submission template's documents, given to its assignee",
+          "title": "Make a submission for each topic assigned in the table of the batch's Word document: a package of the released submission template's documents, given to its assignee",
           "action": "openteams.sbir-accept-batch",
           "after": ["read-choices"],
+          "params": {
+            "template": "SBIR submission template"
+          },
           "on_fail": "under-review"
         },
         {
           "id": "keys-table",
-          "title": "Write each proposal's key into the table",
+          "title": "Write each submission's key into the table",
           "action": "dms.write-table",
           "after": ["make"],
           "params": {
@@ -824,8 +827,8 @@
             "size": 8,
             "columns": [
               {
-                "label": "Proposal",
-                "field": "proposal",
+                "label": "Submission",
+                "field": "submission",
                 "weight": 9
               }
             ],
@@ -840,7 +843,7 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "outcome": "Proposals made for the topics assigned in the table of the batch's Word document.",
+              "outcome": "Submissions made for the topics assigned in the table of the batch's Word document.",
               "effective": "{{run.today}}"
             }
           }
