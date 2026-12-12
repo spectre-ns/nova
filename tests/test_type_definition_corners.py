@@ -13,7 +13,7 @@ from nova import expr, fields, schema
 from nova.hub import Invalid
 from nova.schema import DefinitionError
 
-HEAD = 'id = "Part"\ndata_class = "workshop-service"\n'
+HEAD = 'id = "Part"\nscheme = "workshop-service"\n'
 NAME = '[[field]]\nname = "name"\n'
 
 
@@ -91,7 +91,7 @@ def test_the_owners_of_a_type_are_walked_up_the_chain_once_each_and_anywhere_is_
 
 
 def test_a_type_under_another_may_say_the_owner_field_again_to_narrow_it_without_changing_the_parent_s():
-    parent = ('id = "A"\nabstract = true\ndata_class = "x"\nowner = ["P", "Q"]\n[[field]]\nname = "t"\n')
+    parent = ('id = "A"\nabstract = true\nscheme = "x"\nowner = ["P", "Q"]\n[[field]]\nname = "t"\n')
     child = 'id = "B"\nextends = "A"\nowner = "Q"\n[[field]]\nname = "owned_by"\nlabel = "Belongs to"\n'
     got = schema.parse_all({"A": parent, "B": child})["B"]
     assert got.owner["target"] == ["Q"] and got.field("owned_by")["target"] == ["Q"]
@@ -206,7 +206,7 @@ def _refused(hub, src):
 
 TICKET = '''id = "Ticket"
 key = "TKT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
@@ -221,7 +221,7 @@ list = true
 labels = { a = "Ay", b = "Bee" }
 [[field]]
 name = "secret"
-data_class = "workshop-billing"
+scheme = "workshop-billing"
 fact = true
 [[field]]
 name = "pinned"

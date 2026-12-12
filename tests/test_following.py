@@ -12,7 +12,7 @@ from nova.workflows import DefinitionError
 
 REQUEST = '''id = "Request"
 key = "REQ"
-data_class = "workshop-service"
+scheme = "workshop-service"
 followers = ["owner", "reviewers", "helper"]
 [[field]]
 name = "summary"
@@ -224,7 +224,7 @@ def test_the_record_page_offers_follow_and_unfollow_to_people_only(desk):
 
 
 def test_followers_names_member_fields_of_the_type():
-    head = 'id = "Thing"\ndata_class = "x"\n'
+    head = 'id = "Thing"\nscheme = "x"\n'
     fields = ('[[field]]\nname = "owner"\ntype = "member"\n[[field]]\nname = "team"\ntype = "member"\nlist = true\n'
               '[[field]]\nname = "summary"\n[[field]]\nname = "about"\ntype = "reference"\ntarget = ["Thing"]\n')
     assert schema.parse(head + 'followers = ["owner", "team", "owner"]\n' + fields).followers == ["owner", "team"]

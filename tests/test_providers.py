@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import defs
 from conftest import M, workshop_overlay
 
 MODULE_TOML = '''[module]
@@ -25,9 +26,6 @@ title = "Check the shelf"
 summary = "One task that reads the module's data provider."
 record = "Customer"
 
-[trigger]
-starters = ["workshop-technician"]
-
 [start]
 to = "open"
 label = "Open"
@@ -41,7 +39,6 @@ tone = "active"
 id = "look"
 title = "Look at the levels"
 kind = "task"
-role = "workshop-technician"
 persons_only = true
 context = ["provider:shelf-levels"]
 instructions = "Read the levels."
@@ -78,6 +75,9 @@ def shelf(tmp_path, monkeypatch):
     (mods / "shelf" / "workflows" / "shelf-check.toml").write_text(FLOW)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     overlay = Path(workshop_overlay(tmp_path, requires=("shelf",)))
+    # the module names no group: the organization says who starts its workflow and takes the exit out of its one task
+    defs.edit(overlay / "pack", lambda d: d["access"]["workflows"].update(
+        {"shelf-check": {"start": ["workshop-technician"], "exits": {"done": ["workshop-technician"]}}}))
     return mods / "shelf", overlay
 
 
