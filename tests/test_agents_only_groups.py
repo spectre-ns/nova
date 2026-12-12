@@ -182,3 +182,18 @@ def test_a_group_for_people_only_is_not_offered_to_an_agent_on_its_page_and_is_r
         hub.set_roles(M(hub, "una"), "yard-agent", ["shipwright", "harbour-master"])
     code, _, page = app.handle("GET", "/team/new", {"cookie": "nova_as=una"}, b"")
     assert page.count(b"data-people-only") == 1 and page.count(b"data-agents-only") == 1
+
+
+def test_the_access_of_an_agents_only_group_gets_nothing_a_list_names_for_everyone_even_with_no_members_yet(tmp_path, monkeypatch):
+    from test_groups_access import LOGBOOK, new_keys
+
+    def edit(doc):
+        new_keys(doc)
+        with_watch(doc)
+        doc["groups"].append({"id": "idle", "name": "Idle"})
+        doc["access"]["schemes"]["logbooks"]["view"] = ["everyone"]
+    hub, _ = a_yard(tmp_path, monkeypatch, edit=edit, types=(LOGBOOK,))
+    assert hub.group_members("night-watch") == [] and hub.group_members("idle") == []
+    view = lambda gid: next(t for t in hub.access_of_group(gid)["types"] if t["id"] == "Logbook")["can"]["view"]
+    assert view("idle") is True             # a group with no members is not told to be agents: everyone's lists reach it
+    assert view("night-watch") is False     # one that says agents_only is, members or none

@@ -406,9 +406,10 @@ class AccessEditMixin:
     def access_of_group(self, gid: str) -> dict:
         """What a group's members may do, read from the lists: the same shape as ``access_of_member``. An exit with no list of
         its own is taken by whoever may move the records (``via_work``: the type's Move list). ``everyone`` is every person,
-        never an agent: a group of agents only does not get what the lists name for everyone."""
+        never an agent: a group of agents only (its members all agents, or the group says ``agents_only``) does not get what the
+        lists name for everyone."""
         members = self.group_members(gid) if gid != EVERYONE else []
-        agents = bool(members) and all(m["kind"] != "person" for m in members)
+        agents = self.role_agents_only(gid) or bool(members) and all(m["kind"] != "person" for m in members)
 
         def has(groups):
             return gid in groups or (EVERYONE in groups and not agents)
