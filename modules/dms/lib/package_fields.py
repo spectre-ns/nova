@@ -293,8 +293,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     more = {}
     if source and filled:   # where the words Nova wrote came from, for the form that asks for the rest
         held = _prefilled_lines(doc)
-        words = lib.templates._held_words(made) if ext == "docx" else {}   # noqa: F821 - what Nova wrote, to tell a person's change
-        held.update({k: (source, _digest(words[k]) if k in words else "") for k in filled})
+        written = lib.templates._held_words(made) if ext == "docx" else {}   # noqa: F821 - what Nova wrote, to tell a person's change
+        held.update({k: (source, _digest(written[k]) if k in written else "") for k in filled})
         more = {"prefilled": _prefilled_text(held)}
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=" ".join(words))
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
