@@ -155,7 +155,7 @@ def test_the_status_is_not_said_twice():
 
 
 # ------------------------------------------------------------------------------------------ a stop in a status (S2)
-def test_a_record_at_a_stop_is_said_at_the_stop_by_the_page_and_its_column(yard):
+def test_a_record_at_a_stop_is_said_at_the_stop_by_the_page_the_board_and_home(yard):
     """At the check (a stop inside ``working``), the strip rings it, the board's card says it, and Home names it: not the
     status's own words."""
     hub, ref = yard
@@ -167,9 +167,11 @@ def test_a_record_at_a_stop_is_said_at_the_stop_by_the_page_and_its_column(yard)
     assert strip_now(page(hub, f"/records/{ref}")) == "Working · Being checked"
     got = board(hub)
     assert got["counts"] == {"checking": 1}                                      # its column is the stop
+    assert got["value"](got["groups"]["checking"][0], "stage") == "Working · Being checked"   # and its card says so
+    assert "Working · Being checked" in recent_of_home(hub)
 
 
-def test_a_record_the_run_ended_at_an_outcome_is_said_at_the_outcome(yard):
+def test_a_record_the_run_ended_at_an_outcome_is_said_at_the_outcome_everywhere(yard):
     """The check passed: the job is still ``working``, and its page, the board, the lists and Home say it passed, not that it
     is being worked on."""
     hub, ref = yard
@@ -183,6 +185,8 @@ def test_a_record_the_run_ended_at_an_outcome_is_said_at_the_outcome(yard):
     assert strip_now(page(hub, f"/records/{ref}")) == "Working · Passed the check"
     got = board(hub)
     assert got["counts"] == {"passed": 1}                                        # its column is the outcome
+    assert got["value"](got["groups"]["passed"][0], "stage") == "Working · Passed the check"
+    assert "Working · Passed the check" in recent_of_home(hub)
 
 
 def test_the_board_has_a_column_for_each_end_after_the_status_it_rests_in(yard):
@@ -204,6 +208,8 @@ def test_the_stop_a_record_is_at_is_not_the_status_while_it_works_there(yard):
     hub, ref = yard
     hub.engine.complete(M(hub, "bo"), open_item(hub, ref)["id"], {"notes": "Two coats"})
     assert strip_now(page(hub, f"/records/{ref}")) == "Working"
+    got = board(hub)
+    assert got["value"](got["groups"]["working"][0], "stage") == "Working"
 
 
 def test_a_strip_does_not_say_the_status_twice(yard, monkeypatch):

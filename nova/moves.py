@@ -554,12 +554,19 @@ class MovesMixin:
             status = rt.status_label(st) if st is not None and st in rt.states() else None
             stop = stops.get(ref)
             if stop:
-                here = next((x for x in (stop["wf"].shape or {}).get("states") or [] if x["id"] == stop["at"]), None)
-                words = (here or {}).get("label") or stop["at"]
-                out[ref] = schema.stage_words(status, words)
+                out[ref] = self.stop_words(rt, stop)
             elif status:
                 out[ref] = status
         return out
+
+    @staticmethod
+    def stop_words(rt, stop: dict) -> str:
+        """Where a record is at a stop (one of ``stops_of``'s), in the words the workflow strip says it: its status, after
+        which the stop's own label (``Draft · Collecting items``, ``Released · Accepted``). ``rt``: the record's type."""
+        st = stop["status"]
+        status = rt.status_label(st) if st is not None and st in rt.states() else None
+        here = next((x for x in (stop["wf"].shape or {}).get("states") or [] if x["id"] == stop["at"]), None)
+        return schema.stage_words(status, (here or {}).get("label") or stop["at"])
 
     def came_from(self, viewer: dict, ref: str) -> str | None:
         """The state a record was in before the one it is in now: while its own work keeps it at a stop its status

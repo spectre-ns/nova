@@ -2194,6 +2194,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                                        {"$literal": finals}]}]}]}
         return cond
 
+    def _where_loz(self, me, ref: str, rec: dict, rt, st) -> str:
+        """Where a record is, as Home's rows say it: the stop its own work keeps or ended at, after its status
+        (``stop_lozenges``, as its page says it), else its status."""
+        got = self.stop_lozenges(me, [{**rec, "resourceType": ref.split("/", 1)[0], "id": ref.split("/", 1)[1]}]).get(ref)
+        return got or (self._state_loz(st, rt) if st is not None else "")
+
     def _home_records(self, me) -> str:
         """The records the member leads (named in the type's keeper field, or one its ``followers`` name them in) or
         follows (asked to, or by commenting), whatever state they wait in, and the ones they opened lately, each with
@@ -2212,7 +2218,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if not link:
                 return
             seen.add(ref)
-            mine.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(st, rt) if st is not None else ""}'
+            mine.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._where_loz(me, ref, rec, rt, st)}'
                         f'</td><td class="muted">{how}</td></tr>')
 
         for tid, rt in sorted(hub.record_types().items()):
@@ -2266,7 +2272,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 continue
             seen.add(ref)
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
-            recent.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(st, rt) if st is not None else ""}'
+            recent.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._where_loz(me, ref, rec, rt, st)}'
                           f'</td><td class="muted">{self._at(ev["at"])}</td></tr>')
         out = ""
         if led:
