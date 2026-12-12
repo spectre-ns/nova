@@ -387,8 +387,8 @@ class RecordWork:
                                     if own else {})
                                 shut = [(b, stopped_by[to]) for b in w["buttons"]
                                         if (to := self._outcome_state(wf, step, b["outcome"])) in stopped_by]
-                                said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}."
-                                                for b, why in shut)  # plain: the strip escapes it
+                                said = " ".join(why if why.startswith("Can't ") else f"{b['label']}: {why}" + ("" if why[-1:] in ".!?" else ".")
+                                                for b, why in shut)  # plain: the strip escapes it; a refusal that ends a sentence gets no second stop
                                 acts.append({"title": step.title, "own": own,  # own: it walks the record's own status (its moves are the record's)
                                        "about": " ".join(x for x in (w["about"], said) if x),
                                        "leads": {self._outcome_state(wf, step, b["outcome"]) for b in w["buttons"]}
