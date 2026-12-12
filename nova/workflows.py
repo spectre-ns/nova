@@ -120,10 +120,10 @@ With ``escalate_to = "<group>"``, a notice goes to that group. When an agent's w
 (its sponsor rejected it, or the agent gave it up), it goes to the person ``assign_to`` names (if an active person who holds
 ``people_role`` or take the step), else to ``people_role`` (to whoever started the run, if they hold it); with no ``people_role`` and no person who takes the step, to whoever started the run. ``assign_to = "{{run.record.generalPractitioner}}"``
 offers the item first to that member (still only if eligibility allows): an agent too, when it takes the step and
-could take the work, and the step is not ``persons_only`` or signed by a person. A task with ``assign_to`` whose exits list no group of their own is
-that one person's own work (reading a document they must follow, and signing that they did): it goes to them if they
-are an active person, nobody else takes it or is given it, and it has no ``escalate_to`` (with nobody to do it, the
-organization's escalation group is told).
+could take the work, and the step is not ``persons_only`` or signed by a person. A task with ``assign_to`` is limited as any other is: the person named is given it,
+and takes any of its exits, only if they are in the groups that take that exit (its own list, else the Move list of the
+record's type). Where no group takes its exits at all, nobody takes it over, it has no ``escalate_to`` or ``people_role``,
+and, with nobody to do it, the organization's escalation group is told.
 """
 
 from __future__ import annotations
@@ -373,10 +373,10 @@ class Step:
 
     @property
     def role(self) -> str | None:
-        """The group the work waits for (the first that takes it), to name and to hold the item; None when it is one
-        person's own work or no group takes it."""
-        takers = self.takers
-        return takers[0] if takers else None
+        """The group the work waits for (the first that takes it), to name and to hold the item; None when no group takes
+        it, or when it is taken by everyone alone (``everyone`` is every person, not a group that holds work: given to one
+        person by name, it is that person's own)."""
+        return next((g for g in self.takers if g != "everyone"), None)
 
     @property
     def agents_may(self) -> bool:

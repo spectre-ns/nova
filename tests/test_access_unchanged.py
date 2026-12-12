@@ -13,12 +13,17 @@ import access_matrix as am
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 NEWER = ("type:UserGroup:",)   # kinds of record the core has gained since the tables were made: not in them, and not a change
+# exits a later, reviewed change lists for everyone where the table had nobody: a trainee's reading (dms-training's read) lists
+# everyone since an exit with no list became the Move list's for a named person too. It is still given to the trainee named
+# alone, and nobody else takes, does or is given it
+# (test_rules::test_a_task_for_everyone_given_to_one_person_is_their_own_work_and_nobody_else_does_it)
+OWN_WORK_FOR_EVERYONE = ("exit:dms-training/read:take",)
 
 
 @pytest.mark.parametrize("case", sorted(am.CASES))
 def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    left_out = lambda table: {k: [a for a in v if not a.startswith(NEWER)] for k, v in table.items()}  # noqa: E731
+    left_out = lambda table: {k: [a for a in v if not a.startswith(NEWER + OWN_WORK_FOR_EVERYONE)] for k, v in table.items()}  # noqa: E731
     before = left_out(json.loads((BEFORE / f"{case}.json").read_text()))
     now = left_out(am.case_matrix(ROOT, case, tmp_path))
     assert {k: v for k, v in now.items() if k in before} == before

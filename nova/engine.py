@@ -3153,7 +3153,7 @@ class Engine:
             m = self.hub.member(who)
         except Exception:  # noqa: BLE001
             return False
-        return bool(m and m["status"] == "active" and m["kind"] == "person" and (not step.role or self._takes(m, step)))
+        return bool(m and m["status"] == "active" and m["kind"] == "person" and self._may_be_given(m, step))
 
     def last_doer(self, about: str | None, wid: str, step_id: str) -> str | None:
         """The person who last did step ``step_id`` of workflow ``wid`` in a run about the record ``about`` (the newest
@@ -3679,11 +3679,11 @@ class Engine:
                 m = self.hub.member(who)
             except Exception:  # noqa: BLE001
                 m = None
-            # a step with no role is that one person's own work (assign_to): theirs if they are an active person; one
-            # with a role goes to the member it names if they hold it, an agent only if it could take this work (a
-            # step for people only, or a decision a person signs, is never given to one): else it waits for the role
+            # the member named is given the work if they are an active person who takes it (one of the groups that take
+            # the exits out of its state), an agent only if it could take this work (a step for people only, or a decision
+            # a person signs, is never given to one): else it waits for the groups that take it
             if m and m["status"] == "active" and (
-                    m["kind"] == "person" and (not step.role or self._takes(m, step))
+                    m["kind"] == "person" and self._may_be_given(m, step)
                     or (step.role and m["kind"] == "agent"
                         and self._agent_fits(m, step, self._agent_capability(step) or "", run=run))):
                 assignee = m["id"]
@@ -3985,16 +3985,16 @@ class Engine:
         return item.get("step_title") or item.get("title") or ""
 
     def _nobody_holds(self, run: dict, step, item_id: str, cause: int) -> None:
-        """Work for groups nobody switched on is in, or one person's own work (``assign_to``, no group on its exits) whose person
-        is not an active person here, is never left to wait unseen: it is raised with the step's escalation role (a
+        """Work for groups nobody switched on is in, or work no group may take (and, for a step with no way out to take, one
+        person's own work whose person is not an active person here), is never left to wait unseen: it is raised with the step's escalation role (a
         person's own work has none: the organization's), or, when nobody holds that either, with each policy owner on
         duty."""
         hub = self.hub
         what = "Urgent: " if step.priority == "urgent" else ""
         text = (f"{what}nobody on duty is in the {hub.role_name(step.takers)}: \u201c{step.title}\u201d is waiting ({item_id})"
-                if step.role else  # one person's own work (assign_to), or no group may take its exits
+                if step.role else  # no group may take its exits
                 f"{what}\u201c{step.title}\u201d is one person's own work, and they are not an active person here: it "
-                f"is waiting ({item_id})" if step.assign_to else
+                f"is waiting ({item_id})" if step.assign_to and not step.exits else
                 f"{what}no group may take the ways out of the state \u201c{step.title}\u201d is the work of: it is waiting "
                 f"({item_id}). A policy owner lists the groups on the workflow's Access tab, or on the record type's Move list")
         seq = hub.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "item.unstaffed",
@@ -4253,8 +4253,10 @@ class Engine:
             yield "it is assigned to someone else"
             return
         if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]):
-            # no role: one person's own work (assign_to), done by them alone; nobody takes it in their place
-            yield "it is one person's own work: only they do it"
+            # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
+            # by them alone; nobody takes it in their place
+            yield ("it is one person's own work: only they do it" if item["assignee"]
+                   else "no group may take it: none of the ways out of its state lists a group")
             return
         run = self.run(item["run_id"])
         wf, _ = hub.workflow(run["workflow_id"], run["version"])
@@ -4428,6 +4430,13 @@ class Engine:
         out of its state."""
         return self.hub.takes_work(member, step, role)
 
+    def _may_be_given(self, member: dict, step) -> bool:
+        """Whether work may be given to this member by name (``assign_to``, a pick, a default): they take it. A step
+        with no way out to take (nothing is refused them) is theirs to be given."""
+        if step.kind not in ("task", "gate") or not step.exits:
+            return True
+        return self._takes(member, step)
+
     def _takes_by_exit(self, member: dict, item: dict) -> bool:
         """Whether a member who does not hold an item's group takes it through the exits out of its state (``access``)."""
         try:
@@ -4470,6 +4479,8 @@ class Engine:
             if item["kind"] != "notice" and self.holder(item) != member["id"] and item["role"] not in member["roles"] \
                     and not self._takes_by_exit(member, item) and not taken_over(item):
                 continue
+            if not item["role"] and item["kind"] in ("task", "gate") and self.holder(item) not in (None, member["id"]):
+                continue  # work no group holds (everyone takes it), given to one person (their own reading): listed to them alone
             run = self.run(item["run_id"])
             if run["record"] and kept_by_reach(self.hub, member, run["record"], reach) and not (
                     item["kind"] in ("task", "gate") and member["id"] in (item["assignee"], item.get("claimed_by"))):
@@ -4509,9 +4520,10 @@ class Engine:
 
     def _require_exit(self, member: dict, item: dict, step, outcome) -> None:
         """A member who may take the work takes the way out it chose only if the groups that take that exit (its own
-        list, or the Move list of the record's type) include them. Whoever the work is assigned to is not held off by it."""
+        list, or the Move list of the record's type) include them. The one the work is assigned to is held to it as
+        anyone is: they were picked from the groups that take any of its exits, not from this one's."""
         from .hub import Denied
-        if not outcome or outcome not in (step.exits or []) or item.get("assignee") == member["id"]:
+        if not outcome or outcome not in (step.exits or []):
             return
         hub = self.hub
         if hub._is_work_role(step, item["role"]) and not hub.takes_exit(member, step, item["role"], outcome):
@@ -5144,7 +5156,7 @@ class Engine:
         wf, _ = self.hub.workflow(run["workflow_id"], run["version"])
         return run, wf, wf.step(item["step_id"])
 
-    def fields_for(self, step, run: dict | None = None) -> list[dict]:
+    def fields_for(self, step, run: dict | None = None, member: dict | None = None, item: dict | None = None) -> list[dict]:
         """The answer a task asks for: its own fields, else its block's outputs, else its skill's. A task with
         ``outcomes`` asks first which way it ended (``outcome``). A field's ``default`` may be one placeholder read
         from the run as it is now (``{{record.documents}}``): what the record holds starts the answer (ticked in its
@@ -5158,7 +5170,7 @@ class Engine:
                       for f in fields]
         if step.kind == "task" and step.outcomes:
             return [{"name": "outcome", "label": "How it ended", "type": "choice", "required": True, "help": "",
-                     "choices": self.open_outcomes(run, step), **self._outcome_words(step)}, *fields]
+                     "choices": self.open_outcomes(run, step, member, item), **self._outcome_words(step)}, *fields]
         return fields
 
     def start_inputs(self, wf, rec: dict | None) -> list[dict]:
@@ -5174,22 +5186,34 @@ class Engine:
         """The field's default is a value read from the run (one placeholder), not one written out."""
         return isinstance(f.get("default"), str) and bool(wfmod.TEMPLATE.fullmatch(f["default"].strip()))
 
-    def open_outcomes(self, run: dict | None, step) -> list[str]:
+    def open_outcomes(self, run: dict | None, step, member: dict | None = None, item: dict | None = None) -> list[str]:
         """The outcomes a person may choose now: on a workflow written as states and edges, the edges out of the
         record's state whose condition holds (an edge's ``when``), as an issue tracker offers only the transitions
-        whose conditions pass."""
+        whose conditions pass. With ``member`` and the ``item`` they work, only those exits they take (``_require_exit``
+        would refuse the others), so nobody is shown a move that is then refused."""
         if not step.outcome_when or run is None:
-            return list(step.outcomes)
-        live = self._live_ctx(run)
-        out = []
-        for o in step.outcomes:
-            cond = step.outcome_when.get(o)
-            try:
-                if not cond or expr.holds(cond, live):
-                    out.append(o)
-            except Exception:  # noqa: BLE001 - a condition over what is not there: the edge is not offered
-                continue
+            out = list(step.outcomes)
+        else:
+            live = self._live_ctx(run)
+            out = []
+            for o in step.outcomes:
+                cond = step.outcome_when.get(o)
+                try:
+                    if not cond or expr.holds(cond, live):
+                        out.append(o)
+                except Exception:  # noqa: BLE001 - a condition over what is not there: the edge is not offered
+                    continue
+        if member is not None and item is not None and member.get("kind") in ("person", "agent"):   # the hub's own automations take what they are given
+            out = [o for o in out if self.exit_open_to(member, item, step, o)]
         return out
+
+    def exit_open_to(self, member: dict, item: dict, step, edge: str) -> bool:
+        """Whether the member takes the exit ``edge`` of the step an item is at (``_require_exit`` refuses it otherwise).
+        Work that was taken over by a group that is not what takes the exits (an escalation) is held to that group
+        alone, so every exit is theirs."""
+        if edge not in (step.exits or []) or not self.hub._is_work_role(step, item["role"]):
+            return True
+        return self.hub.takes_exit(member, step, item["role"], edge)
 
     @staticmethod
     def _outcome_words(step) -> dict:
@@ -5348,7 +5372,7 @@ class Engine:
                         data["withheld"] = hub.restrictions.note(run["record"]) + (
                             ": what you were given of this file is incomplete; say so in anything you write from it")
         ctx_for_choices = {**run["ctx"], **{k.replace(":", "_"): v for k, v in data.items()}}
-        fields = self.fields_for(step, run)
+        fields = self.fields_for(step, run, member, item)
         draft = run["ctx"].get(step.review_of) if step.review_of else None
         skill = self._skill(run, step)
         instructions = step.instructions
@@ -5372,7 +5396,7 @@ class Engine:
             data["mention"] = mentions_of(hub).context(member, item["output"]["mention"])
         if step.kind == "gate":
             fields = [{"name": "outcome", "label": "Decision", "type": "choice", "required": True,
-                       "choices": self.open_outcomes(run, step), "help": "", **self._outcome_words(step)},
+                       "choices": self.open_outcomes(run, step, member, item), "help": "", **self._outcome_words(step)},
                       {"name": "comment", "label": "Comment", "type": "text", "required": False, "help": ""}]
         needs, needs_for = self.links_needed(run, step)
         out = {
@@ -5380,7 +5404,7 @@ class Engine:
                                   "workflow": wf.id, "version": run["version"],
                                   "today": self.now().date().isoformat(), "time_zone": self.zone().key},
             "step": {"id": step.id, "title": step.title, "kind": step.kind, "risk": step.risk, "role": step.role,
-                     "instructions": instructions, "outcomes": self.open_outcomes(run, step),
+                     "instructions": instructions, "outcomes": self.open_outcomes(run, step, member, item),
                      "outcome_labels": dict(step.outcome_labels),
                      "meaning": self.meaning_for(member, run, step),
                      "meanings": {o: self.meaning_for(member, run, step, o) for o in step.outcomes
@@ -5734,7 +5758,7 @@ class Engine:
     def _choices(self, f, data, run):
         if f.get("choices"):
             return [{"value": c, "label": schema.choice_words(f, c)} for c in f["choices"]]
-        src = expr.lookup(self._choice_ctx([f], data, run), f["choices_from"]) or []
+        src = (expr.lookup(self._choice_ctx([f], data, run), f["choices_from"]) if f.get("choices_from") else None) or []   # no choices: none offered
         return [c if isinstance(c, dict) else {"value": c, "label": c} for c in src]
 
     def links_needed(self, run: dict, step) -> tuple[list[str], dict[str, list[str]]]:
