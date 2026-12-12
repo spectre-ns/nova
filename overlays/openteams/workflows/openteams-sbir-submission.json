@@ -42,9 +42,7 @@
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-fill",
           "risk": "low",
-          "sources": [
-            "type:Document@in_use"
-          ],
+          "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
           "context": [
             "provider:dms-next-to-fill",
@@ -109,9 +107,7 @@
           "kind": "task",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
-          "context": [
-            "fill"
-          ],
+          "context": ["fill"],
           "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red.",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
@@ -128,17 +124,13 @@
               "label": "Why it is withdrawn",
               "type": "text",
               "required": true,
-              "outcomes": [
-                "withdraw"
-              ]
+              "outcomes": ["withdraw"]
             },
             {
               "name": "comment",
               "label": "Note",
               "type": "text",
-              "outcomes": [
-                "to-management"
-              ],
+              "outcomes": ["to-management"],
               "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
             }
           ]
@@ -168,16 +160,11 @@
           ],
           "signer": "person",
           "meaning": "I approve this submission for the agency",
-          "unsigned": [
-            "send-back"
-          ],
+          "unsigned": ["send-back"],
           "meanings": {
             "withdraw-review": "I withdraw this submission"
           },
-          "say_why": [
-            "send-back",
-            "withdraw-review"
-          ]
+          "say_why": ["send-back", "withdraw-review"]
         }
       ]
     },
@@ -196,23 +183,14 @@
           "title": "Approve the submission's documents for release",
           "kind": "gate",
           "signer": "person",
-          "not_by": [
-            "record.editors"
-          ],
+          "not_by": ["record.editors"],
           "meaning": "I approve these documents for release",
-          "unsigned": [
-            "return"
-          ],
+          "unsigned": ["return"],
           "meanings": {
             "withdraw-control": "I withdraw this submission"
           },
-          "say_why": [
-            "return",
-            "withdraw-control"
-          ],
-          "context": [
-            "record:documents"
-          ],
+          "say_why": ["return", "withdraw-control"],
+          "context": ["record:documents"],
           "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",
@@ -263,9 +241,7 @@
               "type": "string",
               "required": true,
               "max_length": 200,
-              "outcomes": [
-                "submitted"
-              ],
+              "outcomes": ["submitted"],
               "help": "the confirmation number or note the agency's portal gave"
             },
             {
@@ -273,9 +249,7 @@
               "label": "Why it is withdrawn",
               "type": "text",
               "required": true,
-              "outcomes": [
-                "withdraw-submitted"
-              ]
+              "outcomes": ["withdraw-submitted"]
             }
           ]
         }
@@ -303,28 +277,20 @@
               "type": "date",
               "required": true,
               "default": "{{run.today}}",
-              "outcomes": [
-                "accept",
-                "reject"
-              ]
+              "outcomes": ["accept", "reject"]
             },
             {
               "name": "result_note",
               "label": "What the agency said",
               "type": "text",
-              "outcomes": [
-                "accept",
-                "reject"
-              ]
+              "outcomes": ["accept", "reject"]
             },
             {
               "name": "reason",
               "label": "Why it is withdrawn",
               "type": "text",
               "required": true,
-              "outcomes": [
-                "withdraw-agency"
-              ]
+              "outcomes": ["withdraw-agency"]
             }
           ]
         }

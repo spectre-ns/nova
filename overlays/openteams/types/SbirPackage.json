@@ -54,22 +54,13 @@
   "signature": [
     {
       "meaning": "I approve this submission for the agency",
-      "states": [
-        "review"
-      ],
-      "roles": [
-        "sbir-manager"
-      ]
+      "states": ["review"],
+      "roles": ["sbir-manager"]
     },
     {
       "meaning": "I withdraw this submission",
-      "states": [
-        "review"
-      ],
-      "roles": [
-        "sbir-manager",
-        "document-controller"
-      ]
+      "states": ["review"],
+      "roles": ["sbir-manager", "document-controller"]
     }
   ],
   "check": [
@@ -83,9 +74,7 @@
       "name": "batch",
       "label": "Batch",
       "type": "reference",
-      "target": [
-        "SbirBatch"
-      ],
+      "target": ["SbirBatch"],
       "required": true,
       "rel": "from batch",
       "back": "Submissions picked from it"
@@ -109,9 +98,7 @@
       "name": "agency_record",
       "label": "Agency record",
       "type": "reference",
-      "target": [
-        "Agency"
-      ],
+      "target": ["Agency"],
       "by": "workflow",
       "help": "the Agency the topic's agency matches by name or code when the submission is made; blank when none does"
     },
@@ -140,11 +127,7 @@
     {
       "name": "fit",
       "type": "choice",
-      "choices": [
-        "strong",
-        "possible",
-        "weak"
-      ],
+      "choices": ["strong", "possible", "weak"],
       "help": "the analyst's assessment when the batch was reviewed"
     },
     {
@@ -156,9 +139,7 @@
       "name": "sme",
       "label": "SME",
       "type": "member",
-      "roles": [
-        "sbir-sme"
-      ],
+      "roles": ["sbir-sme"],
       "help": "answers for the submission: finishes the documents the analyst agent filled"
     },
     {
@@ -166,9 +147,7 @@
       "label": "Lead",
       "type": "member",
       "by": "workflow",
-      "roles": [
-        "sbir-lead"
-      ],
+      "roles": ["sbir-lead"],
       "help": "the lead who accepted the batch it was made from: submits it to the agency and records the agency's answer"
     },
     {
@@ -176,9 +155,7 @@
       "label": "Manager",
       "type": "member",
       "by": "workflow",
-      "roles": [
-        "sbir-manager"
-      ],
+      "roles": ["sbir-manager"],
       "help": "who approved it for the agency: the manager who signed in management review"
     },
     {
@@ -198,11 +175,7 @@
       "name": "result",
       "label": "How it ended",
       "type": "choice",
-      "choices": [
-        "selected",
-        "not-selected",
-        "withdrawn"
-      ],
+      "choices": ["selected", "not-selected", "withdrawn"],
       "labels": {
         "selected": "Selected for award",
         "not-selected": "Not selected",
