@@ -832,7 +832,14 @@ def prov_members(engine, run, step, member):
 
 def prov_groups(engine, run, step, member):
     """The organization's groups, each by its name (the value is the group's id)."""
-    return [{"value": g["id"], "label": g["name"]} for g in engine.hub.roles()]
+    from .store import ASC
+    hub = engine.hub
+
+    def read():
+        gone = hub.undefined_role_ids()
+        return [{"value": g["id"], "label": g["name"]} for g in hub.db.roles.find({}, sort=[("name", ASC)], fields=["id", "name"])
+                if g["id"] not in gone]
+    return hub._row_once(("groups provided",), read)   # a request reads them once: every record write asks for its type
 
 
 CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups}
