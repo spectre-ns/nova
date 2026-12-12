@@ -1726,6 +1726,7 @@ class Engine:
             hub.track.append(actor, "step.done" if how == "moved" else "step.withdrawn", f"step:{s.id}",
                              run_id=run_id, cause=cause, data={"step": s.id, "moved_to": new_state,
                                                                **({"when": s.when} if how == "withdrawn" else {})})
+        self.close_hand_notices(actor, cause, run_id=run_id)  # the work it gave is done, or no longer needed
         return True
 
     def _moved_answer(self, step, run: dict, live: dict) -> dict:
@@ -4869,6 +4870,7 @@ class Engine:
                                         cause=item["cause"], data={"from": before, "to": claimed or assignee,
                                                                    "claimed": bool(claimed), "note": note,
                                                                    "step": item["step_id"]})
+            self.close_hand_notices(member, seq, item_id=item_id)  # the work it gave them is no longer theirs
             if before and before != member["id"]:
                 who = self.hub.member(before)
                 if who and who["kind"] == "person":
