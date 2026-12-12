@@ -3364,7 +3364,7 @@ def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_se
     kim = token(hub, "kim")
     for tok, path in ((kim, f"/{key}"), (kim, f"/api/keys/{key}"), (amara, "/CUS-99999"), (amara, "/api/keys/CUS-0")):
         code, page = call(server, "GET", path, tok)
-        assert code == 404 and "Nothing you may open has the key" in page, path
+        assert code == 404 and "othing you may open has the key" in page, path   # a page capitalises it; the API's JSON does not
     code, _, _ = _get_with(server, f"/{hub.pack.subject['path']}?q=Ellen", amara)
     assert code == 200  # a name is searched as before
 
