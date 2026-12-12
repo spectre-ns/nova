@@ -15,7 +15,7 @@ from nova.records import LocalRecordStore
 
 CLIENT = """id = "Client"
 label = "Client"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [members]
 field = "people"
@@ -37,7 +37,7 @@ type = "boolean"
 ENGAGEMENT = """id = "Engagement"
 label = "Engagement"
 abstract = true
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 key = "ENG"
 [access]
@@ -63,7 +63,7 @@ type = "markdown"
 AUDIT = 'id = "Audit"\nextends = "Engagement"\nlabel = "Audit"\n'
 MEMO = """id = "Memo"
 label = "Memo"
-data_class = "workshop-service"
+scheme = "workshop-service"
 part_of = "audit"
 title = "{text}"
 [[field]]
@@ -77,7 +77,7 @@ required = true
 """
 PLAIN = """id = "Plain"
 label = "Plain"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -152,7 +152,7 @@ def test_a_scope_record_lists_members_and_what_falls_under_it_keeps_the_scope_in
 
 
 def test_a_member_of_a_scope_sees_its_records_and_a_reader_who_is_not_a_member_does_not(hub):
-    """Rule 1 (core): a person who may read the data class and is in the scope opens its records; one who may read it
+    """Rule 1 (core): a person who may read the scheme and is in the scope opens its records; one who may read it
     and is not in the scope is refused by address in words, and the refusal is on the track with the record and the scope's
     type, never its name."""
     refs = _world(hub)
@@ -169,16 +169,16 @@ def test_a_member_of_a_scope_sees_its_records_and_a_reader_who_is_not_a_member_d
     assert hub.read_record(liam, refs["audit_cove"])["title"] == "Audit of cove"  # an open scope: every reader
 
 
-def test_an_override_role_reaches_every_scope_and_a_member_without_the_data_class_sees_nothing(hub):
-    """Rule 2: a holder of the scope type's override role reaches every record of it (the data class is still
-    needed); a member of the scope who may not read the data class gets the refusal of the grant, not a stub."""
+def test_an_override_role_reaches_every_scope_and_a_member_without_the_scheme_sees_nothing(hub):
+    """Rule 2: a holder of the scope type's override role reaches every record of it (the scheme is still
+    needed); a member of the scope who may not read the scheme gets the refusal of the grant, not a stub."""
     refs = _world(hub)
     noor, rana = M(hub, "noor"), M(hub, "rana")
     for k in ("audit_acme", "audit_bolt", "memo", "acme", "bolt"):
         assert hub.read_record(noor, refs[k])["id"] == refs[k].split("/")[1]
     assert hub.reach(noor).filter() is None  # nothing is left out of a query
     with pytest.raises(Denied, match="Rana Haddad may not read audits"):
-        hub.read_record(rana, refs["audit_acme"])  # in the scope, but the data class is not hers
+        hub.read_record(rana, refs["audit_acme"])  # in the scope, but the scheme is not hers
     assert hub.reach(rana).keeps_from(refs["audit_bolt"]) and not hub.reach(rana).keeps_from(refs["audit_acme"])
 
 
@@ -468,7 +468,7 @@ def test_a_type_change_with_no_scope_hides_nothing_and_a_limited_scope_limits_at
 
 def test_a_record_that_names_no_scope_is_open_to_its_readers(hub):
     """Rule 10: a record of a scoped type that names no scope (made before the field was required) is open to every
-    reader of its data class."""
+    reader of its scheme."""
     refs = _world(hub)
     liam = M(hub, "liam")
     rec = {"resourceType": "Audit", "id": "loose", "title": "No client"}
@@ -511,8 +511,8 @@ def test_a_scope_lists_its_members_in_a_member_field_that_holds_a_list(hub):
     assert _parse_refused(CLIENT.replace('restricted = "private"', 'restricted = "name"')) == [
         "members.restricted: name is string; it is a yes or no (boolean) of one value"]
     assert _parse_refused(CLIENT.replace('override = ["workshop-assistant"]', 'override = "workshop-assistant"')) == [
-        'members.override: a list of the roles that reach every record of the type, each once, e.g. ["auditor"]']
-    assert _refused(hub, CLIENT.replace('["workshop-assistant"]', '["workshop-assistant", "ghost"]')) == ["members.override: there is no role 'ghost'"]
+        'members.override: a list of the groups that reach every record of the type, each once, e.g. ["auditor"]']
+    assert _refused(hub, CLIENT.replace('["workshop-assistant"]', '["workshop-assistant", "ghost"]')) == ["members.override: there is no group 'ghost'"]
 
 
 def test_a_scope_is_never_under_a_scope_and_a_part_takes_its_owners_scope(hub):
@@ -574,12 +574,12 @@ def test_without_a_restricted_field_every_scope_is_limited_and_none_may_list_nob
     (problem,) = _refused(hub, all_limited)
     assert problem.startswith("members: without a field that says which are limited (restricted), every client is "
                               "limited to its members; 1 of them list none (Client/")
-    assert problem.endswith(") and would be seen only by an override role: give them members first")
+    assert problem.endswith(") and would be seen only by an override group: give them members first")
 
 
 TICKET = """id = "Ticket"
 label = "Ticket"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{code}: {summary}"
 unique = ["code"]
 [access]
@@ -624,7 +624,7 @@ def test_a_clash_on_a_unique_value_names_the_other_record_only_to_who_reaches_it
 # ------------------------------------------------------------------------------ write checks name no record out of reach
 SQUAD = """id = "Squad"
 label = "Squad"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [members]
 field = "people"
@@ -705,7 +705,7 @@ def test_a_claim_on_a_code_a_scope_out_of_reach_holds_says_only_that_it_is_taken
 
 CRATE = """id = "Crate"
 label = "Crate"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -715,7 +715,7 @@ name = "site"
 """
 PARCEL = """id = "Parcel"
 label = "Parcel"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [access]
 scope = "squad"
@@ -769,7 +769,7 @@ def test_a_shared_field_held_by_records_out_of_reach_does_not_name_them(hub):
 
 NODE = """id = "Node"
 label = "Node"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [access]
 scope = "squad"

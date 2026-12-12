@@ -184,10 +184,10 @@ WORKED_OUT = ("state", "route", "needs", "on_edge", "edge_label", "at_state", "e
 KEYS = {
     "workflow": {"id", "title", "summary", "record", "trigger", "input", "deadline", "new_record", "on_cancel",
                  "cancel_by", "start", "state", "edge"},
-    "trigger": {"starters", "event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
+    "trigger": {"event", "when", "schedule", "for_each", "where", "one_open_per", "allow_duplicate",
                 "one_open_while", "one_open_within", "one_open_same", "ends_when_not", "start_guard", "where_says", "offer_by_guard"},
     "start": {"to", "label", "do", "open"},
-    "work": {"id", "title", "kind", "role", "when", "risk", "skill", "instructions", "context", "context_note",
+    "work": {"id", "title", "kind", "when", "risk", "skill", "instructions", "context", "context_note",
              "own_record_only",
              "fields", "review_of",
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
@@ -196,6 +196,16 @@ KEYS = {
              "fields_from", "warn"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
                    "after", "to", "on_fail", "unread", "run_anyway"},
+}
+
+
+# a key no longer read, with what says it now: refused in those words, not as a typo
+REMOVED_KEY = {
+    "trigger": {"starters": "who may start a workflow by hand is its Start list: access.workflows.<workflow id>.start in the "
+                            "overlay, a list of group ids"},
+    "work": {"role": "who takes a state's work is the groups that may take the exits out of it: "
+                     "access.workflows.<workflow id>.exits.<edge id> in the overlay, a list of group ids (an exit with no list "
+                     "uses the Move list of the record type)"},
 }
 
 
@@ -423,7 +433,9 @@ def unknown(where: str, table, kind: str, also=()) -> list[str]:
     import difflib
     out = []
     for k in table if isinstance(table, dict) else ():
-        if k not in KEYS[kind] and k not in also:
+        if k in REMOVED_KEY.get(kind, {}):
+            out.append(f'{where}: "{k}" is no longer read: {REMOVED_KEY[kind][k]}')
+        elif k not in KEYS[kind] and k not in also:
             near = difflib.get_close_matches(str(k), sorted(KEYS[kind]), n=1)
             out.append(f'{where}: unknown key "{k}"' + (f' (did you mean "{near[0]}"?)' if near else ""))
     return out

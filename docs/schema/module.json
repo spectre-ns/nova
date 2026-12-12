@@ -4,9 +4,7 @@
   "type": "object",
   "properties": {
     "calendar": {},
-    "data_classes": {},
     "events": {},
-    "grants": {},
     "groups": {
       "type": "array"
     },
@@ -69,9 +67,6 @@
     },
     "portal": {},
     "requires": {},
-    "roles": {
-      "type": "array"
-    },
     "schemes": {
       "type": "array"
     },

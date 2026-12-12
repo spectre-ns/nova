@@ -5,7 +5,7 @@
   "label": "Leg",
   "plural": "Legs",
   "owner": "Trip",
-  "data_class": "trips",
+  "scheme": "trips",
   "title": "{title}",
   "date": "due",
   "summary": "A part of a trip, guided by one person.",

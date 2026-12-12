@@ -3,8 +3,8 @@
 A role is a group of the same id and an access class a scheme of the same id; a scheme lists the groups that may view, create,
 edit, delete and move the records of the types that name it, a workflow lists who may start it and who may take each exit, and
 the organization lists who holds each of its powers. These tests write the new keys (``groups``, ``schemes``, ``members[].groups``,
-``access``, a type's ``scheme``) on a copy of the test boatyard (tests/packs/neutral), read the old keys as the new, and hold the
-one checker, ``Hub.allowed``, to both.
+``access``, a type's ``scheme``) on a copy of the test boatyard (tests/packs/neutral) and hold the one checker, ``Hub.allowed``, to
+them. (The older keys are not read: tests/test_old_keys_refused.py.)
 
 The boatyard has four roles (yard-lead, shipwright, dock-office, online-desk), two access classes (berths, yardwork) and one
 workflow (yard-job: estimating, then the dock office agrees it, then a shipwright does it). The tests add groups and members of
@@ -22,7 +22,7 @@ from nova import authz
 from nova import pack as packmod
 from nova import schema
 from nova.authz import AUTHZ_MODEL_DSL, IMPLIED, LocalAuthorizer, model_json, newer
-from nova.hub import Denied, Hub, Invalid, NotFound
+from nova.hub import Denied, Hub
 from test_core_is_neutral import NEUTRAL
 
 ACTIONS = ("view", "create", "edit", "delete", "move")
@@ -44,17 +44,17 @@ SECRET = {"id": "SecretLogbook", "extends": "Logbook", "label": "Private entry",
 def new_keys(doc: dict) -> None:
     """The boatyard with the new keys added: six groups (one for each action, one for all), a member in each, two schemes
     of its own, and lists for them."""
-    doc["groups"] = [{"id": f"can-{a}", "name": f"Can {a}"} for a in (*ACTIONS, "all")] + [
+    doc["groups"] += [{"id": f"can-{a}", "name": f"Can {a}"} for a in (*ACTIONS, "all")] + [
         {"id": "keepers", "name": "Keepers"}, {"id": "gate-keepers", "name": "Gate keepers"}]
-    doc["schemes"] = [{"id": "logbooks", "name": "Logbooks"}, {"id": "private-logbooks", "name": "Private logbooks"}]
+    doc["schemes"] += [{"id": "logbooks", "name": "Logbooks"}, {"id": "private-logbooks", "name": "Private logbooks"}]
     doc["members"] += [{"id": who, "name": name, "groups": [f"can-{a}"]}
                        for who, name, a in (("vic", "Vic Hart", "view"), ("cass", "Cass Bruce", "create"),
                                             ("eli", "Eli Munro", "edit"), ("dee", "Dee Rowe", "delete"),
                                             ("max", "Max Pye", "move"), ("ann", "Ann Lowe", "all"))]
-    doc["access"] = {"schemes": {
+    doc["access"]["schemes"].update({
         "logbooks": {a: [f"can-{a}", "can-all"] for a in ACTIONS},
         "private-logbooks": {"view": ["keepers"], "edit": ["keepers"], "create": ["keepers"], "delete": ["keepers"],
-                             "move": ["keepers"]}}}
+                             "move": ["keepers"]}})
 
 
 def a_yard(tmp_path, monkeypatch, edit=None, types=(LOGBOOK, SECRET), state=False):
@@ -122,20 +122,18 @@ def test_a_tuple_written_under_the_older_names_is_the_tuple_it_became():
     assert newer(("workflow:w", "starter", "member:x")) == [("workflow:w", "starter", "member:x")]
 
 
-def test_code_that_still_writes_and_asks_under_the_older_names_is_read_as_the_new(hub):
-    """A module's demo or an overlay's script writes ``role:<id>#assignee``; a test asks ``data_class:<id>``."""
-    hub.authz.write([("role:ghost", "assignee", "member:zed"), ("data_class:ledger", "writer", "role:ghost#assignee")])
-    assert ("group:ghost", "member", "member:zed") in raw_tuples(hub)
-    assert not [t for t in raw_tuples(hub) if t[0].startswith(("role:", "data_class:")) or "role:" in t[2]]
-    assert hub.authz.check("member:zed", "writer", "data_class:ledger") and hub.authz.check("member:zed", "deleter", "scheme:ledger")
-    assert hub.authz.read(obj="role:ghost", relation="assignee") == [("group:ghost", "member", "member:zed")]
-    hub.authz.delete([("data_class:ledger", "writer", "role:ghost#assignee")])   # taken back as it was given
-    assert not hub.authz.read(obj="scheme:ledger")
+def test_code_that_writes_or_asks_under_the_older_names_gets_no_translation(hub):
+    """A tuple is stored and asked as it is named: ``role:`` and ``data_class:`` are not types of the model any more."""
+    hub.authz.write([("role:ghost", "assignee", "member:zed")])
+    assert ("role:ghost", "assignee", "member:zed") in raw_tuples(hub) and not hub.authz.read(obj="group:ghost")
+    assert not hub.authz.check("member:zed", "writer", "data_class:ledger")
+    hub.authz.delete([("role:ghost", "assignee", "member:zed")])
+    assert not [t for t in raw_tuples(hub) if t[0] == "role:ghost"]
 
 
 def test_a_database_with_role_and_data_class_tuples_is_written_again_as_groups_and_schemes_when_the_hub_opens(tmp_path, monkeypatch):
     def extra(doc):
-        doc["grants"]["everyone"] = {"read": ["yardwork"]}
+        doc["access"]["schemes"]["yardwork"]["view"] = ["everyone"]
     hub, path = a_yard(tmp_path, monkeypatch, extra, types=(), state=True)
     now = raw_tuples(hub)
     assert ("scheme:yardwork", "viewer", "group:everyone#member") in now and ("group:shipwright", "member", "member:bo") in now
@@ -173,9 +171,9 @@ def test_a_database_with_role_and_data_class_tuples_is_written_again_as_groups_a
     assert raw_tuples(Hub(tmp_path / "state")) == now   # and once more: idempotent
 
 
-def test_the_openfga_authorizer_writes_reads_and_asks_in_the_new_names_too():
-    """No server here: the authorizer's calls are caught. What still says ``role:`` or ``data_class:`` reaches the server as the
-    group and the scheme it became, and a check is asked of the new relation."""
+def test_the_openfga_authorizer_writes_and_asks_in_the_new_names_as_given():
+    """No server here: the authorizer's calls are caught. A tuple reaches the server as it is named, and a check is asked of
+    the relation it names."""
     sent = []
 
     class Caught(authz.OpenFGAAuthorizer):
@@ -186,13 +184,12 @@ def test_the_openfga_authorizer_writes_reads_and_asks_in_the_new_names_too():
         def _exists(self, t):
             return False
     fga = Caught("http://fga.invalid", "store", "model")
-    fga.write([("role:ops", "assignee", "member:x"), ("data_class:logs", "writer", "role:ops#assignee")])
+    fga.write([("group:ops", "member", "member:x"), ("scheme:logs", "editor", "group:ops#member")])
     keys = [k for (_, body) in sent for k in body["writes"]["tuple_keys"]]
     assert {"object": "group:ops", "relation": "member", "user": "member:x"} in keys
     assert {"object": "scheme:logs", "relation": "editor", "user": "group:ops#member"} in keys
-    assert not [k for k in keys if k["object"].startswith(("role:", "data_class:")) or k["user"].startswith("role:")]
     sent.clear()
-    assert fga.check("member:x", "writer", "data_class:logs")
+    assert fga.check("member:x", "editor", "scheme:logs")
     assert sent[-1][1]["tuple_key"] == {"user": "member:x", "relation": "editor", "object": "scheme:logs"}
 
 
@@ -208,9 +205,9 @@ def test_a_hub_that_pinned_its_pack_before_access_pins_it_from_the_files_it_was_
 
 
 # --------------------------------------------------------------------------------------------------- the new keys
-def test_groups_schemes_and_members_groups_are_read_alongside_roles_and_data_classes(tmp_path, monkeypatch):
+def test_groups_schemes_and_members_groups_are_read(tmp_path, monkeypatch):
     hub, _ = a_yard(tmp_path, monkeypatch, new_keys)
-    assert {"can-view", "keepers", "yard-lead"} <= {r["id"] for r in hub.roles()}   # a group is a role of its id, and the reverse
+    assert {"can-view", "keepers", "yard-lead"} <= {r["id"] for r in hub.roles()}
     assert {"logbooks", "private-logbooks", "berths"} <= hub.data_class_ids()
     assert hub.member("vic")["roles"] == ["can-view"] and hub.member("ann")["roles"] == ["can-all"]
     assert hub.db.roles.get("can-edit")["name"] == "Can edit"
@@ -235,7 +232,6 @@ def test_the_new_keys_are_checked_where_the_pack_is_read(tmp_path, monkeypatch):
     bad(lambda d: d["access"]["schemes"]["logbooks"].update(erase=["can-all"]), "lists for view, create, edit, delete, move")
     bad(lambda d: d["access"].update(organization={"policy_owner": ["everyone"]}), "'everyone' may not hold a power")
     bad(lambda d: d["groups"].append({"id": "everyone"}), "'everyone' is every person")
-    bad(lambda d: d["groups"].append({"id": "yard-lead"}), "is both a role and a group")
     bad(lambda d: d["access"].update(extra={}), "access holds schemes, workflows, organization")
     bad(lambda d: d["access"].update(workflows={"yard-job": {"exits": {"drop": "can-all"}}}), "a list of group ids")
 
@@ -244,8 +240,7 @@ def test_a_module_may_declare_schemes_and_groups_but_the_lists_are_the_organizat
     doc = {"groups": [{"id": "g"}], "schemes": [{"id": "s", "name": "S"}], "access": {"organization": {}}}
     assert packmod.access_keys(doc, "module", "the module m")[-1].endswith("which a module or connector names none of")
     assert packmod.access_keys({k: v for k, v in doc.items() if k != "access"}, "module", "the module m") == []
-    assert packmod.read_groups({"roles": [{"id": "a"}], "groups": [{"id": "a"}, {"id": "b"}]}) == [{"id": "a"}, {"id": "b"}]
-    assert packmod.read_members({"members": [{"id": "x", "roles": ["a"], "groups": ["a", "b"]}]}) == [{"id": "x", "roles": ["a", "b"]}]
+    assert packmod.member_rows({"members": [{"id": "x", "groups": ["a", "b"]}]}) == [{"id": "x", "roles": ["a", "b"]}]   # as Nova holds them
 
 
 # ---------------------------------------------------------------------------------------- the five lists of a scheme
@@ -304,6 +299,7 @@ def test_an_action_nobody_may_take_is_said_in_plain_words_for_the_lists_the_pack
     def edit(doc):
         new_keys(doc)
         doc["access"]["schemes"]["logbooks"]["move"] = []
+        doc.pop("portal", None)   # (the portal's member must be on the Start list of what it starts)
         doc["access"]["workflows"] = {"yard-job": {"start": [], "exits": {"nowhere": ["can-all"]}}, "ghost-flow": {"start": ["can-all"]}}
     hub, _ = a_yard(tmp_path, monkeypatch, edit)
     said = hub.access_warnings()
@@ -318,11 +314,11 @@ def test_an_action_nobody_may_take_is_said_in_plain_words_for_the_lists_the_pack
 def test_a_workflow_nobody_may_start_by_hand_is_warned_in_its_change_notes_and_one_something_else_starts_is_not(tmp_path, monkeypatch):
     def edit(doc):
         new_keys(doc)
+        doc.pop("portal", None)
         doc["access"]["workflows"] = {"yard-job": {"start": []}}
     hub, path = a_yard(tmp_path, monkeypatch, edit)
     wf, _ = hub.workflow("yard-job")
-    assert wf.starters   # it names starters of its own, so it can be started: no warning
-    assert hub.workflow_access_warnings(wf) == []
+    assert hub.workflow_access_warnings(wf) == ["Nobody may start Yard job: its start list names no group, and no event or schedule starts it."]
     src = json.loads(wf.source)
     src["trigger"] = {}
     manual = hub.check_workflow(json.dumps(src))
@@ -355,17 +351,14 @@ def test_a_kind_that_names_its_own_scheme_is_read_by_it_everywhere_a_records_aud
     assert hub.kinds_for_change(M(hub, "eli"), f"Logbook/{plain['id']}") == []
 
 
-def test_a_kind_may_say_its_scheme_and_not_the_older_key_that_would_change_its_parents(tmp_path, monkeypatch):
+def test_a_kind_may_say_its_scheme_and_a_data_class_is_refused(tmp_path, monkeypatch):
     kind = {"id": "Sub", "extends": "Logbook", "label": "Sub entry", "plural": "Sub entries"}
     hub, _ = a_yard(tmp_path, monkeypatch, new_keys)
     parent = hub.record_type("Logbook")
     assert schema.parse(json.dumps({**kind, "scheme": "private-logbooks"}), parent=parent).data_class == "private-logbooks"
     assert schema.parse(json.dumps(kind), parent=parent).data_class == "logbooks"   # inherited
-    with pytest.raises(schema.DefinitionError, match="data_class is Logbook's"):
+    with pytest.raises(schema.DefinitionError, match='"data_class" is no longer read'):
         schema.parse(json.dumps({**kind, "data_class": "private-logbooks"}), parent=parent)
-    assert schema.parse(json.dumps({**kind, "data_class": "logbooks"}), parent=parent).data_class == "logbooks"
-    with pytest.raises(schema.DefinitionError, match="same key"):
-        schema.parse(json.dumps({**kind, "scheme": "a", "data_class": "b"}), parent=parent)
 
 
 def test_a_field_may_name_a_scheme_and_only_its_view_and_edit_lists_apply(tmp_path, monkeypatch):
@@ -399,7 +392,7 @@ def test_delete_is_a_move_into_a_gone_state_that_needs_the_delete_list_besides_t
     # max may move it and not delete it: closing is a move, putting it aside is a delete as well
     max_, dee = M(hub, "max"), M(hub, "dee")
     assert hub.move_refusal(max_, rt, ref, raw, close) is None
-    assert hub.move_refusal(max_, rt, ref, raw, gone) == "putting a logbook entry aside needs deleting logbooks records"
+    assert hub.move_refusal(max_, rt, ref, raw, gone) == "putting a logbook entry aside is for the Can delete group"
     assert hub.move_refusal(dee, rt, ref, raw, gone) is None   # dee deletes, and is on the move list as well
     with pytest.raises(Denied):
         hub.move_record(max_, ref, "set-aside")
@@ -409,24 +402,24 @@ def test_delete_is_a_move_into_a_gone_state_that_needs_the_delete_list_besides_t
     hub.authz.delete([("scheme:logbooks", "mover", "group:can-delete#member")])
     rec2 = hub.create_record(ann, "Logbook", {"note": "More tides", "state": "open"})
     raw2 = hub.records.read("Logbook", rec2["id"])
-    assert "needs writing" in hub.move_refusal(dee, rt, f"Logbook/{rec2['id']}", raw2, gone)
+    assert hub.move_refusal(dee, rt, f"Logbook/{rec2['id']}", raw2, gone) == "moving a logbook entry is for the Can all or Can move groups"
 
 
 # ---------------------------------------------------------------------------------------------------- Start and exits
-def test_the_start_list_adds_to_the_workflows_own_starters(tmp_path, monkeypatch):
+def test_the_start_list_is_who_may_start_the_workflow_by_hand(tmp_path, monkeypatch):
     def edit(doc):
         new_keys(doc)
-        doc["access"]["workflows"] = {"yard-job": {"start": ["can-all"]}}
+        doc["access"]["workflows"]["yard-job"]["start"] = ["can-all", "dock-office", "online-desk"]
     hub, path = a_yard(tmp_path, monkeypatch, edit)
-    assert hub.allowed(M(hub, "ann"), "start", ("workflow", "yard-job"))
-    assert hub.allowed(M(hub, "mel"), "start", ("workflow", "yard-job"))   # the workflow's own starters hold
+    assert hub.allowed(M(hub, "ann"), "start", ("workflow", "yard-job")) and hub.allowed(M(hub, "mel"), "start", ("workflow", "yard-job"))
+    assert hub.start_groups("yard-job") == ["can-all", "dock-office", "online-desk"]
     assert not hub.allowed(M(hub, "bo"), "start", ("workflow", "yard-job")) and not hub.allowed(M(hub, "vic"), "start", ("workflow", "yard-job"))
     # a new pack puts a different list in force: the starters are written again, not added to
-    rewrite(path, lambda d: d["access"].update(workflows={"yard-job": {"start": ["can-view"]}}))
+    rewrite(path, lambda d: d["access"]["workflows"]["yard-job"].update(start=["can-view", "online-desk"]))
     hub.review_pack(M(hub, "finn"))
     hub.upgrade_pack(M(hub, "una"))
     assert hub.allowed(M(hub, "vic"), "start", ("workflow", "yard-job")) and not hub.allowed(M(hub, "ann"), "start", ("workflow", "yard-job"))
-    assert hub.allowed(M(hub, "mel"), "start", ("workflow", "yard-job"))
+    assert not hub.allowed(M(hub, "mel"), "start", ("workflow", "yard-job"))
 
 
 def _at_the_gate(hub):
@@ -445,24 +438,23 @@ def _at_the_gate(hub):
     return item, hub.workflow("yard-job")[0].step("agree")
 
 
-def test_an_exit_with_no_list_is_taken_by_its_states_work_role_and_one_with_a_list_by_its_groups(tmp_path, monkeypatch):
+def test_an_exit_is_taken_by_its_groups_and_the_work_by_the_groups_of_all_its_exits(tmp_path, monkeypatch):
     hub, path = a_yard(tmp_path, monkeypatch, new_keys)
     item, step = _at_the_gate(hub)
     mel, una, bo, ann = M(hub, "mel"), M(hub, "una"), M(hub, "bo"), M(hub, "ann")
     assert step.exits == ["go-ahead", "drop"] and step.workflow == "yard-job"
-    # no list on either exit: the dock office (the work's role) takes both, nobody else
-    assert hub.work_takers(step) is None
+    # the boatyard lists the dock office on both exits: it takes both, nobody else
+    assert hub.work_takers(step) == ["dock-office"]
     for edge in ("go-ahead", "drop"):
         assert hub.allowed(mel, "take", ("exit", "yard-job", edge)) and not hub.allowed(una, "take", ("exit", "yard-job", edge))
     assert [m["id"] for m in hub.step_holders(step)] == ["mel"]
     assert hub.engine.eligibility(mel, item)[0] and not hub.engine.eligibility(una, item)[0]
-    assert hub.engine.eligibility(una, item)[1] == "it needs the dock office role"   # the sentence, with the role's name
-    # the drop exit lists the yard lead and the new group: the work is taken by both exits' takers together,
-    # and go-ahead, which lists none, is still the dock office's
-    rewrite(path, lambda d: d["access"].update(workflows={"yard-job": {"exits": {"drop": ["yard-lead", "can-all"]}}}))
+    assert hub.engine.eligibility(una, item)[1] == "it needs the Dock office group"   # the sentence, with the group's name
+    # the drop exit lists the yard lead and the new group: the work is taken by both exits' takers together
+    rewrite(path, lambda d: d["access"]["workflows"]["yard-job"]["exits"].update(drop=["yard-lead", "can-all"]))
     hub.review_pack(M(hub, "finn"))
     hub.upgrade_pack(M(hub, "una"))
-    assert hub.exit_groups("yard-job", "drop") == ["can-all", "yard-lead"] and hub.exit_groups("yard-job", "go-ahead") == []
+    assert hub.exit_groups("yard-job", "drop") == ["yard-lead", "can-all"] and hub.exit_groups("yard-job", "go-ahead") == ["dock-office"]
     assert set(hub.work_takers(step)) == {"yard-lead", "can-all", "dock-office"}
     assert hub.allowed(una, "take", ("exit", "yard-job", "drop")) and hub.allowed(ann, "take", ("exit", "yard-job", "drop"))
     assert not hub.allowed(mel, "take", ("exit", "yard-job", "drop"))   # the list is the whole of who takes it
@@ -473,7 +465,7 @@ def test_an_exit_with_no_list_is_taken_by_its_states_work_role_and_one_with_a_li
     assert {p["id"] for p in offered["people"]} == {"mel", "una", "finn", "ann"}
     finn = M(hub, "finn")
     assert hub.engine.eligibility(una, item)[0] and hub.engine.eligibility(finn, item)[0] and hub.engine.eligibility(mel, item)[0]
-    assert hub.engine.eligibility(bo, item)[1] == "it needs the can all or yard lead or dock office role"   # all of them, as one sentence
+    assert hub.engine.eligibility(bo, item)[1] == "it needs the Dock office, Yard lead or Can all groups"   # all of them, as one sentence
     assert hub.engine.eligibility(ann, item)[1].startswith("it reads 'Estimate the job'")   # a taker, but the work reads what ann may not
     assert item["id"] in {i["id"] for i in hub.engine.inbox(finn)} and item["id"] not in {i["id"] for i in hub.engine.inbox(bo)}
     # choosing the exit that lists others is refused to a member the work is theirs by another exit: mel may not drop it
@@ -486,7 +478,6 @@ def test_the_organization_lists_say_who_holds_each_power_and_who_may_give_it_wai
     def edit(doc):
         new_keys(doc)
         doc["access"]["organization"] = {"policy_owner": ["can-edit"], "member_admin": ["can-move"], "break_glass": ["can-delete"]}
-        doc["grants"] = {k: {kk: vv for kk, vv in v.items() if kk not in ("policy_owner", "member_admin")} for k, v in doc["grants"].items()}
     hub, _ = a_yard(tmp_path, monkeypatch, edit)
     eli, max_, dee, vic = M(hub, "eli"), M(hub, "max"), M(hub, "dee"), M(hub, "vic")
     assert hub.allowed(eli, "policy_owner", ("org",)) and hub.is_policy_owner(eli) and not hub.allowed(vic, "policy_owner", ("org",))
@@ -514,7 +505,7 @@ def test_a_group_a_scheme_lists_for_writing_is_held_back_from_an_agent_as_a_role
     assert hub.member("scribe")["roles"] == [] and hub.role_request("scribe")
 
 
-# --------------------------------------------------------------------- the old keys and the new say the same thing
+# ------------------------------------------------------------------------------------- what each member may do, as a table
 def table(hub) -> dict:
     """What each member may do, as the hub answers it: the types they read, write, create, move and delete, the powers of the
     organization, the workflows they start and their fields hidden: one row for each member, in plain data."""
@@ -536,38 +527,6 @@ def table(hub) -> dict:
         row["start"] = [w for w in flows if hub.can(m, "starter", f"workflow:{w}")]
         out[m["id"]] = row
     return out
-
-
-def as_new_keys(doc: dict) -> None:
-    """The boatyard's old keys said again as the new: every role a group, every class a scheme, every grant a list."""
-    doc["groups"], doc["roles"] = doc.pop("roles"), []
-    doc["schemes"], doc["data_classes"] = [{k: v for k, v in d.items() if k != "record_types"} for d in doc.pop("data_classes")], []
-    for m in doc["members"]:
-        m["groups"] = m.pop("roles")
-    lists: dict = {d["id"]: {a: [] for a in ACTIONS} for d in doc["schemes"]}
-    org: dict = {"policy_owner": [], "member_admin": [], "break_glass": []}
-    for role, g in doc.pop("grants").items():
-        for sid in g.get("read", []):
-            lists[sid]["view"].append(role)
-        for sid in g.get("write", []):
-            for a in ACTIONS:
-                lists[sid][a].append(role)
-        for power in org:
-            if g.get(power):
-                org[power].append(role)
-    doc["access"] = {"schemes": lists, "organization": org}
-    doc["workflows_starters"] = None
-
-
-def test_the_boatyard_said_in_the_new_keys_is_the_boatyard_said_in_the_old(tmp_path, monkeypatch):
-    old, _ = a_yard(tmp_path / "old", monkeypatch, None, types=())
-
-    def rewrite_doc(doc):
-        as_new_keys(doc)
-        doc.pop("workflows_starters")
-    new, _ = a_yard(tmp_path / "new", monkeypatch, rewrite_doc, types=())
-    assert new.pack.grants == {} and new.pack.roles and new.pack.access["schemes"]["berths"]["edit"] == ["yard-lead", "dock-office"]
-    assert table(new) == table(old)
 
 
 # ------------------------------------------------------------------------------------------ nothing changes: workshop

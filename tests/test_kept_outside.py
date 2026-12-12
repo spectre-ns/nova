@@ -25,7 +25,7 @@ def team(hub):
     """The test notes (tests/notes.py: a ``Note`` that declares ``[keep]``), with the scribe agent let read them."""
     snapshot_onto(hub, "mentions:notes", notes_build, modules=["dms"])
     hub._live = Live(hub)
-    hub.authz.write([("role:document-author", "assignee", member_ref(ASSISTANT))])
+    hub.authz.write([("group:document-author", "member", member_ref(ASSISTANT))])
     return hub
 
 

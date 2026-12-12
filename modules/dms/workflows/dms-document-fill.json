@@ -10,7 +10,7 @@
   "title": "Fill in its fields",
   "summary": [
     "A Word draft's fill-in fields may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
-    "or anyone who may write documents, starts this on it: a person, or an agent that holds the role, supplies the value of each",
+    "or anyone who may write documents, starts this on it: a person, or an agent in the group, supplies the value of each",
     "field, Nova has Collabora fill the draft's own file, and the document then holds the words and is no longer marked as having",
     "fields to fill, once none is left. Its review and release go on as for any draft."
   ],
@@ -24,7 +24,6 @@
       "attached, or saved in the office editor), and not from to_fill, which only a copy made from a template carries:",
       "offer_by_guard makes the page offer the start only where the guard would let this person start it"
     ],
-    "starters": ["document-author"],
     "where": "record.status == 'draft'",
     "where_says": "Only a draft document is filled in",
     "offer_by_guard": true,
@@ -62,7 +61,6 @@
           "id": "supply",
           "title": "Supply the values for the document's fields",
           "kind": "task",
-          "role": "document-author",
           "assign_to": "{{run.started_by}}",
           "skill": "dms-document-values",
           "risk": "low",

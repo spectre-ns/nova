@@ -4,7 +4,7 @@
   "key": "FLT",
   "label": "Problem",
   "plural": "Problems",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "onsetDateTime",
   "active": "record.currentStatus.text in ['active', 'recurrence', 'relapse']",

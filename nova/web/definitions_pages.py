@@ -180,7 +180,7 @@ class DefinitionPages:
         main.append(self.retire_section(req, kinds, did, bool(active)))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
-            main.insert(0, self.access_tabs(f"/define/types/{did}", "first", "Definition"))
+            main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
         return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
                            actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
 
@@ -629,7 +629,7 @@ class DefinitionPages:
 # into the same document the JSON holds (``doc_from_form``), written as JSON (``json_dumps``) and checked by the same
 # validator; what the form does not show (a field's path, a type's signatures...) rides along, unchanged, in hidden
 # inputs and is listed, so nothing is lost on the way through. Every button is a plain submit (``op``).
-TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "data_class", "order", "field",
+TOP_FORM = ("id", "extends", "abstract", "label", "plural", "key", "summary", "scheme", "order", "field",
             "lifecycle", "screen", "unique", "check")
 FIELD_FORM = ("name", "label", "type", "required", "choices", "target", "help", "scale", "unit", "default", "identifier",
               "column", "min_rows", "max_rows")
@@ -719,7 +719,7 @@ def doc_from_form(f: dict) -> dict:
     """The builder's form, read into a record type's document (what ``remarks.raw`` would read from its text)."""
     s = lambda k: _one(f, k).strip()  # noqa: E731
     doc: dict = {}
-    for k in ("id", "extends", "label", "plural", "summary", "data_class"):
+    for k in ("id", "extends", "label", "plural", "summary", "scheme"):
         if s(f"t.{k}"):
             doc[k] = s(f"t.{k}")
     if s("t.abstract"):
@@ -1073,7 +1073,7 @@ def locate(problem: str, doc: dict) -> str | None:
         i = next((k for k, sc in enumerate(screens) if f" {sc.get('id')} " in f" {problem} "
                   or repr(str(sc.get("id"))) in problem), None)
         return f"b-s{i}" if i is not None else None
-    for k in ("id", "extends", "abstract", "label", "plural", "key", "summary", "data_class", "order"):
+    for k in ("id", "extends", "abstract", "label", "plural", "key", "summary", "scheme", "order"):
         if problem.startswith(f"{k}:") or k == "key" and problem.startswith("key.from:"):
             return f"b-{k}"
     if problem.startswith("part_of:"):
@@ -1326,8 +1326,8 @@ def render_builder(doc: dict, *, did, types, classes, module_fields, problems, n
                               'pattern="[A-Za-z][A-Za-z0-9]{0,7}" autocapitalize="characters"',
                         help_="Starts each of its records&#39; keys, as ENG starts ENG-12: one to eight letters and "
                               "digits. Left blank, it is taken from the label. Once records have it, it stays."))
-                + select("b-data_class", "t.data_class", "Access class", classes, doc.get("data_class", ""),
-                         blank="Choose…", help_="Who may read and write its records.")
+                + select("b-scheme", "t.scheme", "Scheme", classes, doc.get("scheme", ""),
+                         blank="Choose…", help_="Which lists of groups say who may view, create, edit, delete and move its records.")
                 + text("b-order", "t.order", "Order", doc.get("order", ""), extra=' inputmode="numeric"',
                        help_="Where it sits on a subject's page (lower first).")
                 + '</div>')

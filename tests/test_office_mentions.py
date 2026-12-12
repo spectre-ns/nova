@@ -51,7 +51,7 @@ def doc(hub):
     return hub, ref, att
 
 
-READ = ("data_class:documents", "reader", member_ref(AGENT))
+READ = ("scheme:documents", "viewer", member_ref(AGENT))
 
 
 def _let_read(hub):

@@ -158,8 +158,8 @@ class FlowDetails:
             items += self._agent_items(ctx, w, a)
         if w.skill and not ctx.agents(w) and w.kind in ("task", "gate"):
             skill = ctx.skill_title(w.skill)
-            items.append({"k": "Agent", "t": f"No agent can take it now. Its skill is {skill}; an active agent that holds the "
-                                             f"role, has that skill and may take its risk ({w.risk}) would."})
+            items.append({"k": "Agent", "t": f"No agent can take it now. Its skill is {skill}; an active agent in the "
+                                             f"group that has that skill and may take its risk ({w.risk}) would."})
         return {"h": f"{title}", "id": w.id, "items": items}
 
     def _who_items(self, ctx, w) -> list:
@@ -167,7 +167,7 @@ class FlowDetails:
         out = []
         role = self._role_name(w.role) if w.role else ""
         if w.persons_only or (w.kind == "gate" and w.signer == "person"):
-            out.append({"k": "Done by", "t": (f"A person who holds {role}" if role else "A person")
+            out.append({"k": "Done by", "t": (f"A person in {role}" if role else "A person")
                                               + (": an agent never does it" if w.persons_only or w.signer == "person" else "")})
         elif role:
             out.append({"k": "Done by", "t": f"A person or an agent that holds {role}"})
@@ -175,17 +175,17 @@ class FlowDetails:
             out.append({"k": "Done by", "t": "A named person"})
         if w.assign_to:
             who = ctx.say(w.assign_to)
-            out.append({"k": "Offered first to", "t": _sentence(who) + (" (anyone with the role may take it if they cannot)"
+            out.append({"k": "Offered first to", "t": _sentence(who) + (" (anyone with the group may take it if they cannot)"
                                                                        if role else "")})
         elif role:
-            out.append({"k": "Given to", "t": "A person picked in the dialog that moves the record here; the role only "
+            out.append({"k": "Given to", "t": "A person picked in the dialog that moves the record here; the group only "
                                               "limits who may be picked"})
         if w.people_role:
             out.append({"k": "If an agent gives it back", "t": f"It goes to {self._role_name(w.people_role)}"})
         if role:
             holders = [m["name"] for m in hub.active_holders(w.role)]
             if holders:
-                out.append({"k": "People in the role", "t": _list(holders[:8]) + (f" and {len(holders) - 8} more" if len(holders) > 8 else "")})
+                out.append({"k": "People in the group", "t": _list(holders[:8]) + (f" and {len(holders) - 8} more" if len(holders) > 8 else "")})
         return out
 
     def _wait_items(self, ctx, w) -> list:
@@ -311,7 +311,7 @@ class FlowDetails:
         who = _list(sorted({self._role_name(w.role) for w in works if w.role}))
         if len(frm["out"]) > 1:
             return [{"k": "A person's move", "t": (f"Whoever does the work in {ctx.state_name(frm['id'])}" +
-                                                    (f" (a person who holds {who})" if who else "") + " picks it.")}]
+                                                    (f" (a person in {who})" if who else "") + " picks it.")}]
         return [{"k": "When the work is done", "t": f"It is the one way out of {ctx.state_name(frm['id'])}: the record takes it "
                                                      f"once the work there is done." + (f" The work is for {who}." if who else "")}]
 
@@ -400,8 +400,9 @@ class FlowDetails:
         wf, hub = ctx.wf, self.hub
         from . import server as srv
         starts = []
-        if wf.starters:
-            starts.append({"k": "By hand", "t": f"A person who holds {_list([self._role_name(r) for r in wf.starters])} may start it"})
+        starters = hub.start_groups(wf.id)
+        if starters:
+            starts.append({"k": "By hand", "t": f"A person in {_list([self._role_name(r) for r in starters])} may start it"})
         else:
             starts.append({"k": "By hand", "t": "No one starts it by hand"})
         if wf.event:

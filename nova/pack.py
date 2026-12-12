@@ -102,8 +102,7 @@ class Pack:
     dir: Path
     organization: dict
     roles: list[dict]
-    data_classes: list[dict]
-    grants: dict
+    data_classes: list[dict]            # the schemes it declares (``schemes``)
     members: list[dict]
     calendar: dict
     skills: dict[str, Skill]
@@ -157,7 +156,6 @@ class Pack:
     type_words: dict = field(default_factory=dict)     # the overlay's [types.<TypeId>]: key, label, plural, summary it sets on a module's type
     type_numbers: dict = field(default_factory=dict)   # the overlay's [types.<TypeId>] number: the pattern of the type's number series, by type id
     access: dict = field(default_factory=dict)         # the overlay's ``access``: lists of groups for schemes, workflows (start, exits) and the organization (``check_access``)
-    role_words: dict = field(default_factory=dict)     # the overlay's [role_words.<role id>]: name, description it sets on a module's role
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
     settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
@@ -193,9 +191,8 @@ class Pack:
         return [dc for p in self.all_parts() for dc in p.data_classes] + list(self.made()[1])
 
     def writes_of(self, roles) -> set[str]:
-        """The access classes (schemes) these roles (groups) may write: those their ``grants`` give write, and those an
-        ``access`` section lists them in for creating or editing."""
-        out = {c for p in self.all_parts() for r in roles for c in ((p.grants.get(r) or {}).get("write") or [])}
+        """The schemes these groups may write: those an ``access`` section lists them in for creating or editing."""
+        out: set[str] = set()
         for p in self.all_parts():
             for sid, lists in ((p.access or {}).get("schemes") or {}).items():
                 if any(r in (lists.get(a) or []) for r in roles for a in ("create", "edit")):
@@ -280,8 +277,41 @@ class Pack:
                 fns.append(fn)
         return fns
 
+    def step_takers(self, step) -> list[str]:
+        """The groups that take a step's work, as the organization's files say (``access``): the groups its exits list,
+        and the Move list of its workflow's record type for an exit that lists none (``assign_to`` does not change
+        it). A hub asks its own tuples instead (``Hub.work_takers``)."""
+        wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
+        if not wid or not exits or step.kind not in ("task", "gate"):
+            return []
+        access = self.access or {}
+        listed = ((access.get("workflows") or {}).get(wid) or {}).get("exits") or {}
+        own = {e: list(listed.get(e) or []) for e in exits}
+        groups = [g for e in exits for g in own[e]]
+        if not all(own.values()):
+            groups += self._move_list(wid)
+        return list(dict.fromkeys(groups))
+
+    def _move_list(self, wid: str) -> list[str]:
+        """The Move list of the scheme of the record type workflow ``wid`` is about, as ``access`` says it."""
+        rtype = None
+        for p in self.all_parts():
+            if wid in p.workflow_sources:
+                rtype = remarks.loads(p.workflow_sources[wid]).get("record")
+        if not rtype:
+            return []
+        if self.__dict__.get("_type_schemes") is None:
+            from . import schema
+            try:
+                types = schema.parse_all({tid: src for p in self.all_parts() for tid, src in p.type_sources.items()})
+            except Exception:  # noqa: BLE001 - types that do not read are refused where they are read
+                types = {}
+            self.__dict__["_type_schemes"] = {tid: rt.data_class for tid, rt in types.items()}
+        scheme = self.__dict__["_type_schemes"].get(rtype)
+        return list((((self.access or {}).get("schemes") or {}).get(scheme) or {}).get("move") or [])
+
     def check_workflow(self, wf) -> list[str]:
-        """Pack-level checks of a parsed workflow (roles, skills, actions, data classes exist)."""
+        """Pack-level checks of a parsed workflow (groups, skills, actions, schemes exist)."""
         from .engine import CORE_ACTIONS, CORE_PROVIDERS
 
         problems = []
@@ -291,14 +321,11 @@ class Pack:
         types = self.types_fn() if self.types_fn else set(self.record_types())
         if wf.record and wf.record not in types:
             problems.append(f"record: {wf.record!r} is not a record type of this organization")
-        for r in wf.starters:
-            if r not in roles:
-                problems.append(f"trigger.starters: there is no role {r!r}")
         if getattr(wf, "deadline_escalate_to", None) and wf.deadline_escalate_to not in roles:
-            problems.append(f"deadline: there is no role {wf.deadline_escalate_to!r} (roles: {', '.join(sorted(roles))})")
+            problems.append(f"deadline: there is no group {wf.deadline_escalate_to!r} (groups: {', '.join(sorted(roles))})")
         for r in getattr(wf, "cancel_by", None) or []:
             if r not in roles:
-                problems.append(f"cancel_by: there is no role {r!r} (roles: {', '.join(sorted(roles))})")
+                problems.append(f"cancel_by: there is no group {r!r} (groups: {', '.join(sorted(roles))})")
         if getattr(wf, "start_guard", None) and wf.start_guard not in self.guards:
             problems.append(f"trigger.start_guard: there is no guard {wf.start_guard!r} (a pack.py's GUARDS names "
                             f"it)")
@@ -307,17 +334,19 @@ class Pack:
                 known = sorted(set(CORE_ACTIONS) | set(self.actions))
                 problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
         for s in wf.steps:
-            if s.role and s.role not in roles:
-                problems.append(f"step {s.id}: there is no role {s.role!r} (roles: {', '.join(sorted(roles))})")
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
-                    problems.append(f"step {s.id}: there is no role {r!r} (roles: {', '.join(sorted(roles))})")
+                    problems.append(f"step {s.id}: there is no group {r!r} (groups: {', '.join(sorted(roles))})")
+            if s.kind == "task" and s.assign_to and (s.escalate_to or s.people_role) and not self.step_takers(s):
+                problems.append(f"step {s.id}: a task given to one person (assign_to) that no group may take (its ways out "
+                                f"list none, and the Move list of its record type is empty): nobody takes it over, so it has no "
+                                f"escalate_to or people_role")
             if s.skill and s.skill not in skills:
                 problems.append(f"step {s.id}: there is no skill {s.skill!r}")
             for f in s.fields:
                 for r in f.get("roles") or []:
                     if r not in roles:
-                        problems.append(f"step {s.id}: field {f['name']}: there is no role {r!r} (roles: "
+                        problems.append(f"step {s.id}: field {f['name']}: there is no group {r!r} (groups: "
                                         f"{', '.join(sorted(roles))})")
             if s.action and s.action not in CORE_ACTIONS and s.action not in self.actions:
                 known = sorted(set(CORE_ACTIONS) | set(self.actions))
@@ -325,14 +354,14 @@ class Pack:
             for c in s.context:
                 if c.startswith("record:"):
                     if c[7:] not in classes:
-                        problems.append(f"step {s.id}: context {c!r}: there is no access class {c[7:]!r}")
+                        problems.append(f"step {s.id}: context {c!r}: there is no scheme {c[7:]!r}")
                 elif c.startswith("file:"):
                     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", c[5:]):
                         problems.append(f"step {s.id}: context {c!r}: file: names an attachment field of the run's "
                                         f"record, e.g. file:document")
                     elif not any(x.startswith("record:") for x in s.context):
-                        problems.append(f"step {s.id}: context {c!r}: say the access class the run's record is read in "
-                                        f"too (record:<class>): the file is that record's")
+                        problems.append(f"step {s.id}: context {c!r}: say the scheme the run's record is read in "
+                                        f"too (record:<scheme>): the file is that record's")
                 elif c.startswith("provider:"):
                     name = c[9:]
                     if name not in CORE_PROVIDERS and name not in self.providers:
@@ -691,38 +720,47 @@ def load_module(name_or_path: str, expect_sha256: str | None = None, *, run_code
 
 
 # ------------------------------------------------------------------------------------------------ groups, schemes, access
-# A role is a group with the same id and an access class a scheme with the same id (``docs/plans/groups-and-access.md``):
-# a unit may write either (``roles`` or ``groups``, ``data_classes`` or ``schemes``, ``members[].roles`` or
-# ``members[].groups``) and is read as both together, which is what everything past the loader sees (``Pack.roles``).
+# A unit writes ``groups`` (the organization's own; a module names none), ``schemes`` and ``members[].groups``, and the
+# organization's ``access`` lists who may do what (``docs/plans/groups-and-access.md``). What the older Nova wrote
+# (``roles``, ``data_classes``, ``grants``, ``members[].roles``, a type's ``data_class``, a workflow's ``starters``, a
+# step's ``role``) is refused at load (``removed_keys``), saying the key to use. Inside, a group is held as a ``roles``
+# row and a scheme as a ``data_classes`` row (``Pack.roles``, ``Pack.data_classes``), as the database holds them.
 ACCESS_ACTIONS = ("view", "create", "edit", "delete", "move")
 ORGANIZATION_POWERS = ("policy_owner", "member_admin", "break_glass")
 ACCESS_KEYS = ("schemes", "workflows", "organization")
 
+REMOVED = {
+    "roles": "groups are written as `groups`, a table for each (an id, a name, a description); a module names none, the "
+             "organization's overlay does",
+    "data_classes": "access classes are `schemes` now: declare each with an id, a name and a description, and list who may do "
+                    "what in the overlay's `access.schemes.<id>`",
+    "grants": "who may do what is written as lists of groups in the overlay's `access` (`schemes`, `workflows` and "
+              "`organization`)",
+    "role_words": "a module names no groups, so there are none to put words on: the overlay's own `groups` have their names "
+                  "and descriptions",
+}
 
-def read_groups(doc: dict) -> list[dict]:
-    """The unit's groups and roles, as one list (a role and a group of the same id are the same one: the first is kept)."""
-    out: list[dict] = []
-    for r in [*(doc.get("roles") or []), *(doc.get("groups") or [])]:
-        if not (isinstance(r, dict) and r.get("id") in {x.get("id") for x in out}):
-            out.append(r)
+
+def removed_keys(doc: dict, kind: str, at: str) -> list[str]:
+    """What a unit says that is no longer read at its top: ``roles``, ``data_classes``, ``grants`` and ``role_words``, and a
+    member's ``roles``. Each as a plain sentence that names the key to use. (A type's ``data_class``, a workflow's
+    ``trigger.starters`` and a work's ``role`` are refused where those are read: ``schema.REMOVED_KEY``,
+    ``states.REMOVED_KEY``.)"""
+    out = [f"{at}: `{key}` is no longer read: {words}" for key, words in REMOVED.items() if key in doc]
+    ids = [str(m.get("id")) for m in doc.get("members") or [] if isinstance(m, dict) and "roles" in m]
+    if ids:
+        out.append(f"{at}: members {', '.join(ids)}: `roles` is no longer read: a member's groups are `groups`, "
+                   f"e.g. \"groups\": [\"crew\"]")
     return out
 
 
-def read_schemes(doc: dict) -> list[dict]:
-    """The unit's schemes and access classes, as one list."""
-    out: list[dict] = []
-    for d in [*(doc.get("data_classes") or []), *(doc.get("schemes") or [])]:
-        if not (isinstance(d, dict) and d.get("id") in {x.get("id") for x in out}):
-            out.append(d)
-    return out
-
-
-def read_members(doc: dict) -> list[dict]:
-    """The unit's members, with ``groups`` read as ``roles`` (a member holds the groups and roles it names)."""
+def member_rows(doc: dict) -> list[dict]:
+    """The unit's ``members``, each holding its ``groups`` (inside, as ``roles``: the key the rest of Nova reads a member's
+    groups under)."""
     out = []
     for m in doc.get("members") or []:
         if isinstance(m, dict) and "groups" in m:
-            m = {**m, "roles": list(dict.fromkeys([*(m.get("roles") or []), *(m.get("groups") or [])]))}
+            m = {**m, "roles": list(m["groups"])}
             m.pop("groups")
         out.append(m)
     return out
@@ -741,11 +779,11 @@ def access_keys(doc: dict, kind: str, at: str) -> list[str]:
     """What is wrong with a unit's ``groups``, ``schemes``, ``members[].groups`` and ``access``, as far as the unit alone
     shows (``check_access`` checks what they name, once every part is read): a list of sentences."""
     problems: list[str] = []
-    for key, what in (("roles", "role"), ("groups", "group")):
+    for key, what in (("groups", "group"), ("schemes", "scheme")):
         if key in doc and not isinstance(doc[key], list):
             problems.append(f"{at}: {key} are written as a list of tables, one for each {what}")
     for key in ("groups", "schemes"):
-        for x in doc.get(key) or []:
+        for x in doc.get(key) if isinstance(doc.get(key), list) else []:
             if not isinstance(x, dict) or not isinstance(x.get("id"), str) or not x["id"]:
                 problems.append(f"{at}: {key}: each has an id")
                 continue
@@ -754,13 +792,12 @@ def access_keys(doc: dict, kind: str, at: str) -> list[str]:
                     problems.append(f"{at}: groups: 'everyone' is every person, and is named in a list, not defined")
                 if "people_only" in x and not isinstance(x["people_only"], bool):
                     problems.append(f"{at}: groups: {x['id']}: people_only is true (only a person holds it) or left out")
+                if "agents_only" in x and not isinstance(x["agents_only"], bool):
+                    problems.append(f"{at}: groups: {x['id']}: agents_only is true (only an agent or a service holds it) or left out")
+                if x.get("people_only") is True and x.get("agents_only") is True:
+                    problems.append(f"{at}: groups: {x['id']}: people_only and agents_only cannot both be true: nobody could hold it")
             elif "restricted" in x and not isinstance(x["restricted"], bool):
                 problems.append(f"{at}: schemes: {x['id']}: restricted is true or false")
-    ids = [x.get("id") for x in [*(doc.get("roles") or []), *(doc.get("groups") or [])] if isinstance(x, dict)]
-    both = sorted({i for i in ids if ids.count(i) > 1} & {x.get("id") for x in doc.get("groups") or [] if isinstance(x, dict)}
-                  & {x.get("id") for x in doc.get("roles") or [] if isinstance(x, dict)})
-    if both:
-        problems.append(f"{at}: {both[0]} is both a role and a group: it is one or the other")
     for m in doc.get("members") or []:
         if isinstance(m, dict) and "groups" in m:
             _id_list(m["groups"], f"{at}: members {m.get('id')}: groups", problems)
@@ -822,6 +859,21 @@ def access_groups(access: dict | None) -> set[str]:
     return out
 
 
+def shipped_schemes() -> set[str]:
+    """The ids of the schemes (access classes) the modules Nova ships, and those in the modules directory in use, declare,
+    installed or not: an organization's ``access`` may list the groups of a scheme whose module it installs later."""
+    out: set[str] = set()
+    for root in {MODULES_DIR, Path(__file__).resolve().parent.parent / "modules"}:
+        if root.is_dir():
+            for path in sorted(root.glob("*/module.json")):
+                try:
+                    doc = json.loads(path.read_text())
+                except (OSError, ValueError):
+                    continue
+                out |= {d["id"] for d in doc.get("schemes") or [] if isinstance(d, dict) and isinstance(d.get("id"), str)}
+    return out
+
+
 def check_access(pack: Pack) -> list[str]:
     """What an organization's ``access`` names that no part of it defines: a group, or a scheme (an access class). The
     workflows and edges it names are not checked here (a workflow may be made after the files are read): ``Hub.access_warnings``
@@ -834,14 +886,15 @@ def check_access(pack: Pack) -> list[str]:
     for gid in sorted(access_groups(access) - groups):
         near = difflib.get_close_matches(gid, sorted(groups), 1)
         problems.append(f"there is no group {gid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
-    for sid in sorted(set(access.get("schemes") or {}) - schemes):
-        near = difflib.get_close_matches(sid, sorted(schemes), 1)
+    later = shipped_schemes()   # a module installed later brings its own
+    for sid in sorted(set(access.get("schemes") or {}) - schemes - later):
+        near = difflib.get_close_matches(sid, sorted(schemes | later), 1)
         problems.append(f"there is no scheme {sid!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
     return problems
 
 
 BASE_NO = ("types", "pack.py", "lib", "scripts", "blocks")  # what the base organization never carries
-BASE_KEYS = {"version", "base", "requires", "roles", "groups", "members", "data_classes", "schemes", "grants", "access", "events", "calendar",
+BASE_KEYS = {"version", "base", "requires", "groups", "members", "schemes", "access", "events", "calendar",
              "record_labels", "portal", "models", "internet", "shortcuts"}
 
 
@@ -868,6 +921,9 @@ def check_base_dir(d: Path) -> None:
         if k in doc:
             raise ValueError(f"the base organization ({d}) names no {k}: who the work is about is the overlay's "
                              f"[[subjects]] (one or none), and its modules are what it requires")
+    gone = removed_keys(doc, "organization", "base.json")
+    if gone:
+        raise ValueError("; ".join(gone))
     extra = sorted(set(doc) - BASE_KEYS)
     if extra:
         raise ValueError(f"base.json: unknown key {extra[0]!r}")
@@ -910,7 +966,7 @@ def load_base() -> BaseOrg:
         src = remarks.read(p)
         workflows[remarks.loads(src)["id"]] = src
     return BaseOrg(dir=d, version=str(doc.get("version") or doc["organization"].get("version", "0")),
-                   organization=doc["organization"], roles=read_groups(doc), members=read_members(doc),
+                   organization=doc["organization"], roles=list(doc.get("groups", [])), members=member_rows(doc),
                    requires=[r for r, _ in needs], requires_version={r: v for r, v in needs if v},
                    view_sources=_sources(d / "views"), skills=skills, workflow_sources=workflows,
                    digest=definitions.meaning_digest(d))
@@ -981,8 +1037,8 @@ def _overlaid(docs: list[dict]) -> dict:
         for k, v in d.items():
             if k == "organization":
                 out["organization"] = {**out.get("organization", {}), **v}
-            elif k in ("types", "role_words") and isinstance(v, dict) and isinstance(out.get(k), dict):
-                out[k] = {**out[k], **v}   # a type (a role) at a time, as [organization] is merged
+            elif k == "types" and isinstance(v, dict) and isinstance(out.get(k), dict):
+                out[k] = {**out[k], **v}   # a type at a time, as [organization] is merged
             elif k not in ("base", "requires"):
                 out[k] = v
     out.pop("base", None)
@@ -1067,10 +1123,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
                             f"{expect_sha256[:12] or 'absent'}, it is {mod_sha[:12] or 'absent'} now): it is not run "
                             f"until a policy owner upgrades the module")
     docs = [_layer_doc(d, kind) for d in layers]
-    for d in docs:
-        if not isinstance(d.get("roles", []), list):
-            raise ValueError(f"the {kind} {pack_dir.name}: roles are written [[roles]], a table for each; words for a module's role "
-                             f"are [role_words.<role id>]")
+    gone = [p for d in docs for p in removed_keys(d, kind, f"the {kind} {pack_dir.name}")]
+    if gone:
+        raise ValueError("; ".join(dict.fromkeys(gone)))
     doc = _overlaid(docs)
     if kind in ("module", "connector"):
         doc["organization"] = doc.pop(kind, {})
@@ -1113,8 +1168,8 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         raise ValueError("; ".join(problems))
     mod = _load_module(pack_dir, pack_id, code) if run_code and code else None
     script_ns = overlay_scripts.run(pack_dir, pack_dir.name, scripts, mod) if run_code and scripts else None
-    pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=read_groups(doc), on_base=kind == "organization",
-                data_classes=read_schemes(doc), grants=doc.get("grants", {}), members=read_members(doc),
+    pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=list(doc.get("groups", [])), on_base=kind == "organization",
+                data_classes=list(doc.get("schemes", [])), members=member_rows(doc),
                 access=copy.deepcopy(doc.get("access") or {}),
                 calendar=doc.get("calendar", {}), skills=skills, workflow_sources=workflows,
                 record_labels=doc.get("record_labels", {}), module=mod, subjects=_subjects(doc, kind),
@@ -1134,13 +1189,6 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind in ("module", "connector"):
         pack.replaces_types = _replaces_types(doc["organization"].get("replaces_types"), kind, pack_dir.name,
                                               pack.type_sources)
-    if any(r.get("id") == "everyone" for r in pack.roles):
-        raise ValueError("roles: 'everyone' is reserved: [grants.everyone] gives every member read access")
-    for r in pack.roles:
-        if "people_only" in r and not isinstance(r["people_only"], bool):
-            raise ValueError(f"roles: {r.get('id')}: people_only is true (only a person holds it) or left out")
-    if set(pack.grants.get("everyone", {})) - {"read"}:
-        raise ValueError("grants.everyone: every member may be given read access only")
     if kind == "connector":
         from .connectors import check_ids
         check_ids(pack, pack_dir, workflows, blocks)
@@ -1207,7 +1255,6 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         from .connectors import attach
         attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
         _apply_leave_out(pack, doc.get("leave_out"), f"the organization {pack_dir.name}", leave_out_change)
-        _apply_role_words(pack, doc.get("role_words"), f"the organization {pack_dir.name}")
     if kind == "organization" and pack.subjects:  # [[subjects]] (one or none) name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
         for sub in pack.subjects:
@@ -1454,42 +1501,6 @@ def _apply_leave_out(pack: Pack, table, where: str, change: dict | None = None) 
     problems = _left_out_uses(pack, left)
     if problems and not change:
         raise ValueError(f"{where}: leave_out: " + "; ".join(problems))
-
-
-ROLE_WORDS = ("name", "description")   # what an organization may say of a role a module brings: [role_words.<role id>]
-
-
-def _apply_role_words(pack: Pack, table, where: str) -> None:
-    """``[role_words.<role id>]`` in an overlay's pack.json: the name and the description of a role one of the organization's
-    modules (or connectors) brings, set without replacing the role: its id and what it is granted stay the module's
-    (grants are the module's own, the organization gives a role to people). Shown wherever the role's name is: the
-    members page, a transition's picker of who may take the work. A role the organization defines itself, or one no module
-    brings, is refused; so are words other than ``name`` and ``description``."""
-    if not table:
-        return
-    if not isinstance(table, dict) or not all(isinstance(v, dict) for v in table.values()):
-        raise ValueError(f"{where}: [role_words] holds one table for each role: [role_words.<role id>] name = \"...\"")
-    parts = [p for p in pack.all_parts() if p is not pack]
-    brought = {r["id"]: p for p in parts for r in p.roles}
-    for rid, words in table.items():
-        at = f"{where}: [role_words.{rid}]"
-        if any(r.get("id") == rid for r in pack.roles):
-            raise ValueError(f"{at}: the organization defines {rid} itself ([[roles]]): change it there, not here")
-        if rid not in brought:
-            import difflib
-            near = difflib.get_close_matches(rid, sorted(brought), 1)
-            raise ValueError(f"{at}: no module the organization builds on brings a role of that id"
-                             + (f" (did you mean {near[0]!r}?)" if near else ""))
-        bad = sorted(set(words) - set(ROLE_WORDS))
-        if bad or not words:
-            raise ValueError(f"{at}: say {', '.join(ROLE_WORDS)} (not {', '.join(bad) or 'nothing'}); the id and the "
-                             f"grants of a module's role are the module's")
-        for k, v in words.items():
-            if not isinstance(v, str) or not v.strip() or (k == "name" and "\n" in v):
-                raise ValueError(f"{at}: {k} is {'a line' if k == 'name' else 'a few lines'} of words")
-        part = brought[rid]
-        part.roles = [{**r, **{k: v.strip() for k, v in words.items()}} if r["id"] == rid else r for r in part.roles]
-    pack.role_words = {rid: {k: v.strip() for k, v in w.items()} for rid, w in table.items()}
 
 
 def _apply_type_words(pack: Pack, table, where: str) -> None:
@@ -1880,12 +1891,6 @@ CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes",
 READ_TABLES = ("outside_read", "unread_read")  # declared in a pack.py and read, not run: never what is dispatched
 
 
-def words_on_roles(pack: Pack, part: Pack) -> None:
-    """The organization's words for the roles of a module (or connector) loaded after the organization (``[role_words.<id>]``)."""
-    if pack.role_words and any(r["id"] in pack.role_words for r in part.roles):
-        part.roles = [{**r, **pack.role_words.get(r["id"], {})} for r in part.roles]
-
-
 def add_module(pack: Pack, m: Pack) -> None:
     """Merge an overlay module's code (actions, providers, guards, checks, stand-ins) into the organization. Its definitions stay
     in the module; lookups span every part. A module may not replace what the organization or another module defines."""
@@ -1906,8 +1911,7 @@ def add_module(pack: Pack, m: Pack) -> None:
     ids = {r["id"] for p in pack.all_parts() if p is not m for r in p.roles}
     clash = sorted(ids & {r["id"] for r in m.roles})
     if clash:
-        raise ValueError(f"module {m.id}: roles {', '.join(clash)} already exist in this organization")
-    words_on_roles(pack, m)
+        raise ValueError(f"module {m.id}: groups {', '.join(clash)} already exist in this organization")
     if m not in pack.modules:
         pack.modules.append(m)
     for what in CODE_TABLES:

@@ -3,7 +3,7 @@
   "id": "Meeting",
   "label": "Meeting",
   "plural": "Meetings",
-  "data_class": "profile",
+  "scheme": "profile",
   "extends": "Booking",
   "strict": true,
   "base": {

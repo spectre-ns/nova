@@ -216,7 +216,7 @@ def test_moved_work_keeps_its_start_input_its_picked_assignee_and_what_its_state
 
     def two_tasks(doc):  # the version in force asks for a second thing in the same state
         state = next(x for x in doc["state"] if x["id"] == "estimating")
-        state["work"].append({"id": "check", "title": "Check the estimate", "kind": "task", "role": "shipwright",
+        state["work"].append({"id": "check", "title": "Check the estimate", "kind": "task",
                                 "fields": [{"name": "ok", "type": "boolean"}]})
     _edit_job_workflow(hub, two_tasks)
     with pytest.raises(Invalid, match="say why"):

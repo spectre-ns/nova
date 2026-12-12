@@ -218,7 +218,6 @@
                 "requires_links": {},
                 "review_of": {},
                 "risk": {},
-                "role": {},
                 "say_why": {},
                 "signer": {},
                 "skill": {},
@@ -283,9 +282,6 @@
         "one_open_within": {},
         "schedule": {},
         "start_guard": {},
-        "starters": {
-          "type": "array"
-        },
         "when": {},
         "where": {},
         "where_says": {},

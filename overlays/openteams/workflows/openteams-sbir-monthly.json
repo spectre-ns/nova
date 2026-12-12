@@ -7,7 +7,6 @@
       "A sweep about no record (see nova/states.py): the clock starts it, and its one automation makes the month's batch. The batch",
       "makes its own run."
     ],
-    "starters": ["sbir-lead"],
     "schedule": "monthly 1 09:00",
     "start_guard": "openteams.sbir-start"
   },

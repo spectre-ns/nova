@@ -3,7 +3,7 @@
   "id": "Holder",
   "label": "Berth holder",
   "plural": "Berth holders",
-  "data_class": "berths",
+  "scheme": "berths",
   "extends": "Subject",
   "strict": true,
   "title": "{name}[ · berth {berth}]",

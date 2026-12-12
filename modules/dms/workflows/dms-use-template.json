@@ -19,7 +19,6 @@
       "Started by hand on a template; offered (and started) only once the template has a released revision, so a draft or a template in review that was never released has no button. While a revision is drafted, the last released one is what is used, so it stays offered.",
       "where: the revision is written by a release alone (never on a draft), and a withdrawn template is not used. The start guard still refuses, in words, a template whose release cannot be read back."
     ],
-    "starters": ["document-author"],
     "where": "record.revision != null and record.status != 'withdrawn'",
     "where_says": "this template has no released revision yet: it is used once it is released",
     "start_guard": "dms.use-template-start"

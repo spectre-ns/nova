@@ -47,7 +47,6 @@
           "title": "Review the document",
           "kind": "gate",
           "when": "record.status in ['released', 'retiring']",
-          "role": "document-author",
           "assign_to": "{{record.keeper}}",
           "signer": "person",
           "meaning": "I have reviewed this document and it is still right",

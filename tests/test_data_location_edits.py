@@ -4,7 +4,7 @@ A policy owner stops using, or replaces, the model the overlay lists; and, agent
 internet with and whether it answers a mention. A second policy owner approves, the overlay's checks run again on approval, and
 the organization's own version stands over an overlay upgrade, which comes as a proposal with a diff. The organization is the
 neutral boatyard, copied with its own pack: a read-only agent with internet access and a listed model, a second agent that holds
-a role that writes, and a third that can read only.
+a group that writes, and a third that can read only.
 """
 import urllib.parse
 
@@ -25,9 +25,9 @@ HOSTED = [{"provider": "Anthropic", "region": "outside Canada", "models": [OPUS]
 
 
 def _edit(d):
-    d["roles"].append({"id": "scout", "name": "Scout", "description": "Reads berths and nothing else."})
-    d["grants"]["scout"] = {"read": ["berths"]}
-    agent = lambda mid, name, roles, **profile: {"id": mid, "kind": "agent", "name": name, "sponsor": "una", "roles": roles,
+    d["groups"].append({"id": "scout", "name": "Scout", "description": "Reads berths and nothing else."})
+    d["access"]["schemes"]["berths"]["view"].append("scout")
+    agent = lambda mid, name, groups, **profile: {"id": mid, "kind": "agent", "name": name, "sponsor": "una", "groups": groups,
                                                   "profile": {"model": "standin", "max_risk": "low", "skills": [], **profile}}
     d["members"] += [agent("scout-agent", "Scout agent", ["scout"], model=OPUS),
                      agent("writer-agent", "Writer agent", ["shipwright"]),
@@ -128,14 +128,14 @@ def test_an_agent_is_given_the_search_tool_by_proposal(org):
 def test_an_agent_with_a_role_that_writes_is_refused_internet_access_in_words(org):
     hub, _ = org
     una = M(hub, "una")
-    with pytest.raises(Invalid, match="has internet access, and its roles let it change things"):
+    with pytest.raises(Invalid, match="has internet access, and its groups let it change things"):
         hub.propose_internet_agent(una, "writer-agent", tools=["fetch"])
     # asked while it could only read, then given a role that writes: the approval holds the checks again
     row = hub.propose_internet_agent(una, "later-agent", tools=["fetch"])
     hub.set_roles(una, "later-agent", ["scout", "shipwright"])   # not a web agent yet: nothing refuses
     hub.approve_roles(M(hub, "finn"), "later-agent")
     assert "shipwright" in hub.roles_of("later-agent")
-    with pytest.raises(Invalid, match="cannot hold a role that"):
+    with pytest.raises(Invalid, match="cannot hold a group that"):
         _approve(hub, row, "internet")
     assert not hub.internet_agent("later-agent")["web"] and "later-agent" not in hub.pack.internet["agents"]
     assert hub.db.get_setting("internet_local") is None
@@ -220,6 +220,6 @@ def test_the_page_offers_the_changes_to_a_policy_owner_and_to_no_one_else(org):
                              ("version", "1"))
     assert code == 303 and hub.pack.internet["only"]["scout-agent"] == ["fetch", "search"]
     code, _, page = _post(app, "una", "/settings/data-location/internet-agent", ("agent", "writer-agent"), ("tool", "fetch"))
-    assert code == 422 and b"its roles let it change things" in page
+    assert code == 422 and b"its groups let it change things" in page
     code, _, page = _post(app, "una", "/settings/data-location/models", ("agent", "scout-agent"), ("spec", OPUS), ("stop", "1"))
     assert code == 200 and b"Proposed" in page

@@ -64,14 +64,52 @@ class AccessEditMixin:
         lists = self.scheme_lists(sid)
         return sorted({g for a in ACTIONS for g in lists[a]})
 
+    def starts_by_hand(self, wf) -> bool:
+        """Whether a person may start the workflow by hand, so its Start list matters: not one that an event or a schedule
+        starts, one that runs once for each record (``for_each``), one that starts with its record (about a record type and
+        not one that makes its record: the record's own workflow), or one that another workflow's ``workflow.start`` step
+        starts. For those a Start list that names no group is no warning."""
+        if wf.event or wf.schedule or wf.for_each or (wf.record and not wf.new_record):
+            return False
+        return not any(s.action == "workflow.start" and (s.params or {}).get("workflow") == wf.id
+                       for w in self.workflows() for s in w["workflow"].steps)
+
+    def start_warning(self, wf, start: list[str]) -> str | None:
+        """The warning for a Start list (``start``: the groups it names) that lets nobody start a workflow nothing else
+        starts; None when it names a group or the workflow starts some other way (``starts_by_hand``)."""
+        if start or not self.starts_by_hand(wf):
+            return None
+        return f"Nobody may start {wf.title}: its start list names no group, and no event or schedule starts it."
+
+    def _edges_of(self, wf) -> list[dict]:
+        """A workflow's exits (the edges out of its states) with the words that tell them apart: ``from_label`` and
+        ``to_label`` (the states' words, as written), ``said`` (``from Review: Approve``) and ``automatic`` (the work of its
+        state is an automation and the exit lists no group: Nova takes it itself, and no group does)."""
+        states = {s["id"]: s for s in (wf.shape or {}).get("states", [])}
+
+        def word(sid):
+            return str((states.get(sid) or {}).get("label") or sid)
+        out = []
+        for e_ in (wf.shape or {}).get("edges", []):
+            label = e_.get("label") or e_["id"]
+            out.append({"id": e_["id"], "label": label, "from": e_.get("from"), "to": e_.get("to"),
+                        "from_label": word(e_.get("from")), "to_label": word(e_.get("to")),
+                        "said": f"from {word(e_.get('from'))}: {label}",
+                        "automatic": bool((states.get(e_.get("from")) or {}).get("automated"))
+                        and not self._groups_on(f"exit:{wf.id}/{e_['id']}", "taker")})
+        return out
+
     def workflow_lists(self, wid: str) -> dict:
         """A workflow's lists: ``start`` (the groups that may start it) and ``exits``: each exit (an edge out of a state)
-        with the groups that take it (empty: the work of the state it leaves is taken by its own role, as before)."""
+        with the groups that take it (empty: the Move list of the record's type takes it, ``move``: those groups, by id;
+        an ``automatic`` exit is taken by Nova itself and has no list that matters)."""
         wf, _ = self.workflow(wid)
-        edges = [{"id": e_["id"], "label": e_.get("label") or e_["id"], "from": e_.get("from"), "to": e_.get("to")}
-                 for e_ in (wf.shape or {}).get("edges", [])]
-        return {"start": self._groups_on(f"workflow:{wid}", "starter"),
-                "exits": [{**e_, "groups": self._groups_on(f"exit:{wid}/{e_['id']}", "taker")} for e_ in edges]}
+        move = self.move_groups(wf.record)
+        out = []
+        for e_ in self._edges_of(wf):
+            groups = self._groups_on(f"exit:{wid}/{e_['id']}", "taker")
+            out.append({**e_, "groups": groups, "move": [] if groups or e_["automatic"] else move})
+        return {"start": self._groups_on(f"workflow:{wid}", "starter"), "exits": out}
 
     def organization_lists(self) -> dict[str, list[str]]:
         return {p: self._groups_on("organization:main", p) for p in POWERS}
@@ -253,17 +291,16 @@ class AccessEditMixin:
             title_of = wf.title if wf else wid
             if "start" in p:
                 lines.append(f"Who may start {title_of}: {said(p['start'])} (now {said(lists['start'])})")
-                manual = wf is not None and not (wf.event or wf.schedule or wf.for_each)
-                if manual and not p["start"] and not wf.starters:
-                    lines.append(f"Take care: Nobody may start {title_of}: its start list names no group, and no event or "
-                                 f"schedule starts it.")
+                warn = self.start_warning(wf, p["start"]) if wf is not None else None
+                if warn:
+                    lines.append(f"Take care: {warn}")
             exits = {x["id"]: x for x in lists["exits"]}
             for edge, groups in p.get("exits", {}).items():
                 label = (exits.get(edge) or {}).get("label") or edge
                 was = (exits.get(edge) or {}).get("groups") or []
                 lines.append(f"Who may take the exit {label} of {title_of}: "
-                             + (said(groups) if groups else "the work of the state it leaves, as before")
-                             + f" (now {said(was) if was else 'the work of the state it leaves'})")
+                             + (said(groups) if groups else "the Move list of the record's type")
+                             + f" (now {said(was) if was else 'the Move list of the record\'s type'})")
             title = f"Change who may start and move {title_of}"
         else:
             now = self.organization_lists()
@@ -337,52 +374,62 @@ class AccessEditMixin:
         return [(t, rt) for t, rt in sorted(self.record_types().items(), key=lambda kv: kv[1].label.casefold())
                 if not rt.abstract]
 
+    def _review_labels(self) -> dict[str, str]:
+        """Each record type's label for the review; a label two types share (a kind and the type it is a kind of) names the
+        type's id too, so each is told from the other."""
+        types = self._types_for_review()
+        count: dict[str, int] = {}
+        for _, rt in types:
+            count[rt.label] = count.get(rt.label, 0) + 1
+        return {t: rt.label if count[rt.label] == 1 else f"{rt.label} ({t})" for t, rt in types}
+
     def _workflows_for_review(self) -> list:
-        out = []
-        for w in self.workflows():
-            wf = w["workflow"]
-            edges = [{"id": x["id"], "label": x.get("label") or x["id"], "from": x.get("from"), "to": x.get("to")}
-                     for x in (wf.shape or {}).get("edges", [])]
-            out.append((wf, edges))
+        out = [(w["workflow"], self._edges_of(w["workflow"])) for w in self.workflows()]
         return sorted(out, key=lambda x: x[0].title.casefold())
 
     def access_of_member(self, member: dict) -> dict:
         """What one member may do: for each record type its five actions, for each workflow whether they may start it and
-        which of its exits they may take, and the organization's powers. Each is what the checker (``allowed``) says."""
-        types = [{"id": t, "label": rt.label, "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
+        which of its exits they may take, and the organization's powers. Each is what the checker (``allowed``) says. An exit
+        with no list of its own is taken by the type's Move list (``via_work``); an automatic exit is taken by no one."""
+        labels = self._review_labels()
+        types = [{"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
                   "can": {a: self.allowed(member, a, ("type", t)) for a in ACTIONS}} for t, rt in self._types_for_review()]
         flows = []
         for wf, edges in self._workflows_for_review():
             flows.append({"id": wf.id, "title": wf.title, "start": self.allowed(member, "start", ("workflow", wf.id)),
-                          "exits": [{**x, "can": self.allowed(member, "take", ("exit", wf.id, x["id"]))} for x in edges]})
+                          "exits": [{**x, "via_work": not self.exit_groups(wf.id, x["id"]),
+                                     "can": self.allowed(member, "take", ("exit", wf.id, x["id"]))}
+                                    for x in edges if not x["automatic"]]})
         return {"types": types, "workflows": flows,
                 "organization": {p: self.allowed(member, p, ("org",)) for p in POWERS}}
 
     def access_of_group(self, gid: str) -> dict:
         """What a group's members may do, read from the lists: the same shape as ``access_of_member``. An exit with no list of
-        its own is taken by the work of the state it leaves (``via_work``), whose role is the group, or, with no such work, by
-        whoever may move the records."""
+        its own is taken by whoever may move the records (``via_work``: the type's Move list). ``everyone`` is every person,
+        never an agent: a group of agents only (its members all agents, or the group says ``agents_only``) does not get what the
+        lists name for everyone."""
+        members = self.group_members(gid) if gid != EVERYONE else []
+        agents = self.role_agents_only(gid) or bool(members) and all(m["kind"] != "person" for m in members)
+
         def has(groups):
-            return gid in groups or (EVERYONE in groups and gid != EVERYONE) or (gid == EVERYONE and EVERYONE in groups)
+            return gid in groups or (EVERYONE in groups and not agents)
+        labels = self._review_labels()
         types = []
         for t, rt in self._types_for_review():
             lists = self.scheme_lists(rt.data_class)
             can = {a: has(lists[a]) for a in ACTIONS}
             can["view"] = can["view"] or any(can[a] for a in ACTIONS)
-            types.append({"id": t, "label": rt.label, "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
+            types.append({"id": t, "label": labels[t], "scheme": rt.data_class, "scheme_name": self._class_label(rt.data_class),
                           "can": can})
         flows = []
         for wf, edges in self._workflows_for_review():
             exits = []
             for x in edges:
+                if x["automatic"]:
+                    continue
                 named = self._groups_on(f"exit:{wf.id}/{x['id']}", "taker")
-                via = False
-                if named:
-                    ok = has(named)
-                else:
-                    roles = {s.role for s in wf.steps if s.at_state == x["from"] and s.role}
-                    via = True
-                    ok = gid in roles if roles else bool(wf.record) and has(self.scheme_lists(self.class_of(wf.record))["move"])
+                via = not named   # an exit with no list of its own is taken by the type's Move list
+                ok = has(named) if named else bool(wf.record) and has(self.scheme_lists(self.class_of(wf.record))["move"])
                 exits.append({**x, "can": ok, "via_work": via})
             flows.append({"id": wf.id, "title": wf.title, "start": has(self._groups_on(f"workflow:{wf.id}", "starter")),
                           "exits": exits})

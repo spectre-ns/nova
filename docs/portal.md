@@ -96,8 +96,8 @@ accepts only forms posted from that address.
 
 ## What it does, as whom
 
-The portal acts as the `portal.member`. The organization gives that member a role that writes only what the portal makes
-(contact details, intake, messages and bookings) and reads no private record. It makes only five kinds of change:
+The portal acts as the `portal.member`. The organization puts that member in a group whose lists let it create or edit only what the portal makes
+(contact details, intake, messages and bookings) and view no private record. It makes only five kinds of change:
 
 - **A booking or a request** starts the kind's workflow about the person (`hub.engine.start`), the
   organization's own, as it does for a request from the desk.
@@ -226,7 +226,7 @@ Each `portal.kinds.<id>` takes these keys.
 
 - `label`, `description`.
 - `mode`: `book` (booked once the workflow's step says so) or `request` (someone at the organization arranges it).
-- `workflow`: started about the person. The portal's role must be one of its starters. Its record type is the
+- `workflow`: started about the person. One of the portal member's groups must be on the workflow's Start list (`access.workflows.<id>.start`). Its record type is the
   subject type, or it makes its own record about the person (`new_record`).
 - `inputs`: fixed inputs.
 
@@ -256,7 +256,7 @@ Each `portal.kinds.<id>` takes these keys.
 
 **Its times:**
 
-- `roles`, `minutes`, `horizon_days`, `max_slots`: whose free time is offered, how long a visit is, how far ahead,
+- `roles` (the groups), `minutes`, `horizon_days`, `max_slots`: whose free time is offered, how long a visit is, how far ahead,
   and how many times one day offers (default 60).
 - The form asks its questions first, then lists the working days in the horizon that have free time. Choosing a
   day shows the form again, with what was written kept, and that day's times grouped by the person who gives them.
@@ -314,7 +314,7 @@ unread, because Nova refuses an upload whose type starts no workflow.
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have an access class the portal member's roles may write |
+| `type` | the record type each file becomes. It must be about the type that signs in (a `"rel": "subject"` reference to it or a type above it), not abstract, name a workflow of the organization, and have a scheme the portal member's groups may create or edit (its `access.schemes` lists) |
 | `file` | the type's attachment field for one file: not a list, not `"by": "workflow"` |
 | `values` | the fields each record gets as they are. A choice must be one of the field's choices. The file, the subject and the `today` fields are the portal's to set |
 | `today` | the type's date fields set to the day the file was sent |
@@ -335,7 +335,7 @@ kept: a file that is not a document the upload takes, or is too large, is named 
 the page says "Nothing was sent. Choose your files again.", and no file of that send is kept. A file sent with no
 name is named `file-<n>.<ext>` by what it is.
 
-**Who makes the record.** The portal's member, through `hub.create_record`, so the type's checks, the grants and
+**Who makes the record.** The portal's member, through `hub.create_record`, so the type's checks, the access lists and
 the track all apply. The record's subject is the signed-in person; the person cannot name another one.
 
 **A notice read once.** An upload with a `notice` shows it above the files, with a box to tick ("I have read this.",
@@ -395,7 +395,7 @@ of the ask's type, written as the portal's member, and that type's own workflow 
 | Key | |
 |---|---|
 | `label`, `description` | what the person sees it as (`label` is required) |
-| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with an access class the portal member's roles may write |
+| `type` | the record type each one becomes: not abstract, naming a workflow of the organization (nothing sent lies unread), with a scheme the portal member's groups may create or edit |
 | `fields` | the type's fields a person fills in: a name, or `{field, label, help, required, choices}`. Help comes only from here (none when the ask gives none): the type's help is written for staff. Only words (`string`, `text`) or a choice, never a field a workflow or a move writes, nor the type's state. `choices` gives the words for each of the field's choices they may pick, and only those may be picked |
 | `values` | the fields each record gets, as they are or with `{{ask.<field>}}` (what they wrote in an asked field) and `{{today}}` |
 | `today` | the type's date fields set to the day it was sent |
@@ -403,7 +403,7 @@ of the ask's type, written as the portal's member, and that type's own workflow 
 
 Nova checks an ask when it starts the portal. Every field must exist, and a field the type requires must be
 asked or given. An ask in the organization's own `portal` must name a type its member may write. An ask a module adds
-is offered only once the organization gives the portal's member a role that writes its type (the sailing school gives
+is offered only once the organization puts the portal's member in a group that may create or edit its type (the sailing school gives
 its portal `sail-intake`). Until then it is not listed and `/ask/<id>` is not found.
 
 **Its sponsor reaches as far.** The portal member's sponsor issues its token, so they must reach what it writes.
@@ -420,4 +420,4 @@ towards everyone's `per_minute` ceiling. The form carries a submit token, so a s
 ## Gaps
 
 - `booking.book` books the calendar's slot length, not the kind's `minutes`. They are equal where the organization sets them so.
-- Until a code is used or expires, staff who may read its access class (`organization.message_class`, `messages` by default) can read it in the outbox.
+- Until a code is used or expires, staff who may view its scheme (`organization.message_class`, `messages` by default) can read it in the outbox.

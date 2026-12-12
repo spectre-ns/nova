@@ -1,6 +1,6 @@
 # Plan: groups, and access as lists of groups
 
-Status: approved by the owner 2026-12-11 ("Sounds good. Implement this"). Phase 1 is in progress. Read `AGENTS.md` first.
+Status: approved by the owner 2026-12-11 ("Sounds good. Implement this"). All five phases are built. Read `AGENTS.md` first.
 
 Line numbers were read on main f949b18d. Find code by name if they have moved.
 
@@ -113,7 +113,7 @@ type organization: policy_owner, member_admin, break_glass accept group#member (
 
 ### Reading the old keys as the new ones (phase 1 to 4)
 
-Nothing that ships today changes in phase 1. Every old key is read as the new one:
+Nothing that ships today changes in phase 1. Every old key is read as the new one (phase 5 ended this: the old keys are refused at load, with a message naming the key to say instead; the tuple rename at hub start stays, so an older database opens):
 
 - **A role** becomes a group with the same id. `role:<id>#assignee` tuples are written again as `group:<id>#member` at hub start, like the `practice` to `organization` rename (`rename_object_type`, hub.py ~383). The rename helper gains the relation.
 - **`members[].roles`** is read as `members[].groups`.

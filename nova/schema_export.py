@@ -86,7 +86,7 @@ def _workflow() -> dict:
     state = _table({"id", "label", "tone", "help", "work", "remark"}, {"work": _list(work), "id": {"type": "string"}},
                    closed=False)
     edge = _table({"id", "label", "from", "to", "when", "do", "help", "outcome", "remark"}, {"do": _list(auto)}, closed=False)
-    root = {"trigger": _table(k["trigger"], {"starters": {"type": "array"}}, closed=True),
+    root = {"trigger": _table(k["trigger"], closed=True),
             "start": _table(k["start"], {"do": _list(auto)}, closed=True), "state": _list(state), "edge": _list(edge),
             "summary": TEXT, "id": {"type": "string"}, "title": {"type": "string"}, "input": {"type": "array"}}
     out = _table(k["workflow"] | {"steps"}, root, closed=True, top=True, title="A Nova workflow")
@@ -121,7 +121,7 @@ def _block() -> dict:
 
 
 # --------------------------------------------------------------------------------------- the files of a unit itself
-COMMON = {"roles", "groups", "data_classes", "schemes", "grants", "events", "portal", "calendar", "members", "models", "internet", "shortcuts"}
+COMMON = {"groups", "schemes", "events", "portal", "calendar", "members", "models", "internet", "shortcuts"}
 
 
 def _access() -> dict:
@@ -137,10 +137,10 @@ def _access() -> dict:
 
 
 def _pack() -> dict:
-    keys = (packmod.BASE_KEYS | COMMON | {"organization", "subjects", "types", "role_words", "connectors", "modules", "leave_out",
+    keys = (packmod.BASE_KEYS | COMMON | {"organization", "subjects", "types", "connectors", "modules", "leave_out",
                                           "requires", "base", "version"})
     return _table(keys, {"requires": _list({"type": "string"}), "organization": {"type": "object"},
-                         "subjects": _list(_table(packmod.SUBJECT_KEYS, closed=True)), "roles": {"type": "array"},
+                         "subjects": _list(_table(packmod.SUBJECT_KEYS, closed=True)),
                          "groups": {"type": "array"}, "schemes": {"type": "array"}, "access": _access(),
                          "members": {"type": "array"}, "base": {"type": "string"}}, closed=False, top=True,
                   title="A Nova overlay (pack.json)")
@@ -150,7 +150,7 @@ def _module() -> dict:
     return _table(COMMON | {"module", "requires"}, {"module": _table(
         {"id", "name", "version", "requires", "requires_core", "summary", "changes", "replaces", "replaces_types",
          "shortcuts"}, {**_prose("summary", "changes"), "id": {"type": "string"}}, closed=False),
-        "roles": {"type": "array"}, "groups": {"type": "array"}, "schemes": {"type": "array"}}, closed=False, top=True,
+        "groups": {"type": "array"}, "schemes": {"type": "array"}}, closed=False, top=True,
         title="A Nova module (module.json)")
 
 

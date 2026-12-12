@@ -25,7 +25,7 @@
       "register_label": "Start onboarding"
     }
   ],
-  "roles": [
+  "groups": [
     {
       "id": "partner",
       "name": "Partner",
@@ -42,7 +42,7 @@
       "description": "Books meetings and answers the phone."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "profile",
       "name": "Client profile",
@@ -59,38 +59,63 @@
       "record_types": ["Invoice"]
     }
   ],
-  "grants": {
-    "partner": {
-      "write": ["profile", "work", "billing"],
-      "read": [],
-      "policy_owner": true,
-      "member_admin": true
+  "access": {
+    "schemes": {
+      "billing": {
+        "create": ["partner"],
+        "edit": ["partner"],
+        "delete": ["partner"],
+        "move": ["partner"]
+      },
+      "profile": {
+        "view": ["analyst"],
+        "create": ["partner", "reception"],
+        "edit": ["partner", "reception"],
+        "delete": ["partner", "reception"],
+        "move": ["partner", "reception"]
+      },
+      "work": {
+        "view": ["analyst"],
+        "create": ["partner"],
+        "edit": ["partner"],
+        "delete": ["partner"],
+        "move": ["partner"]
+      }
     },
-    "analyst": {
-      "read": ["profile", "work"]
+    "organization": {
+      "policy_owner": ["partner"],
+      "member_admin": ["partner"]
     },
-    "reception": {
-      "write": ["profile"]
+    "workflows": {
+      "client-report": {
+        "start": ["partner", "reception"],
+        "exits": {
+          "prepared": ["analyst"],
+          "reviewed": ["partner"],
+          "issue": ["partner"],
+          "return-to-analyst": ["partner"]
+        }
+      }
     }
   },
   "members": [
     {
       "id": "lee",
       "name": "Lee Marsh",
-      "roles": ["partner"],
+      "groups": ["partner"],
       "owner": true
     },
     {
       "id": "kim",
       "name": "Kim Doucette",
-      "roles": ["reception"]
+      "groups": ["reception"]
     },
     {
       "id": "report-agent",
       "kind": "agent",
       "name": "Report agent",
       "sponsor": "lee",
-      "roles": ["analyst"],
+      "groups": ["analyst"],
       "profile": {
         "model": "standin",
         "max_risk": "medium",

@@ -6,10 +6,11 @@ is a way out of it, with the automations that run on the way. That text is compi
 walks and what the rest of this page describes: the work on a state is a step, and so is each automation of an edge.
 A list of ``[[steps]]`` is not a way to write one, and is refused.
 
-Steps are done by roles, and a role is held by people, agents or both; the workflow never says which. The kinds of
-step:
+Work is done by groups, and a group is held by people, agents or both; the workflow never says which. The groups
+that may do the work on a state are the ones that may take the exits out of it (the organization's ``access``: an exit
+with no list of its own uses the Move list of the record's type). The kinds of step:
 
-* ``task``: someone holding the role does the work and fills in the step's fields. An agent does it with the step's
+* ``task``: someone in the groups that take its exits does the work and fills in the step's fields. An agent does it with the step's
   ``skill``; a person with a form. Same fields, same validation. A task may name how it can end (``outcomes``, e.g.
   ``["reached", "not-reached"]`` for a call): the answer then carries ``outcome``, one of them, read by later steps as
   ``<step>.outcome``, and a person ends the task with a button per outcome, as a decision is made, but unsigned.
@@ -27,7 +28,7 @@ A step runs when the steps before it have finished (which those are comes from t
 follows whatever moves the record there, an edge's automations follow the work that chose the edge), and only if
 its ``when`` holds; otherwise it is skipped.
 
-A workflow starts by hand (``trigger.starters``), on an event (``trigger.event``, e.g. ``record.created:Observation``
+A workflow starts by hand (who may is its Start list, in the organization's ``access``), on an event (``trigger.event``, e.g. ``record.created:Observation``
 or one from the organization's event catalogue) when ``trigger.when`` holds, or on a schedule (``trigger.schedule``,
 ``"hourly"``, ``"every 15m"`` / ``"every 2h"`` (15 minutes to 24 hours), ``"daily 07:00"``, ``"weekdays 07:00"``,
 ``"weekly mon 08:00"`` / ``"weekly mon,wed,fri 08:00"``, ``"monthly 1 09:00"`` / ``"monthly last 17:00"``; each fires
@@ -50,8 +51,8 @@ start it gives problems for is refused with them, so no run is made (a guard tha
 let this person start it (``Engine.guard_refusal``): for a start whose condition is in what a record holds in a file, which
 ``trigger.where`` cannot read.
 
-A ``[deadline]`` table (``within = "5d"``, ``escalate_to = "<role>"``) gives every run a time to be done by: a run still
-open after it is flagged once (``run.deadline_missed``, a notice to that role) and keeps ``deadline_missed_at``.
+A ``[deadline]`` table (``within = "5d"``, ``escalate_to = "<group>"``) gives every run a time to be done by: a run still
+open after it is flagged once (``run.deadline_missed``, a notice to that group) and keeps ``deadline_missed_at``.
 
 **A record's own workflow.** A record type may name the workflow that walks it (``workflow = "<id>"`` in the type,
 see ``nova/schema.py``): creating a record of that type, by any path, starts that workflow about it. The
@@ -91,12 +92,12 @@ that ran) and ``passed_over`` (the items ``where`` left out). This is how a work
 including records another module owns, without code.
 
 A ``task`` with ``for_each = "{{input.reviewers}}"`` is done once per person of that list (member ids or references to
-them): each gets a child item of the run's item, assigned to them when they hold the step's role, and the step is
+them): each gets a child item of the run's item, assigned to them when they are in the groups that take the step, and the step is
 done when every one of them has done theirs. Its output is ``each``: one answer per person (with ``person``).
 
 A ``wait`` step does nothing until ``until`` holds, checked again whenever a record changes. With ``for_each`` it
 waits until ``until`` holds for every item (over ``each`` and ``each_record``), e.g. until every document a change
-revised is approved again. Its ``role``, if given, gets a notice saying what the work waits for. Its output is
+revised is approved again. Its output is
 ``waited_for``: the items it waited on. ``timeout = "2d"`` ends a wait on ``until`` anyway after that long; its output's
 ``timed_out`` says which way it ended (``when = "chase.timed_out"``). A wait may instead wait for a time: ``for = "3d"``,
 or ``at = "{{input.appointment}} - 1d"`` (one placeholder giving a date, a wall time or an instant, optionally moved
@@ -113,16 +114,16 @@ its lifecycle's ``in_use`` state; an author never approves their own revision, a
 order's ``parts``): whoever wrote a part as it now stands does not release it. ``record.<field>`` names whoever a
 member field of the run's record names, one or a list (an engagement's ``team``); a field its type does not have, as
 a member field, keeps everyone off the step until the workflow is mended.
-With ``reassign_by = ["<role>"]`` on a task or decision, only people holding one of those roles (and whoever has the work
-in hand, who gives it back) move it to someone else: not the escalation role and not every policy owner.
-With ``escalate_to = "<role>"``, a notice goes to that role. When an agent's work on a task goes back to people
+With ``reassign_by = ["<group>"]`` on a task or decision, only people in one of those groups (and whoever has the work
+in hand, who gives it back) move it to someone else: not the escalation group and not every policy owner.
+With ``escalate_to = "<group>"``, a notice goes to that group. When an agent's work on a task goes back to people
 (its sponsor rejected it, or the agent gave it up), it goes to the person ``assign_to`` names (if an active person who holds
-``people_role`` or the step's role), else to ``people_role`` (to whoever started the run, if they hold it); with no ``people_role`` and no person holding the step's role, to whoever started the run. ``assign_to = "{{run.record.generalPractitioner}}"``
-offers the item first to that member (still only if eligibility allows): an agent too, when it holds the step's role and
-could take the work, and the step is not ``persons_only`` or signed by a person. A task with ``assign_to`` and no ``role`` is
-that one person's own work (reading a document they must follow, and signing that they did): it goes to them if they
-are an active person, nobody else takes it or is given it, and it has no ``escalate_to`` (with nobody to do it, the
-organization's escalation role is told).
+``people_role`` or take the step), else to ``people_role`` (to whoever started the run, if they hold it); with no ``people_role`` and no person who takes the step, to whoever started the run. ``assign_to = "{{run.record.generalPractitioner}}"``
+offers the item first to that member (still only if eligibility allows): an agent too, when it takes the step and
+could take the work, and the step is not ``persons_only`` or signed by a person. A task with ``assign_to`` is limited as any other is: the person named is given it,
+and takes any of its exits, only if they are in the groups that take that exit (its own list, else the Move list of the
+record's type). Where no group takes its exits at all, nobody takes it over, it has no ``escalate_to`` or ``people_role``,
+and, with nobody to do it, the organization's escalation group is told.
 """
 
 from __future__ import annotations
@@ -286,7 +287,6 @@ class Step:
     id: str
     title: str
     kind: str
-    role: str | None = None
     after: list[str] = field(default_factory=list)
     when: str | None = None
     risk: str = "low"
@@ -361,6 +361,22 @@ class Step:
     # what a person is warned of before doing a task or deciding (``warn``: a data provider's name; its words are
     # shown in the step's dialog and never refuse it)
     warn: str | None = None
+    # who takes the step's work is not written on it: it is the groups that take the exits out of its state, which the
+    # organization's ``access`` lists and a person may change. A step read by a hub is given that hub's way of finding
+    # them (``Hub.work_takers``), a step read from files the pack's (``Pack.step_takers``); read alone, it has none.
+    _resolve: object = field(default=None, repr=False, compare=False)
+
+    @property
+    def takers(self) -> list[str]:
+        """The groups that take this step's work, as the hub or pack that read it says now, in order."""
+        return list(self._resolve(self)) if self._resolve is not None else []
+
+    @property
+    def role(self) -> str | None:
+        """The group the work waits for (the first that takes it), to name and to hold the item; None when no group takes
+        it, or when it is taken by everyone alone (``everyone`` is every person, not a group that holds work: given to one
+        person by name, it is that person's own)."""
+        return next((g for g in self.takers if g != "everyone"), None)
 
     @property
     def agents_may(self) -> bool:
@@ -379,7 +395,6 @@ class Workflow:
     title: str
     summary: str
     record: str | None
-    starters: list[str]
     event: str | None
     inputs: list[dict]
     steps: list[Step]
@@ -393,7 +408,7 @@ class Workflow:
     start_guard: str | None = None   # trigger.start_guard: the guard (GUARDS) that may refuse a start in its own words
     offer_by_guard: bool = False     # trigger.offer_by_guard: the guard also decides whether a record's page offers the start
     deadline: str | None = None      # [deadline] within: a run still open this long after it started is late
-    deadline_escalate_to: str | None = None  # [deadline] escalate_to: the role told when it is
+    deadline_escalate_to: str | None = None  # [deadline] escalate_to: the group told when it is
     one_open_per: str | None = None  # trigger.one_open_per: "record" or "input.<name>": one open run per value
     allow_duplicate: bool = False    # trigger.allow_duplicate: the starter may confirm another one anyway
     one_open_while: str | None = None  # trigger.one_open_while: ...only while the open run's record is so
@@ -454,11 +469,11 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append(schedule_problem(trig["schedule"]))
     deadline = doc.get("deadline") or {}
     if not isinstance(deadline, dict):
-        problems.append("deadline: a table with within = \"5d\" and, if you like, escalate_to = \"<role>\"")
+        problems.append("deadline: a table with within = \"5d\" and, if you like, escalate_to = \"<group>\"")
         deadline = {}
     if deadline:
         if set(deadline) - {"within", "escalate_to"}:
-            problems.append("deadline: takes within (how long a run may take) and escalate_to (the role told when "
+            problems.append("deadline: takes within (how long a run may take) and escalate_to (the group told when "
                             "it takes longer)")
         if duration_seconds(deadline.get("within", "")) is None:
             problems.append("deadline: within is how long a run may take, a duration like '4h', '5d' or '2w'")
@@ -508,9 +523,9 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append("trigger.allow_duplicate: lets a starter start another run anyway; it needs one_open_per")
     if trig.get("for_each") and not trig.get("schedule"):
         problems.append("trigger.for_each: needs a schedule (one run per record each time it fires)")
-    if trig.get("where") and not trig.get("for_each") and not (doc.get("record") and (trig.get("starters") or trig.get("event"))):
+    if trig.get("where") and not trig.get("for_each") and not (doc.get("record") and not trig.get("schedule")):
         problems.append("trigger.where: says which records of for_each get a run, or which records of its own type "
-                        "a workflow started by hand or on an event is for; add for_each, or starters or an event and a record")
+                        "a workflow started by hand or on an event is for; add for_each, or a record and no schedule")
     if "ends_when_not" in trig and not isinstance(trig["ends_when_not"], bool):
         problems.append("trigger.ends_when_not: true or false")
     elif trig.get("ends_when_not") is True and not (trig.get("where") and doc.get("record")):
@@ -566,7 +581,7 @@ def parse(source: str, catalog=None) -> Workflow:
             if spec.get("name"):
                 flds.append(normalize(spec))
         step = Step(
-            id=sid, title=str(raw.get("title") or sid), kind=kind, role=raw.get("role"),
+            id=sid, title=str(raw.get("title") or sid), kind=kind,
             after=list(raw.get("after", []) or []), when=raw.get("when"), risk=raw.get("risk", "low"),
             skill=raw.get("skill"), instructions=str(raw.get("instructions", "")).strip(),
             context=list(raw.get("context", []) or []), own_record_only=bool(raw.get("own_record_only", False)),
@@ -686,7 +701,7 @@ def parse(source: str, catalog=None) -> Workflow:
             problems.append(f"{where}: for_each is for a wait on until (over each item)")
         if kind == "wait" and (step.action or step.block or step.fields or step.skill):
             problems.append(f"{where}: a wait does nothing but wait; it takes after, when, until (with timeout), for "
-                            f"or at, for_each, and a role to tell what it waits for")
+                            f"or at, and for_each")
         if step.for_each and not TEMPLATE.fullmatch(str(step.for_each).strip()):
             problems.append(f"{where}: for_each is one placeholder naming a list, e.g. '{{{{record.documents}}}}'")
         if step.for_each and linked_each(step.for_each) and kind == "task":
@@ -729,9 +744,9 @@ def parse(source: str, catalog=None) -> Workflow:
                     isinstance(x, str) and (x == "mover" or x.startswith("{{")) for x in ([dt] if isinstance(dt, str) else dt))):
                 problems.append(f"{where}: default_to is \"mover\" or a placeholder naming a member (\"{{{{record.keeper}}}}\"), "
                                 f"or a list of them, tried in order")
-            elif kind not in ("task", "gate") or not step.role or step.assign_to or step.for_each:
-                problems.append(f"{where}: default_to is for a task or decision given to a role, picked in the dialog "
-                                f"(it has a role, and no assign_to or for_each)")
+            elif kind not in ("task", "gate") or step.assign_to or step.for_each:
+                problems.append(f"{where}: default_to is for a task or decision given to the groups that take its exits, "
+                                f"picked in the dialog (it has no assign_to or for_each)")
         if step.people_role and kind != "task":
             problems.append(f"{where}: people_role is for tasks an agent may do")
         if step.priority not in ("normal", "urgent"):
@@ -743,16 +758,11 @@ def parse(source: str, catalog=None) -> Workflow:
         if raw.get("reassign_by") is not None:
             if not (isinstance(raw["reassign_by"], list) and raw["reassign_by"]
                     and all(isinstance(r, str) and r for r in raw["reassign_by"])):
-                problems.append(f"{where}: reassign_by is the list of roles whose people reassign this step's work")
+                problems.append(f"{where}: reassign_by is the list of groups whose people reassign this step's work")
             elif kind not in ("task", "gate"):
                 problems.append(f"{where}: reassign_by is for tasks and decisions")
         if step.risk not in RISKS:
             problems.append(f"{where}: risk is one of {', '.join(RISKS)}")
-        if kind in ("task", "gate") and not step.role and not (kind == "task" and step.assign_to):
-            problems.append(f"{where}: say which role does this step")
-        if kind == "task" and not step.role and step.assign_to and (step.escalate_to or step.people_role):
-            problems.append(f"{where}: a task with no role is its one person's own work (assign_to): nobody takes it "
-                            f"over, so it has no escalate_to or people_role")
         if kind == "gate":
             if len(step.outcomes) < 2:
                 problems.append(f"{where}: a gate needs at least two outcomes to choose from")
@@ -852,12 +862,9 @@ def parse(source: str, catalog=None) -> Workflow:
     on_cancel = _on_cancel(doc.get("on_cancel"), ids, problems)
     cancel_by = doc.get("cancel_by") or []
     if not isinstance(cancel_by, list) or not all(isinstance(r, str) and r for r in cancel_by):
-        problems.append("cancel_by: a list of roles, e.g. [\"supervisor\"]: once a step for one of them is claimed, "
-                        "only that role or a policy owner may cancel the run")
+        problems.append("cancel_by: a list of groups, e.g. [\"supervisor\"]: once a step is claimed, "
+                        "only those groups or a policy owner may cancel the run")
         cancel_by = []
-    for r in cancel_by:
-        if not any(s.role == r for s in steps):
-            problems.append(f"cancel_by: no step of this workflow is for the {r!r} role")
 
     def before(sid: str) -> set:
         """Every step a step waits on, directly or through others."""
@@ -895,7 +902,7 @@ def parse(source: str, catalog=None) -> Workflow:
         for s in steps:
             walk(s.id, [])
     wf = Workflow(id=wid, title=str(doc.get("title", "")), summary=str(doc.get("summary", "")).strip(),
-                  record=doc.get("record"), starters=list(trig.get("starters", []) or []), event=trig.get("event"),
+                  record=doc.get("record"), event=trig.get("event"),
                   inputs=inputs, steps=steps, source=source, when=trig.get("when"), schedule=trig.get("schedule"),
                   for_each=trig.get("for_each"), where=trig.get("where"),
                   ends_when_not=trig.get("ends_when_not") is True, start_guard=start_guard or None,

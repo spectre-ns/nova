@@ -8,16 +8,16 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, set_access
 from nova.hub import Invalid
 from nova.web.server import App
 from test_office import _page
-from test_rules import VENDOR, VENDOR_FLOW, VENDOR_STARTED, _job, _jobs, _type
+from test_rules import VENDOR, VENDOR_FLOW, VENDOR_STARTED, _job, _jobs, _type, set_lists
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 TICKET = '''id = "Ticket"
 key = "TKT"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 [[field]]
 name = "title"
@@ -207,7 +207,7 @@ def test_a_member_picker_offers_people_and_a_field_that_allows_agents_offers_the
 
 
 TEAM = '''id = "Team"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [members]
 field = "people"
@@ -226,7 +226,7 @@ type = "boolean"
 '''
 CHORE = '''id = "Chore"
 key = "CHR"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [access]
 scope = "team"
@@ -279,6 +279,7 @@ def _vendor(hub):
     _type(hub, VENDOR.format(top=""), "Vendor")
     hub.approve_workflow(amara, "vendor-flow", hub.propose_workflow(
         rana, VENDOR_FLOW.format(head=VENDOR_STARTED), "vendors")["version"])
+    set_lists(hub, "vendor-flow", work={"proposed": "workshop-technician"})   # who takes the work the move sets going
     _type(hub, VENDOR.format(top='workflow = { id = "vendor-flow", when = "record.status in [\'proposed\']" }')
           .replace('initial = "draft"', 'initial = "draft"\nabandoned = { proposed = "draft" }'), "Vendor")
     return f"Vendor/{hub.create_record(amara, 'Vendor', {'title': 'Harbour Surgical'})['id']}"
@@ -298,13 +299,13 @@ def test_a_move_the_member_may_not_make_opens_a_page_that_says_why_and_a_refused
     assert code == 200
     assert "<h1>Can&#x27;t approve Job</h1>" in page
     alert = html.unescape(page.split('role="alert">', 1)[1].split("</div>", 1)[0])
-    assert alert == "<p>Signing 'Approved' needs the workshop director role.</p>"
+    assert alert == "<p>Signing 'Approved' needs the Workshop director group.</p>"
     assert 'Job is done.' in page
     assert f'<a class="btn secondary" href="/records/{ref}" data-modal-close>Back</a>' in page
     assert "<form" not in page.split("data-modal-body", 1)[1]  # no form to fill in
     # the same page after a post: the hub's reason is the page's, said once
     code, page = call(server, "POST", f"/records/{ref}/move", liam, form={"to": "approved", "_screen": "1"})
-    assert code == 403 and page.count("needs the workshop director role") == 1
+    assert code == 403 and page.count("needs the Workshop director group") == 1
     # after a post refused for another reason first (the record moved on while it was read), what the hub said leads
     # and the reason the move is closed follows it, in its own box
     app = App(hub, dev=False)
@@ -313,15 +314,15 @@ def test_a_move_the_member_may_not_make_opens_a_page_that_says_why_and_a_refused
     said = app._move_page(req, rt, rec, "approved", problem=Invalid("it was changed by someone else"))
     said = said[2].decode() if isinstance(said, tuple) else said
     alerts = [html.unescape(x) for x in re.findall(r'<div class="flash error" role="alert">(.*?)</div>', said)]
-    assert alerts == ["<p>it was changed by someone else</p>",
-                      "<p>Signing 'Approved' needs the workshop director role.</p>"]
+    assert alerts == ["<p>It was changed by someone else</p>",
+                      "<p>Signing 'Approved' needs the Workshop director group.</p>"]
     # a move to where it does not go says so, in words
     code, page = call(server, "GET", f"/records/{ref}/move?to=open", token(hub, "amara"))
     assert code == 422 and "does not move to open from done" in html.unescape(page)
 
 
 AUDIT = '''id = "Audit"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 [[field]]
 name = "title"
@@ -423,7 +424,7 @@ def test_an_answer_refused_on_the_record_s_page_says_why_at_the_work_and_keeps_w
 
 BIN = '''id = "Bin"
 key = "BIN"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -608,7 +609,7 @@ def test_a_move_that_asks_for_a_table_opens_a_wide_dialog_and_one_that_asks_none
 
 
 REQ = '''id = "Req"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 workflow = { id = "req-flow", when = "record.status == 'review'" }
 [[field]]
@@ -640,8 +641,6 @@ by = "workflow"
 REQ_FLOW = '''id = "req-flow"
 title = "Decide a request"
 record = "Req"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "review"
 [[state]]
@@ -650,7 +649,6 @@ id = "review"
 id = "decide"
 title = "Decide the request"
 kind = "gate"
-role = "workshop-technician"
 meaning = "I decide this request"
 [[edge]]
 id = "approve"
@@ -678,6 +676,8 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_way
     rana, amara = M(hub, "rana"), M(hub, "amara")
     _type(hub, REQ.replace('workflow = { id = "req-flow", when = "record.status == \'review\'" }\n', ""), "Req")
     hub.approve_workflow(amara, "req-flow", hub.propose_workflow(rana, REQ_FLOW, "reqs")["version"])
+    set_access(hub, "req-flow", start=["workshop-technician"],
+               exits={e: ["workshop-technician"] for e in ("approve", "approve-noted", "reject")})
     _type(hub, REQ[:REQ.index('[[lifecycle.transition]]\nfrom = ["review"]')], "Req")  # the workflow makes the way out
     ref = f"Req/{hub.create_record(amara, 'Req', {'title': 'A new lathe'})['id']}"
     hub.move_record(amara, ref, "review")

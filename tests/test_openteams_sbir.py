@@ -398,6 +398,8 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
             "openteams-sbir-proposal": {"draft", "review", "released", "retiring", "superseded", "discarded"}}
     for wid in ("openteams-sbir-batch", "openteams-sbir-proposal"):
         wf = workflows.parse(m.workflow_sources[wid])
+        for st in wf.steps:
+            st._resolve = m.step_takers   # who takes each step's work: the overlay's access lists (a step names no role)
         assert web_access.work_problems(wf, frozenset({"sbir-analyst"}), pack, frozenset(life[wid])) == [], wid
         # a step that reads a stranger's words is outside work whoever holds the role: an agent that is not a web agent is barred
         assert web_access.has_outside_work(wf, frozenset({"sbir-analyst"}), pack)
@@ -405,24 +407,26 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
 
 def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_proposals_are_controlled_documents_in_a_private_space():
     doc = defs.meaning(OVERLAY / "pack")
-    readers = sorted(r for r, g in doc["grants"].items() if "sbir" in g.get("read", []) + g.get("write", []))
-    assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]            # the class sbir is the agencies' now
-    assert doc["grants"]["sbir-analyst"]["read"] == ["documents"]          # the company's own controlled documents
-    assert {r["id"] for r in doc["roles"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
-    assert [d["id"] for d in doc["data_classes"]] == ["sbir"]
+    lists = doc["access"]["schemes"]
+    readers = sorted({g for a in ("view", "create", "edit", "delete", "move") for g in lists["sbir"][a]})
+    assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]            # the scheme sbir is the agencies' now
+    assert "sbir-analyst" in lists["documents"]["view"] and "sbir-analyst" not in lists["documents"]["edit"]   # the company's own controlled documents: read only
+    assert not [a for a in ("create", "delete", "move") if "sbir-analyst" in lists["documents"][a]]
+    assert {r["id"] for r in doc["groups"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
+    assert [d["id"] for d in doc["schemes"]] == ["sbir"]
     space = defs.meaning(OVERLAY / "types" / "DocumentSpace")
     assert space["members"] == {"field": "people", "restricted": "private", "roles": "reach_roles"}   # no role reaches every space: the SBIR space lists its own
     for tid in ("SbirBatch", "SbirProposal"):
         t = defs.meaning(OVERLAY / "types" / tid)
-        assert t["extends"] == "Document" and "data_class" not in t and t["layout"] == "record"   # a controlled document whose words are its Word file
+        assert t["extends"] == "Document" and "scheme" not in t and t["layout"] == "record"   # a controlled document whose words are its Word file
 
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=50"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=52"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
-    assert agent["kind"] == "agent" and agent["roles"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
+    assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
     assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-application"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["fetch"]
@@ -430,17 +434,22 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
     for m in members.values():
         if m.get("kind") == "agent":
-            assert not set(m.get("roles") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
+            assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
     assert overlay["organization"]["sbir"]["stand_in"] is True and overlay["organization"]["sbir"]["lead"] in members
-    assert "sbir-lead" in members[overlay["organization"]["sbir"]["lead"]]["roles"]
+    assert "sbir-lead" in members[overlay["organization"]["sbir"]["lead"]]["groups"]
 
 
-def test_the_overlay_names_its_roles_and_types_in_the_organization_s_own_words():
+def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
+    """The groups are the overlay's own, so their names and descriptions are written where they are defined (``groups``);
+    nothing is set on a module's group (``role_words`` is gone), and the overlay sets no words on a module's type."""
     pack = packmod.load(str(OVERLAY), run_code=False)
-    names = {r["id"]: r["name"] for r in pack.roles if r["id"].startswith("sbir-")}
-    assert names == {"sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager",
-                     "sbir-sme": "SBIR subject-matter expert", "sbir-analyst": "SBIR analyst"}
-    assert pack.role_words == {} and pack.type_words == {}   # its own, not a module's words set without replacing them
+    own = {r["id"]: r for r in pack.roles if r["id"].startswith("sbir-")}
+    assert {k: v["name"] for k, v in own.items()} == {
+        "sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager", "sbir-sme": "SBIR subject-matter expert",
+        "sbir-analyst": "SBIR analyst"}
+    assert all(v.get("description") for v in own.values())
+    assert not hasattr(pack, "role_words") and pack.type_words == {}   # its own, not a module's words set without replacing them
+    assert not [g for m in pack.modules for g in m.roles if g["id"].startswith("sbir-")]   # none of them is a module's
 
 
 # --------------------------------------------------------------------------------------------- the overlay installs
@@ -449,7 +458,7 @@ def test_the_types_are_the_overlay_s_own_kinds_of_controlled_document_with_their
         ("SBIRB", "SBIR batch"), ("SBIR", "SBIR proposal")]
     for t in ("SbirBatch", "SbirProposal"):
         rt = firm.record_type(t)
-        assert rt.extends == "Document" and rt.data_class == "documents" and rt.layout == "record" and rt.states() == firm.record_type("Document").states()
+        assert rt.extends == "Document" and rt.scheme == "documents" and rt.layout == "record" and rt.states() == firm.record_type("Document").states()
         assert firm.is_a(t, "Document") and firm.is_a(t, "Page")
     assert set(firm.tree_types("Document")) >= {"Document", "DocumentFolder", "SbirBatch", "SbirProposal"}
     assert [o["id"] for o in firm.overlay_overrides()] == ["DocumentSpace"]   # the one thing of a module's replaced: its space may be private
@@ -485,12 +494,12 @@ def test_the_workflows_are_the_overlay_s_own_and_listed_so(firm):
     assert firm.pack.ticks["openteams.sbir-collect"] and firm.workflow("openteams-sbir-monthly")[0].id == "openteams-sbir-monthly"
 
 
-def test_the_class_sbir_is_the_agencies_and_no_agent_holds_it(firm):
-    can = lambda name: firm.can(firm.member(name), "reader", "data_class:sbir")   # noqa: E731
+def test_the_scheme_sbir_is_the_agencies_and_no_agent_holds_it(firm):
+    can = lambda name: firm.allowed(firm.member(name), "view", ("scheme", "sbir"))   # noqa: E731
     assert can("priya") and can("daniel") and can("ethan") and not can("jacob")
     assert not can(AGENT)     # the analyst reads the agencies' class no more than it did
-    assert firm.can(firm.member(AGENT), "reader", "data_class:documents")
-    assert not firm.can(firm.member(AGENT), "writer", "data_class:documents")
+    assert firm.allowed(firm.member(AGENT), "view", ("scheme", "documents"))
+    assert not any(firm.allowed(firm.member(AGENT), a, ("scheme", "documents")) for a in ("create", "edit", "delete", "move"))
 
 
 def test_a_member_admin_with_no_sbir_role_cannot_by_their_own_say_give_one_to_a_person(firm):
@@ -501,7 +510,9 @@ def test_a_member_admin_with_no_sbir_role_cannot_by_their_own_say_give_one_to_a_
     assert firm.can(olivia, "member_admin", "organization:main")
     sbir = {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert sbir <= firm.beyond_roles(olivia)
-    for role in sorted(sbir):
+    with pytest.raises(Denied, match="SBIR analyst is for agents only"):   # the analyst group is the agents' alone
+        firm.set_roles(olivia, "jacob", ["sbir-analyst"])
+    for role in sorted(sbir - {"sbir-analyst"}):
         got = firm.set_roles(olivia, "jacob", [role])
         assert role not in got["roles"] and firm.role_request("jacob")["roles"] == [role], role
     firm.withdraw_roles(olivia, "jacob")
@@ -1218,9 +1229,9 @@ def test_accepting_is_refused_in_words_naming_the_topic_when_nothing_or_no_sme_i
     where = f"Assignee for DEMO-C01-01, {title['DEMO-C01-01']}"
     # an SME who was chosen and then lost the role, or left, is refused before the decision, by name and topic
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
-    firm.authz.delete([("role:sbir-sme", "assignee", member_ref("ethan"))])
-    assert say() == [f"{lead} Ethan Bouchard ({where}) does not hold the SBIR subject-matter expert role: choose someone who does. {fix}"]
-    firm.authz.write([("role:sbir-sme", "assignee", member_ref("ethan"))])
+    firm.authz.delete([("group:sbir-sme", "member", member_ref("ethan"))])
+    assert say() == [f"{lead} Ethan Bouchard ({where}) is not in the SBIR subject-matter expert group: choose someone who is. {fix}"]
+    firm.authz.write([("group:sbir-sme", "member", member_ref("ethan"))])
     firm.db.members.set("ethan", {"status": "inactive"})
     assert say() == [f"{lead} Ethan Bouchard ({where}) is not an active person of the organization: choose a person who is. {fix}"]
     firm.db.members.set("ethan", {"status": "active"})
@@ -1852,16 +1863,16 @@ def _comes_back(firm, ref, words, step="Make a proposal"):
 def test_a_choice_refused_at_the_accept_comes_back_to_the_lead_in_words_and_a_corrected_one_is_accepted(firm, monkeypatch):
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
-    firm.authz.delete([("role:sbir-sme", "assignee", member_ref("ethan"))])               # ethan no longer holds the SME role
+    firm.authz.delete([("group:sbir-sme", "member", member_ref("ethan"))])               # ethan no longer holds the SME role
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)                                                                     # not an error out of the dialog: the move is answered
     title = next(r["title"] for r in read(firm, ref)["topics"] if r["topic_number"] == "DEMO-C01-01")
-    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) does not hold the SBIR subject-matter expert role: choose someone who does.",
+    _comes_back(firm, ref, f"Ethan Bouchard (Assignee for DEMO-C01-01, {title}) is not in the SBIR subject-matter expert group: choose someone who is.",
                 "Read who each topic")
     assert ("Correct the choices in the Word document, then try again."
             in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"])
     monkeypatch.undo()                                                                    # the guard is back
-    firm.authz.write([("role:sbir-sme", "assignee", member_ref("ethan"))])
+    firm.authz.write([("group:sbir-sme", "member", member_ref("ethan"))])
     accept(firm, ref)
     assert read(firm, ref)["status"] == "released" and [p["sme"] for p in proposals(firm)] == ["ethan", "chloe"]
 
@@ -1870,13 +1881,13 @@ def test_each_refused_topic_is_named_at_the_accept_too(firm, monkeypatch):
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     firm.db.members.set("ethan", {"status": "inactive"})
-    firm.authz.delete([("role:sbir-sme", "assignee", member_ref("chloe"))])
+    firm.authz.delete([("group:sbir-sme", "member", member_ref("chloe"))])
     _fails_at_the_action(firm, monkeypatch)
     accept(firm, ref)
     assert stop(firm, ref) == "under-review" and not proposals(firm)
     error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][0]["error"]
     assert "Ethan Bouchard (Assignee for DEMO-C01-01, " in error and "is not an active person of the organization: choose a person who is." in error
-    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "does not hold the SBIR subject-matter expert role" in error
+    assert "Chloe Campbell (Assignee for DEMO-N02-01, " in error and "is not in the SBIR subject-matter expert group" in error
 
 
 def test_a_batch_with_nothing_assigned_comes_back_in_words_at_the_accept(firm, monkeypatch):
@@ -2517,7 +2528,7 @@ def test_a_withdrawal_leaves_a_kept_application_as_it_is(firm):
 def test_with_no_lead_set_each_person_holding_sbir_lead_is_told_of_a_withdrawal_and_never_an_agent(firm):
     proposed(firm)
     settings_with(firm, lead="")
-    firm.authz.write([("role:sbir-lead", "assignee", member_ref("jacob")), ("role:sbir-lead", "assignee", member_ref(AGENT))])
+    firm.authz.write([("group:sbir-lead", "member", member_ref("jacob")), ("group:sbir-lead", "member", member_ref(AGENT))])
     ref = to_management(firm, "DEMO-C01-01")
     decide(firm, "daniel", ref, "openteams-sbir-proposal", "manage", "withdraw-mgmt", reason="Not worth the effort.")
     told = told_about(firm, ref)
@@ -2537,7 +2548,7 @@ def test_a_lead_who_is_not_an_active_person_falls_back_to_the_lead_role_holders(
 def test_the_agency_s_answer_tells_the_lead_and_every_manager_and_no_agent(firm, outcome, answer, status):
     released_submission_template(firm)       # a proposal with its package: submitted with no note (one without has the manager's comment)
     proposed(firm)
-    firm.authz.write([("role:sbir-manager", "assignee", member_ref(AGENT)), ("role:sbir-manager", "assignee", member_ref("jacob"))])
+    firm.authz.write([("group:sbir-manager", "member", member_ref(AGENT)), ("group:sbir-manager", "member", member_ref("jacob"))])
     firm.db.members.set("jacob", {"status": "inactive"})        # an inactive manager is not told
     ref = to_management(firm, "DEMO-C01-01", manager="daniel")
     submit(firm, ref)
@@ -2681,7 +2692,9 @@ def test_a_workflow_that_lets_the_agent_s_draft_write_before_a_person_decides_is
     def agent_decides(d):    # the person's decision is no longer a person's alone
         look = next(w for st in d["state"] for w in st.get("work", []) if w.get("persons_only") and w.get("skill") == "openteams-sbir-review")
         look.pop("persons_only"), look.pop("assign_to")
-        look["role"] = "sbir-analyst"
+        # who takes its work is who may take the exits out of its state: the analyst agent is given those three
+        firm.authz.write([(f"exit:openteams-sbir-batch/{e}", "taker", "group:sbir-analyst#member") for e in ("keep", "redraft", "drop")])
+        firm._defs.pop(("exit takers",), None)
 
     def agent_edge_saves(d):    # the agent's edge saves something
         edge = next(e for e in d["edge"] if e["id"] == "drafted")
@@ -3442,7 +3455,7 @@ def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_
     space = ref_of("DocumentSpace", space_page(firm))
     folder = ref_of("DocumentFolder", proposals_folder(firm))
     for who in (wes, jacob):
-        assert firm.can(who, "reader", "data_class:documents") and not firm.can(who, "reader", "data_class:sbir")
+        assert firm.allowed(who, "view", ("scheme", "documents")) and not firm.allowed(who, "view", ("scheme", "sbir"))
         shown = [r["title"] for _, r in firm.tree(who, "Document")]
         assert not any(t.startswith("SBIR topics") or t.startswith("DEMO-") or t == "Proposals" for t in shown)
         top = [r for d, r in firm.tree(who, "Document") if d == 0]
@@ -3482,7 +3495,7 @@ def test_the_analyst_reaches_the_private_space_and_does_its_batch_and_proposal_w
     assert run_of(firm, ref, "openteams-sbir-batch")["ctx"]["review"]["by"] == AGENT
     assert run_of(firm, prop, "openteams-sbir-proposal")["ctx"]["draft"]["by"] == AGENT
     assert not firm.reach(agent).keeps_from(ref) and not firm.reach(agent).keeps_from(prop)    # it reaches them (a role of the space's scope)
-    assert firm.can(agent, "reader", "data_class:documents") and not firm.can(agent, "writer", "data_class:documents")   # it reads, never writes
+    assert firm.allowed(agent, "view", ("scheme", "documents")) and not firm.allowed(agent, "edit", ("scheme", "documents"))   # it reads, never writes
     assert firm.read_record(agent, ref)["id"]            # the released batch is a company document to it
     # what it is shown as the company's documents: only what is released, never a draft
     released = {d["key"] for d in __import__("nova.sources", fromlist=["x"]).resolve(firm, [{"kind": "type", "type": "Document", "in_use": True}])}
@@ -3497,7 +3510,7 @@ def test_an_agent_other_than_the_analyst_cannot_reach_the_private_space(firm):
     ref = ref_of("SbirBatch", batches(firm)[0])
     prop = pref(firm, "DEMO-C01-01")
     space = ref_of("DocumentSpace", space_page(firm))
-    assert firm.can(other, "reader", "data_class:documents")              # it reads the controlled documents, as any holder of the role does
+    assert firm.allowed(other, "view", ("scheme", "documents"))              # it reads the controlled documents, as any holder of the role does
     assert firm.reach(other).keeps_from(ref) and firm.reach(other).keeps_from(prop) and firm.reach(other).keeps_from(space)
     for target in (ref, prop, space):
         with pytest.raises(Denied):
@@ -4158,17 +4171,18 @@ def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(f
     assert not chloe_work   # an SME too: the role was taken off for every holder
 
 
-def test_a_role_that_is_not_there_is_refused_on_a_space_in_words(firm):
+def test_a_group_that_is_not_there_is_refused_on_a_space_in_words(firm):
     priya = firm.member("priya")
     ref = ref_of("DocumentSpace", space_page(firm))
     with pytest.raises(Invalid) as got:
         firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
-    assert "Roles that may see it: there is no role 'sbir-wizard': choose from the roles the organization has" in got.value.problems
+    assert "Groups that may see it: there is no group 'sbir-wizard': choose from the groups the organization has" in got.value.problems
+    assert not any("role" in p for p in got.value.problems)   # the hub's message and the groups provider's both say group
     with pytest.raises(Invalid) as got:
         firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
-    assert any("there is no role 'sbir-wizard'" in p for p in got.value.problems)
+    assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
     assert read(firm, ref)["reach_roles"] == SBIR_FOUR
-    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a role the overlay has is fine
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the overlay has is fine
 
 
 # ------------------------------------------------------------------------------------------ the strip shows the workflow

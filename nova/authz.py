@@ -75,14 +75,16 @@ IMPLIED = {
 # what a scheme's relations are, by the action on a record type that each one allows
 SCHEME_RELATIONS = {"view": "viewer", "create": "creator", "edit": "editor", "delete": "deleter", "move": "mover"}
 # what an older Nova stored: object type -> (its new name, {relation -> the relations it is written again as}). A
-# ``data_class``'s writer was every action on its records but viewing them; a reader only views
+# ``data_class``'s writer was every action on its records but viewing them; a reader only views. Read when a hub opens
+# (``rename_object_type``) and where an old track event names the tuples it wrote (``newer``); nothing else uses them.
 OLDER_NAMES = {"role": ("group", {"assignee": ["member"]}),
                "data_class": ("scheme", {"reader": ["viewer"], "writer": ["editor", "creator", "mover", "deleter"]})}
 
 
 def newer(t: tuple[str, str, str]) -> list[tuple[str, str, str]]:
-    """A tuple as the model now has it: one written under an older name (``role:x#assignee``, ``data_class:x``) is the
-    tuple or tuples it became (a writer of a data class edits, creates, moves and deletes); any other is itself."""
+    """A tuple as the model now has it: one an older Nova wrote under an older name (``role:x#assignee``,
+    ``data_class:x``, as an old track event records it) is the tuple or tuples it became (a writer of a data class edits,
+    creates, moves and deletes); any other is itself."""
     obj, rel, sub = t
     sub_type = sub.split(":", 1)[0]
     if sub_type in OLDER_NAMES and "#" in sub:   # a userset: role:x#assignee
@@ -94,39 +96,6 @@ def newer(t: tuple[str, str, str]) -> list[tuple[str, str, str]]:
         new_type, rels = OLDER_NAMES[obj_type]
         return [(f"{new_type}{obj[len(obj_type):]}", r, sub) for r in rels.get(rel, [rel])]
     return [(obj, rel, sub)]
-
-
-def newer_query(obj: str | None, relation: str | None, subject: str | None, *, check: bool = False):
-    """The same for what is asked of the tuples: ``(obj, relation, subject)`` as the model now names them."""
-    new_relation = relation
-    if obj is not None and obj.split(":", 1)[0] in OLDER_NAMES:
-        new_type, rels = OLDER_NAMES[obj.split(":", 1)[0]]
-        if relation is not None:
-            new_relation = rels.get(relation, [relation])[0]
-        obj = f"{new_type}{obj[obj.index(':'):]}"
-    if subject is not None and "#" in subject and subject.split(":", 1)[0] in OLDER_NAMES:
-        new_type, rels = OLDER_NAMES[subject.split(":", 1)[0]]
-        set_obj, set_rel = subject.split("#", 1)
-        subject = f"{new_type}{set_obj[set_obj.index(':'):]}#{rels.get(set_rel, [set_rel])[0]}"
-    return obj, new_relation, subject
-
-
-def _newer_user(user: str) -> str:
-    """A user as the model now names it (the userset ``role:x#assignee`` is ``group:x#member``)."""
-    return newer_query(None, None, user)[2]
-
-
-def _newer_skip(skip) -> frozenset:
-    return frozenset(f"group{o[4:]}" if o.startswith("role:") else o for o in skip)
-
-
-def _newer_all(tuples) -> list[tuple[str, str, str]]:
-    out = []
-    for t in tuples:
-        for n in newer(tuple(t)):
-            if n not in out:
-                out.append(n)
-    return out
 
 
 class Authorizer(Protocol):
@@ -161,17 +130,16 @@ class LocalAuthorizer:
 
     def write(self, tuples):
         with self.db:
-            for obj, rel, sub in _newer_all(tuples):
+            for obj, rel, sub in tuples:
                 self.db.tuples.update({"_id": f"{obj}#{rel}@{sub}"},
                                       {"$setOnInsert": {"object": obj, "relation": rel, "subject": sub}}, upsert=True)
 
     def delete(self, tuples):
         with self.db:
-            for obj, rel, sub in _newer_all(tuples):
+            for obj, rel, sub in tuples:
                 self.db.tuples.delete({"_id": f"{obj}#{rel}@{sub}"})
 
     def read(self, *, obj=None, relation=None, subject=None):
-        obj, relation, subject = newer_query(obj, relation, subject)
         flt = {col: val for col, val in (("object", obj), ("relation", relation), ("subject", subject))
                if val is not None}
         return [(r["object"], r["relation"], r["subject"])
@@ -205,8 +173,7 @@ class LocalAuthorizer:
         return len(rows)
 
     def check(self, user: str, relation: str, obj: str, skip: frozenset = frozenset()) -> bool:
-        obj, relation, _ = newer_query(obj, relation, None)
-        return _walk(self.read, _newer_user(user), relation, obj, _newer_skip(skip))
+        return _walk(self.read, user, relation, obj, skip)
 
 
 class OpenFGAAuthorizer:
@@ -230,7 +197,6 @@ class OpenFGAAuthorizer:
         return {"object": t[0], "relation": t[1], "user": t[2]}
 
     def write(self, tuples):
-        tuples = _newer_all(tuples)
         for i in range(0, len(tuples), 100):  # OpenFGA takes up to 100 writes per call
             chunk = [t for t in tuples[i:i + 100] if not self._exists(t)]
             if chunk:
@@ -242,7 +208,7 @@ class OpenFGAAuthorizer:
         return bool(self.read(obj=t[0], relation=t[1], subject=t[2]))
 
     def delete(self, tuples):
-        for t in _newer_all(tuples):
+        for t in tuples:
             if self._exists(t):
                 self._call("POST", f"/stores/{self.store_id}/write",
                            {"authorization_model_id": self.model_id, "deletes": {"tuple_keys": [self._key(t)]}})
@@ -250,7 +216,6 @@ class OpenFGAAuthorizer:
     def read(self, *, obj=None, relation=None, subject=None):
         # OpenFGA's read filters by object (optionally relation and user); without an object it returns every tuple,
         # which we filter here. The hub's tuple count is small (groups, schemes, workflows).
-        obj, relation, subject = newer_query(obj, relation, subject)
         key = {}
         if obj is not None:
             key = {"object": obj, **({"relation": relation} if relation else {}), **({"user": subject} if subject else {})}
@@ -268,10 +233,8 @@ class OpenFGAAuthorizer:
                 return sorted(out)
 
     def check(self, user, relation, obj, skip=frozenset()):
-        obj, relation, _ = newer_query(obj, relation, None)
-        user = _newer_user(user)
         if skip:  # groups to leave out are not a thing the server can be asked: walk the tuples here
-            return _walk(self.read, user, relation, obj, _newer_skip(skip))
+            return _walk(self.read, user, relation, obj, skip)
         res = self._call("POST", f"/stores/{self.store_id}/check",
                          {"authorization_model_id": self.model_id,
                           "tuple_key": {"user": user, "relation": relation, "object": obj}})

@@ -6,7 +6,7 @@
   "id": "Complaint",
   "label": "Complaint",
   "plural": "Complaints",
-  "data_class": "profile",
+  "scheme": "profile",
   "strict": true,
   "title": "{what}",
   "field": [

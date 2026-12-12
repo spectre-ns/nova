@@ -35,7 +35,7 @@ import urllib.error
 import urllib.request
 
 from .. import filetext, web_access
-from ..models import Looped, ModelError, ModelGateway, Thinking, default_model, files_withheld, read_files
+from ..models import Looped, ModelError, ModelGateway, NotAllowed, Thinking, default_model, files_withheld, read_files
 from .. import decimals
 from ..fields import FOR_A_PERSON
 
@@ -434,7 +434,7 @@ class AgentRunner:
                 out = self.gateway.chat(me, system, messages, tools, {"step": step, "context": shown.get("context") or {},
                                                           "results": list(results)}, audit=audit)
             except ModelError as exc:
-                return f"model failed while reading {READS_DOCS if docs and not web else 'the web'}: {exc}"
+                return self._model_said(exc, f"while reading {READS_DOCS if docs and not web else 'the web'}")
             if sent.lost:
                 return (f"what was sent to {out.get('model')} could not be written on the track: {sent.lost}")
             calls = out.get("calls") or []
@@ -508,7 +508,7 @@ class AgentRunner:
                                           thinking=thought.thinking, audit=sent)
             except ModelError as exc:
                 thought.save("looped" if isinstance(exc, Looped) else "failed")
-                return self._escalate(me, iid, f"model failed: {exc}")
+                return self._escalate(me, iid, self._model_said(exc))
             if sent.lost:  # the work went off the premises and the track does not say so: a person sees to it
                 thought.save("escalated")
                 return self._escalate(me, iid, f"what was sent to {out.get('model')} could not be written on the "
@@ -531,6 +531,15 @@ class AgentRunner:
                     thought.save("escalated")
                     return self._escalate(me, iid, "; ".join(person), draft=ans)
         return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []), draft=ans)
+
+    def _model_said(self, exc: ModelError, doing: str = "") -> str:
+        """The reason a model's refusal gives for passing work up: a model the organization does not allow was never
+        called, so it did not fail: it says that, and that the work goes to people. Any other error is the model's."""
+        if isinstance(exc, NotAllowed):
+            if not getattr(self.gateway, "allow_external", True):
+                return "hosted models are off for this organization, so the model was not called and the work goes to people"
+            return f"the model was not called: {exc}. The work goes to people"
+        return f"model failed{' ' + doing if doing else ''}: {exc}"
 
     def _escalate(self, me, iid, why, draft=None):
         """Pass the work up to people with the reason, and the answer the agent had so far (its draft, which

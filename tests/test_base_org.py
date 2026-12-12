@@ -27,9 +27,12 @@ def _overlay(where: Path, head: str = 'requires = ["gadgets>=2"]\n', organizatio
              name: str = "shopfront") -> Path:
     d = where / name
     d.mkdir(parents=True)
-    members = ('\n[[members]]\nid = "ola"\nname = "Ola Reid"\nroles = ["gadget-keeper"]\nowner = true\n')
+    members = ('\n[[members]]\nid = "ola"\nname = "Ola Reid"\ngroups = ["gadget-keeper"]\nowner = true\n')
+    access = ('\n[access.organization]\npolicy_owner = ["gadget-keeper"]\nmember_admin = ["gadget-keeper"]\n'
+              + "".join(f'\n[access.schemes.{s}]\n' + "".join(f'{a} = ["gadget-keeper"]\n' for a in ("view", "create", "edit", "delete", "move"))
+                        for s in ("gadgets", "tags")))
     (d / "pack.toml").write_text(f'base = "base"\n{head}\n[organization]\nname = "Shopfront"\ntimezone = "America/Halifax"\n'
-                                 f'escalation_role = "gadget-keeper"\n{organization}{subjects}{members}')
+                                 f'escalation_role = "gadget-keeper"\n{organization}{subjects}{members}{access}')
     return d
 
 

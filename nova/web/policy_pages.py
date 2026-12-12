@@ -1,5 +1,4 @@
-"""Settings pages for what is decided beyond record types: data classes, roles and what they are given, the law the
-organization works under, the settings its overlay declares, the models off the premises an agent may use (and read files
+"""Settings pages for what is decided beyond record types: the law the organization works under, the settings its overlay declares, the models off the premises an agent may use (and read files
 on) and the addresses agents with internet access may read.
 
 Every change here is a proposal. One policy owner proposes it; another reads what it does, in words, and approves it, signed
@@ -10,7 +9,6 @@ from __future__ import annotations
 import html
 
 from ..hub import Invalid, NotFound
-from ..policy import _changeable
 
 e = html.escape
 
@@ -21,10 +19,6 @@ class PolicyPages:
     """Mixed into the web App."""
 
     def policy_routes(self, R):
-        R("GET", r"/settings/data-classes", self.page_data_classes)
-        R("POST", r"/settings/data-classes", self.post_data_class)
-        R("GET", r"/settings/roles", self.page_roles)
-        R("POST", r"/settings/roles", self.post_role)
         R("GET", r"/settings/data-location", self.page_data_location)
         R("POST", r"/settings/data-location/(?P<what>law|models|internet|internet-agent)", self.post_data_location)
         R("GET", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.page_declared)
@@ -35,7 +29,12 @@ class PolicyPages:
     def _owner(self, me) -> bool:
         return bool(me and me.get("kind") == "person" and self.hub.is_policy_owner(me))
 
-    def _flash(self, error: str = "", done: str = "") -> str:
+    # what an approval, a decline or a withdrawal says on the page it goes back to (``?done=`` on the address)
+    DONE_WORDS = {"approved": "Approved and signed. It is in force now.", "declined": "Declined. Nothing changed.",
+                  "withdrawn": "Withdrawn. Nothing changed."}
+
+    def _flash(self, error: str = "", done: str = "", req=None) -> str:
+        done = done or (self.DONE_WORDS.get(req["query"].get("done", "")) if req else "") or ""
         return ((f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else "")
                 + (f'<div class="ok" role="status">{e(done)}</div>' if done else ""))
 
@@ -77,188 +76,20 @@ class PolicyPages:
         f, me, hub = self.form(req), req["me"], self.hub
         kind, key, version = str(f.get("kind", "")), str(f.get("key", "")), int(f.get("version") or 0)
         back = hub.policy_href({"kind": kind, "key": key})
+        row = hub.db.policy_changes.get(f"{kind}|{key}@{version}") or {}
         if verb == "approve":
             hub.approve_policy(me, kind, key, version)
+            said = "approved"
         else:
             hub.withdraw_policy(me, kind, key, version, str(f.get("reason", "")))
+            said = "withdrawn" if row.get("author") == me["id"] else "declined"
         from .server import Redirect
-        raise Redirect(back)
+        raise Redirect(f"{back}{'&' if '?' in back else '?'}done={said}")
 
     def _render(self, req, page, status: int = 422, **kw):
         from .server import Rendered
         raise Rendered(status, page(req, **kw))
 
-    # ------------------------------------------------------------------------------------------ data classes
-    def _made_under_label(self, row: dict) -> str:
-        if row.get("made_by"):
-            return f"made under Settings, proposed by {self.member_name(row['made_by'])}"
-        if row.get("changed_by"):
-            return f"changed here from the organization's overlay, proposed by {self.member_name(row['changed_by'])}"
-        return f"from the {row['module']} module" if row.get("module") else "from the organization's overlay"
-
-    def _readers_of(self, cid: str) -> tuple[list[str], list[str]]:
-        """The roles that read and the roles that change a data class, by name."""
-        hub = self.hub
-        names = {r["id"]: r["name"] for r in hub.roles()}
-        out = {"viewer": [], "editor": []}
-        for rel in out:
-            for (_, _, s) in hub.authz.read(obj=f"scheme:{cid}", relation=rel):
-                if s.startswith("group:") and s.endswith("#member"):
-                    rid = s[6:-7]
-                    out[rel].append("everyone" if rid == "everyone" else names.get(rid, rid))
-        return sorted(set(out["viewer"]) - set(out["editor"])), sorted(set(out["editor"]))
-
-    def page_data_classes(self, req, error: str = "", done: str = "", kept: dict | None = None):
-        me, hub = req["me"], self.hub
-        kept = kept or {}
-        rows = []
-        for d in hub.data_classes():
-            row = hub.db.data_classes.get(d["id"]) or {**d, "module": d.get("module", "")}
-            read, write = self._readers_of(d["id"])
-            who = "; ".join(x for x in (f"read by {', '.join(read)}" if read else "",
-                                        f"read and changed by {', '.join(write)}" if write else "") if x) or "nobody yet"
-            edit = ""
-            if self._owner(me) and _changeable(row):
-                edit = (f'<details><summary>Change it</summary><form method="post" action="/settings/data-classes" class="stack">'
-                        f'<input type="hidden" name="id" value="{e(d["id"])}">'
-                        f'<label>Name<input name="name" value="{e(row["name"])}" required maxlength="80"></label>'
-                        f'<label>What it holds<input name="description" value="{e(row.get("description") or "")}" '
-                        f'maxlength="300"></label>{NOTE}<button>Propose the change</button></form></details>')
-            pend = hub.policy_pending("data_class", d["id"])
-            rows.append(f'<tr><th scope="row">{e(row["name"])}</th><td>{e(row.get("description") or "")}</td>'
-                        f'<td>{e(self._made_under_label(row))}</td><td>{e(who)}</td>'
-                        f'<td>{"<span class=lozenge>a change is waiting</span>" if pend else ""}{edit}</td></tr>')
-        form = ""
-        if self._owner(me):
-            form = ('<form method="post" action="/settings/data-classes" class="card settings stack" style="max-width:760px">'
-                    '<h2>Make an access class</h2><p class="muted">An access class is a kind of information the organization '
-                    'keeps apart: record types name the one they belong to, and a role is given the right to read or '
-                    'change it. Nobody can use a new one until a role is given access to it.</p>'
-                    f'<label>Name<input name="name" required maxlength="80" value="{e(kept.get("name", ""))}"></label>'
-                    f'<label>What it holds<input name="description" maxlength="300" value="{e(kept.get("description", ""))}">'
-                    f'</label>{NOTE}<div class="filters"><button class="primary">Propose it</button></div></form>')
-        body = (f'{self._flash(error, done)}<p class="muted">What the organization keeps apart, and who may read or change '
-                f'each. A change is proposed by one policy owner and approved by another.</p>{self._view_only(me)}'
-                f'{self._waiting(req, "data_class")}'
-                f'<div class="tablewrap"><table><thead><tr><th scope="col">Access class</th><th scope="col">What it holds</th>'
-                f'<th scope="col">Where it comes from</th><th scope="col">Who may use it</th><th scope="col"></th></tr>'
-                f'</thead><tbody>{"".join(rows)}</tbody></table></div>{form}')
-        return self.layout(req, "Access classes", body, crumbs=[("/settings", "Settings"), (None, "Access classes")])
-
-    def post_data_class(self, req):
-        f = self.form(req)
-        kept = {k: str(f.get(k, "")) for k in ("name", "description")}
-        try:
-            self.hub.propose_data_class(req["me"], str(f.get("id", "")), kept["name"], kept["description"],
-                                        str(f.get("note", "")))
-        except Invalid as exc:
-            self._render(req, self.page_data_classes, error=str(exc), kept=kept)
-        return self.page_data_classes(req, done="Proposed. A second policy owner approves it.")
-
-    # ------------------------------------------------------------------------------------------ roles
-    def _grant_words(self, g: dict) -> str:
-        hub = self.hub
-        bits = []
-        if g["read"]:
-            bits.append("reads " + ", ".join(hub._class_label(c) for c in g["read"]))
-        if g["write"]:
-            bits.append("reads and changes " + ", ".join(hub._class_label(c) for c in g["write"]))
-        if g["policy_owner"]:
-            bits.append("approves changes to how the organization works")
-        if g["member_admin"]:
-            bits.append("manages members")
-        if g["break_glass"]:
-            bits.append("may open what a subject's restriction withholds")
-        return "; ".join(bits) or "nothing yet"
-
-    def _role_form(self, row: dict | None, grants: dict, kept: dict | None = None) -> str:
-        hub = self.hub
-        kept = kept or {}
-        name = kept.get("name", row["name"] if row else "")
-        desc = kept.get("description", (row.get("description") or "") if row else "")
-        classes = hub.data_classes()
-        have_r, have_w = set(grants["read"]), set(grants["write"])
-        rows = "".join(
-            f'<tr><th scope="row">{e(d["name"])}</th>'
-            f'<td><label><input type="radio" name="level-{e(d["id"])}" value="" {"checked" if d["id"] not in have_r | have_w else ""}> '
-            f'none</label></td><td><label><input type="radio" name="level-{e(d["id"])}" value="read" '
-            f'{"checked" if d["id"] in have_r else ""}> read</label></td><td><label><input type="radio" '
-            f'name="level-{e(d["id"])}" value="write" {"checked" if d["id"] in have_w else ""}> read and change</label></td></tr>'
-            for d in classes if d["id"] != "everyone")
-        flag = lambda n, words, on: (f'<label class="radio multi"><input type="checkbox" class="opt-input" name="{n}" '
-                                     f'value="1"{" checked" if on else ""}> {words}</label>')
-        return (f'<form method="post" action="/settings/roles" class="stack">'
-                + (f'<input type="hidden" name="id" value="{e(row["id"])}">' if row else "")
-                + f'<label>Name<input name="name" required maxlength="80" value="{e(name)}"></label>'
-                f'<label>What it is for<input name="description" maxlength="300" value="{e(desc)}"></label>'
-                f'<div class="tablewrap"><table><caption>What the role may do with each access class</caption><thead><tr>'
-                f'<th scope="col">Access class</th><th scope="col" colspan="3">The role may</th></tr></thead>'
-                f'<tbody>{rows}</tbody></table></div>'
-                f'<fieldset class="choices options"><legend>And may also</legend>'
-                + flag("policy_owner", "approve changes to how the organization works (a policy owner)", grants["policy_owner"])
-                + flag("member_admin", "manage members: add people, give roles, issue passphrases", grants["member_admin"])
-                + flag("break_glass", "open what a subject's restriction withholds, with a reason", grants["break_glass"])
-                + '</fieldset><fieldset class="choices options"><legend>Who may hold it</legend>'
-                + flag("people_only", "Only people, never an agent or a service. A role that approves, manages members or "
-                       "opens withheld files is always for people only.", bool(row and row.get("people_only")) if not kept
-                       else bool(kept.get("people_only")))
-                + f'</fieldset>{NOTE}<div class="filters"><button class="primary">'
-                f'{"Propose the change" if row else "Propose the role"}</button></div></form>')
-
-    def page_roles(self, req, error: str = "", done: str = "", kept: dict | None = None):
-        me, hub = req["me"], self.hub
-        out = []
-        for r in sorted(hub.roles(), key=lambda r: r["name"].lower()):
-            if r["id"] == "everyone":
-                continue
-            row = hub.db.roles.get(r["id"]) or r
-            grants = hub.role_grants(r["id"])
-            holders = [h for h in r.get("holders", []) if h["status"] == "active"]
-            edit = ""
-            if self._owner(me) and _changeable(row):
-                edit = f'<details><summary>Change it</summary>{self._role_form(row, grants)}</details>'
-            pend = hub.policy_pending("role", r["id"])
-            out.append(f'<tr><th scope="row">{e(row["name"])}</th><td>{e(row.get("description") or "")}</td>'
-                       f'<td>{e(self._grant_words(grants))}</td>'
-                       f'<td>{"People only" if row.get("people_only") else "People, agents and services"}</td>'
-                       f'<td>{len(holders)}</td><td>{e(self._made_under_label(row) if row.get("made_by") or row.get("changed_by") else "")}'
-                       f'{"<span class=lozenge>a change is waiting</span>" if pend else ""}{edit}</td></tr>')
-        new = ""
-        if self._owner(me):
-            blank = {"read": [], "write": [], "policy_owner": False, "member_admin": False, "break_glass": False}
-            new = ('<section class="card settings stack" style="max-width:760px"><h2>Make a role</h2>'
-                   '<p class="muted">A role gives the people who hold it the right to read or change access classes, and '
-                   'work in the workflows that name it. A role made here is given to members on their page under Team.</p>'
-                   + self._role_form(None, blank, kept) + "</section>")
-        body = (f'{self._flash(error, done)}<p class="muted">What each role may do. A role that comes with a module or the '
-                f'organization\'s overlay changes only when that is upgraded; one made here is proposed by one policy owner '
-                f'and approved by another.</p>{self._view_only(me)}{self._waiting(req, "role")}'
-                f'<div class="tablewrap"><table><thead><tr><th scope="col">Role</th><th scope="col">What it is for</th>'
-                f'<th scope="col">What it may do</th><th scope="col">Who may hold it</th><th scope="col">Holders</th>'
-                f'<th scope="col"></th></tr></thead><tbody>{"".join(out)}</tbody></table></div>{new}')
-        return self.layout(req, "Roles", body, crumbs=[("/settings", "Settings"), (None, "Roles")])
-
-    def post_role(self, req):
-        f, hub = self.form(req), self.hub
-        kept = {"name": str(f.get("name", "")), "description": str(f.get("description", "")),
-                "people_only": bool(f.get("people_only"))}
-        read, write = [], []
-        for d in hub.data_classes():
-            level = str(f.get(f"level-{d['id']}", ""))
-            if level == "read":
-                read.append(d["id"])
-            elif level == "write":
-                write.append(d["id"])
-        try:
-            hub.propose_role(req["me"], str(f.get("id", "")), kept["name"], kept["description"],
-                             people_only=kept["people_only"], read=read, write=write,
-                             policy_owner=bool(f.get("policy_owner")), member_admin=bool(f.get("member_admin")),
-                             break_glass=bool(f.get("break_glass")), note=str(f.get("note", "")))
-        except Invalid as exc:
-            self._render(req, self.page_roles, error=str(exc), kept=kept)
-        return self.page_roles(req, done="Proposed. A second policy owner approves it.")
-
-    # ------------------------------------------------------------------------------------------ the settings an overlay declares
     def _setting_control(self, f: dict, value) -> str:
         n, kind = f["name"], f["kind"]
         hid = f' aria-describedby="h-{n}"' if f.get("help") else ""
@@ -303,7 +134,7 @@ class PolicyPages:
         now = now if isinstance(now, dict) else {}
         rows = "".join(f'<tr><th scope="row">{e(f["label"])}</th><td>{e(hub._setting_text(now.get(f["name"])) or "nothing")}</td></tr>'
                        for f in g["fields"])
-        body = (f'{self._flash(error, done)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
+        body = (f'{self._flash(error, done, req)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
                 f'{self._waiting(req, "setting", key)}<table class="kv">{rows}</table>'
                 + self._declared_form(key, f"/settings/declared/{key}", now, req["me"], kept))
         return self.layout(req, g["label"], body, crumbs=[("/settings", "Settings"), (None, g["label"])])
@@ -444,7 +275,7 @@ class PolicyPages:
                      f'<tbody>{"".join(rows)}</tbody></table></div>' if agents else "")
                     + (f'<p>They may read: {e(", ".join(allowed["now"])) or "any address their tools reach"}.</p>'
                        if net.get("agents") else '<p class="muted">No agent has internet access.</p>'))
-        body = (f'{self._flash(error, done)}<p class="muted">Where what the organization keeps may go: the law it works '
+        body = (f'{self._flash(error, done, req)}<p class="muted">Where what the organization keeps may go: the law it works '
                 f'under, the models off the premises its agents use, and what agents with internet access may read. A change '
                 f'is proposed by one policy owner and approved by another.</p>{self._view_only(me)}'
                 f'{self._waiting(req, "setting", "jurisdiction")}{self._waiting(req, "setting", "privacy_law")}'

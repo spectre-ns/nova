@@ -13,7 +13,6 @@
     ""
   ],
   "trigger": {
-    "starters": ["workshop-front-desk", "workshop-intake-coordinator", "workshop-customer-portal"],
     "event": "customer.registered"
   },
   "new_record": {
@@ -41,7 +40,6 @@
           "id": "review",
           "title": "Check the paperwork",
           "kind": "task",
-          "role": "workshop-intake-coordinator",
           "due": "3d",
           "escalate_to": "workshop-manager",
           "skill": "workshop-intake-review",
@@ -58,7 +56,6 @@
           "id": "accept",
           "title": "Accept the customer",
           "kind": "gate",
-          "role": "workshop-front-desk",
           "due": "3d",
           "escalate_to": "workshop-manager",
           "signer": "person",

@@ -8,7 +8,7 @@
   "key": "CUS",
   "label": "Customer",
   "plural": "Customers",
-  "data_class": "workshop-demographics",
+  "scheme": "workshop-demographics",
   "extends": "Subject",
   "title": "{name}[ (born {birthDate})][ · card {customer_card}]",
   "short_title": "{name}[ (born {birthDate})]",

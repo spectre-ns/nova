@@ -4,7 +4,7 @@
   "key": "SLR",
   "label": "Sailor",
   "plural": "Sailors",
-  "data_class": "sailors",
+  "scheme": "sailors",
   "extends": "Subject",
   "title": "{name}",
   "contact": "email",

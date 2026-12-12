@@ -12,7 +12,7 @@ import tomllib
 
 import pytest
 
-from conftest import M, item_for, snapshot_hub
+from conftest import M, item_for, set_access, snapshot_hub
 from nova import schema
 from nova.hub import Denied, Invalid
 from nova.schema import DefinitionError
@@ -21,7 +21,7 @@ from test_core_is_neutral import NEUTRAL
 # ------------------------------------------------------------------------------------------------ the types
 SHELF = """id = "Shelf"
 label = "Shelf"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{name}"
 [[field]]
 name = "name"
@@ -33,7 +33,7 @@ owner = "Shelf"
 key = "BND"
 label = "Binder"
 plural = "Binders"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{title}"
 [navigator]
 tops = "Shelves"
@@ -89,7 +89,7 @@ owner = ["Binder", "Section"]
 key = "SEC"
 label = "Section"
 plural = "Sections"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{title}"
 [[field]]
 name = "title"
@@ -106,7 +106,7 @@ owner = ["Shelf", "Binder", "Section", "Crate"]
 key = "LEF"
 label = "Leaf"
 plural = "Leaves"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{title}"
 layout = "record"
 [[field]]
@@ -136,7 +136,7 @@ owner = ["Shelf", "Section"]
 key = "CRT"
 label = "Crate"
 plural = "Crates"
-data_class = "yardwork"
+scheme = "yardwork"
 title = "{title}"
 [[field]]
 name = "title"
@@ -166,8 +166,6 @@ OWN = 'workflow = { id = "leaf-flow" }\n'
 LEAF_FLOW = """id = "leaf-flow"
 title = "Write a leaf"
 record = "Leaf"
-[trigger]
-starters = ["yard-lead"]
 [start]
 to = "draft"
 [[state]]
@@ -178,7 +176,6 @@ tone = "active"
 id = "write"
 title = "Write it"
 kind = "task"
-role = "yard-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -194,8 +191,6 @@ tone = "done"
 LEAF_FILL = """id = "leaf-fill"
 title = "Fill a leaf"
 record = "Leaf"
-[trigger]
-starters = ["yard-lead"]
 [start]
 to = "filling"
 [[state]]
@@ -205,7 +200,6 @@ label = "Filling"
 id = "fill"
 title = "Fill it in"
 kind = "task"
-role = "yard-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -220,8 +214,6 @@ label = "Filled"
 BINDER_FLOW = """id = "binder-flow"
 title = "Work the binder"
 record = "Binder"
-[trigger]
-starters = ["yard-lead"]
 [start]
 to = "drafting"
 [[state]]
@@ -231,7 +223,6 @@ label = "Drafting"
 id = "check"
 title = "Check the binder"
 kind = "task"
-role = "yard-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -257,13 +248,15 @@ def _build(h):
             raise AssertionError(f"{tid}: {exc.problems}") from None
         h.approve(finn, "type", tid, v)
 
-    def put_flow(src):
+    def put_flow(src, exit):
+        """A workflow, and its lists: the yard lead starts it and takes the exit out of its one task."""
         wid = tomllib.loads(src)["id"]
         h.approve_workflow(finn, wid, h.propose_workflow(una, src, "binders")["version"])
+        set_access(h, wid, start=["yard-lead"], exits={exit: ["yard-lead"]}, by="una", approved_by="finn")
     for src in (SHELF, BINDER, SECTION, CRATE, LEAF):
         put_type(src)
-    for src in (LEAF_FLOW, LEAF_FILL, BINDER_FLOW):
-        put_flow(src)
+    for src, exit in ((LEAF_FLOW, "written"), (LEAF_FILL, "filled"), (BINDER_FLOW, "checked")):
+        put_flow(src, exit)
     put_type(LEAF.replace('layout = "record"\n', 'layout = "record"\n' + OWN))   # now each leaf is walked by its own workflow
 
 

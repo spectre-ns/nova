@@ -11,28 +11,20 @@
     "summary": "Gadgets, and who keeps them.",
     "requires": []
   },
-  "roles": [
+  "groups": [
     {
       "id": "gadget-keeper",
       "name": "Gadget keeper",
       "description": "Keeps the gadgets."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "id": "gadgets",
       "name": "Gadgets",
       "record_types": ["Gadget"]
     }
   ],
-  "grants": {
-    "gadget-keeper": {
-      "read": ["gadgets"],
-      "write": ["gadgets"],
-      "policy_owner": true,
-      "member_admin": true
-    }
-  },
   "events": [
     {
       "id": "gadget.registered",

@@ -88,11 +88,11 @@ class MovesMixin:
             if why:
                 return f"signing {t['sign']!r}: {why}"
         elif not self.may_move(actor, rt.id):
-            return f"moving {schema.with_article(label)} needs writing {rt.data_class} records"
+            return self._who_words("move", rt.data_class, f"moving {schema.with_article(label)}")
         elif to in ((rt.lifecycle or {}).get("gone") or ()) and not self.may_delete(actor, rt.id):
             # putting a record aside is a move into a ``gone`` state: besides the Move list, the Delete list (and, below,
             # the move's own ``only_by``)
-            return f"putting {schema.with_article(label)} aside needs deleting {rt.data_class} records"
+            return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
         why = self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None
         if why:
             return why
@@ -133,18 +133,18 @@ class MovesMixin:
         return self.state_move_refusal(rt, ref, t, rec, None)
 
     def takes_move(self, actor: dict, step, item: dict, to: str) -> bool:
-        """Whether the actor holds what takes the open step's move to ``to``: the groups of its exit when that exit lists
-        some, else the work's role (the groups of the exits out of its state, with it)."""
+        """Whether the actor holds what takes the open step's move to ``to``: the groups that take its exit, else (a move
+        that is no exit's) those that take the work."""
         edge = step.on_edge if self.step_makes_move(step, to) else None
-        if edge and item["role"] == step.role and self.exit_groups(step.workflow, edge):
+        if edge and self._is_work_role(step, item["role"]):
             return self.takes_exit(actor, step, item["role"], edge)
         return self.takes_work(actor, step, item["role"])
 
     def _move_groups(self, step, item: dict, to: str) -> list[str] | str:
         edge = step.on_edge if self.step_makes_move(step, to) else None
-        if edge and item["role"] == step.role and self.exit_groups(step.workflow, edge):
-            return self.exit_groups(step.workflow, edge)
-        return self.work_takers(step) if item["role"] == step.role and self.work_takers(step) else item["role"]
+        if edge and self._is_work_role(step, item["role"]):
+            return self.exit_takers(step.workflow, edge)
+        return self.work_takers(step) if self._is_work_role(step, item["role"]) and self.work_takers(step) else item["role"]
 
     def _checks_now(self, actor: dict, rt, ref: str, rec: dict, t: dict, step=None, *, bare: bool = False) -> str | None:
         """Why the move's checks refuse it for the record as it is (``rec``: moved there), said before anyone tries,
@@ -887,10 +887,29 @@ class MovesMixin:
         return out
 
     def role_name(self, rid) -> str:
-        """A role as a sentence names it, never by its id: "quality manager role"; several (a list), any one of
-        them: "manager (reviewer) or partner (CPA) role". A role since removed is said by its id."""
+        """A group as a sentence names it, never by its id, as the organization wrote its name: "the Quality manager
+        group"; several (a list), any one of them: "the Manager (reviewer) or Partner (CPA) groups". A group since removed
+        is said by its id."""
         rids = [rid] if isinstance(rid, str) else list(rid)
-        return " or ".join(schema.mid_sentence((self.db.roles.get(r) or {}).get("name") or r) for r in rids) + " role"
+        return self.group_words(rids) + (" group" if len(rids) == 1 else " groups")
+
+    def _who_words(self, action: str, sid: str, what: str) -> str:
+        """``what`` (the act, as "moving a record") with who the scheme lets take ``action`` on its records, in words for a
+        refusal: "moving a record is for the Document author or Document controller groups"; "no group may move records"
+        where its list names none."""
+        groups = self.scheme_lists(sid).get(action) or []
+        if not groups:
+            return f"{what}: no group's list lets anyone do it"
+        return f"{what} is for the {self.group_words(groups)}" + (" group" if len(groups) == 1 else " groups")
+
+    def group_words(self, rid) -> str:
+        """Groups named as the organization wrote them, for a sentence that already says what they are: "Director",
+        "Director or Document controller", "Author, Editor or Reviewer". A group since removed is said by its id."""
+        rids = [rid] if isinstance(rid, str) else list(rid)
+        names = [(self.db.roles.get(r) or {}).get("name") or r for r in rids]
+        if not names:
+            return "no group"
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
 
 
 def _either_way(n: dict, others: list[dict | None]) -> dict | None:

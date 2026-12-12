@@ -14,12 +14,12 @@ from nova import workflows as wfmod
 from nova.web.server import App
 from test_core_is_neutral import yard  # noqa: F401 - the boatyard, built once
 
-CREW = {"id": "Crew", "label": "Crew", "data_class": "yardwork", "title": "{name}",
+CREW = {"id": "Crew", "label": "Crew", "scheme": "yardwork", "title": "{name}",
         "members": {"field": "members", "override": ["yard-lead"], "restricted": "private"},
         "field": [{"name": "name", "required": True},
                   {"name": "members", "type": "member", "list": True, "agents": True},
                   {"name": "private", "type": "boolean"}]}
-CHORE = {"id": "Chore", "label": "Chore", "data_class": "yardwork", "title": "{what}", "access": {"scope": "crew"},
+CHORE = {"id": "Chore", "label": "Chore", "scheme": "yardwork", "title": "{what}", "access": {"scope": "crew"},
          "field": [{"name": "what", "required": True},
                    {"name": "crew", "type": "reference", "target": ["Crew"], "required": True}]}
 
@@ -71,7 +71,7 @@ def _flow(to, text="Hello"):
 
 def test_the_workflow_check_reads_a_notice_s_to_and_text_when_the_workflow_is_written(yard):  # noqa: F811
     hub, _ = yard
-    for to, text, said in (("role:nobody-holds-this", "Hi", "no such role"), ("ghost", "Hi", "no such member"),
+    for to, text, said in (("role:nobody-holds-this", "Hi", "no such group"), ("ghost", "Hi", "no such member"),
                            ([], "Hi", "who is told"), ("role:shipwright", "  ", "has none")):
         with pytest.raises(wfmod.DefinitionError) as e:
             hub.check_workflow(_flow(to, text))

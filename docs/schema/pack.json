@@ -154,9 +154,7 @@
     },
     "calendar": {},
     "connectors": {},
-    "data_classes": {},
     "events": {},
-    "grants": {},
     "groups": {
       "type": "array"
     },
@@ -177,10 +175,6 @@
       "items": {
         "type": "string"
       }
-    },
-    "role_words": {},
-    "roles": {
-      "type": "array"
     },
     "schemes": {
       "type": "array"

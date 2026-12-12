@@ -20,7 +20,7 @@
   "key": "DPKG",
   "label": "Document package",
   "plural": "Document packages",
-  "data_class": "documents",
+  "scheme": "documents",
   "title": "{title}",
   "flag": "status",
   "order": 13,

@@ -19,7 +19,7 @@ def notes(hub):
 
 
 def _let_read(hub, mid=AGENT):
-    hub.authz.write([("role:document-author", "assignee", member_ref(mid))])
+    hub.authz.write([("group:document-author", "member", member_ref(mid))])
 
 
 def _page(hub, title):
@@ -122,7 +122,7 @@ def test_a_name_written_in_the_page_text_is_a_mention_too(notes):
 def test_an_agent_never_approves_a_controlled_document(notes):
     hub = notes
     rana = M(hub, "rana")
-    hub.authz.write([("role:document-controller", "assignee", member_ref(AGENT))])  # even holding the role
+    hub.authz.write([("group:document-controller", "member", member_ref(AGENT))])  # even holding the role
     assert "document-controller" in M(hub, AGENT)["roles"]
     from dmstree import office, MIME
     word = hub.add_file(rana, "Document", office("docx"), "Sharps.docx", MIME["docx"])   # a document is its file: no review of an empty page

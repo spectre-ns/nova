@@ -22,7 +22,7 @@ SRC = Path(__file__).parent / "packs" / "sailing-school"
 
 def _type(root: Path, tid: str, label: str, *fields) -> None:
     defs.write(root / "types" / tid, {
-        "id": tid, "label": label, "plural": label + "s", "data_class": "sailors", "title": "{name}",
+        "id": tid, "label": label, "plural": label + "s", "scheme": "sailors", "title": "{name}",
         "field": [{"name": "name", "label": "Name", "type": "string", "required": True}, *fields]})
 
 
@@ -38,17 +38,19 @@ def school(tmp_path, monkeypatch):
     _type(root, "Mooring", "Mooring", {"name": "harbour", "label": "Harbour", "type": "string"})
     defs.write(root / "workflows" / "sail-moor", {
         "id": "sail-moor", "title": "Moor a boat", "record": "Rental", "summary": "A boat is moored at a mooring of its harbour.",
-        "trigger": {"starters": ["sail-lead"]},
         "input": [
             {"name": "mooring", "label": "Mooring", "type": "reference", "target": "Mooring", "same": "harbour", "of_record": False,
              "required": True},
             {"name": "helper", "label": "Helper", "type": "reference", "target": ["Sailor"], "of_record": False}],
         "start": {"to": "mooring"},
         "state": [{"id": "mooring", "label": "Mooring", "tone": "attention", "work": [{
-            "id": "tie", "title": "Tie it up", "kind": "task", "role": "sail-coach", "persons_only": True,
+            "id": "tie", "title": "Tie it up", "kind": "task", "persons_only": True,
             "fields": [{"name": "knots", "label": "Knots", "type": "list", "choices": ["bowline", "cleat", "hitch"]}]}]}, {"id": "moored", "label": "Moored"}],
         "edge": [{"id": "tied", "label": "Tied up", "from": "mooring", "to": "moored"}]})
-    defs.edit(root / "pack", lambda d: d["data_classes"][0]["record_types"].extend(["Rental", "Mooring"]))
+    def lists(d):   # the scheme names its two new types, and the workflow its Start list and who takes its one exit
+        d["schemes"][0]["record_types"].extend(["Rental", "Mooring"])
+        d["access"]["workflows"]["sail-moor"] = {"start": ["sail-lead"], "exits": {"tied": ["sail-coach"]}}
+    defs.edit(root / "pack", lists)
     h = Hub(None, pack=str(root))
     h.install(str(root))
     ruth = h.member("ruth")

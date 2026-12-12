@@ -27,6 +27,7 @@ def group_type_source() -> str:
         "plural": "Groups",
         "extends": "Group",
         "scheme": GROUP_SCHEME,
+        "title": "{name}",   # the list's title column says it: no Name column beside it
         "key": "GRP",   # its own: a key made from the label (GRO) would clash with a type of the organization's, and refuse it
         "summary": "A group of members that access is given to.",
         "order": 900,
@@ -82,7 +83,8 @@ class GroupsMixin:
             for row in self.db.roles.find({}, sort="name"):
                 gid = row["id"]
                 want = {"name": row["name"], "description": row.get("description") or "",
-                        "people_only": bool(row.get("people_only")), "retired": gid in gone}
+                        "people_only": bool(row.get("people_only")),
+                        "agents_only": bool(row.get("agents_only")), "retired": gid in gone}
                 ref = self.group_ref(gid)
                 have = self.records.read(GROUP_TYPE, gid)
                 if have is None:

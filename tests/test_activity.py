@@ -97,7 +97,7 @@ def test_an_automation_that_fails_holds_what_waits_on_it_until_it_is_retried(hub
 def test_a_member_without_the_service_class_sees_automations_folded_with_nothing_named(hub):
     jo, amara = M(hub, "jo"), M(hub, "amara")
     ref = visit_run(hub)["record"]
-    assert hub.may_read(jo, ref.split("/", 1)[0]) and not hub.can(jo, "reader", "data_class:workshop-service")
+    assert hub.may_read(jo, ref.split("/", 1)[0]) and not hub.allowed(jo, "view", ("scheme", "workshop-service"))
     seen = [r for m in hub.record_activity(amara, ref) for r in m["ran"]]
     assert seen and any(not r["hidden"] and r["title"] for r in seen)
     folded = [r for m in hub.record_activity(jo, ref) for r in m["ran"]]

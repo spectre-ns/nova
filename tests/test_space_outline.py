@@ -123,7 +123,7 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
     fref = ref_of(procedures)
     assert f'href="/records/Document/new?owned_by={fref}" data-modal' in html
     assert 'href="/records/Note/new?owned_by=' not in html   # a document space offers no note
-    hub.authz.delete([("role:document-author", "assignee", member_ref("liam"))])
+    hub.authz.delete([("group:document-author", "member", member_ref("liam"))])
     liam = _page(server, hub, "liam", "/records/DocumentSpace")   # who may write no documents is offered no way to make one
     assert "/new?owned_by=" not in liam and "Nothing here yet" in liam
     # the navigator beside a page: one "+ New" menu, with New space in it, for whoever may

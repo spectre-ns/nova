@@ -327,21 +327,18 @@ def barred_words(member: dict, what: str = "", why: str | None = None) -> str:
 
 # ------------------------------------------------------------------------------------------------ the pack's checks
 def powers(part_list, role: str, workflows: dict) -> list[str]:
-    """What a role lets its holder change, in words: a write grant on a data class, policy owner, member admin or
-    break glass, and the workflows it may start."""
+    """What a group lets its holder change, in words: it may create, edit, delete or move records of a scheme, hold a power
+    of the organization (policy owner, member admin, break glass), and start workflows."""
     out = []
     for p in part_list:
-        g = p.grants.get(role) or {}
         access = getattr(p, "access", None) or {}
-        writes = list(g.get("write") or [])
-        writes += [sid for sid, lists in sorted((access.get("schemes") or {}).items()) if sid not in writes
-                   and any(role in (lists.get(a) or []) for a in ("create", "edit", "delete", "move"))]
+        writes = [sid for sid, lists in sorted((access.get("schemes") or {}).items())
+                  if any(role in (lists.get(a) or []) for a in ("create", "edit", "delete", "move"))]
         if writes:
             out.append(f"writes {', '.join(writes)}")
         out += [name for key, name in (("policy_owner", "is a policy owner"), ("member_admin", "manages members"),
                                        ("break_glass", "may break the glass"))
-                if g.get(key) or role in ((access.get("organization") or {}).get(key) or [])]
-    out += [f"starts {wid}" for wid, wf in workflows.items() if role in (getattr(wf, "starters", None) or [])]
+                if role in ((access.get("organization") or {}).get(key) or [])]
     for p in part_list:
         out += [f"starts {wid}" for wid, spec in sorted(((getattr(p, "access", None) or {}).get("workflows") or {}).items())
                 if role in (spec.get("start") or []) and f"starts {wid}" not in out]
@@ -358,9 +355,12 @@ def _workflows(pack, quick: bool = False) -> dict:
             if quick and "internet" not in src and "unread" not in src:
                 continue
             try:
-                out[wid] = parse_workflow(src)
+                wf = parse_workflow(src)
             except Exception:  # noqa: BLE001 - a workflow that does not read is refused where it is read
                 continue
+            for st in wf.steps:
+                st._resolve = pack.step_takers   # who takes its work, as the organization's files say
+            out[wid] = wf
     return out
 
 
@@ -519,8 +519,8 @@ def check_pack(pack) -> None:
             if (m.get("profile") or {}).get("direct_writes"):
                 can.append("writes directly (its profile's direct_writes)")
             if can:
-                raise ValueError(f"{where}: the agent {aid} has internet access, and its roles let it change things "
-                                 f"({'; '.join(dict.fromkeys(can))}). {WHY}. Give it a role that only reads")
+                raise ValueError(f"{where}: the agent {aid} has internet access, and its groups let it change things "
+                                 f"({'; '.join(dict.fromkeys(can))}). {WHY}. Give it a group that only reads")
     else:
         workflows = _workflows(pack, quick=not outside_of(pack))
     roles = web_roles_of(pack)
@@ -528,12 +528,12 @@ def check_pack(pack) -> None:
         if m.get("kind") == "agent" and aid not in web:
             bad = plain_role_problems(pack, m.get("roles") or [], workflows, roles)
             if bad:
-                raise ValueError(f"{where}: the agent {aid} is not among the agents with internet access, and it holds a role whose work "
+                raise ValueError(f"{where}: the agent {aid} is not among the agents with internet access, and it is in a group whose work "
                                  f"is outside work ({'; '.join(bad[:3])}): among agents only one with internet access "
-                                 f"(which writes nothing) may do it. List it among the agents with internet access, or give it another role")
+                                 f"(which writes nothing) may do it. List it among the agents with internet access, or give it another group")
     types = None   # the record types, read once and only if some workflow has outside work
     problems = []
-    no_web = "no agent with internet access holds the role"   # an organization with no web agent at all (no [internet]) may run a
+    no_web = "no agent with internet access is in a group that takes it"   # an organization with no web agent at all (no [internet]) may run a
     #   module that carries a web workflow (a research step for a web agent): nobody can take its step, so it never starts
     for wid, wf in workflows.items():
         if wf.record and has_outside_work(wf, roles, pack):
@@ -562,7 +562,7 @@ def check_roles(pack, member: dict, roles, *, why: str | None = None) -> None:
     if can:
         raise ValueError(f"{member.get('name') or member['id']} "
                          f"has internet access, so it cannot hold a "
-                         f"role that {'; '.join(dict.fromkeys(can))}. {why or WHY}")
+                         f"group that {'; '.join(dict.fromkeys(can))}. {why or WHY}")
 
 
 # ------------------------------------------------------------------------------------------------ a draft goes to a person
@@ -571,14 +571,14 @@ def check_roles(pack, member: dict, roles, *, why: str | None = None) -> None:
 # a task with a role and no skill that no agent could take today is not person-only, because the workflow's own words
 # do not say so.
 def person_only(s) -> bool:
-    return s.kind in ("task", "gate") and bool(s.persons_only or s.kind == "gate" or (not s.role and s.assign_to))
+    return s.kind in ("task", "gate") and bool(s.persons_only or s.kind == "gate" or (not s.takers and s.assign_to))
 
 
 def agent_may(s) -> bool:
     """A task or decision an agent could take, by the workflow's words (``Engine._agent_capability``'s test without the
     lookups of a prompt block: any block counts as a capability here, so the check errs toward more work being
     outside work)."""
-    return bool(s.kind == "task" and s.agents_may and s.role and (s.skill or s.block))
+    return bool(s.kind == "task" and s.agents_may and s.takers and (s.skill or s.block))
 
 
 def outside_kind(s, web_roles, outside) -> str | None:
@@ -586,7 +586,7 @@ def outside_kind(s, web_roles, outside) -> str | None:
     ``internet`` (it reads the web), or that reads a provider whose text strangers wrote (``OUTSIDE``). Else None."""
     if s.kind != "task" or not agent_may(s):
         return None
-    if s.internet or s.role in web_roles:
+    if s.internet or set(s.takers) & set(web_roles):
         return "web"
     if any(c.startswith("provider:") and c[9:] in outside for c in s.context):
         return "words"
@@ -641,11 +641,11 @@ def plain_role_problems(pack, roles, workflows: dict, web_roles=None) -> list[st
     giving those roles to an agent that is not a web agent would let it do (:func:`plain_barred`), each in words."""
     web_roles = web_roles_of(pack) if web_roles is None else web_roles
     outside, roles = outside_of(pack), set(roles)
-    return [f"step {s.id} of workflow {wid} (role {s.role}) reads words written outside the organization"
-            for wid, wf in workflows.items() for s in wf.steps if s.role in roles and outside_kind(s, web_roles, outside)]
+    return [f"step {s.id} of workflow {wid} (group {s.role}) reads words written outside the organization"
+            for wid, wf in workflows.items() for s in wf.steps if set(s.takers) & roles and outside_kind(s, web_roles, outside)]
 
 
-_STRUCTURE = {"id", "title", "kind", "role", "after", "needs", "not_by", "at_state", "on_edge", "state", "moves",
+_STRUCTURE = {"id", "title", "kind", "after", "needs", "not_by", "at_state", "on_edge", "state", "moves",
               "outcomes", "outcome_labels", "edge_label", "internet", "unread"}
 _CONDITIONS = ("when", "agent_criteria", "where", "until")
 
@@ -678,11 +678,12 @@ def reads(s, sid: str) -> bool:
         return True
     if any(str(f.get("choices_from") or "").split(".")[0] == sid for f in s.fields):
         return True
-    d = {k: v for k, v in dataclasses.asdict(s).items() if k not in _STRUCTURE}
+    # (not ``dataclasses.asdict``: it would copy the hub a step finds its takers through)
+    d = {f.name: getattr(s, f.name) for f in dataclasses.fields(s) if f.name not in _STRUCTURE and f.name != "_resolve"}
     return _holds(json.dumps(d, default=str), sid)
 
 
-PICKS = ("role", "assign_to", "default_to", "people_role", "escalate_to", "for_each")   # what says who is given a step
+PICKS = ("assign_to", "default_to", "people_role", "escalate_to", "for_each")   # what says who is given a step
 
 
 def _picked_by(w, work, at: str) -> list[str]:
@@ -771,8 +772,8 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         if w.block or w.for_each:
             problems.append(f"{at}: an agent reads outside words here, so it is a plain skill step: no block and no "
                             f"for_each")
-        if w.internet and w.role not in web_roles:
-            problems.append(f"{at}: names internet, but no agent with internet access holds the role {w.role}")
+        if w.internet and not set(w.takers) & set(web_roles):
+            problems.append(f"{at}: names internet, but no agent with internet access is in a group that takes it")
         for name in w.internet:
             if name.startswith("mcp:") and name[4:] not in servers:
                 problems.append(f"{at}: internet names {name}, an outside server the organization has not approved")

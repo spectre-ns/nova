@@ -277,7 +277,7 @@ def test_a_returned_document_is_a_draft_again_edited_as_before_and_its_words_are
 
 # ------------------------------------------------------------------------------------------ the key
 def test_the_comment_by_key_is_checked_like_edit_by():
-    head = ('id = "Memo"\ndata_class = "workshop-service"\n[[field]]\nname = "status"\ntype = "choice"\n'
+    head = ('id = "Memo"\nscheme = "workshop-service"\n[[field]]\nname = "status"\ntype = "choice"\n'
             'choices = ["draft", "review", "done"]\n[lifecycle]\nfield = "status"\ninitial = "draft"\nlocked = ["review"]\n'
             '[[lifecycle.transition]]\nfrom = ["draft"]\nto = "review"\n[[lifecycle.transition]]\nfrom = ["review"]\nto = "done"\n')
 

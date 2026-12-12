@@ -4,7 +4,7 @@
   "key": "NOTE",
   "label": "Note",
   "plural": "Notes",
-  "data_class": "workshop-service",
+  "scheme": "workshop-service",
   "strict": true,
   "date": "date",
   "active": "record.status != 'entered-in-error'",

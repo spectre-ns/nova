@@ -401,7 +401,7 @@ class Restrictions:
             hub.track.append(member, "access.denied", ref, data={"relation": "break_glass",
                                                                  "what": "open restricted information"})
             raise Denied(f"{member.get('name') or member['id']} may not open information withheld at the "
-                         f"{hub.subject_word()}'s request (no role of theirs may use emergency access)")
+                         f"{hub.subject_word()}'s request (no group of theirs may use emergency access)")
         reason = " ".join(str(reason or "").split())[:500]
         if len(reason) < MIN_REASON:
             raise Invalid("say why you need to open it (a few words at least): the privacy officer reviews it")

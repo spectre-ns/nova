@@ -3,9 +3,6 @@
   "title": "Client report",
   "record": "Client",
   "summary": "The agent prepares the report from the time entries; a partner reviews and signs it; the client is invoiced.",
-  "trigger": {
-    "starters": ["partner", "reception"]
-  },
   "input": [
     {
       "name": "year",
@@ -27,7 +24,6 @@
           "id": "prepare",
           "title": "Prepare the report",
           "kind": "task",
-          "role": "analyst",
           "skill": "office-report-prep",
           "risk": "medium",
           "context": ["record:work", "record:profile", "input"]
@@ -43,7 +39,6 @@
           "id": "review",
           "title": "Review the report",
           "kind": "task",
-          "role": "partner",
           "review_of": "prepare",
           "persons_only": true,
           "context": ["record:work"],
@@ -71,7 +66,6 @@
           "id": "sign",
           "title": "Sign and issue",
           "kind": "gate",
-          "role": "partner",
           "signer": "person",
           "meaning": "I have reviewed this report and it is complete and accurate",
           "context": ["review"]

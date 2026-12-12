@@ -32,6 +32,12 @@
       "help": "true when only a person may be in it: never an agent or a service"
     },
     {
+      "name": "agents_only",
+      "label": "Only agents",
+      "type": "boolean",
+      "help": "true when only an agent or a service may be in it: never a person"
+    },
+    {
       "name": "retired",
       "label": "No longer defined",
       "type": "boolean",

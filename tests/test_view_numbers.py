@@ -15,7 +15,7 @@ from nova.web import charts
 
 ACCOUNT = '''id = "Account"
 key = "ACX"
-data_class = "workshop-billing"
+scheme = "workshop-billing"
 [[field]]
 name = "name"
 [[field]]
@@ -31,7 +31,7 @@ rel = "subject"
 
 SALE = '''id = "Sale"
 key = "SLX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]
@@ -67,7 +67,7 @@ type = "boolean"
 name = "margin"
 type = "decimal"
 scale = 2
-data_class = "workshop-billing"
+scheme = "workshop-billing"
 [[field]]
 name = "lines"
 type = "table"
@@ -82,7 +82,7 @@ scale = 2
 
 ENTRY = '''id = "Entry"
 key = "ENX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]
@@ -611,13 +611,13 @@ type = "Entry"
 HOUSEHOLD = '''id = "Household"
 extends = "Subject"
 key = "HHX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 '''
 NOTE = '''id = "Note"
 key = "NTX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "text"
 [[field]]

@@ -2891,9 +2891,8 @@ function editor(root, boot) {
   }
   function addWork(s) {
     const kind = automated(s) ? "automation" : "task";
-    const role = cat.roles.length ? cat.roles[0].id : undefined;
     const w = { id: fresh("work", stepIds()), title: kind === "task" ? "New task" : "Do it automatically", kind };
-    if (kind === "task") Object.assign(w, { role, risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
+    if (kind === "task") Object.assign(w, { risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
     else Object.assign(w, { action: "message.send", params: {} });
     s.work.push(w);
     sel = { type: "work", obj: w, owner: s }; changed(true);
@@ -3047,7 +3046,7 @@ function editor(root, boot) {
         ["automation", "Automation: a deterministic action"], ["wait", "Wait: until something holds, or for a time"]],
         { rebuild: true, help: "a state is worked by people (tasks, decisions) or automated (automations, waits), never both",
           after: () => { if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; } } }) : null,
-      kind === "task" || kind === "gate" ? select("Role", s, "role", roles, { blank: "choose a role", help: "work names roles, never people" }) : null,
+      kind === "task" || kind === "gate" ? el("p", { class: "muted" }, "Who takes it: the groups that may take the ways out of this state (the workflow's Access tab, or the record's Move list).") : null,
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
     const blk = s.block && (cat.blocks || {})[s.block];
@@ -3151,12 +3150,12 @@ function editor(root, boot) {
       select("About", wf, "record", aboutOptions(), { blank: "nothing in particular" }),
       text("Summary", wf, "summary", { area: true, rows: 3 }),
       el("fieldset", {}, el("legend", {}, "How it starts"),
-        checks("Roles that may start it", wf.trigger, "starters", roles),
+        el("p", { class: "muted" }, "Who may start it by hand: the workflow's Access tab."),
         text("Or when this event happens", wf.trigger, "event", { placeholder: "e.g. order.received" }),
         text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
-        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation role" })),
+        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),
       fieldsEditor(wf, "input", "What the starter gives"),
       el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
   }
@@ -3383,6 +3382,23 @@ function kindFields(root) {
       if (ctl) { ctl.required = on; ctl.disabled = !on; }
       if (hint) hint.hidden = true;
       if (mark) mark.hidden = !on;
+    };
+    kinds_.forEach((k) => k.addEventListener("change", sync));
+    sync();
+  });
+  // a group for agents only is not offered while the member being added is a person, nor one for people only to an agent
+  root.querySelectorAll("form").forEach((form) => {
+    const only = form.querySelectorAll("[data-agents-only], [data-people-only]");
+    const kinds_ = form.querySelectorAll("[name=kind]");
+    if (!only.length || !kinds_.length || form.dataset.agentsOnlyReady) return;
+    form.dataset.agentsOnlyReady = "1";
+    const sync = () => {
+      const on = [...kinds_].find((k) => k.type !== "radio" || k.checked);
+      const person = !on || on.value === "person";
+      only.forEach((l) => {
+        const off = l.hasAttribute("data-agents-only") ? person : !person;
+        l.hidden = off; const c = l.querySelector("input"); if (c) { c.disabled = off; if (off) c.checked = false; }
+      });
     };
     kinds_.forEach((k) => k.addEventListener("change", sync));
     sync();
@@ -6280,8 +6296,8 @@ function dashEditor(root) {
       const sts = s === "items" ? spec.item_status : spec.run_status;
       panel.append(chips(s === "items" ? "Status (none chosen: open and claimed)" : "Status (none chosen: any)",
         sts.map((x) => [x, x]), w.status, (v) => set(w, "status", v)));
-      if (s === "items") panel.append(field("For the role", select_(cat.roles.map((r) => [r.id, r.name]), w.role,
-        (v) => set(w, "role", v), "Any role")));
+      if (s === "items") panel.append(field("For the group", select_(cat.roles.map((r) => [r.id, r.name]), w.role,
+        (v) => set(w, "role", v), "Any group")));
     }
     if (has(w, "filter")) filterPanel(w);
     if (has(w, "measure") && s === "records") measurePanel(w);

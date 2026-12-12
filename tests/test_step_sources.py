@@ -16,11 +16,13 @@ from pathlib import Path
 
 import pytest
 
+import dms_groups
 from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
 from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
+import dms_groups
 from test_web_work import Client, _ctx, _runner, call
 
 DOC = "type:Document@in_use"
@@ -104,7 +106,7 @@ def test_a_source_may_be_limited_to_the_records_in_force_in_text_or_object_form_
 def _flow(extra, kind="task"):
     return json.dumps({"id": "look", "title": "Look", "summary": "x", "record": "Thing", "start": {"to": "open"},
                        "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": kind,
-                                                                           "role": "reader", "skill": "s",
+                                                                           "skill": "s",
                                                                            **json.loads("{" + extra + "}")}]},
                                  {"id": "closed", "label": "Closed"}],
                        "edge": [{"id": "done", "from": "open", "to": "closed"}]})
@@ -114,7 +116,7 @@ def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_
     h = firm
     src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "Agency",
                       "state": [{"id": "open", "label": "Open", "work": [{
-                          "id": "look", "title": "Look", "kind": "task", "role": "sbir-analyst", "skill": "openteams-sbir-review",
+                          "id": "look", "title": "Look", "kind": "task", "skill": "openteams-sbir-review",
                           "sources": ["type:Agency@in_use", "type:Nothing"],
                           "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed"}],
                       "edge": [{"id": "done", "from": "open", "to": "closed"}]})
@@ -440,23 +442,30 @@ def _desk_dir() -> str:
     (d / "workflows").mkdir()
     (d / "types").mkdir()
     (d / "types" / "Question.json").write_text(json.dumps({
-        "id": "Question", "key": "QUE", "label": "Question", "plural": "Questions", "data_class": "desk", "title": "{title}",
+        "id": "Question", "key": "QUE", "label": "Question", "plural": "Questions", "scheme": "desk", "title": "{title}",
         "workflow": {"id": "docdesk-digest", "when": "record.stage == 'reading'"},
         "field": [{"name": "title", "type": "string", "required": True}, {"name": "stage", "type": "choice",
                   "choices": ["reading", "check", "done"], "required": True}],
         "lifecycle": {"field": "stage", "initial": "reading", "abandoned": {"reading": "reading", "check": "check"}}}))
+    docs = dms_groups.access()["schemes"]["documents"]   # document control's lists, and the digester agent reads them too
     pack = {"base": "base", "requires": ["dms>=11"],
             "organization": {"requires_core": "1.19", "id": "docdesk", "name": "Doc Desk", "escalation_role": "desk-lead",
                              "timezone": "America/Toronto"},
-            "data_classes": [{"id": "desk", "name": "Desk questions", "record_types": ["Question"]}],
-            "roles": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
-                      {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."}],
-            "grants": {"desk-lead": {"write": ["desk"], "policy_owner": True, "member_admin": True},
-                       "digester": {"read": ["documents", "desk"]}},
-            "members": [{"id": "lena", "name": "Lena Ross", "roles": ["desk-lead", "document-author", "document-controller"]},
-                        {"id": "omar", "name": "Omar Haddad", "roles": ["desk-lead", "document-author", "document-controller"]},
-                        {"id": "nina", "name": "Nina Park", "roles": []},
-                        {"id": "bot", "kind": "agent", "name": "Digest agent", "sponsor": "lena", "roles": ["digester"],
+            "schemes": [{"id": "desk", "name": "Desk questions", "description": "The desk's questions.", "record_types": ["Question"]}],
+            "groups": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
+                       {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."},
+                       *dms_groups.GROUPS],
+            "access": dms_groups.access(
+                schemes={"desk": {"view": ["desk-lead", "digester"], "create": ["desk-lead"], "edit": ["desk-lead"],
+                                  "delete": ["desk-lead"], "move": ["desk-lead"]},
+                         "documents": {**docs, "view": [*docs["view"], "digester"]}},
+                workflows={"docdesk-digest": {"start": ["desk-lead"],
+                                              "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
+                organization={"policy_owner": ["desk-lead"], "member_admin": ["desk-lead"]}),
+            "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead", "document-author", "document-controller"]},
+                        {"id": "omar", "name": "Omar Haddad", "groups": ["desk-lead", "document-author", "document-controller"]},
+                        {"id": "nina", "name": "Nina Park", "groups": []},
+                        {"id": "bot", "kind": "agent", "name": "Digest agent", "sponsor": "lena", "groups": ["digester"],
                          "profile": {"model": "standin", "max_risk": "low", "skills": ["digest"]}}]}
     (d / "pack.json").write_text(json.dumps(pack, indent=1))
     (d / "skills" / "digest.json").write_text(json.dumps({
@@ -464,12 +473,12 @@ def _desk_dir() -> str:
         "output": [{"name": "summary", "type": "text", "required": True}]}))
     (d / "workflows" / "docdesk-digest.json").write_text(json.dumps({
         "id": "docdesk-digest", "title": "Digest the documents", "summary": "An agent reads the documents in force for a person.",
-        "record": "Question", "trigger": {"starters": ["desk-lead"]}, "start": {"to": "reading"},
+        "record": "Question", "start": {"to": "reading"},
         "state": [{"id": "reading", "label": "Reading", "tone": "active", "work": [{
-                       "id": "read", "title": "Read the documents", "kind": "task", "role": "digester", "skill": "digest",
+                       "id": "read", "title": "Read the documents", "kind": "task", "skill": "digest",
                        "risk": "low", "sources": [DOC]}]},
                   {"id": "check", "label": "To check", "tone": "attention", "work": [{
-                       "id": "look", "title": "Look at the digest", "kind": "task", "role": "desk-lead", "persons_only": True,
+                       "id": "look", "title": "Look at the digest", "kind": "task", "persons_only": True,
                        "context": ["read"], "fields": [{"name": "ok", "type": "text", "required": False}]}]},
                   {"id": "done", "label": "Done", "tone": "done"}],
         "edge": [{"id": "read-done", "from": "reading", "to": "check"}, {"id": "checked", "from": "check", "to": "done"}]}))
@@ -586,7 +595,7 @@ def test_a_source_that_names_a_template_still_reads_it(firm):
 
 def test_a_pattern_field_must_be_a_yes_no_field_of_the_type():
     from nova import schema
-    base = {"id": "Form", "label": "Form", "data_class": "documents", "field": [{"name": "title", "type": "string"}, {"name": "blank", "type": "boolean"}]}
+    base = {"id": "Form", "label": "Form", "scheme": "documents", "field": [{"name": "title", "type": "string"}, {"name": "blank", "type": "boolean"}]}
     assert schema.parse(json.dumps({**base, "pattern_field": "blank"})).pattern_field == "blank"
     for bad, says in (("title", "is string"), ("nothing", "there is no field")):
         with pytest.raises(schema.DefinitionError, match=says):

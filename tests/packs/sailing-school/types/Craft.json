@@ -3,7 +3,7 @@
   "id": "Craft",
   "label": "Craft",
   "plural": "Craft",
-  "data_class": "sailors",
+  "scheme": "sailors",
   "abstract": true,
   "title": "{name}",
   "field": [

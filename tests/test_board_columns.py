@@ -298,7 +298,7 @@ def test_a_drop_on_a_column_of_several_states_goes_to_the_first_it_may_reach_an_
 
 # ------------------------------------------------------------------------------------------ increment by a decimal
 HOURS = '''id = "Sheet"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "title"
 [[field]]

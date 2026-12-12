@@ -3,7 +3,7 @@
   "id": "Survey",
   "label": "Survey",
   "plural": "Surveys",
-  "data_class": "berths",
+  "scheme": "berths",
   "strict": true,
   "date": "on",
   "part_of": "vessel",

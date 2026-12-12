@@ -29,9 +29,9 @@ def test_a_due_is_said_as_a_span_or_by_the_date_in_a_field_with_its_shifts():
 
 
 def _problems(due):
-    src = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-technician"]\n'
+    src = ('id = "w"\ntitle = "W"\nrecord = "Customer"\n'
            '[start]\nto = "open"\n[[state]]\nid = "open"\n[[state.work]]\nid = "call"\nkind = "task"\n'
-           f'role = "workshop-technician"\ndue = "{due}"\n[[state.work.fields]]\nname = "note"\ntype = "text"\n'
+           f'due = "{due}"\n[[state.work.fields]]\nname = "note"\ntype = "text"\n'
            '[[edge]]\nid = "called"\nfrom = "open"\nto = "done"\n[[state]]\nid = "done"\n')
     try:
         wfmod.parse(src)
@@ -52,7 +52,7 @@ def test_a_due_that_is_neither_is_refused_in_words_with_the_forms_it_takes(due):
                             "time, optionally moved by a duration, e.g. \"{{record.due}} - 2d\""), problem
 
 
-WAIT = ('id = "remind"\ntitle = "Remind"\nrecord = "Customer"\n[trigger]\nstarters = ["workshop-technician"]\n'
+WAIT = ('id = "remind"\ntitle = "Remind"\nrecord = "Customer"\n'
         '[[input]]\nname = "appointment"\ntype = "datetime"\nrequired = true\n'
         '[start]\nto = "waiting"\n[[state]]\nid = "waiting"\n[[state.work]]\nid = "hold"\ntitle = "Hold"\nkind = "wait"\n'
         'at = "{{input.appointment}} - 1d"\n'

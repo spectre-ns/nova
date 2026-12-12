@@ -8,7 +8,7 @@
     "month's topics alone). When the batch closes the month's summary (the month, how many new topics, their programs and what people",
     "decided) is put in right after the note. The same document holds a table of the month's topics (the workflow writes it, document",
     "control's dms.write-table): a row for each topic, the analyst's fit, recommendation and reason once the lead kept its review, an",
-    "Assignee drop-down the lead picks for each topic to pursue (a person who holds the SME role; each becomes a proposal) and, once",
+    "Assignee drop-down the lead picks for each topic to pursue (a person in the SME group; each becomes a proposal) and, once",
     "accepted, each proposal's key. The topics field is Nova's own copy of what was collected, written by the workflow alone and shown",
     "nowhere: the analyst, the proposals and the summary read it, the table in the Word document is what people work in, and the",
     "workflow reads the Assignee drop-downs back into it (dms.read-table-choices) when the lead accepts.",
@@ -259,7 +259,7 @@
           "label": "Assignee",
           "type": "member",
           "roles": ["sbir-sme"],
-          "help": "who the topic went to when the batch was accepted, as the Word document's Assignee drop-down chose it: a person who holds the SME role"
+          "help": "who the topic went to when the batch was accepted, as the Word document's Assignee drop-down chose it: a person in the SME group"
         },
         {
           "name": "proposal",

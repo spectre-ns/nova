@@ -456,7 +456,7 @@ class CatalogMixin:
         if key not in self._defs:
             try:
                 from . import workflows as wfmod
-                self._defs[key] = wfmod.parse(wrow["source"])
+                self._defs[key] = self._with_takers(wfmod.parse(wrow["source"]))
             except Exception:  # noqa: BLE001 - an unreadable workflow is named on its own page; the type stands
                 self._defs[key] = None
         return self._defs[key]
@@ -679,7 +679,8 @@ class CatalogMixin:
             name = f.get("choices_from")
             if not name:
                 continue
-            fn = (self.pack.providers if self.pack else {}).get(name)
+            from .engine import CORE_PROVIDERS
+            fn = CORE_PROVIDERS.get(name) or (self.pack.providers if self.pack else {}).get(name)
             engine = getattr(self, "engine", None)  # not yet, while the hub is being made: none for now
             try:
                 items = list(fn(engine, {}, None, None) or []) if fn and engine is not None else []
@@ -1145,33 +1146,34 @@ class CatalogMixin:
         problems = []
         classes = self.data_class_ids()
         if rt.data_class and rt.data_class not in classes:
-            problems.append(f"data_class: there is no access class {rt.data_class!r} "
-                            f"(data classes: {', '.join(sorted(classes))})")
+            problems.append(f"scheme: there is no scheme {rt.data_class!r} "
+                            f"(schemes: {', '.join(sorted(classes))})")
         for f in rt.fields:
             if f.get("data_class") and f["data_class"] not in classes:
-                problems.append(f"field {f['name']}: there is no access class {f['data_class']!r} "
-                                f"(data classes: {', '.join(sorted(classes))})")
+                problems.append(f"field {f['name']}: there is no scheme {f['data_class']!r} "
+                                f"(schemes: {', '.join(sorted(classes))})")
         roles = self.role_ids()
         for g in rt.signatures:
             for r in g["roles"]:
                 if r not in roles:
-                    problems.append(f"signature {g['meaning']!r}: there is no role {r!r}")
+                    problems.append(f"signature {g['meaning']!r}: there is no group {r!r}")
         if [r for r in (rt.change_kind_by or {}).get("roles", []) if r not in roles]:
-            problems.append(f"change_kind_by: there is no role "
+            problems.append(f"change_kind_by: there is no group "
                             f"{', '.join(repr(r) for r in rt.change_kind_by['roles'] if r not in roles)}")
         for t in (rt.lifecycle or {}).get("transition", []):
             if [r for r in (t.get("only_by") or {}).get("roles", []) if r not in roles]:
-                problems.append(f"lifecycle.transition to {t['to']!r}: only_by: there is no role "
+                problems.append(f"lifecycle.transition to {t['to']!r}: only_by: there is no group "
                                 f"{', '.join(repr(r) for r in t['only_by']['roles'] if r not in roles)}")
         for f in rt.fields:
             if f["type"] == "member" and [r for r in f.get("roles") or [] if r not in roles]:
-                problems.append(f"field {f['name']}: there is no role "
+                problems.append(f"field {f['name']}: there is no group "
                                 f"{', '.join(repr(r) for r in f['roles'] if r not in roles)}")
             if [r for r in (f.get("change_by") or {}).get("roles", []) if r not in roles]:
-                problems.append(f"field {f['name']}: change_by: there is no role "
+                problems.append(f"field {f['name']}: change_by: there is no group "
                                 f"{', '.join(repr(r) for r in f['change_by']['roles'] if r not in roles)}")
             name = f.get("choices_from")
-            if name and self.pack and name not in self.pack.providers:
+            from .engine import CORE_PROVIDERS
+            if name and self.pack and name not in self.pack.providers and name not in CORE_PROVIDERS:
                 problems.append(f"field {f['name']}: choices_from: there is no provider {name!r} (a pack's pack.py "
                                 f"PROVIDERS: {', '.join(sorted(self.pack.providers)) or 'none'})")
         known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT}
@@ -1262,7 +1264,7 @@ class CatalogMixin:
                        "which cannot be filtered by who is in a record: a type is scoped only in Nova's own store")
         if rt.members:
             roles = self.role_ids()
-            out += [f"members.override: there is no role {r!r}" for r in rt.members.override if r not in roles]
+            out += [f"members.override: there is no group {r!r}" for r in rt.members.override if r not in roles]
             out += self._members_data_problems(rt)
         f = rt.field(rt.access) if rt.access else None
         for t in (f["target"] if f else []):
@@ -1311,7 +1313,7 @@ class CatalogMixin:
             return []
         return [f"members: without a field that says which are limited (restricted), every {schema.mid_sentence(rt.label)} is "
                 f"limited to its members; {len(empty)} of them list none ({', '.join(empty[:3])}"
-                f"{'...' if len(empty) > 3 else ''}) and would be seen only by an override role: give them members first"]
+                f"{'...' if len(empty) > 3 else ''}) and would be seen only by an override group: give them members first"]
 
     def workflow_scope_types(self, rt) -> list[str]:
         """The types whose records choose the workflow of a type's records (``workflow.from``): what its reference field
@@ -1618,7 +1620,7 @@ class CatalogMixin:
             flows |= {wid for p in self.pack.all_parts() for wid in p.workflow_sources}
         for r in v.roles:
             if r not in roles:
-                problems.append(f"roles: there is no role {r!r}")
+                problems.append(f"roles: there is no group {r!r}")
         if v.of and v.of not in types:
             problems.append(f"of: there is no record type {v.of!r}")
         elif v.of and v.of not in self.subject_types():
@@ -1770,7 +1772,7 @@ class CatalogMixin:
             if w["workflow"] and w["workflow"] not in flows:
                 problems.append(f"{where}: there is no workflow {w['workflow']!r}")
             if w["role"] and w["role"] not in roles:
-                problems.append(f"{where}: there is no role {w['role']!r}")
+                problems.append(f"{where}: there is no group {w['role']!r}")
         return problems
 
     def _progress_problems(self, p: dict, rt, types, where: str) -> list[str]:
@@ -1852,7 +1854,7 @@ class CatalogMixin:
                 names.append(self.role(rid).get("name") or rid)
             except Exception:  # noqa: BLE001 - a role since removed is named by its id
                 names.append(rid)
-        return f"“{v.title}” is a view for {' or '.join(names)}; you hold none of those roles"
+        return f"“{v.title}” is a view for {' or '.join(names)}; you hold none of those groups"
 
     def record_views(self, member: dict, rtype: str) -> list[viewmod.View]:
         """The views of one record (``of``) a member sees as tabs on the page of a record of ``rtype``: those of a type
@@ -2011,11 +2013,11 @@ class CatalogMixin:
         notes = []
         if kind == "type":
             if old is None:
-                notes.append(f"A new record type, {new.label}, in the {new.data_class} data class.")
+                notes.append(f"A new record type, {new.label}, in the {new.data_class} scheme.")
             else:
                 if old.data_class != new.data_class:
-                    notes.append(f"Its records move from the {old.data_class} to the {new.data_class} data class: "
-                                 f"who may read and write them changes.")
+                    notes.append(f"Its records move from the {old.data_class} to the {new.data_class} scheme: "
+                                 f"who may do what with them changes.")
                 before, after = {f["name"]: f for f in old.fields}, {f["name"]: f for f in new.fields}
                 for n in sorted(set(after) - set(before)):
                     notes.append(f"New field {after[n]['label']}" + (" (required: existing records without it can no"
@@ -2065,7 +2067,7 @@ class CatalogMixin:
             loose = sum(1 for r in self.db.records.find({"type": {"$in": self.family(new.id)}}, fields=["data"])
                         if not schema.ref_of(schema.first(r["data"], new.field(new.access)["path"])))
             notes.append(f"Its {n} records fall under a scope: each is seen only by the members of the {new.field(new.access)['label'].lower()} "
-                         f"it names (and who holds one of that type's override roles), and by no one else who may read "
+                         f"it names (and who holds one of that type's override groups), and by no one else who may read "
                          f"{new.data_class}" + (f"; {loose} name none and stay open to every reader: file them" if loose else "") + ".")
         if new.members and not (old and old.members):
             rows = self.db.records.find({"type": {"$in": self.family(new.id)}}, fields=["data"])
@@ -2075,8 +2077,8 @@ class CatalogMixin:
                 1 for r in rows if schema.first(r["data"], new.members.restricted_path) is True)
             notes.append(f"Its {len(rows)} records become scopes, each listing its members: {limited} are limited to "
                          f"them (the others stay open to every reader), {empty} list no member"
-                         + (f"; override roles: {', '.join(new.members.override)}" if new.members.override else
-                            "; no role reaches every one") + ".")
+                         + (f"; override groups: {', '.join(new.members.override)}" if new.members.override else
+                            "; no group reaches every one") + ".")
         return notes
 
     def _workflows_broken_by(self, kind: str, did: str) -> list[str]:

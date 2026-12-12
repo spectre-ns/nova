@@ -65,7 +65,7 @@
       }
     }
   },
-  "roles": [
+  "groups": [
     {
       "remark": [
         "roles",
@@ -132,9 +132,19 @@
       "id": "workshop-meter-interface",
       "name": "Meter interface",
       "description": "The meter feed: files results and starts their review. A service, not a worker."
+    },
+    {
+      "id": "document-controller",
+      "name": "Document controller",
+      "description": "Reviews and approves controlled documents for use."
+    },
+    {
+      "id": "document-author",
+      "name": "Document author",
+      "description": "Writes and revises controlled documents."
     }
   ],
-  "data_classes": [
+  "schemes": [
     {
       "remark": [
         "data classes",
@@ -187,69 +197,355 @@
       "record_types": ["Consent"]
     }
   ],
-  "grants": {
-    "workshop-technician": {
-      "remark": [
-        "grants",
-        "Writing a class implies reading it.",
-        "break_glass: may open what a customer asked to withhold, in an emergency, with a reason (reviewed)"
-      ],
-      "write": ["workshop-service", "workshop-visits", "correspondence"],
-      "read": ["workshop-demographics", "workshop-intake", "workshop-billing"],
-      "break_glass": true
+  "access": {
+    "remark": [
+      "everyone: everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
+      "workshop-technician: grants Writing a class implies reading it. break_glass: may open what a customer asked to withhold, in an emergency, with a reason (reviewed)",
+      "workshop-assistant: write: an assistant checks customers in and triages",
+      "workshop-scheduler: read: never service: a scheduling agent does not read notes",
+      "workshop-documentation-assistant: read: drafts go back to the technician, never into the history",
+      "workshop-manager: policy owners Approvals never wait on one person: two roles own the organization's policies. The roles and what they read are the workshop module's; that they own policy is this organization's say.",
+      "workshop-customer-portal: visits: written, never read, and only by a move the visit's own workflow waits on (a customer cancelling online)"
+    ],
+    "schemes": {
+      "correspondence": {
+        "create": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-service-assistant",
+          "workshop-customer-portal"
+        ],
+        "edit": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-service-assistant",
+          "workshop-customer-portal"
+        ],
+        "delete": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-service-assistant",
+          "workshop-customer-portal"
+        ],
+        "move": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-service-assistant",
+          "workshop-customer-portal"
+        ]
+      },
+      "document-spaces": {
+        "view": ["everyone", "document-controller"],
+        "create": ["document-controller"],
+        "edit": ["document-controller"],
+        "delete": ["document-controller"],
+        "move": ["document-controller"]
+      },
+      "documents": {
+        "view": ["everyone", "document-controller", "document-author"],
+        "create": ["document-controller", "document-author"],
+        "edit": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author"],
+        "move": ["document-controller", "document-author"]
+      },
+      "workshop-billing": {
+        "view": ["workshop-technician", "workshop-manager"],
+        "create": ["workshop-billing"],
+        "edit": ["workshop-billing"],
+        "delete": ["workshop-billing"],
+        "move": ["workshop-billing"]
+      },
+      "workshop-demographics": {
+        "view": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-scheduler",
+          "workshop-intake-coordinator",
+          "workshop-documentation-assistant",
+          "workshop-service-assistant",
+          "workshop-billing",
+          "workshop-manager",
+          "workshop-director"
+        ],
+        "create": ["workshop-front-desk", "workshop-customer-portal"],
+        "edit": ["workshop-front-desk", "workshop-customer-portal"],
+        "delete": ["workshop-front-desk", "workshop-customer-portal"],
+        "move": ["workshop-front-desk", "workshop-customer-portal"]
+      },
+      "workshop-intake": {
+        "view": [
+          "workshop-technician",
+          "workshop-front-desk",
+          "workshop-documentation-assistant",
+          "workshop-service-assistant"
+        ],
+        "create": ["workshop-assistant", "workshop-intake-coordinator", "workshop-customer-portal"],
+        "edit": ["workshop-assistant", "workshop-intake-coordinator", "workshop-customer-portal"],
+        "delete": ["workshop-assistant", "workshop-intake-coordinator", "workshop-customer-portal"],
+        "move": ["workshop-assistant", "workshop-intake-coordinator", "workshop-customer-portal"]
+      },
+      "workshop-privacy": {
+        "view": ["workshop-director"],
+        "create": ["workshop-manager"],
+        "edit": ["workshop-manager"],
+        "delete": ["workshop-manager"],
+        "move": ["workshop-manager"]
+      },
+      "workshop-service": {
+        "view": [
+          "workshop-documentation-assistant",
+          "workshop-service-assistant",
+          "workshop-director"
+        ],
+        "create": ["workshop-technician", "workshop-assistant", "workshop-meter-interface"],
+        "edit": ["workshop-technician", "workshop-assistant", "workshop-meter-interface"],
+        "delete": ["workshop-technician", "workshop-assistant", "workshop-meter-interface"],
+        "move": ["workshop-technician", "workshop-assistant", "workshop-meter-interface"]
+      },
+      "workshop-visits": {
+        "view": [
+          "workshop-intake-coordinator",
+          "workshop-documentation-assistant",
+          "workshop-service-assistant",
+          "workshop-billing",
+          "workshop-manager",
+          "workshop-director"
+        ],
+        "create": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-scheduler",
+          "workshop-customer-portal"
+        ],
+        "edit": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-scheduler",
+          "workshop-customer-portal"
+        ],
+        "delete": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-scheduler",
+          "workshop-customer-portal"
+        ],
+        "move": [
+          "workshop-technician",
+          "workshop-assistant",
+          "workshop-front-desk",
+          "workshop-scheduler",
+          "workshop-customer-portal"
+        ]
+      }
     },
-    "workshop-assistant": {
-      "remark": "write: an assistant checks customers in and triages",
-      "write": ["workshop-service", "workshop-visits", "correspondence", "workshop-intake"],
-      "read": ["workshop-demographics"],
-      "break_glass": true
+    "workflows": {
+      "dms-document-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-document": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "supersede": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-folder-to-template": {
+        "start": ["document-controller"]
+      },
+      "dms-package": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"]
+        }
+      },
+      "dms-training": {
+        "exits": {
+          "read": ["everyone"]
+        }
+      },
+      "dms-periodic-review": {
+        "exits": {
+          "confirm": ["document-author"],
+          "revise": ["document-author"]
+        }
+      },
+      "dms-template-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-template": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-use-template": {
+        "start": ["document-author"]
+      },
+      "workshop-appointment-request": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-scheduler",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-customer-portal"
+        ],
+        "exits": {
+          "book-a-slot": ["workshop-assistant"],
+          "book-it-soon": ["workshop-assistant"],
+          "i-will-call-and-book": ["workshop-assistant"],
+          "book-a-visit": ["workshop-assistant"],
+          "customer-reached": ["workshop-assistant"],
+          "could-not-reach": ["workshop-assistant"],
+          "reached-the-customer": ["workshop-technician"],
+          "called-emergency-contact": ["workshop-technician"],
+          "welfare-check": ["workshop-technician"],
+          "no-further-action": ["workshop-technician"],
+          "booked": ["workshop-scheduler", "workshop-assistant"],
+          "ended": ["workshop-technician"],
+          "drafted": ["workshop-documentation-assistant"],
+          "edited": ["workshop-technician"],
+          "sign": ["workshop-technician"],
+          "discard": ["workshop-technician"],
+          "i-wrote-it-on-the-visit": ["workshop-technician"],
+          "no-note-needed": ["workshop-technician"]
+        }
+      },
+      "workshop-customer-follow-up": {
+        "start": ["workshop-technician", "workshop-assistant"],
+        "exits": {
+          "call-the-customer": ["workshop-technician"],
+          "book-again": ["workshop-technician"],
+          "spoke-to-the-customer": ["workshop-technician"],
+          "wrote-to-the-customer": ["workshop-technician"],
+          "nothing-more-needed": ["workshop-technician"],
+          "customer-reached": ["workshop-assistant"],
+          "could-not-reach": ["workshop-assistant"],
+          "reached-the-customer": ["workshop-technician"],
+          "letter-sent": ["workshop-technician"],
+          "called-emergency-contact": ["workshop-technician"],
+          "book-a-visit": ["workshop-technician"],
+          "no-further-action": ["workshop-technician"]
+        }
+      },
+      "workshop-customer-question": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-customer-portal"
+        ],
+        "exits": {
+          "sent-to-emergency": ["workshop-assistant"],
+          "booked-today": ["workshop-assistant"],
+          "advised": ["workshop-assistant"],
+          "could-not-reach": ["workshop-assistant"],
+          "reached-the-customer": ["workshop-technician"],
+          "called-emergency-contact": ["workshop-technician"],
+          "welfare-check": ["workshop-technician"],
+          "no-further-action": ["workshop-technician"],
+          "drafted": ["workshop-service-assistant"],
+          "send": ["workshop-front-desk"],
+          "needs-a-technician": ["workshop-front-desk"],
+          "answer": ["workshop-assistant"]
+        }
+      },
+      "workshop-new-customer-intake": {
+        "start": ["workshop-front-desk", "workshop-intake-coordinator", "workshop-customer-portal"],
+        "exits": {
+          "checked": ["workshop-intake-coordinator"],
+          "accept": ["workshop-front-desk"],
+          "waitlist": ["workshop-front-desk"],
+          "decline": ["workshop-front-desk"]
+        }
+      },
+      "workshop-parts-reorder": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-service-assistant",
+          "workshop-customer-portal"
+        ],
+        "exits": {
+          "prepared": ["workshop-service-assistant"],
+          "reorder": ["workshop-technician"],
+          "book-visit": ["workshop-technician"],
+          "decline": ["workshop-technician"],
+          "write-it": ["workshop-technician"],
+          "not-writing": ["workshop-technician"],
+          "written": ["workshop-technician"],
+          "order": ["workshop-technician"],
+          "not-written": ["workshop-technician"]
+        }
+      },
+      "workshop-privacy-request": {
+        "start": [
+          "workshop-front-desk",
+          "workshop-assistant",
+          "workshop-technician",
+          "workshop-manager",
+          "workshop-director"
+        ],
+        "exits": {
+          "put-in-force": ["workshop-manager"],
+          "refuse": ["workshop-manager"]
+        }
+      },
+      "workshop-reading-review": {
+        "start": ["workshop-meter-interface", "workshop-assistant", "workshop-technician"],
+        "exits": {
+          "sorted": ["workshop-service-assistant"],
+          "file-normal": ["workshop-technician"],
+          "no-action-needed": ["workshop-technician"],
+          "call-customer": ["workshop-technician"],
+          "book-visit": ["workshop-technician"]
+        }
+      },
+      "workshop-referral": {
+        "start": ["workshop-technician"],
+        "exits": {
+          "drafted": ["workshop-service-assistant"],
+          "finalized": ["workshop-technician"],
+          "send": ["workshop-technician"],
+          "cancel": ["workshop-technician"],
+          "booked": ["workshop-front-desk"],
+          "declined": ["workshop-front-desk"],
+          "report-filed": ["workshop-assistant"],
+          "close": ["workshop-technician"]
+        }
+      },
+      "workshop-visit-claim": {
+        "start": ["workshop-billing"],
+        "exits": {
+          "coded": ["workshop-billing"],
+          "submit": ["workshop-billing"],
+          "hold": ["workshop-billing"]
+        }
+      }
     },
-    "workshop-front-desk": {
-      "write": ["workshop-demographics", "workshop-visits", "correspondence"],
-      "read": ["workshop-intake"]
-    },
-    "workshop-scheduler": {
-      "remark": "read: never service: a scheduling agent does not read notes",
-      "write": ["workshop-visits"],
-      "read": ["workshop-demographics"]
-    },
-    "workshop-intake-coordinator": {
-      "write": ["workshop-intake"],
-      "read": ["workshop-demographics", "workshop-visits"]
-    },
-    "workshop-documentation-assistant": {
-      "remark": "read: drafts go back to the technician, never into the history",
-      "read": ["workshop-service", "workshop-intake", "workshop-demographics", "workshop-visits"]
-    },
-    "workshop-service-assistant": {
-      "read": ["workshop-service", "workshop-demographics", "workshop-intake", "workshop-visits"],
-      "write": ["correspondence"]
-    },
-    "workshop-billing": {
-      "write": ["workshop-billing"],
-      "read": ["workshop-visits", "workshop-demographics"]
-    },
-    "workshop-manager": {
-      "remark": [
-        "policy owners",
-        "Approvals never wait on one person: two roles own the organization's policies. The roles and what they read are the",
-        "workshop module's; that they own policy is this organization's say."
-      ],
-      "read": ["workshop-demographics", "workshop-billing", "workshop-visits"],
-      "write": ["workshop-privacy"],
-      "policy_owner": true,
-      "member_admin": true
-    },
-    "workshop-director": {
-      "read": ["workshop-service", "workshop-visits", "workshop-demographics", "workshop-privacy"],
-      "policy_owner": true
-    },
-    "workshop-customer-portal": {
-      "remark": "visits: written, never read, and only by a move the visit's own workflow waits on (a customer cancelling online)",
-      "write": ["workshop-demographics", "workshop-intake", "correspondence", "workshop-visits"]
-    },
-    "workshop-meter-interface": {
-      "write": ["workshop-service"]
+    "organization": {
+      "policy_owner": ["workshop-manager", "workshop-director"],
+      "member_admin": ["workshop-manager"],
+      "break_glass": ["workshop-technician", "workshop-assistant"]
     }
   },
   "events": [
@@ -500,38 +796,38 @@
       "id": "rana",
       "name": "Rana Haddad",
       "title": "Workshop manager",
-      "roles": ["workshop-manager"],
+      "groups": ["workshop-manager"],
       "owner": true
     },
     {
       "id": "amara",
       "name": "Amara Okafor",
       "title": "Lead technician, workshop director",
-      "roles": ["workshop-technician", "workshop-director"]
+      "groups": ["workshop-technician", "workshop-director"]
     },
     {
       "id": "liam",
       "name": "Liam Fraser",
       "title": "Technician",
-      "roles": ["workshop-technician"]
+      "groups": ["workshop-technician"]
     },
     {
       "id": "noor",
       "name": "Noor Siddiqui",
       "title": "Technician's assistant",
-      "roles": ["workshop-assistant"]
+      "groups": ["workshop-assistant"]
     },
     {
       "id": "jo",
       "name": "Jo Tremblay",
       "title": "Front desk",
-      "roles": ["workshop-front-desk", "workshop-scheduler", "workshop-intake-coordinator"]
+      "groups": ["workshop-front-desk", "workshop-scheduler", "workshop-intake-coordinator"]
     },
     {
       "id": "sam",
       "name": "Sam Comeau",
       "title": "Billing clerk",
-      "roles": ["workshop-billing"]
+      "groups": ["workshop-billing"]
     },
     {
       "id": "intake-agent",
@@ -539,7 +835,7 @@
       "name": "Intake agent",
       "title": "Checks new-customer paperwork",
       "sponsor": "jo",
-      "roles": ["workshop-intake-coordinator"],
+      "groups": ["workshop-intake-coordinator"],
       "profile": {
         "max_risk": "low",
         "skills": ["workshop-intake-review"]
@@ -551,7 +847,7 @@
       "name": "Scheduling agent",
       "title": "Proposes and books appointments",
       "sponsor": "jo",
-      "roles": ["workshop-scheduler"],
+      "groups": ["workshop-scheduler"],
       "profile": {
         "max_risk": "low",
         "skills": ["workshop-slot-proposal"]
@@ -563,7 +859,7 @@
       "name": "Scribe agent",
       "title": "Drafts visit notes for technicians",
       "sponsor": "amara",
-      "roles": ["workshop-documentation-assistant"],
+      "groups": ["workshop-documentation-assistant"],
       "profile": {
         "max_risk": "medium",
         "skills": ["workshop-visit-note-draft"]
@@ -575,7 +871,7 @@
       "name": "Service admin agent",
       "title": "Prepares reorders, sorts results, drafts referrals",
       "sponsor": "amara",
-      "roles": ["workshop-service-assistant"],
+      "groups": ["workshop-service-assistant"],
       "profile": {
         "max_risk": "medium",
         "skills": [
@@ -592,7 +888,7 @@
       "name": "Billing agent",
       "title": "Codes visits and submits routine claims",
       "sponsor": "sam",
-      "roles": ["workshop-billing"],
+      "groups": ["workshop-billing"],
       "profile": {
         "max_risk": "medium",
         "skills": ["workshop-visit-coding", "workshop-claim-submit"]
@@ -603,14 +899,14 @@
       "kind": "service",
       "name": "Customer portal",
       "sponsor": "jo",
-      "roles": ["workshop-customer-portal"]
+      "groups": ["workshop-customer-portal"]
     },
     {
       "id": "meter-feed",
       "kind": "service",
       "name": "Meter readings feed",
       "sponsor": "amara",
-      "roles": ["workshop-meter-interface"]
+      "groups": ["workshop-meter-interface"]
     }
   ]
 }

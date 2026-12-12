@@ -154,7 +154,7 @@ def test_an_automation_that_sends_an_agents_words_unread_says_so(firm):
 def test_where_a_record_enters_says_how_the_workflow_starts_and_its_automations(firm):
     d = details(firm, "flows-trip-briefing")
     how = section(d["start"], "How it starts")["items"]
-    assert how[0] == {"k": "By hand", "t": "A person who holds Trip lead may start it"}
+    assert how[0] == {"k": "By hand", "t": "A person in Trip lead may start it"}
     assert any(i["k"] == "One at a time" and "each record" in i["t"] for i in how)
     assert any(i["k"] == "Offered, and started, only when" for i in how)
     # a workflow no one starts by hand: a record enters it in its first state, and what an entry does first is said
@@ -245,7 +245,6 @@ id = "writing"
 id = "write"
 title = "Write the sheet"
 kind = "task"
-role = "trip-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -276,7 +275,6 @@ id = "checking"
 id = "check"
 title = "Check the sheet"
 kind = "gate"
-role = "trip-lead"
 meaning = "I approve this leg"
 not_by = ["write", "record.reporter", "run"]
 [[edge]]

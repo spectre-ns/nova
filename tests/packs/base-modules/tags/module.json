@@ -11,17 +11,11 @@
     "summary": "Tags on gadgets.",
     "requires": ["gadgets>=2"]
   },
-  "data_classes": [
+  "schemes": [
     {
       "id": "tags",
       "name": "Tags",
       "record_types": ["Tag"]
     }
-  ],
-  "grants": {
-    "gadget-keeper": {
-      "read": ["tags"],
-      "write": ["tags"]
-    }
-  }
+  ]
 }

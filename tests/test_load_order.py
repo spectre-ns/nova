@@ -1,5 +1,5 @@
 """The install order is explicit: the modules an organization names, each after the ones it ``requires`` (whatever order
-they are listed in), then the organization itself (the base organization with its overlay) last. A role or code
+they are listed in), then the organization itself (the base organization with its overlay) last. A group or code
 id two modules both bring still refuses the later one and leaves the organization as it was."""
 
 from pathlib import Path
@@ -18,26 +18,20 @@ version = "{version}"
 summary = "A module of the load-order tests."
 requires = {requires}
 
-[[roles]]
+[[groups]]
 id = "{role}"
 name = "{role}"
 description = "x"
 
-[[data_classes]]
+[[schemes]]
 id = "{id}-data"
 name = "{id}"
 record_types = ["{type}"]
-
-[grants.{role}]
-read = ["{id}-data"]
-write = ["{id}-data"]
-policy_owner = true
-member_admin = true
 """
 TYPE = """id = "{type}"
 label = "{type}"
 plural = "{type}s"
-data_class = "{id}-data"
+scheme = "{id}-data"
 extends = "Subject"
 strict = true
 title = "{{name}}"
@@ -67,7 +61,7 @@ match = true
 
 
 def make_module(root: Path, mid: str, *, requires=(), role=None, type=None, version="1") -> Path:
-    """A small module ``mid`` in ``root`` with one role, one data class and one record type."""
+    """A small module ``mid`` in ``root`` with one group, one scheme and one record type."""
     d = root / mid
     (d / "types").mkdir(parents=True)
     tid = type or mid.title().replace("-", "")
@@ -87,9 +81,12 @@ def make_root(where: Path, modules, *, extra: str = "", requires=()) -> Path:
     (d / "pack.toml").write_text(
         f'base = "base"\nmodules = {listed}\n[organization]\nrequires_core = "1"\nid = "order"\nkind = "order"\nname = "Order"\n'
         f'timezone = "America/Halifax"\nrequires = {reqs}\n\n[[members]]\nid = "lee"\nname = "Lee Fraser"\n'
-        f'roles = ["{modules[0]}-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
-        f'roles = ["{modules[0]}-lead"]\nowner = true\n'
-        f'\n[[subjects]]\ntype = "{modules[0].title().replace("-", "")}"\nlabel = "Thing"\nplural = "Things"\n'
+        f'groups = ["{modules[0]}-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
+        f'groups = ["{modules[0]}-lead"]\nowner = true\n'
+        f'\n[access.organization]\npolicy_owner = ["{modules[0]}-lead"]\nmember_admin = ["{modules[0]}-lead"]\n'
+        + "".join(f'\n[access.schemes.{m}-data]\n' + "".join(f'{a} = ["{modules[0]}-lead"]\n' for a in ("view", "create", "edit", "delete", "move"))
+                  for m in modules)
+        + f'\n[[subjects]]\ntype = "{modules[0].title().replace("-", "")}"\nlabel = "Thing"\nplural = "Things"\n'
         f'path = "things"\n' + extra)
     return d
 
@@ -140,7 +137,7 @@ def test_the_organization_goes_in_after_every_module(tmp_path, modules_dir):
     root = make_root(tmp_path, ["beta", "alpha"], requires=["beta"])
     (root / "types").mkdir()
     (root / "types" / "Own.toml").write_text(
-        'id = "Own"\nlabel = "Own"\nplural = "Owns"\ndata_class = "alpha-data"\nextends = "Alpha"\n'
+        'id = "Own"\nlabel = "Own"\nplural = "Owns"\nscheme = "alpha-data"\nextends = "Alpha"\n'
         '[[field]]\nname = "mine"\ntype = "string"\n')
     h = Hub(None, pack=str(root))
     h.install(str(root))
@@ -149,9 +146,9 @@ def test_the_organization_goes_in_after_every_module(tmp_path, modules_dir):
     assert h.db.type_versions.find_one({"type_id": "Own"})["module"] == "" and h.db.type_versions.find_one({"type_id": "Beta"})["module"] == "beta"
 
 
-def test_a_module_that_brings_a_role_another_module_has_is_refused_and_the_organization_stays_as_it_was(tmp_path, modules_dir):
+def test_a_module_that_brings_a_group_another_module_has_is_refused_and_the_organization_stays_as_it_was(tmp_path, modules_dir):
     make_module(modules_dir, "alpha")
-    make_module(modules_dir, "beta", role="alpha-lead")  # the role alpha has
+    make_module(modules_dir, "beta", role="alpha-lead")  # the group alpha has
     root = make_root(tmp_path, ["alpha"])
     h = Hub(None, pack=str(root))
     h.install(str(root))
@@ -178,7 +175,7 @@ def test_a_module_that_brings_a_type_another_module_has_is_refused_not_replaced(
     assert h.overlay_overrides() == []
 
 
-def test_two_modules_in_one_organization_with_the_same_role_refuse_the_install(tmp_path, modules_dir):
+def test_two_modules_in_one_organization_with_the_same_group_refuse_the_install(tmp_path, modules_dir):
     make_module(modules_dir, "alpha")
     make_module(modules_dir, "beta", role="alpha-lead")
     root = make_root(tmp_path, ["alpha", "beta"])

@@ -10,12 +10,13 @@ import pytest
 from nova import visibility
 from nova.hub import Denied, Invalid, NotFound
 from nova.mentions import mentions_of
-from tests.conftest import M, item_for
+from tests.conftest import M, item_for, give_workflow_to, set_access
 from test_web import call, server, token  # noqa: F401 - server is a fixture
+
 
 TEAM = '''id = "Team"
 label = "Team"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [members]
 field = "members"
@@ -35,7 +36,7 @@ type = "boolean"
 '''
 JOB = '''id = "Job"
 label = "Job"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [access]
 scope = "team"
@@ -59,8 +60,6 @@ rel = "subject"
 FLOW = '''id = "job-flow"
 title = "Job"
 record = "Job"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "todo"
 
@@ -72,7 +71,6 @@ tone = "waiting"
 id = "plan"
 title = "Plan the job"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -89,7 +87,6 @@ tone = "active"
 id = "do"
 title = "Do the job"
 kind = "task"
-role = "workshop-technician"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -106,8 +103,6 @@ tone = "done"
 SORT = '''id = "job-sort"
 title = "Sort a job"
 record = "Job"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "todo"
 
@@ -119,7 +114,6 @@ tone = "waiting"
 id = "sort"
 title = "Sort the job"
 kind = "task"
-role = "workshop-service-assistant"
 skill = "workshop-referral-letter"
 risk = "medium"
 context = ["record:workshop-service"]
@@ -146,6 +140,11 @@ def _flow(hub, src: str):
     import tomllib
     wid = tomllib.loads(src)["id"]
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(M(hub, "rana"), src, "jobs")["version"])
+    # the technicians start every flow and take the work of ``job-flow``; a service assistant sorts (``job-sort``)
+    if wid == "job-sort":
+        set_access(hub, wid, start=["workshop-technician"], exits={"sorted": ["workshop-service-assistant"]})
+    else:
+        give_workflow_to(hub, wid, "workshop-technician")
 
 
 def _world(hub):
@@ -298,8 +297,8 @@ def test_work_a_workflow_assigns_to_a_member_out_of_reach_waits_for_its_role_ins
     the role, where only those in reach may take it."""
     w = _world(hub)
     src = FLOW.replace('id = "job-flow"', 'id = "job-named"').replace(
-        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nrole = "workshop-technician"',
-        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nrole = "workshop-technician"\nassign_to = "liam"')
+        'id = "plan"\ntitle = "Plan the job"\nkind = "task"',
+        'id = "plan"\ntitle = "Plan the job"\nkind = "task"\nassign_to = "liam"')
     _flow(hub, src)
     amara = M(hub, "amara")
     _, item = _item(hub, amara, w["a"], "job-named")
@@ -912,7 +911,7 @@ def test_the_item_context_api_refuses_work_out_of_reach_as_the_item_page_does(hu
     code, body = call(server, "GET", f"/api/items/{item['id']}/context", liam)
     page_code, page = call(server, "GET", f"/items/{item['id']}", liam)
     assert code in (403, 404) and "this item is not yours to open" in body
-    assert "this item is not yours to open" in page
+    assert "This item is not yours to open" in page
     assert "Plan the job" not in body and "team" not in body.lower() and "Paint the shed" not in body, body
     assert any(e["subject"] == f"item:{item['id']}" for e in hub.track.list(actor="liam", limit=50)
                if e["action"] == "access.denied")

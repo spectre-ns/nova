@@ -237,7 +237,7 @@ Nova holds you to these while you do it:
 
 - The owner is someone other than whoever adds the agent, and must themselves reach whatever the agent's groups
   reach.
-- A group on a restricted scheme's lists waits for a second policy owner when it is given to an agent (`nova member approve-roles`).
+- A group on a restricted scheme's lists waits for a second policy owner when it is given to an agent (`nova member approve-groups`).
 - Taking a group, a skill or risk away applies at once.
 
 **Design the schemes first.** Permissions are per scheme, never per record type, so the schemes decide what
@@ -549,7 +549,7 @@ service there is refused. Add `"agents": true` to a field an agent may be chosen
 `"roles": ["coach"]` (group ids) to one only members of a group may be named in (a lesson request's owner): its picker
 offers only them, and a create, an edit or a step's answer naming anyone else is refused (someone kept from before,
 who has since left the group, still saves). A `choice` whose list is the organization's own setting takes it from a
-module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, in place of `choices` and
+module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, or the core's `groups`, the organization's groups by name, with `"list": true` to tick several; in place of `choices` and
 `labels`): the form offers that list, a new value outside it is refused, every page says a value by the provider's
 label, and a value kept from before (a course since dropped) still saves. A type's `flag` names a field shown
 beside each of its records in a list (a test's result, a lot's status): a choice there reads in its words, in the tone
@@ -1057,8 +1057,8 @@ attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts wh
    direct writes are proposed, like any change):
 
    ```sh
-   nova member add mail-reader "Mail reader agent" --kind agent --sponsor daniel --role mail-reader --as <member admin>
-   nova member approve-roles mail-reader --as <another owner>      # when it says a second owner approves the groups
+   nova member add mail-reader "Mail reader agent" --kind agent --sponsor daniel --group mail-reader --as <member admin>
+   nova member approve-groups mail-reader --as <another owner>      # when it says a second owner approves the groups
    nova member profile mail-reader --skill mailbox-sort --max-risk low --as <owner>
    nova member approve-profile mail-reader <version> --as <another owner>   # the version the last command printed
    ```
@@ -1066,7 +1066,7 @@ attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts wh
    An agent that reads the web, or text a stranger wrote (mail from outside, through a provider the connector lists in
    `OUTSIDE`), must also be named in the overlay's `internet.agents`, and its profile has no direct writes (a hub that added
    it with `--direct-writes yes` takes them off with `--direct-writes no`). An agent the hub has that gained a group and a
-   skill is given them with `nova member roles <id> --role <group> ...` (every group it is in; the option keeps its name) and
+   skill is given them with `nova member groups <id> --group <group> ...` (every group it is in) and
    `nova member profile <id> --skill <skill> ...` (every skill it takes), each approved the same way.
 
 Until step 4 is done, the work these agents do has no agent to take it: it falls to a person or waits.

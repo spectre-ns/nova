@@ -32,6 +32,8 @@ def _overlay(tmp_path, attach: str = 'connectors = ["beacon"]\n', name: str = "m
     d = tmp_path / "overlays" / name
     shutil.copytree(HERE / "thin-root", d, ignore=IGNORE)
     _attach(d, attach)
+    if "beacon" in attach:   # the connector declares its scheme and its group; who may view it is the organization's say
+        defs.edit(d / "pack", lambda doc: doc["access"]["schemes"].update(beacon={"view": ["beacon-reader", "kit-lead"]}))
     return d
 
 
@@ -272,8 +274,8 @@ def test_a_connector_may_not_add_to_the_overlay_s_own_definitions(tmp_path):
 
 
 def test_a_connector_may_not_add_what_the_organization_already_has(tmp_path):
-    _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x["roles"][0].update(id="kit-lead")))
-    with pytest.raises(ValueError, match="roles kit-lead already exist"):
+    _connector(tmp_path, lambda d: defs.edit(d / "connector", lambda x: x["groups"][0].update(id="kit-lead")))
+    with pytest.raises(ValueError, match="groups kit-lead already exist"):
         packmod.load(str(_overlay(tmp_path)))
 
 

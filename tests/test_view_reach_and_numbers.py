@@ -10,7 +10,7 @@ from test_view_numbers import CASH, SALES, _account, _customers, _sale, _show, _
 
 TICKET = '''id = "Ticket"
 key = "TKT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "title"
 [[field]]
@@ -100,7 +100,7 @@ def test_a_number_grouped_by_a_reference_is_in_the_title_of_each_record_it_names
 # ----------------------------------------------------------------------------------------------- a whole tree
 STAGE = '''id = "Stage"
 key = "STG"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 parent = "up"
 [[field]]
@@ -145,7 +145,7 @@ def test_a_number_over_a_record_s_tree_field_adds_up_every_level_below_the_recor
 
 # ------------------------------------------------------------------------------- a history under a scope
 ROOM = '''id = "Room"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [members]
 field = "people"
@@ -159,7 +159,7 @@ list = true
 '''
 CRATE = '''id = "Crate"
 key = "CRT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [access]
 scope = "room"

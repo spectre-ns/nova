@@ -8,7 +8,7 @@
   "key": "CHG",
   "label": "Charge",
   "plural": "Charges",
-  "data_class": "workshop-billing",
+  "scheme": "workshop-billing",
   "strict": true,
   "date": "occurrenceDateTime",
   "active": "record.status in ['planned', 'coded', 'on-hold', 'billable']",

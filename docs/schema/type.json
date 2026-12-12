@@ -59,7 +59,6 @@
     "consent": {},
     "contact": {},
     "covers": {},
-    "data_class": {},
     "date": {},
     "extends": {
       "type": "string"
@@ -82,7 +81,6 @@
           },
           "choices_from": {},
           "column": {},
-          "data_class": {},
           "default": {},
           "empty": {},
           "fact": {},

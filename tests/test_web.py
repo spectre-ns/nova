@@ -325,7 +325,7 @@ def test_a_reference_is_held_the_same_whether_a_form_a_call_or_a_workflow_wrote_
         target = "" if tid == "Chit" else (
             '[[field]]\nname = "chit"\ntype = "reference"\ntarget = ["Chit"]\n'
             '[[field]]\nname = "more"\ntype = "reference"\ntarget = ["Chit"]\nlist = true\n')
-        _type(hub, f'id = "{tid}"\nkey = "{tid[:3].upper()}"\ndata_class = "workshop-service"\n{more}'
+        _type(hub, f'id = "{tid}"\nkey = "{tid[:3].upper()}"\nscheme = "workshop-service"\n{more}'
                    f'[[field]]\nname = "title"\n{target}', tid)
     amara, tok = M(hub, "amara"), token(hub, "amara")
     chit = f"Chit/{hub.create_record(amara, 'Chit', {'title': 'Origin'})['id']}"
@@ -999,7 +999,7 @@ def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
         and 'name="title"' not in page
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "kept"})
-    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "choose who does" in page
+    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "Choose who does" in page
     assert hub.records.read("Document", doc["id"])["status"] == "draft"
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "Replaced",
                                                                 "assign:dms-document/retire": "amara"})
@@ -1070,8 +1070,8 @@ def test_a_connector_delivers_the_outbox_over_the_api(hub, server):
     run, msg = _page_message(hub)
     rana = M(hub, "rana")
     hub.add_member(rana, {"id": "pager", "kind": "service", "name": "Pager", "sponsor": "amara", "roles": []})
-    hub.authz.write([("data_class:workshop-service", "reader", "member:pager"),
-                     ("data_class:correspondence", "reader", "member:pager")])
+    hub.authz.write([("scheme:workshop-service", "viewer", "member:pager"),
+                     ("scheme:correspondence", "viewer", "member:pager")])
     pager = token(hub, "pager", by="amara")
     assert call(server, "GET", "/api/outbox", pager)[0] == 403  # no channel yet
     hub.grant_channel(rana, "pager", "page")
@@ -1501,7 +1501,7 @@ def test_words_states_and_the_sidebar(hub):
     assert side.count('aria-current="page"') == 1 and 'href="/records" aria-current="page"' in side
 
 
-ERRAND = 'id = "Errand"\nkey = "ERR"\ndata_class = "workshop-service"\n[[field]]\nname = "what"\nrequired = true\n'
+ERRAND = 'id = "Errand"\nkey = "ERR"\nscheme = "workshop-service"\n[[field]]\nname = "what"\nrequired = true\n'
 COURIER = 'id = "Courier"\nextends = "Errand"\n[[field]]\nname = "parcel"\n'
 
 
@@ -2488,7 +2488,7 @@ def test_a_board_says_its_columns_in_the_lifecycles_words(hub, server):
 
 def test_a_type_declares_a_short_title_and_words_for_its_choices(hub):
     from nova import schema
-    base = 'id = "Thing"\ndata_class = "workshop-visits"\ntitle = "{name}"\n'
+    base = 'id = "Thing"\nscheme = "workshop-visits"\ntitle = "{name}"\n'
     f = '[[field]]\nname = "name"\n\n[[field]]\nname = "kind"\ntype = "choice"\nchoices = ["a", "b"]\n'
     rt = schema.parse(base + 'short_title = "{name}"\n' + f + 'labels = { a = "Ay" }\n')
     assert rt.short_title == "{name}" and schema.choice_words(rt.field("kind"), "a") == "Ay"
@@ -3016,6 +3016,7 @@ def test_one_holder_is_named_the_same_way_everywhere(hub, server):
                            inputs={"reason": "a form for my employer", "kind": "forms", "urgency": "routine"})
     iid = item_for(hub, run, "propose")
     page = call(server, "GET", f"/items/{iid}", token(hub, "jo"))[1]  # (its record's page: the work is done there)
+    # the one exit out of the state is taken by the scheduler and the assistant alike (in the order the organization wrote them): the work waits for the first
     assert "Waiting for</span> Scheduler" in page and ">Held by<" not in page
     own = App(hub, dev=False).page_item({"me": M(hub, "jo"), "query": {}, "path": f"/items/{iid}"}, iid)
     assert "Assignee" in own and "Waiting for</span> Scheduler" in own and "Held by" not in own
@@ -3200,7 +3201,7 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
     # nobody chosen: refused in words, nothing moves
     status, said = call(server, "POST", f"/items/{iid}/take-over", amara,
                         form={"pick": "1", "to": "", "note": "away"})
-    assert status == 422 and "choose who the work goes to" in said
+    assert status == 422 and "Choose who the work goes to" in said
     assert eng.item(iid)["assignee"] == "noor" and eng.item(iid)["status"] == "open"
     # a named person
     status, _ = call(server, "POST", f"/items/{iid}/take-over", amara,
@@ -3363,7 +3364,7 @@ def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_se
     kim = token(hub, "kim")
     for tok, path in ((kim, f"/{key}"), (kim, f"/api/keys/{key}"), (amara, "/CUS-99999"), (amara, "/api/keys/CUS-0")):
         code, page = call(server, "GET", path, tok)
-        assert code == 404 and "nothing you may open has the key" in page, path
+        assert code == 404 and "othing you may open has the key" in page, path   # a page capitalises it; the API's JSON does not
     code, _, _ = _get_with(server, f"/{hub.pack.subject['path']}?q=Ellen", amara)
     assert code == 200  # a name is searched as before
 
@@ -3569,7 +3570,7 @@ def test_pages_of_types_under_other_types_open_for_every_one_of_many_visitors_at
     """A page reads the type it shows, and the types under it read their parent first. Many visitors on a server
     that has just read its definitions afresh (a change was approved, or it just started) are each shown the page:
     none is told 500 because another is reading the same parent just then."""
-    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\ndata_class = "workshop-service"\n'),
+    for tid, src in (("Household", 'id = "Household"\nextends = "Subject"\nkey = "HHX"\nscheme = "workshop-service"\n'),
                      ("Family", 'id = "Family"\nextends = "Household"\n'),
                      ("Lodger", 'id = "Lodger"\nextends = "Household"\n')):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
@@ -3599,6 +3600,7 @@ def _hosted_entry(files):
 
 def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(hub, server, monkeypatch):
     rana = token(hub, "rana")
+    monkeypatch.setattr(hub.models, "allow_external", True)   # the sidebar's notice is for a server that allows them
     for files, said, not_said in ((True, "record text and the documents it reads",
                                    "never a document"),
                                   (False, "record text only, never a document", "documents it reads")):
@@ -3615,6 +3617,10 @@ def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(h
         assert "Data stays in" in banner and f"{the} sends {said}" in banner
     monkeypatch.setattr(hub, "hosted_policy", lambda: [])
     assert "Some data goes to" not in call(server, "GET", "/records/Document", rana)[1]
+    monkeypatch.setattr(hub, "hosted_policy", lambda: [_hosted_entry(False)])
+    monkeypatch.setattr(hub.models, "allow_external", False)   # listed, but switched off on this server: nothing goes
+    shell = call(server, "GET", "/records/Document", rana)[1]
+    assert "Some data goes to" not in shell and "data is kept in" not in shell
 
 
 def test_an_upload_over_the_limit_gets_a_page_in_words_with_the_way_back(hub, server):

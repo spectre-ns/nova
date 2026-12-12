@@ -7,7 +7,7 @@
   "key": "CRT",
   "label": "Certificate",
   "plural": "Certificates",
-  "data_class": "sail-papers",
+  "scheme": "sail-papers",
   "date": "received_on",
   "part_of": "sailor",
   "title": "{file}",

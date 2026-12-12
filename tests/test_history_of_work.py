@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, item_for, set_access
 from nova.agents.runner import AgentRunner, HttpClient
 from nova.hub import Invalid
 from test_journey import _visit
@@ -103,7 +103,7 @@ def test_work_open_in_an_earlier_stage_says_where_it_began_and_who_it_waits_for(
     journey = _history(server, hub, ref)
     stage = html.unescape(_stage(journey, "Customer stepped out"))
     work = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", stage.split('<li class="jr-line jr-work', 1)[1].split("</li>", 1)[0]))
-    assert "End the visit : to do, for the technician role, no one has taken it, open since In progress" in work
+    assert "End the visit : to do, for the Technician group, no one has taken it, open since In progress" in work
 
 
 # ------------------------------------------------------------------------------------------------ an answer refused
@@ -188,13 +188,13 @@ def test_a_move_by_hand_that_did_a_task_carries_what_the_workflow_ran_after_it_a
 # ------------------------------------------------------------------------------------------------ what ended a wait
 CRATE = '''id = "Crate"
 key = "CRT"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{name}"
 [[field]]
 name = "name"
 '''
 PARCEL = '''id = "Parcel"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -218,7 +218,7 @@ to = "checked"
 label = "Check it"
 '''
 CLOSER = '''id = "Closer"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -230,8 +230,6 @@ target = ["Parcel"]
 SEAL = '''id = "seal-crate"
 title = "Seal the crate"
 record = "Crate"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "sealing"
 [[state]]
@@ -252,8 +250,6 @@ id = "sealed"
 CLOSE = '''id = "close-parcel"
 title = "Close a parcel"
 record = "Closer"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 label = "Asked for"
 [[start.do]]
@@ -273,6 +269,7 @@ def _crate(hub):
         _type(hub, src, tid)
     for src, wid in ((SEAL, "seal-crate"), (CLOSE, "close-parcel")):
         hub.approve_workflow(amara, wid, hub.propose_workflow(rana, src, wid)["version"])
+        set_access(hub, wid, start=["workshop-technician"])   # its Start list: the technicians
     crate = f"Crate/{hub.create_record(amara, 'Crate', {'name': 'Spares'})['id']}"
     parcel = f"Parcel/{hub.create_record(amara, 'Parcel', {'name': 'Gaskets', 'crate': {'reference': crate}})['id']}"
     hub.engine.start(amara, "seal-crate", record=crate)

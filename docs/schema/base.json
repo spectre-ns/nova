@@ -8,9 +8,7 @@
       "type": "object"
     },
     "calendar": {},
-    "data_classes": {},
     "events": {},
-    "grants": {},
     "groups": {},
     "internet": {},
     "members": {},
@@ -23,7 +21,6 @@
         "type": "string"
       }
     },
-    "roles": {},
     "schemes": {},
     "shortcuts": {},
     "version": {},

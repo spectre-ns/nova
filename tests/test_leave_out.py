@@ -27,10 +27,9 @@ def write(path: Path, doc: dict) -> None:
 def task_flow(wid: str, title: str) -> dict:
     """A workflow about a Job that stays running until somebody does its one task."""
     return {"id": wid, "title": title, "summary": "A small test workflow.", "record": "Job",
-            "trigger": {"starters": ["yard-lead"]},
             "start": {"to": "doing", "label": "Asked"},
             "state": [{"id": "doing", "label": "Doing", "tone": "active",
-                       "work": [{"id": "do", "title": "Do it", "kind": "task", "role": "yard-lead", "persons_only": True,
+                       "work": [{"id": "do", "title": "Do it", "kind": "task", "persons_only": True,
                                  "fields": [{"name": "note", "type": "text"}]}]},
                       {"id": "done", "label": "Done", "tone": "done"}],
             "edge": [{"id": "finish", "from": "doing", "to": "done"}]}
@@ -39,7 +38,6 @@ def task_flow(wid: str, title: str) -> dict:
 def starting(wid: str, title: str, target: str, **params) -> dict:
     """A workflow about a Job whose one automation starts ``target`` (and nothing else)."""
     return {"id": wid, "title": title, "summary": "A small test workflow.", "record": "Job",
-            "trigger": {"starters": ["yard-lead"]},
             "start": {"label": "Started", "do": [{"id": "begin", "title": f"Start {target}", "action": "workflow.start",
                                                   "params": {"workflow": target, **params}}]}}
 
@@ -50,16 +48,14 @@ def make_yard(modules: Path) -> Path:
     d = modules / "yard"
     write(d / "module.json", {
         "module": {"requires_core": "1.21", "id": "yard", "name": "Yard", "version": "1", "summary": "A yard's jobs."},
-        "roles": [{"id": "yard-lead", "name": "Yard lead", "description": "Runs the yard."}],
-        "data_classes": [{"id": "yard-data", "name": "Yard", "record_types": ["Job", "Note"]}],
-        "grants": {"yard-lead": {"read": ["yard-data"], "write": ["yard-data"], "policy_owner": True, "member_admin": True}}})
+        "schemes": [{"id": "yard-data", "name": "Yard", "record_types": ["Job", "Note"]}]})
     write(d / "types" / "Job.json", {
-        "id": "Job", "label": "Job", "plural": "Jobs", "data_class": "yard-data", "extends": "Subject", "strict": True,
+        "id": "Job", "label": "Job", "plural": "Jobs", "scheme": "yard-data", "extends": "Subject", "strict": True,
         "title": "{name}", "base": {"identifier": "serial", "contact": "phone", "responsible": False},
         "field": [{"name": "serial", "label": "Serial", "type": "string"}, {"name": "phone", "label": "Phone", "type": "string"},
                   {"name": "name", "label": "Name", "type": "string", "required": True, "match": True}]})
     write(d / "types" / "Note.json", {
-        "id": "Note", "label": "Note", "plural": "Notes", "data_class": "yard-data", "title": "{text}",
+        "id": "Note", "label": "Note", "plural": "Notes", "scheme": "yard-data", "title": "{text}",
         "field": [{"name": "text", "label": "Text", "type": "string", "required": True}]})
     write(d / "workflows" / "yard-survey.json", task_flow("yard-survey", "Survey a job"))
     write(d / "workflows" / "yard-audit.json", task_flow("yard-audit", "Audit a job"))
@@ -71,14 +67,23 @@ def make_yard(modules: Path) -> Path:
     return d
 
 
+TASKS = ("yard-survey", "yard-audit")   # the workflows that have a task for a person
+
+
 def make_overlay(where: Path, leave_out: dict | None = None, name: str = "yardco") -> Path:
     d = where / name
     write(d / "pack.json", {
         "base": "base", "requires": ["yard"], **({"leave_out": leave_out} if leave_out is not None else {}),
         "organization": {"requires_core": "1.21", "id": name, "kind": "yard", "name": "Yard Co",
                          "timezone": "America/Halifax"},
-        "members": [{"id": "lee", "name": "Lee Fraser", "roles": ["yard-lead"], "owner": True},
-                    {"id": "kai", "name": "Kai Murray", "roles": ["yard-lead"], "owner": True}],
+        "groups": [{"id": "yard-lead", "name": "Yard lead", "description": "Runs the yard."}],
+        "members": [{"id": "lee", "name": "Lee Fraser", "groups": ["yard-lead"], "owner": True},
+                    {"id": "kai", "name": "Kai Murray", "groups": ["yard-lead"], "owner": True}],
+        # the yard lead does everything: the module names no group, so the organization says who may do what
+        "access": {"schemes": {"yard-data": {a: ["yard-lead"] for a in ("view", "create", "edit", "delete", "move")}},
+                   "workflows": {w: {"start": ["yard-lead"], **({"exits": {"finish": ["yard-lead"]}} if w in TASKS else {})}
+                                 for w in ("yard-survey", "yard-audit", "yard-job", "yard-close")},
+                   "organization": {"policy_owner": ["yard-lead"], "member_admin": ["yard-lead"]}},
         "subjects": [{"type": "Job", "label": "Job", "plural": "Jobs", "path": "jobs"}]})
     return d
 

@@ -875,7 +875,23 @@ class RecordWork:
                 inside = rt.status_label(st) if sid == at and st in rt.states() else None
                 out.append({"id": sid, "label": f"{inside} · {said}" if inside and inside != said else said,
                             "tone": self.TONE_CLASS.get(w.get("tone") or "", "default")})
-        return out, here
+        return self._stopped_at(rt, out, here), here
+
+    @staticmethod
+    def _stopped_at(rt, stages: list[dict], here: str | None) -> list[dict]:
+        """A record put aside (a state its lifecycle lists as ``gone``: a discarded draft) never went past where it was put
+        aside from: the stages between that and the end it was put to are left out, not drawn as passed. Where it was
+        is read from the moves that lead to the state (the first stage they leave from, so no stage is shown as passed that
+        may not have been); a state any stage may be put aside from, or none the strip draws, leaves the stages as they are."""
+        lc = rt.lifecycle or {}
+        if not here or here not in (lc.get("gone") or []):
+            return stages
+        left = {f for t in lc.get("transition") or [] if t["to"] == here for f in t["from"] if f != "*"}
+        at = [n for n, x in enumerate(stages) if x["id"] in left]
+        end = next((n for n, x in enumerate(stages) if x["id"] == here), None)
+        if not at or end is None:
+            return stages
+        return [*stages[:min(at) + 1], stages[end]]
 
     @staticmethod
     def stage_html(stage: dict, kind: str, now: str | None = None) -> str:
