@@ -140,6 +140,7 @@ def test_whoever_held_the_work_a_workflow_finished_for_them_in_an_earlier_pass_i
     hub.approve_workflow(M(hub, "amara"), wid, hub.propose_workflow(
         M(hub, "rana"), CLOSER.replace("{wid}", wid).replace("{to}", "review").replace("{rtype}", "Memo")
         + '[start.do.params.answer]\nnote = "done for her"\n', "closer")["version"])
+    set_access(hub, wid, start=["workshop-technician"])
     closer = hub.engine.run(hub.engine.start(M(hub, "amara"), wid, record=ref, inputs={"target": ref})["id"])
     assert closer["steps"]["close"]["state"] == "done", closer["steps"]["close"]
     assert hub.records.read(*ref.split("/", 1))["status"] == "review"
