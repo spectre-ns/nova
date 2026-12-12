@@ -804,3 +804,29 @@ def test_a_type_with_no_workflow_has_no_state_it_passes_through():
     and nothing to fail on (the strip asked a workflow that is not there)."""
     from nova.states import passes_through
     assert passes_through(None, "draft") is False
+
+
+def test_the_sbir_submission_s_strip_runs_the_whole_course_while_the_package_is_being_filled():
+    """The submission's workflow leaves ``next`` by ``more`` (back to filling) while a chunk is left and by ``done`` otherwise;
+    ``done`` has no condition (the first edge whose condition holds is the way out, and ``more`` is written first), so the
+    strip, which follows only the edges always offered, draws the course from Filling to the agency's answer."""
+    import json
+    from pathlib import Path
+    from nova import expr
+    from nova.states import compile_states, stage_path
+    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
+    steps, shape = compile_states(doc, [])
+    course = ["filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
+    assert stage_path(shape, "filling") == course            # a package still being filled shows the whole course
+    assert stage_path(shape, "next") == course
+    assert stage_path(shape) == course
+    edges = {e["id"]: e for e in shape["edges"]}
+    assert (edges["more"]["from"], edges["more"]["to"]) == ("next", "filling")   # the loop goes back to filling
+    assert not edges["done"].get("when") and edges["done"]["to"] == "drafting"
+    route = next(s["route"] for s in steps if s.get("id") == "next--route")
+
+    def chosen(left):
+        """The edge the engine's route step picks: the first whose condition holds (nova/engine.py)."""
+        return next(e for e, c in route if expr.holds(c, {"left": {"next": left}}))
+    assert chosen(True) == "more"      # a chunk is left: another pass
+    assert chosen(False) == "done"     # nothing left: on to drafting
