@@ -1,19 +1,19 @@
-"""The two Word templates the words of a batch's and a proposal's own Word file come from, and the use of them.
+"""The Word template the words of a batch's own Word file come from, and the use of it.
 
 A template is a controlled document (document control's ``Document``, marked as a template, kept directly in the SBIR templates space,
 the private space ``templates_space`` names) whose file is a Word file with fill-in fields (content controls), reviewed and released like any other, so
-what the organization's documents look like is owned by document control and not by this code. Their titles are the settings
-``summary_template`` and ``proposal_template`` of ``[organization.sbir]`` (``sbir_config``):
+what the organization's documents look like is owned by document control and not by this code. Its title is the setting
+``summary_template`` of ``[organization.sbir]`` (``sbir_config``):
 
 * the monthly summary template: a title, the fields ``month``, ``topic_count``, ``programs``, ``lead`` and ``date``, a place
   ``topics`` for the table of the month's topics (document control's ``dms.write-table``, called by the batch's workflow), a place
-  ``summary`` for the sentences about what people decided, and a place ``review`` for the analyst's review once kept;
-* the proposal document template: the fields ``proposal_key``, ``topic_number``, ``topic_title``, ``agency``, ``program_phase``,
-  ``sme``, ``lead`` and ``month``, a place ``application`` for the application and a place ``gaps`` for what could not be
-  established.
+  ``summary`` for the sentences about what people decided, and a place ``review`` for the analyst's review once kept.
+
+The submission template (the package of documents each accepted topic becomes) is not made here: a person loads it into the templates space, and the
+batch's accept step names it.
 
 A place is a field on a line of its own that takes a body: headings, paragraphs and tables (document control's
-``word_write.fill_place``). Both are made here in code (invented words, no file kept in the repository), by the demo (released by
+``word_write.fill_place``). It is made here in code (invented words, no file kept in the repository), by the demo (released by
 two different people) and by an overlay upgrade (as drafts, for a person to release).
 
 ``compose`` makes a document from the latest *released* revision of a template, never a draft one: a new revision applies to the
@@ -61,55 +61,11 @@ SUMMARY_MARKDOWN = """# SBIR monthly summary
 
 ⟦⟦review⟧⟧
 """
-PROPOSAL_FIELDS = (
-    ("proposal_key", "Proposal", "The proposal's key, such as SBIR-12", "text"),
-    ("topic_number", "Topic number", "The agency's number for the topic", "text"),
-    ("topic_title", "Topic title", "The topic's title", "text"),
-    ("agency", "Agency", "The agency the topic comes from", "text"),
-    ("program_phase", "Program and phase", "The program and phase, such as SBIR Phase I", "text"),
-    ("sme", "SME", "The subject-matter expert who writes the proposal", "text"),
-    ("lead", "Lead", "Who leads the month's review", "text"),
-    ("month", "Month", "The month the topic was reviewed, such as December 2026", "text"),
-)
-PROPOSAL_PLACES = (
-    ("application", "Application", "The application: the analyst agent's draft, then the SME's own words."),
-    ("gaps", "What it could not establish", "What the analyst agent could not establish from the company's documents."),
-)
-PROPOSAL_MARKDOWN = """# SBIR proposal
-
-**Proposal:** ⟦proposal_key⟧
-
-**Topic number:** ⟦topic_number⟧
-
-**Topic title:** ⟦topic_title⟧
-
-**Agency:** ⟦agency⟧
-
-**Program and phase:** ⟦program_phase⟧
-
-**SME:** ⟦sme⟧
-
-**Lead:** ⟦lead⟧
-
-**Month:** ⟦month⟧
-
-## Application
-
-⟦⟦application⟧⟧
-
-## What it could not establish
-
-⟦⟦gaps⟧⟧
-"""
 KINDS = (
     ("summary", "summary_template", "SBIR monthly summary", SUMMARY_MARKDOWN, SUMMARY_FIELDS, SUMMARY_PLACES,
      "The month's summary of new SBIR topics: the month, how many topics there are, their programs, a table of the topics, what people decided and, once "
      "it is kept, the analyst's review. A batch's own Word file is made from the latest released revision of this template. "
      "The words are invented."),
-    ("proposal", "proposal_template", "SBIR proposal", PROPOSAL_MARKDOWN, PROPOSAL_FIELDS, PROPOSAL_PLACES,
-     "A proposal's own Word file: its key, topic, agency, program and phase, SME, lead and month, then the application and what "
-     "could not be established. A proposal's own Word file is made from the latest released revision of this template. The "
-     "words are invented."),
 )
 
 PLACEHOLDER_STYLE = ('<w:style w:type="character" w:styleId="PlaceholderText"><w:name w:val="Placeholder Text"/>'
@@ -137,12 +93,7 @@ def _same(a, b) -> bool:
     return _one(a).casefold() == _one(b).casefold()
 
 
-def _ref(v) -> str:
-    v = v.get("reference") if isinstance(v, dict) else v
-    return v if isinstance(v, str) and "/" in v else ""
-
-
-# ---------------------------------------------------------------------------------------------------- the two files
+# ---------------------------------------------------------------------------------------------------- the file
 def _esc(text: str) -> str:
     from xml.sax.saxutils import escape
     return escape(text, {'"': "&quot;"})
@@ -194,21 +145,14 @@ def monthly_summary(hub) -> bytes:
     return build(hub, kind[2], kind[3], kind[4], kind[5])
 
 
-def proposal_document(hub) -> bytes:
-    """The invented proposal document template, as a Word file."""
-    kind = KINDS[1]
-    return build(hub, kind[2], kind[3], kind[4], kind[5])
-
-
 # ------------------------------------------------------------------------------------------------ finding a template
 def titles(hub) -> dict:
-    """The two templates' titles: the settings, else their defaults (a setting that cannot be read is no reason to stop)."""
+    """The template's title: the setting, else its default (a setting that cannot be read is no reason to stop)."""
     cfg = _lb().config
     try:
-        s = cfg.settings(hub)
-        return {"summary": s["summary_template"], "proposal": s["proposal_template"]}
+        return {"summary": cfg.settings(hub)["summary_template"]}
     except ValueError:
-        return {"summary": cfg.SUMMARY_TEMPLATE, "proposal": cfg.PROPOSAL_TEMPLATE}
+        return {"summary": cfg.SUMMARY_TEMPLATE}
 
 
 def candidates(hub, title: str) -> list[dict]:
@@ -268,7 +212,7 @@ def compose(hub, title: str, what: str, values: dict, places: dict, note, link=N
         data, _, _ = lib.package_fields.fill_file(data, "docx", {k: v for k, v in values.items() if _one(v)}, mark=mark)
         data = lib.word_write.put_note(data, note)
         data = _titled(lib, data, doc_title)
-    except Exception as exc:  # noqa: BLE001 - never stops a batch or a proposal: the plain document is written
+    except Exception as exc:  # noqa: BLE001 - never stops a batch: the plain document is written
         why = _one(" ".join(getattr(exc, "problems", None) or [str(exc)]))[:300]
         return None, f"{name} could not be used ({why}), {plain}"
     return data, f"Made from {name}."
@@ -331,30 +275,18 @@ def batch_values(hub, batch: dict) -> dict:
             "programs": lb.summary.programs_of(rows) or "None", "lead": lead_of(hub, batch)}
 
 
-def proposal_values(hub, ref: str, prop: dict, answers: dict | None = None) -> dict:
-    """The proposal template's fields: what Nova knows of the proposal (``sbir_release.known_values``), its month and its lead, and,
-    for a field Nova does not know, the analyst agent's own answer (``answers``: ``{tag: words}``). A field with neither is left
-    out."""
-    lb = _lb()
-    bref = _ref(prop.get("batch"))
-    batch = hub.records.read(*bref.split("/", 1)) if bref else None
-    period = str((batch or {}).get("period") or "") or lb.config.month_of(hub)
-    known = {**lb.release.known_values(hub, ref, prop), "month": lb.config.month_words(period), "lead": lead_of(hub, batch)}
-    return {**{k: v for k, v in (answers or {}).items()}, **{k: v for k, v in known.items() if _one(v)}}
-
-
-# -------------------------------------------------------------------------------------------- making the two templates
+# -------------------------------------------------------------------------------------------- making the template
 def space_of(hub, cfg: dict) -> dict | None:
     """The space the SBIR templates are kept in (``templates_space``), or None when it is not there."""
     return _lb().pages.templates_space_of(hub, cfg)
 
 
 def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> list[dict]:
-    """The two templates made as drafts directly in the SBIR templates space (a private space like the SBIR work's, made when it is not
+    """The template made as a draft directly in the SBIR templates space (a private space like the SBIR work's, made when it is not
     there), for a person to send for review and release: each one only when no document marked as a template carries its title,
-    wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member, "proposal": member}``, who writes and
-    keeps each; one not named is kept by the lead the settings name (when they are an active person) and written by ``actor``.
-    Returns what was made, ``[{"kind", "ref", "title"}]``: [] when both are there already, or the space cannot be made."""
+    wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member}``, who writes and
+    keeps it; one not named is kept by the lead the settings name (when they are an active person) and written by ``actor``.
+    Returns what was made, ``[{"kind", "ref", "title"}]``: [] when it is there already, or the space cannot be made."""
     if hub.record_type("Document") is None or hub.record_type("DocumentSpace") is None:
         return []
     todo = [(kind, cfg[kind[1]]) for kind in KINDS if not candidates(hub, cfg[kind[1]])]
@@ -393,8 +325,8 @@ def _release(hub, ref: str, keeper: dict, releaser: dict) -> bool:
 
 
 def make_demo(hub, cfg: dict) -> list[dict]:
-    """The demo's: both templates made and released by two different invented people who may do so (an author keeps each, a
-    document controller who did not write it releases it), so a batch and a proposal are made from them at once. The people are
+    """The demo's: the template made and released by two different invented people who may do so (an author keeps it, a
+    document controller who did not write it releases it), so a batch is made from it at once. The people are
     those of the organization who reach the SBIR space (hold an SBIR role) and hold ``document-author`` (to keep one) or
     ``document-controller`` (to release one), the lead first; each template has another keeper and another releaser when there
     are two to be had. A template made with nobody to release it is left a draft. Returns what was made, each with ``released``."""
