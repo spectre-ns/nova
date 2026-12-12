@@ -360,7 +360,8 @@ def test_a_plain_agent_is_not_routed_or_offered_work_that_reads_outside_words():
 def test_giving_an_agent_without_internet_access_a_role_of_outside_work_is_refused_saying_why():
     pack = SimpleNamespace(**vars(PACK), all_parts=lambda: [])
     hub = SimpleNamespace(pack=pack, web_roles=lambda: frozenset(), workflows=lambda: [{"workflow": WORDS}], record_types=lambda: {},
-                          is_web_agent=lambda m: m["id"] == "bot", role_people_only=lambda r: False)
+                          is_web_agent=lambda m: m["id"] == "bot", role_people_only=lambda r: False,
+                          role_agents_only=lambda r: False)
     for name in ("_refuse_web_roles", "_refuse_people_only_roles", "_plain_role_problems", "_web_role_problems"):
         setattr(hub, name, types.MethodType(getattr(Hub, name), hub))
     with pytest.raises(Denied, match="Plain agent has no internet access.*step write of workflow look.*reads words written "
