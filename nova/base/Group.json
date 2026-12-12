@@ -1,0 +1,41 @@
+{
+  "remark": [
+    "Core base type: a group of members that access is given to. Each group an organization defines (its overlay's",
+    "``groups``, a module's, or one made under Settings) is one record of the type the core keeps beside the others,",
+    "so a group has a page, a history and comments like any record. Who is in a group is not a field of the record:",
+    "membership is kept as tuples (``group:<id>#member``), changed on a person's page, and the group's page shows it.",
+    "A group keeps the id of the role it replaces, so the record's id is the group's id."
+  ],
+  "id": "Group",
+  "label": "Group",
+  "abstract": true,
+  "extends": "Record",
+  "summary": "A group of members that access is given to.",
+  "title": "{name}",
+  "layout": "record",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "description",
+      "label": "What it is for",
+      "type": "text"
+    },
+    {
+      "name": "people_only",
+      "label": "Only people",
+      "type": "boolean",
+      "help": "true when only a person may be in it: never an agent or a service"
+    },
+    {
+      "name": "retired",
+      "label": "No longer defined",
+      "type": "boolean",
+      "help": "true once nothing the organization runs defines the group: its record and history stay"
+    }
+  ]
+}

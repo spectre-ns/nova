@@ -924,7 +924,7 @@ def test_an_answer_refused_because_the_reader_grant_was_taken_away_is_on_the_tra
     ref = page(h)
     c, row = ask(h, ref)
     ms = mentions_of(h)
-    grant = ("role:sbir-analyst", "assignee", member_ref(ANALYST))
+    grant = ("group:sbir-analyst", "member", member_ref(ANALYST))
     assert h.authz.read(subject=member_ref(ANALYST)) == [grant]
     real = ms._known_words
 

@@ -2,6 +2,12 @@
 
 Controlled documents (policies, procedures, forms) that are reviewed, released and read. The module needs only the core.
 
+The module names no groups. It declares two **schemes** (`documents` and `document-spaces`) and its workflows say what happens
+at each exit; the organization's overlay names the groups (a document controller, a document author, and whatever it calls them)
+and lists them in the schemes and on the exits (`access`, [Overlays and modules](overlays.md#groups-schemes-and-access)). This page
+says "a document controller" for whoever the organization lets approve a release, and "a document author" for whoever it
+lets write one. Until the overlay lists a group, nobody may do what the list is for, and Nova says so in plain words.
+
 ## A document is a page
 
 `Document` extends the core's `Page`: it has a `title`, a `body`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
@@ -96,8 +102,8 @@ States: **draft**, **review**, **released**, **superseded**, and **retiring** (a
 document or a draft, decided by a document controller: superseding it is signed; kept, it goes back where it was, and
 keeping it, a decline of the proposal, is not signed).
 
-- draft: whoever the move to draft picked (a document author, chosen in the dialog of Revise, or of a return: a role only limits who
-  can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller). The
+- draft: whoever the move to draft picked (a document author, chosen in the dialog of Revise, or of a return: the groups that may take the exits out of the
+  state only limit who can be picked) writes the revision and sends it for review (a task, due in 14 days, escalated to a document controller). The
   dialog offers first the person making the move (Revise), then whoever opened this revision (a return goes back to them), then the
   owner (`default_to`, core 1.39); each only when a document author and not barred. A document just made, or a revision a
   periodic review asks for (no one's move), goes to its owner.
@@ -183,7 +189,7 @@ if Collabora is not set up: the start is refused in a sentence.
    run for whoever supplies the values: each field's tag, name, kind, how many times it appears, and those words. Pictures
    and check boxes are left as the template has them, and so is a field of any kind Nova has not tried against Collabora
    (the run says so).
-2. **The values are supplied.** A document author, or an agent that holds `document-author` and the skill
+2. **The values are supplied.** A document author, or an agent in the document authors' group and the skill
    `dms-template-values`, gives the words for each field, each asked on its own (version 22): one box for each fill-in
    field, labelled by its Title in Word (its tag written as words when it has none), with what the template shows in it and the words it takes
    below it, never its tag (the step's `fields_from`, the form `dms.template-fields` reads). A value may be long; a field left empty stays as
@@ -218,7 +224,7 @@ left to fill, or Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file.
-2. **The values are supplied**: a document author, or an agent that holds `document-author` and the skill
+2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
    `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
    from: "Filled from SBIR-12"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.

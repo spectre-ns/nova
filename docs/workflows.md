@@ -3,8 +3,10 @@
 A workflow is how the organization does one piece of work, written as JSON (`workflows/<id>.json`). It is about one **record** (a renewal
 request, a test result, a job), and it is written as that record's **states** (where the record stops, and the work
 done there) and the **edges** between them (the ways on, and the automations that run on the way), the way an issue
-tracker writes a workflow. Work is done by **roles**, never by named people. Whether a person or an agent does it
-depends on who holds the role and on the rules below.
+tracker writes a workflow. Work is done by **groups**, never by named people: the groups that may take the way out of
+a state are the ones whose members may do the work there. Whether a person or an agent does it depends on who is in
+those groups and on the rules below. The workflow's text says what happens; **who** may start it and take each way out
+is the organization's own, in its `access` lists (see "Who may start it and who may take a way out").
 
 > A list of `steps` with `after` is not a way to write a workflow, and is refused wherever one is read. Write states
 > and edges.
@@ -24,7 +26,6 @@ depends on who holds the role and on the rules below.
   "record": "Contract",
   "summary": "A client asks for a renewal...",
   "trigger": {
-    "starters": ["front-desk", "client-portal"],
     "event": "renewal.requested"
   },
   "new_record": {
@@ -51,7 +52,6 @@ depends on who holds the role and on the rules below.
           "id": "decide",
           "title": "Decide on the renewal",
           "kind": "gate",
-          "role": "manager",
           "signer": "person",
           "meaning": "I have reviewed this renewal and I am responsible for the decision"
         }
@@ -92,10 +92,47 @@ depends on who holds the role and on the rules below.
 ```
 
 In this example the `id` is lower-case letters, digits and dashes; `record` is the record a run walks (required: see "The
-record" below); `trigger.starters` are the roles that may start it by hand or through the API, and `trigger.event` is an
-event that starts it (`POST /api/events`), either or both; `new_record` is optional: a workflow started on what the record
+record" below); `trigger.event` is an event that starts it (`POST /api/events`), and a person may start it by hand
+or through the API when the organization's Start list for it names a group they are in, either or both; `new_record` is optional: a workflow started on what the record
 is about (a client) makes its own record from it; `input` is what the starter gives, with the same field types as work
 fields.
+
+### Who may start it and who may take a way out
+
+A workflow's text names no groups. The organization's overlay says who may do what in its `access` section
+([overlays.md](overlays.md#groups-schemes-and-access)), keyed by the workflow's id and the edge's id:
+
+```json
+{
+  "access": {
+    "workflows": {
+      "contract-renewal": {
+        "start": ["front-desk", "client-portal"],
+        "exits": {
+          "renew": ["manager"],
+          "decline": ["manager"]
+        }
+      }
+    }
+  }
+}
+```
+
+- **Start** is the list of groups that may start the workflow by hand or through the API. An event or a schedule starts a
+  run whatever the list says.
+- Each **exit** (an edge out of a state) has a list of groups that may take it, by choosing it or by finishing the work that
+  leads out that way. An exit with no list of its own is taken by the groups on the Move list of the workflow's record
+  type (the type's scheme, see overlays.md).
+- A list may name `everyone` (every person, never an agent).
+- The work in a state is done by the people (and the agents, where the work allows them) in the groups that may take the
+  exits out of the state. They are also who can be picked for it.
+- Nova warns, in plain words, about a Start list nobody is in when nothing else starts the workflow, and about an exit nobody may
+  take. A change to these lists is proposed and approved by a second policy owner, apart from a change to the workflow's own text.
+- A scope, `not_by`, `only_by`, a signature's groups and the rules for agents still limit who may take an exit; they are extra
+  limits and never give anyone more than the lists do.
+
+An older workflow that still says `trigger.starters` or a `role` on its work is read for this release as the Start list and
+as the takers of the exits out of that state. Write them in `access` instead; the old keys are going.
 
 ### One open run at a time
 
@@ -140,8 +177,8 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
 }
 ```
 
-- `cancel_by` lists roles. When someone claims work for one of them, cancelling passes to that role. From then on,
-  only someone who holds it, or a policy owner, may cancel the run. Before anyone has claimed such work, the usual
+- `cancel_by` lists groups. When someone claims work for one of them, cancelling passes to that group. From then on,
+  only someone in it, or a policy owner, may cancel the run. Before anyone has claimed such work, the usual
   rule applies. `Engine.cancel_refusal(actor, run)` gives the reason in words, or None, so a page can leave out a
   Cancel button that would be refused.
 - `on_cancel` actions run in the transaction that cancels the run. They are written like an automation's `action` and
@@ -262,7 +299,6 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
         {
           "id": "sort",
           "kind": "task",
-          "role": "analyst",
           "skill": "triage"
         }
       ]
@@ -275,7 +311,6 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
         {
           "id": "review",
           "kind": "gate",
-          "role": "manager",
           "signer": "person",
           "meaning": "I have reviewed this result"
         }
@@ -369,7 +404,7 @@ What the marks on the graph say:
 
 What the details say, all in words (the raw action or step id is small beside it):
 
-- **A state:** what it is for (its `help`), then for each piece of work who does it (a person who holds the role, a
+- **A state:** what it is for (its `help`), then for each piece of work who does it (a person in the groups that may take the way out, a
   person picked in the dialog that moves the record there, the person `assign_to` names first, or an agent; people
   only, or a decision a person signs), the agents that could take it with their skill, model, thinking level and
   highest risk, and whether what an agent that reads outside words writes is only a draft a person decides on; what the
@@ -612,7 +647,7 @@ managers", "Ask an analyst to call the client"):
   sub-records `record.child` made, and the started record's page says "Started by “<edge label>” on <record>".
 
 What a member may not see stays out: an automation they may not see folds to "a step you may not see", work they
-may not see folds to a line with its access class and a count, and a started record of a type they may not read keeps
+may not see folds to a line with its scheme and a count, and a started record of a type they may not read keeps
 its kind, state and holder but not its title or a link. An automation's own words, like what went wrong, are not
 shown for a run a directive withholds from the member. Which way a record left a state is what the work there
 decided, so who may not see that work is told where the record went (that is the record's own history) but not the
@@ -632,7 +667,6 @@ Every piece of work on a state, and every automation on an edge, takes these key
           "id": "prepare",
           "title": "Prepare the renewal",
           "kind": "task",
-          "role": "analyst",
           "when": "input.urgency == 'routine'",
           "risk": "medium",
           "skill": "renewal-prep",
@@ -656,7 +690,7 @@ edge.
 ### One item walks the run
 
 A run has **one work item**, with one key (like `HFM-12`) and one history, from start to finish. When a person's
-work starts, the item moves to it: it is reassigned to that work's role (or `assign_to`, or the person a directive
+work starts, the item moves to it: it is reassigned to the groups that may take that work's exits (or `assign_to`, or the person a directive
 names), shows the work's title, fields and edges, and its title stays the run's subject. Each piece of work the item
 goes through is kept in its **history**, in order: the work, who it was for, when it began, was taken and was done,
 by whom, which edge it took, and whether it timed out or was escalated. `due`, `escalate_to` and timers count from
@@ -674,10 +708,10 @@ high-risk work) did that step too: they answer for it, and a step kept from whoe
 
 ### Work goes to a person, chosen where it is set going
 
-A role says who **may** do a piece of work. It is not who the work goes to. Whoever makes the transition that sets
-people's work going chooses the one person who gets it. That happens in the decision's dialog, in a task's
-"Done…"/outcome dialog, or on a record move's screen. Each such piece of work adds a required "Who does …"
-choice, which offers the active people who hold its role.
+The groups that may take the exits out of a state say who **may** do its work. They are not who the work goes to. Whoever
+makes the transition that sets people's work going chooses the one person who gets it. That happens in the decision's
+dialog, in a task's "Done…"/outcome dialog, or on a record move's screen. Each such piece of work adds a required
+"Who does …" choice, which offers the active people in those groups.
 
 The work counted is:
 - the work that follows in the same run;
@@ -695,7 +729,7 @@ already false is not listed.
 A record move's screen cannot know what its own automations will make (the policy its edge reads), so work whose
 `when` reads it may go either way. The same work written two ways is one question: an approval by a second person
 (`"when": "policy.signoff == 'second'"`) and the same approval by anyone (`policy.signoff != 'second'`), with the
-same title and role in the same state. The person chosen gets whichever of the two the move sets going. Only the
+same title in the same state. The person chosen gets whichever of the two the move sets going. Only the
 people both ways allow are offered, and the others are listed with why: whoever wrote the record is not offered the
 approval by a second person, even when the move starts the run. Over the API, either work's key may carry the pick.
 
@@ -707,7 +741,7 @@ is read as an automation's output is: taken as given, unless that would divert t
 another) has no task that is the move: the edge's own move step waits for all of it, so the first one finished leaves
 the record where it is, and every task's button says "Done…", not the edge's label. Only a state's only task takes the
 edge's label and moves the record when it is done. In such a state the holder of its first task that a person holds (the first of its
-tasks that is not done once per person, applies because its `when` holds, and is not one an agent of its role does)
+tasks that is not done once per person, applies because its `when` holds, and is not one an agent in those groups does)
 is asked who does the work the edge sets going, when they finish that task,
 whether or not the rest is done; the choice is kept on the run until that work starts, and no other piece of the state's
 work asks anyone. Where no person holds any of the state's work, the one finishing the last of it asks, as with a state
@@ -725,21 +759,21 @@ cannot be done, in one sentence: "Can't do the work: a job takes at most 8 hours
 Some work is not asked about:
 - work that names its person (`assign_to`);
 - work done once per person (`for_each`);
-- work an agent of its role may take;
-- work whose role nobody holds (that is reported as before).
+- work an agent in those groups may take;
+- work whose groups nobody is in (that is reported as before).
 
 Over the API, `assign` (`{"<workflow>/<work>": "<member>"}`) on `complete`, `decide` and `move_record` is checked
 the same way, but is optional.
 
-A role only limits who can be picked; the record's scope limits it further. Work about a record that falls under a scope
+The groups only limit who can be picked; the record's scope limits it further. Work about a record that falls under a scope
 record (`access.scope`, such as a project) is given only to people who reach the record and, where the scope record
-lists its members, to those members (and holders of its override role), whether or not the scope is limited for reading.
+lists its members, to those members (and the groups of its override list), whether or not the scope is limited for reading.
 A project that is open to every reader but lists its team still offers only its team under "Who does it", and a pick of
 anyone else, by hand or over the API, is refused: "Ana Roy is not a member of this project, so cannot be picked". A scope
-that lists no one has no team, and every reader who holds the role is offered. This is the same for the people a move
+that lists no one has no team, and every reader in those groups is offered. This is the same for the people a move
 sets going (`assignable`), for a step's own `member` field ("Who does it") and for `assign`. A member field of the
 record itself (a task's Assignee on its New and Edit pages) follows the same rule: where the project lists its
-members it offers only them (and holders of its override role), a save naming anyone else, from the form or over the
+members it offers only them (and the groups of its override list), a save naming anyone else, from the form or over the
 API, is refused the same way, and someone it already names who has since left the project still shows and
 does not block saving the other fields. (The New page filters once the project is known, as when it is opened from the
 project; before that a refusal on save says it. A field that starts as the person making the record, such as Reporter,
@@ -778,35 +812,35 @@ editable and listed once. The frame takes the keyboard only on a click, or on En
 
 ### Reassigning, taking over and switching off
 
-Work goes to a named person: the one picked, as above. A role only limits who can be picked. The same holds when work
+Work goes to a named person: the one picked, as above. The groups only limit who can be picked. The same holds when work
 changes hands afterwards.
 
-- **Giving queued work to a named person.** Work nobody holds (waiting in the queue for its role) is given to a named
-  person by whoever may reassign it: a person holding the step's `escalate_to` role, the organization's
-  `escalation_role`, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page shows **Give it
+- **Giving queued work to a named person.** Work nobody holds (waiting in the queue for its groups) is given to a named
+  person by whoever may reassign it: a person in the step's `escalate_to` group, the organization's
+  `escalation_role` group, or a policy owner (`Engine.may_reassign`; it needs no holder). The record page shows **Give it
   to** on the work, with the people who could do it and a required reason (they will see it). The person must be able
   to do the step, as when picking them; one who could not is refused in words. A step that says `reassign_by` (a list of
-  roles, see "Timing") narrows this to those roles and whoever has the work, and the refusal says who may. Only when no
-  other active person holding one of those roles is left (beside the one who has it, and anyone the step's `not_by`
-  keeps off it) may the escalation role or a policy owner move it, so work is never stuck.
+  groups, see "Timing") narrows this to those groups and whoever has the work, and the refusal says who may. Only when no
+  other active person in one of those groups is left (beside the one who has it, and anyone the step's `not_by`
+  keeps off it) may the escalation group or a policy owner move it, so work is never stuck.
 - **Reassigning work someone holds**, or **taking over** overdue work, is the same form: **Move from X to** a named
-  person (the choice is required), or **Back to the queue (anyone who can)**, where whoever holds the role takes it.
+  person (the choice is required), or **Back to the queue (anyone who can)**, where whoever is in those groups takes it.
   Work already in the queue cannot be sent "back" to it. Taking over is only for overdue work someone holds, and
-  claims it for the one who takes it when they may do it. A piece of one person's own work (`assign_to`, no role) is
+  claims it for the one who takes it when they may do it. A piece of one person's own work (`assign_to`, no groups) is
   moved to no one else.
 - **Switching a person off** asks, for each piece of work they hold, who takes it: a named person who could do it, or
   the queue. The choice is required in the browser (a select for each piece, on the person's page and in a policy
   owner's request to switch them off, which a second policy owner approves). Over the API, `work`
   (`{"<item>": "<person>" | "queue"}`) on `set_status` and `request_switch_off`, and `GET /api/members/<id>/dependents`
   lists the pieces; what is not named goes back to the queue, as it always did. A person is named only for a piece the
-  one switching them off may reassign (`Engine.may_reassign`: a step's `reassign_by` names who, else the escalation role
+  one switching them off may reassign (`Engine.may_reassign`: a step's `reassign_by` names who, else the escalation group
   or a policy owner); for any other piece the form says it goes back to the queue, `may_name` is false in the list, and
   the API refuses a named pick in words. A choice that no longer holds when the request is approved goes to the queue. The track's `member.disabled` holds `work`, and each piece's `item.released`
   (to the queue) or `item.taken_over` (to the person) says `switched_off`.
 - **Who is told.** Whoever is given work by name, in any of these ways, and whoever work is sent back to by a move,
   gets a notice in Notices naming who gave it, and the reason when there is one ("Note from …"); they also follow the
   record, unless they stopped following it. An agent is never told, and a person is not told of what they did
-  themselves. Work sent to a role's queue tells no one by name: they find it in Your work.
+  themselves. Work sent to a group's queue tells no one by name: they find it in Your work.
 - **History** tells who has the work as it happens: taken, given back, given to a person or back to the queue,
   passed up by an agent, sent back to the agent, late, and a switch-off ("Daniel was switched off: Review the draft
   went to Priya", not "Daniel gave it back"). A hand-off's note ("Bo knows the pump") is read in History only by its
@@ -865,7 +899,7 @@ of spaces refuses the move in the dialog, before anything runs. A field they fil
 is not asked of the record, and a rule that reads one is left to the edge, as is a way that may send the record
 elsewhere (a diversion) or move it itself. A decision (a gate) is checked the same way before it is signed (core 1.25): a way out whose
 move would be refused is refused at the call, in the same words, so no signature is recorded for a move that is not made, no
-step fails and nobody on the escalation role is told; the decision stays open to make again once the record is put right.
+step fails and nobody in the escalation group is told; the decision stays open to make again once the record is put right.
 A move with `sign` is made only by a
 person's signature with that meaning. An agent never signs, and neither does a plain edit or a workflow.
 
@@ -873,17 +907,17 @@ person's signature with that meaning. An agent never signs, and neither does a p
 make that move now:
 
 - the transition's `by` allows them (a move "by workflow", one of the workflow's edges, is the workflow's to make);
-- the signature is a person's, by a role the signature allows;
-- they hold the role of the open work of the record's own workflow;
+- the signature is a person's, by a group the signature allows;
+- they are in the groups that may take the exit the move is, from the open work of the record's own workflow;
 - nobody else holds that work. If someone has claimed it or it is assigned to them, the refusal names that person.
-  A move the work lets through (`moves`, below) that is signed, with a signature naming the roles that sign it, is
-  those roles' whoever holds the work (quality rejecting a lot its builder is still completing); the signature's own
-  rules (its roles, its `not_by`) keep everyone else off, and a move to a state no transition leaves ends the work.
+  A move the work lets through (`moves`, below) that is signed, with a signature naming the groups that sign it, is
+  those groups' whoever holds the work (quality rejecting a lot its builder is still completing); the signature's own
+  rules (its groups, its `not_by`) keep everyone else off, and a move to a state no transition leaves ends the work.
 
 A correction open from every state (`"from": ["*"]`) stays anyone's who may write the record. A person's work, or a
 wait, may list `"moves": ["<state>", ...]`: the states a person may move the record to by hand while it is open
-(starting the work, stepping out of a meeting and back). Only a person makes them: an agent doing the work, or holding
-its role, moves the record only along the work's own edges, by its answer.
+(starting the work, stepping out of a meeting and back). Only a person makes them: an agent doing the work, or in
+its groups, moves the record only along the work's own edges, by its answer.
 
 Once a record has moved, an open task or decision whose `when` no longer holds of it is withdrawn (`step.withdrawn`,
 "no longer needed" in its History): in its own workflow's run, and in every other run about it, such as a review the
@@ -917,7 +951,7 @@ the list of versions that pages and exports read.)
 
 ### task
 
-Someone holding the role fills in the work's `fields`, or the skill's output fields. A person sees a form and an
+Someone in the groups that take the state's exits fills in the work's `fields`, or the skill's output fields. A person sees a form and an
 agent answers with JSON. Both answers are validated the same way. With several edges out of its state, the task ends
 with a button per edge (unsigned).
 
@@ -926,31 +960,32 @@ with a button per edge (unsigned).
 - `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
 - `"persons_only": true`: agents may not take it.
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
-  plain skill task for a role a web agent holds may say it. It is read in a first stage of at most 100 calls and 24000 characters,
+  plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
 - `"sources": ["type:Document@in_use", "tree:DocumentFolder/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
   documents an agent doing this step may search and read, in the forms `type:Type`,
   `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below. A broad `type:Type` source leaves out a record its type ticks as a pattern (`pattern_field`) and what a pattern package holds; naming such a record (`record:`, `tree:`) still reads it.
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
-  it goes to this role. A step that reads the web (`internet`) goes to it (when a person holds it), for people only, while the server's internet
-  access is off, and work already waiting for the agent's role then may be taken by this role's holders.
+  it goes to this group (a workflow the overlay writes names it; a module's names none, and the work goes to the groups that
+  may take its exits). A step that reads the web (`internet`) goes to it (when a person is in it), for people only, while the server's internet
+  access is off, and work already waiting for the agent's groups then may be taken by this group's members.
 - `"assign_to": "{{run.record.generalPractitioner}}"`: offered first to that member (still only if eligibility
-  allows). It may name an agent: the work goes to it when it holds the step's role and could take the work (its
+  allows). It may name an agent: the work goes to it when it is in the groups that may take the state's exits and could take the work (its
   risk, its skill, an active sponsor), and the agent's runner finds it in its inbox. An agent that could not, or any
-  agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the role. Agents
+  agent on a `persons_only` step or a decision a person signs, is not given it: the work waits for the groups. Agents
   never sign. When an agent's work on the step goes back to people, it goes first to the person `assign_to` names, if they are
-  an active person who holds `people_role` (or the step's role) and may reach the record: a named person, the role only limiting
+  an active person in `people_role` (or in the groups that may take the state's exits) and may reach the record: a named person, the groups only limiting
   who may be picked; else as `people_role` says.
-- `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to a `role` (no `assign_to`), who it goes to
+- `"default_to": ["mover", "{{record.keeper}}"]` (core 1.39): on a task or decision given to groups (no `assign_to`), who it goes to
   when no move picked a person (a record just made, a revision a periodic review opened: no dialog), and whom the move's
   dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder
-  naming a member. The first that is an active person holding the role, and (in the dialog) is not barred by `not_by` or
+  naming a member. The first that is an active person in those groups, and (in the dialog) is not barred by `not_by` or
   scope, is used; the dialog still asks, and its pick wins. It takes the place of "whoever did it last" as the preselection.
-- `assign_to` and no `role`: the work is that one person's own (reading a document they must follow, and signing
+- `assign_to` and no group to take the exits: the work is that one person's own (reading a document they must follow, and signing
   that they understood it). It goes to them when they are an active person. Nobody else takes it, does it or is
   given it, an agent never does, and it has no `escalate_to` or `people_role`. When there is nobody to do it (the
-  member it names is an agent, or is not active), the organization's escalation role is told. A gate always names a role.
+  member it names is an agent, or is not active), the organization's escalation group is told. A gate always has groups that may take its exits.
 - `"requires_links": ["report"]` (tasks and gates): the record must have these links before the work is done. On a
   gate, `{ "rel": "report", "outcomes": ["send"] }` asks for one only before those decisions. The work's page says what
   is still to link, and of which decisions when only some need it ("Before “Send” is decided, the record needs:
@@ -970,7 +1005,7 @@ no internet tool, and a step that names no sources gives none.
   superseded one are not, wherever they sit in a tree; a type with no `in_use` state has none in force, and a workflow that asks
   for it is refused when loaded. A document being revised leaves the sources until its new revision is released.
 - **Whose access.** Each passage is shown only if the person the step is for may read its document now (`sources.readable`: the
-  type, reach, directives, access classes) and the agent may too. The person is `sources_for`, else the run's starter; with none,
+  type, reach, directives, scheme) and the agent may too. The person is `sources_for`, else the run's starter; with none,
   nothing is read.
 - **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
 - **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
@@ -991,7 +1026,6 @@ Someone decides by choosing an edge out of the state. **The decision is an elect
         {
           "id": "decide",
           "kind": "gate",
-          "role": "manager",
           "meaning": "I have reviewed this renewal and I am responsible for the decision",
           "meanings": {
             "see-first": "I renew this contract once I have met the client"
@@ -1143,14 +1177,14 @@ not, as it is done once per person. The type must exist and the field must be a 
 
 #### notice.send: tell people in the app
 
-`notice.send` puts a notice on the board of the members or the role it names, from the workflow and not from a person: the
+`notice.send` puts a notice on the board of the members or the group it names, from the workflow and not from a person: the
 inbox shows it under the workflow that sent it. Use it to tell someone something that is not work (a message sent to a
 member waits for a delivery connector; a comment that @mentions them reads as a person's). `to` is a member's id,
-`member:<id>`, `role:<id>` or a list of those. A role's notice goes to each person on duty holding it, by name, so one
-acknowledging does not clear it for the others, and to the organization's escalation role when nobody on duty holds it.
+`member:<id>`, `role:<id>` (the id of a group: the prefix keeps its older name) or a list of those. A group's notice goes to each person on duty in it, by name, so one
+acknowledging does not clear it for the others, and to the organization's escalation group when nobody on duty is in it.
 An agent reads no board and is left out. A notice is told only to people who can see the run's record (a person out of its
-scope would never see it, so is not named as told); when nobody is left, the escalation role is told, else each policy owner.
-The workflow check reads `to` and `text` when the workflow is written: a role or member that does not exist, or no one to
+scope would never see it, so is not named as told); when nobody is left, the escalation group is told, else each policy owner.
+The workflow check reads `to` and `text` when the workflow is written: a group or member that does not exist, or no one to
 tell, is refused then in words, not when the step runs.
 
 The text and the link are filled from the record as the workflow sees it, not as each reader may read it, so an approved
@@ -1282,7 +1316,7 @@ step, in words, and changes nothing.
 
 #### message.send to someone outside the organization
 
-`message.send` puts a message in the outbox, where a delivery connector sends it. `to` is `role:<id>`,
+`message.send` puts a message in the outbox, where a delivery connector sends it. `to` is `role:<id>` (a group's id),
 `member:<id>` or a record. A record whose type names its address field goes to that address:
 
 In the type (`types/Lender.json`, a bank asked to confirm a balance), `contact` names one field per channel (`"contact": "email"` for every channel):
@@ -1333,24 +1367,24 @@ In the workflow, `files` is an attachment field's value: one file or a list:
   - the connector that claimed the message, while it sends it (`GET /api/outbox/<id>/files/<blob>`);
   - a person who may deliver the message by hand, from the outbox page.
 
-  Each read is on the track (`outbox.file_read`). The files' access classes, and the address's, are added to the
+  Each read is on the track (`outbox.file_read`). The files' schemes, and the address's, are added to the
   message's. A reader of the message must read all of them.
 - **The client's directives still apply.** The message is about the record its work was about, not the outside
   party. A directive on that client's file keeps the message from whomever it keeps the file from.
 
 ### An agent that reads outside words
 
-A step an agent does that reads words from outside the organization (it names `internet`, is for a role a web agent holds, or
+A step an agent does that reads words from outside the organization (it names `internet`, is for a group a web agent is in, or
 reads a provider a module lists as text strangers wrote, `OUTSIDE`) is **outside work**. The agent's answer is only that
 step's output, a draft, and Nova checks the workflow's shape so that no edge saves, sends, posts or starts anything before a
 person has decided on it:
 
 - the step is a low-risk plain skill task; its state has exactly one edge out, with no `when` and no automation on it;
 - that edge leads to a state all of whose work is for a person only (`"persons_only": true`, a decision with `signer =
-  "person"`, or a task with `assign_to` and no role), and each piece lists the agent's step in its `context`, so the person
+  "person"`, or a task with `assign_to` and no groups to take its exits), and each piece lists the agent's step in its `context`, so the person
   is shown the draft;
 - nothing else reads the draft: no other state's work, edge, `when`, `start` or `on_cancel`;
-- the draft does not choose who decides on it: nothing in the deciding work that says who is given it (`role`, `assign_to`,
+- the draft does not choose who decides on it: nothing in the deciding work that says who is given it (`assign_to`,
   `people_role`, `escalate_to`, `for_each`) reads the draft;
 - the edge does not move the record: the state it leads to is not a value of the record type's state field (nor of a type
   under it), so finishing the agent's work would not change the record, copy the draft into it through the move's `asks`,
@@ -1386,10 +1420,10 @@ The state the edge leads to is then for a person only (as above) or a state work
 edges never read the draft. A failed send goes to `on_fail`, whose work lists the draft in its `context`, so the person it
 falls to is shown what the agent wrote and can send it by hand; that work, and the automations and `when`s on the edges out of
 that state, may read the draft. The check runs when a workflow is proposed or approved, when an overlay or module is loaded, when a web
-agent is given a role and when the work is taken, and the owners who approve a workflow that sends unread are told so. The
+agent is put in a group and when the work is taken, and the owners who approve a workflow that sends unread are told so. The
 person who decides is shown a note above the draft that it was written after reading outside words. Among agents only one
 listed in `internet.agents` does outside work of either kind: any other agent is not given, offered or let take such a
-step, and may not hold its role (an overlay that gives it one is not loaded). See docs/customizing.md, "Internet access".
+step, and may not be in its groups (an overlay that puts it in one is not loaded). See docs/customizing.md, "Internet access".
 
 ### wait
 
@@ -1458,9 +1492,9 @@ Automated work that does nothing until what it waits for comes; one of:
 
 `at` takes a date (`2026-12-01`: its midnight), a wall time (`2026-12-01T09:30`) or an instant (`...Z`, or with an
 offset). Dates and wall times are the organization's, in its time zone; durations are counted in real time, so a clock
-change does not move them. A value that is not a date or a time fails the work and asks the escalation role.
+change does not move them. A value that is not a date or a time fails the work and asks the escalation group.
 
-With `for_each`, it waits until `until` holds for every item. Its `role`, if given, gets a notice saying what the
+With `for_each`, it waits until `until` holds for every item. The groups that may take the exits out of its state get a notice saying what the
 work waits for. The output is `waited_for`; a wait with `timeout` also has `timed_out` (true or false). The state's
 edges route on it, and a timeout is on the track as `step.timed_out`:
 
@@ -1485,10 +1519,10 @@ edges route on it, and a timeout is on the track as `step.timed_out`:
 ### Timing: due dates, deadlines and schedules
 
 A task or gate may have `"due": "2d"` (or `"4h"`, `"30m"`): when it passes, the item is flagged overdue, and with
-`"escalate_to": "<role>"` a notice goes to that role. `"priority": "urgent"` puts the work at the top of every queue.
+`"escalate_to": "<group>"` a notice goes to that group. `"priority": "urgent"` puts the work at the top of every queue.
 A task or gate may also say who gives it to someone else, `"reassign_by": ["document-controller"]` (core contract 1.32): only
-people holding one of those roles, or whoever it is with, may reassign it (the escalation role or a policy owner too, when no
-one of those roles is left who could); without the key, the escalation role or a policy owner does. A refusal says who may.
+people in one of those groups, or whoever it is with, may reassign it (the escalation group or a policy owner too, when no
+one of those groups is left who could); without the key, the escalation group or a policy owner does. A refusal says who may.
 Work that is due by a date the record holds says so, written as a wait's `at` is: `"due": "{{record.due}}"` or
 `"due": "{{record.due}} - 2d"`. A date is due at the end of that day in the organization's time zone, a time as it is,
 then moved by the duration; it is worked out as the work opens, so the work says the date its record does (a report
@@ -1516,9 +1550,9 @@ work opens, in real time.
 ```
 
 `deadline.within`: a run still open after this is late. `deadline.escalate_to` is told once (else the organization's
-escalation role). `trigger.for_each` makes one run per record of the workflow's record type.
+escalation group). `trigger.for_each` makes one run per record of the workflow's record type.
 
-A scheduled workflow that people may also start by hand (`starters`) is for the records its `where` picks: a record's
+A scheduled workflow that people may also start by hand (its Start list) is for the records its `where` picks: a record's
 page offers it only where the condition holds now, and a start by hand on any other record of that type is refused.
 
 A record's own events start a workflow too: `"trigger": { "event": "record.created:<Type>" }`, `record.updated:<Type>`,
@@ -1531,7 +1565,7 @@ module's recheck of a record's own moves would leave out the moves a closing wor
 move of the record it advances and nothing else: another record that record's own workflow changes on the way is that workflow's). A step that acts on a record the run that is
 moving it has not finished with (it has not set the next state's work going yet) can wait for that run to settle
 (`Engine.after_advancing`; each such step is made on its own: one that fails is on the track as `trigger.failed` and told to the
-escalation role, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well.
+escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well.
 
 An event workflow about a record may say `trigger.where` too: it starts only for a record the condition holds for. The
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as
@@ -1577,7 +1611,6 @@ work reads `<id>.<output>` as usual.
         {
           "id": "draft",
           "kind": "task",
-          "role": "analyst",
           "block": "reply-draft",
           "context": ["input.question"],
           "params": {
@@ -1619,14 +1652,14 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
   client's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
   gives the block that field of the record as it stands when the work is opened, as the member doing it may see it (a
-  field of an access class they may not read is empty), and it travels as data like the rest. The step's `context` must
-  hold `record:<class>` for the field's access class, so the rules about who may read it apply; a workflow that does not
+  field of a scheme they may not view is empty), and it travels as data like the rest. The step's `context` must
+  hold `record:<scheme>` for the field's scheme, so the rules about who may read it apply; a workflow that does not
   is refused, saying which.
 - A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).
 - Work that uses a block takes no `action`, `skill` or `fields`: those come from the block. A failing block fails the
-  work and sends a notice to the organization's escalation role, like any automation.
+  work and sends a notice to the organization's escalation group, like any automation.
 - **A python or external block is a job where Nova is served.** `nova serve` runs workers
   (`--job-workers`, 3 by default; the first takes only python blocks, so a quick screen never waits behind a slow
   engine). There a block automation is not run in the request that makes it ready: it is queued, a worker takes it
@@ -1651,7 +1684,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 | Entry | Gives |
 |---|---|
-| `record:<class>` | the run's record and its subject's records in that access class (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the class |
+| `record:<scheme>` | the run's record and its subject's records of types in that scheme (e.g. `record:contracts`); with `"own_record_only": true` on the step, only the run's record and its subject, not the subject's other records of the scheme |
 | `input` / `input.<name>` | the run's inputs, or one of them |
 | `<work>` | earlier work's (or an automation's) whole output |
 | `<work>.<field>` | one field of it |
@@ -1720,10 +1753,10 @@ A reading model that reads no words, or does not read pictures, sends the step t
 how to read goes to the reading model only; one it does not goes to the model for pictures, as above. Setting or
 changing `reading_model` is approved by a second policy owner too.
 
-**Access classes travel with data.** A member may take work only if they may read every class it reads:
+**Schemes travel with data.** A member may take work only if their groups are on the View list of every scheme it reads:
 
-- the classes in its `record:` entries;
-- for a `<work>` entry or a `review_of`, the classes *that* work read. A draft note is private wherever it goes.
+- the schemes in its `record:` entries;
+- for a `<work>` entry or a `review_of`, the schemes *that* work read. A draft note is private wherever it goes.
 
 Naming a single field (`edit.contract_terms`) passes on that field only. It is a deliberate disclosure, written in
 the approved workflow, which is how billing gets the contract terms without the note.
@@ -1754,8 +1787,8 @@ written.
 
 The types are `string`, `text`, `number`, `boolean`, `date`, `datetime`, `choice` (with `"choices": [...]` or
 `"choices_from": "<context entry>"`), `list` and `member`. The options are `required`, `default`, `help`, `min`, `max`
-and `max_length`; a choice may give `labels` (each value in words), and a `member` field `roles` (only holders of one
-may be picked: an answer naming anyone else is refused), and `"agents": true`: an agent may be picked too. Its dialog then offers the active agents who hold the field's `roles` beside the people; where a later step's `assign_to` reads the field (`"assign_to": "{{pick.biller}}"`), only the agents that could take that step's work (its role, risk, skill, an active sponsor), and none when that step is for `persons_only` or a decision a person signs. A `reference` input takes `target` (the record types it names), `"makes": "DocumentPackage"` (it names the place a record is kept, a space or a folder; this is the type of record the work keeps there, so the picker offers only places it may be kept in), `"of_record": false` (it need not be about the same
+and `max_length`; a choice may give `labels` (each value in words), and a `member` field `roles` (a list of group ids: only members of one
+may be picked: an answer naming anyone else is refused), and `"agents": true`: an agent may be picked too. Its dialog then offers the active agents in the field's `roles` groups beside the people; where a later step's `assign_to` reads the field (`"assign_to": "{{pick.biller}}"`), only the agents that could take that step's work (its groups, risk, skill, an active sponsor), and none when that step is for `persons_only` or a decision a person signs. A `reference` input takes `target` (the record types it names), `"makes": "DocumentPackage"` (it names the place a record is kept, a space or a folder; this is the type of record the work keeps there, so the picker offers only places it may be kept in), `"of_record": false` (it need not be about the same
 subject as the record the work is about) and `"same": "<field>"`: the name of a field that the workflow's record and
 each type the input takes both have, with one value (a reference such as `project`, or a plain value). Only a record
 with the same value of it as the record the work is about is offered in the picker, and a start naming any other is refused
@@ -1807,15 +1840,15 @@ An agent may take work only if its `risk` is within the agent's `max_risk`.
 
 An agent can take work only when all of these hold:
 
-- it holds the role;
+- it is in a group that may take the exit out of the state;
 - its sponsor is active;
 - the work has a skill that is in the agent's profile;
 - the work allows agents;
 - the risk is within the agent's limit;
-- the access-class rules allow it.
+- the schemes' View lists allow it.
 
-Those rules bound the work an agent is given. An agent does not change records outside that work: its roles' write
-grants let the workflow write what it answers, and nothing else, unless its profile has `direct_writes`, which a
+Those rules bound the work an agent is given. An agent does not change records outside that work: its groups' Edit
+lists let the workflow write what it answers, and nothing else, unless its profile has `direct_writes`, which a
 second policy owner approves.
 
 An agent works every step at its reviewed profile's `thinking` level (`low`, `medium` or `high`: Claude's effort,
@@ -1833,15 +1866,15 @@ people only.
 A person who holds the item then may send it back (**Ask the agent again…** on the record's page or the item's page;
 `POST /api/items/{id}/ask-again` with a `note`; the `ask_agent_again` MCP tool), for instance after fixing what the agent
 said was missing. The note is required: what changed, or what the agent should do differently. The item goes back as the
-step made it (its role, and people only only if the step says), the track has `item.asked_again`, and the agent's next try
+step made it (its groups, and people only only if the step says), the track has `item.asked_again`, and the agent's next try
 is given the person's words and its own earlier reason. Only a person the item reaches may do it, only for an item an agent
-passed up, and only while an active agent holds the step's role and could take it.
+passed up, and only while an active agent is in the groups that may take the exit and could take it.
 
 ## Change control
 
 1. Propose a change: **Workflows → (workflow) → Edit workflow**, or `POST /api/workflows` with `{source, note}`.
    `POST /api/workflows/check` with `{source}` reports problems without proposing anything.
-   Nova checks it against the roles, skills, actions and access classes, and lists every problem.
+   Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.
 3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against

@@ -31,7 +31,7 @@ from .store import ASC, DESC
 
 ID = re.compile(r"[a-z][a-z0-9-]{1,39}")
 KINDS = {"data_class": "access class", "role": "role", "setting": "setting", "hosted": "model off the premises",
-         "internet": "internet access", "overlay": "overlay change"}
+         "internet": "internet access", "overlay": "overlay change", "access": "access list"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 MAX_WORDS = 300
 ROLE_KEYS = ("name", "description", "people_only", "read", "write", "policy_owner", "member_admin", "break_glass")
@@ -165,6 +165,8 @@ class PolicyMixin:
     def policy_words(self, row: dict) -> dict:
         """``{"title", "lines"}``: what approving the change does, in plain words, for the page and the notice."""
         kind, key, p = row["kind"], row["key"], row["payload"]
+        if kind == "access":
+            return self._access_words(row)
         if p.get("from_pack") and kind in ("role", "data_class"):
             return self._pack_words(kind, key, p)
         if kind == "data_class":
@@ -524,6 +526,7 @@ class PolicyMixin:
                               data={"name": p["name"], "people_only": p["people_only"], "granted": sorted(map(list, want - held)),
                                     "revoked": sorted(map(list, held - want)), "taken_from": gone, "asked_by": row["author"]})
         self._defs_reset()
+        self.sync_group_records()   # the group's record says what its role now says
 
     # ------------------------------------------------------------------ settings
     def setting_fields(self, key: str) -> list[dict]:
@@ -624,6 +627,8 @@ class PolicyMixin:
 
     def policy_href(self, row: dict) -> str:
         """Where the change is read and approved."""
+        if row["kind"] == "access":
+            return self.access_href(row["key"])
         return {"data_class": "/settings/data-classes", "role": "/settings/roles",
                 "setting": self.setting_href(row["key"])}.get(row["kind"], "/settings/data-location")
 
