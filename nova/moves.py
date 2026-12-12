@@ -65,13 +65,13 @@ class MovesMixin:
         what may not be done, its dialog and strip), so no refusal reads as a chain of colons."""
         rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
         label, to = schema.mid_sentence(rt.label), t["to"]
-        where = rt.state_label(to).lower()
+        where = schema.mid_sentence(rt.state_label(to))
         if actor.get("status") != "active":
             return f"{actor.get('name') or 'this member'} is not active"
         pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
         if pkg is not None and pkg.governs and actor.get("kind") != "automation" \
                 and not (pkg.hold == "editable" and to in ((rt.lifecycle or {}).get("gone") or ())):   # put aside: a person's, while editable
-            return (f"it is in {self._package_name(pkg)}, which is {pkg.rt.state_label(pkg.state).lower()}: that package's "
+            return (f"it is in {self._package_name(pkg)}, which is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: that package's "
                     f"own workflow moves it, not a person")
         if t["by"] == "workflow":
             return f"only its workflow moves it to {where}"
@@ -223,7 +223,7 @@ class MovesMixin:
     def _workflow_move_refusal(self, actor: dict, rt, ref: str, moved: dict, t: dict, opened, cur) -> str | None:
         """Why ``actor`` may not have a move only the workflow makes made (``move_options``), or None when the open
         step where the record is (theirs to do) makes it."""
-        where = rt.state_label(t["to"]).lower()
+        where = schema.mid_sentence(rt.state_label(t["to"]))
         if actor.get("status") != "active":
             return f"{actor.get('name') or 'this member'} is not active"
         if t.get("abandon"):  # where ``abandoned`` sends it: cancelling its work makes this move, never a step
@@ -367,12 +367,12 @@ class MovesMixin:
             t = rt.transition(old, to)
             if t is None or old == to or t.get("entry"):  # a workflow's entry is where a run puts it, not a person
                 raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} does not move from "
-                              f"{rt.state_label(old).lower() or 'nowhere'} "
-                              f"to {rt.state_label(to).lower()}")
+                              f"{schema.mid_sentence(rt.state_label(old)) or 'nowhere'} "
+                              f"to {schema.mid_sentence(rt.state_label(to))}")
             extra = [k for k in values if k not in t["asks"]]
             if extra:
                 asked = ", ".join(rt.field(n)["label"] for n in t["asks"]) or "nothing"
-                raise Invalid(f"moving it to {rt.state_label(to).lower()} asks for {asked}, not "
+                raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} asks for {asked}, not "
                               + ", ".join(str(rt.field(k)["label"] if rt.field(k) else k) for k in extra))
             after = dict(rec)
             for n, v in values.items():
@@ -388,7 +388,7 @@ class MovesMixin:
             seq = at = None
             if t.get("sign"):
                 if not sig or (sig.get("meaning") or t["sign"]) != t["sign"]:
-                    raise Invalid(f"moving it to {rt.state_label(to).lower()} is signed {t['sign']!r}: sign it "
+                    raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is signed {t['sign']!r}: sign it "
                                   f"with that meaning")
                 if sig.get("seen") is not None and sig["seen"] != self._record_digest(rec):
                     raise Invalid("the record changed since you read it: read it again, then sign what it says now")
@@ -400,7 +400,7 @@ class MovesMixin:
                                                 "record_sha256": self._record_digest(signed_rec),
                                                 "meaning": t["sign"], **self._signed_extra(signed_rec)})
             elif sig:
-                raise Invalid(f"moving it to {rt.state_label(to).lower()} is not signed")
+                raise Invalid(f"moving it to {schema.mid_sentence(rt.state_label(to))} is not signed")
             return self.update_record(actor, ref, after, _signature=seq, comment=comment,
                                       expected_version=expected_version, _stamp_at=at if seq else None, _moved=True)
 
@@ -723,9 +723,9 @@ class MovesMixin:
             elif kind == "created":
                 text = f"{rt.label} created"
                 if rt.lifecycle:
-                    text += f" ({rt.state_label(c['state']).lower()})"
+                    text += f" ({schema.mid_sentence(rt.state_label(c['state']))})"
             elif kind == "move":
-                text = f"Moved from {rt.state_label(c['from']).lower()} to {rt.state_label(c['to']).lower()}"
+                text = f"Moved from {schema.mid_sentence(rt.state_label(c['from']))} to {schema.mid_sentence(rt.state_label(c['to']))}"
                 if c["said"]:
                     text += ", with " + "; ".join(f"{label}: {said}" for label, said in c["said"])
                 if c["unread"]:

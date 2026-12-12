@@ -368,8 +368,8 @@ def left_its_start(rt: schema.RecordType, member: dict, rec: dict) -> str | None
     st = schema.first(rec, lc["path"])
     if st == lc.get("initial"):
         return None
-    return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {rt.state_label(st).lower()} is a person's to change: an agent changes a "
-            f"{schema.mid_sentence(rt.label)} only while it is at its first state ({rt.state_label(lc.get('initial')).lower()}). "
+    return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is a person's to change: an agent changes a "
+            f"{schema.mid_sentence(rt.label)} only while it is at its first state ({schema.mid_sentence(rt.state_label(lc.get('initial')))}). "
             f"Ask a person to make the change")
 
 
@@ -938,7 +938,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         if t not in allowed:
             if member.get("kind") == "agent":
                 raise Refused(f"a person moves {schema.a_an(schema.mid_sentence(rt.label))} on, never an agent: an agent makes one and "
-                              f"changes it only at its first state ({rt.state_label(rt.lifecycle.get('initial')).lower()})")
+                              f"changes it only at its first state ({schema.mid_sentence(rt.state_label(rt.lifecycle.get('initial')))})")
             if t["by"] == "workflow":
                 raise Refused(f"only a workflow moves {schema.a_an(schema.mid_sentence(rt.label))} to {a['to']!r}")
             raise Refused(f"moving {schema.a_an(schema.mid_sentence(rt.label))} to {a['to']!r} puts it into force: a person does that, "

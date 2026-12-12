@@ -607,7 +607,7 @@ class RecordWork:
             rt0 = hub.record_type(ref.split("/", 1)[0])
             rec0 = hub.records.read(*ref.split("/", 1))
             at0 = schema.first(rec0, rt0.lifecycle["path"]) if rec0 is not None and rt0 is not None and rt0.lifecycle else None
-            body.append('<p class="ra-why bad">The record did not move' + (f": it is still {e(rt0.state_label(at0).lower())}"
+            body.append('<p class="ra-why bad">The record did not move' + (f": it is still {e(schema.mid_sentence(rt0.state_label(at0)))}"
                                                                           if at0 else "")
                         + ". What already ran stays done; the rest waits until what failed is put right.</p>")
         if not settled:
@@ -813,7 +813,7 @@ class RecordWork:
                 continue
             said = self.move_confirm(rt, t, rec or {})
             confirm = (f' data-confirm="{e(said)}"' if said else
-                       f' data-confirm="Move it to {e(m["state_label"].lower())}?"' if kind != "primary" else "")
+                       f' data-confirm="Move it to {e(schema.mid_sentence(m["state_label"]))}?"' if kind != "primary" else "")
             out.setdefault(m["to"], []).append(
                 f'<form method="post" action="{url}/move" class="inline">'
                 f'<input type="hidden" name="to" value="{e(m["to"])}">'

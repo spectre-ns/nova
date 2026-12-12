@@ -829,6 +829,22 @@ def test_a_record_page_says_where_its_package_stands_and_a_package_says_what_it_
     assert h.package_words(una, ref(shelf), h.records.read("Shelf", shelf["id"]), h.record_type("Shelf")) is None
 
 
+def test_a_state_labelled_with_an_acronym_keeps_it_in_the_words_a_refusal_and_a_page_say(yard, monkeypatch):
+    """A state's label is lower-cased for the middle of a sentence without losing its acronym: "With the QA team" reads
+    "with the QA team", never "with the qa team" (schema.mid_sentence), in a refusal and in the page's package words."""
+    h = yard
+    b = binder(h, keeper=M(h, "finn")["id"])
+    a = leaf(h, b)
+    rt = h.record_type("Binder")
+    monkeypatch.setitem(rt.lifecycle, "labels", {**(rt.lifecycle.get("labels") or {}), "review": "With the QA team"})
+    move(h, b, "review")
+    said = h.package_words(M(h, "una"), ref(a), h.records.read("Leaf", a["id"]), h.record_type("Leaf"))
+    assert said and "with the QA team (locked)" in said and "qa team" not in said
+    with pytest.raises(Invalid) as e:
+        leaf(h, b, "Late addition")
+    assert "is with the QA team (locked)" in str(e.value) and "qa team" not in str(e.value)
+
+
 def test_the_record_page_shows_the_package_words(yard):
     h = yard
     b = binder(h)
