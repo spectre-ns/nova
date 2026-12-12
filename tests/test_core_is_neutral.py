@@ -1,7 +1,7 @@
 """The core assumes no business: its code and its pages say nothing of any one organization.
 
 Two guards, over one vocabulary. The vocabulary is not a list someone keeps: it is read from every pack and module
-the repository ships (the overlays and modules: their record types, roles, data classes, workflows, blocks, skills,
+the repository ships (the overlays and modules: their record types, groups, schemes, workflows, blocks, skills,
 views, portal kinds, members and subject words), plus a short list of words of trades Nova no longer ships a module
 for (``tests/core_vocabulary.toml``, ``hand``). A new overlay's or module's words are banned from the core the day the pack is added.
 
@@ -46,11 +46,11 @@ def _words_of(part) -> dict[str, str]:
     for t in part.type_sources:
         add(t, "a record type")
     for dc in part.data_classes:
-        add(dc["id"], "a data class")
+        add(dc["id"], "a scheme")
         for t in dc.get("record_types", []):
             add(t, "a record type")
     for r in part.roles:
-        add(r["id"], "a role")
+        add(r["id"], "a group")
     for kind, ids in (("a workflow", part.workflow_sources), ("a block", part.block_sources), ("a skill", part.skills),
                       ("a view", part.view_sources), ("a portal kind", (part.portal or {}).get("kinds") or {})):
         for i in ids:
@@ -169,7 +169,7 @@ def _allowed_pairs(table: str) -> set[tuple[str, str]]:
 
 
 def test_the_core_s_code_says_nothing_of_a_pack():
-    """No string and no name in the core is a pack's record type, role, data class, workflow, block, skill, view,
+    """No string and no name in the core is a pack's record type, group, scheme, workflow, block, skill, view,
     member or subject word, or a word of a trade they serve. What it may say (a general word a pack also uses; a standard an
     integration speaks) is in tests/core_vocabulary.toml with its reason."""
     generic = set(allowances()["generic"])

@@ -245,7 +245,6 @@ id = "writing"
 id = "write"
 title = "Write the sheet"
 kind = "task"
-role = "trip-lead"
 [[state.work.fields]]
 name = "note"
 type = "text"
@@ -276,7 +275,6 @@ id = "checking"
 id = "check"
 title = "Check the sheet"
 kind = "gate"
-role = "trip-lead"
 meaning = "I approve this leg"
 not_by = ["write", "record.reporter", "run"]
 [[edge]]

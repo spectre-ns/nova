@@ -179,7 +179,7 @@ def test_modules_load_the_same_with_a_remark_on_every_table_of_every_file(tmp_pa
     monkeypatch.setattr(packmod, "MODULES_DIR", copy)
     for m in ids:
         got, want = packmod.load_module(m, run_code=False), plain[m]
-        assert got.organization == want.organization and got.roles == want.roles and got.grants == want.grants
+        assert got.organization == want.organization and got.roles == want.roles and got.access == want.access
         assert got.data_classes == want.data_classes and got.members == want.members
         for kind in ("type_sources", "workflow_sources", "view_sources", "block_sources"):
             a, b = getattr(got, kind), getattr(want, kind)
@@ -201,7 +201,7 @@ def test_a_module_file_with_a_comment_is_refused_and_one_with_a_remark_loads(tmp
     t.write_text(t.read_text().replace("# a note\n", 'remark = "a note"\n'))
     assert remarks.raw(packmod.load_module("alpha", run_code=False).type_sources["Alpha"])["remark"] == "a note"
     m = d / "module.toml"
-    m.write_text(m.read_text().replace("[[roles]]", "[[roles]]  # who\n"))
+    m.write_text(m.read_text().replace("[[groups]]", "[[groups]]  # who\n"))
     with pytest.raises(ValueError, match=r"alpha/module\.toml: line \d+: a # comment"):
         packmod.load_module("alpha", run_code=False)
 

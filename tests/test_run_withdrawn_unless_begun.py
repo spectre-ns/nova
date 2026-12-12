@@ -2,15 +2,15 @@
 has begun it (``Engine.withdraw_unmet``, ``Engine._begun``): work answered, decided or taken over counts as begun, as
 well as work claimed and kept, and a run so begun goes on though its record leaves the condition."""
 
-from conftest import M, item_for
+from conftest import M, give_workflow_to, item_for
 
 GREET = ('id = "greet-then-wrap"\ntitle = "Greet a new customer, then wrap up"\nrecord = "Customer"\n[trigger]\n'
          'event = "record.created:Customer"\nwhere = "record.gender == \'female\'"\nends_when_not = true\n'
          '[start]\nto = "greeting"\n[[state]]\nid = "greeting"\n'
-         '[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\nrole = "workshop-front-desk"\n'
+         '[[state.work]]\nid = "greet"\ntitle = "Greet"\nkind = "task"\n'
          '[[state.work.fields]]\nname = "met"\ntype = "boolean"\n'
          '[[edge]]\nid = "greeted"\nfrom = "greeting"\nto = "wrapping"\n[[state]]\nid = "wrapping"\n'
-         '[[state.work]]\nid = "wrap"\ntitle = "Wrap up"\nkind = "task"\nrole = "workshop-front-desk"\n'
+         '[[state.work]]\nid = "wrap"\ntitle = "Wrap up"\nkind = "task"\n'
          '[[state.work.fields]]\nname = "tidy"\ntype = "boolean"\n'
          '[[edge]]\nid = "wrapped"\nfrom = "wrapping"\nto = "done"\n[[state]]\nid = "done"\n')
 BODY = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03", "gender": "female"}
@@ -19,6 +19,7 @@ BODY = {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03
 def test_a_run_whose_first_work_was_answered_is_begun_and_is_not_withdrawn_when_its_record_leaves_the_condition(hub):
     jo, rana = M(hub, "jo"), M(hub, "rana")
     hub.approve_workflow(rana, "greet-then-wrap", hub.propose_workflow(jo, GREET, "greet")["version"])
+    give_workflow_to(hub, "greet-then-wrap", "workshop-front-desk", start=False)   # the desk takes both works
     runs = lambda ref: [r for r in hub.engine.runs(record=ref) if r["workflow_id"] == "greet-then-wrap"]  # noqa: E731
     answered = f"Customer/{hub.create_record(jo, 'Customer', BODY)['id']}"
     untouched = f"Customer/{hub.create_record(jo, 'Customer', BODY)['id']}"

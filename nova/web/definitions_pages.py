@@ -180,7 +180,7 @@ class DefinitionPages:
         main.append(self.retire_section(req, kinds, did, bool(active)))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
-            main.insert(0, self.access_tabs(f"/define/types/{did}", "first", "Definition"))
+            main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
         return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
                            actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
 

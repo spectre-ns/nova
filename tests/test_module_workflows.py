@@ -9,7 +9,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
+from conftest import give_workflow_to, M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -479,10 +479,10 @@ def test_rolling_back_an_upgrade_not_yet_approved_withdraws_what_it_proposed(hub
     assert _versions(hub, "dms-document", _document(hub, "Interim")) == [old["version"]]  # started as it was
 
 
-FORM = 'id = "Form"\nlabel = "Form"\ndata_class = "documents"\n[[field]]\nname = "title"\nrequired = true\n'
-FORM_CHECK = ('id = "dms-form-check"\ntitle = "Check a form"\nrecord = "Form"\n[trigger]\n'
-              'starters = ["document-controller"]\n[start]\nto = "checking"\n[[state]]\nid = "checking"\n'
-              '[[state.work]]\nid = "check"\nkind = "task"\nrole = "document-controller"\n'
+FORM = 'id = "Form"\nlabel = "Form"\nscheme = "documents"\n[[field]]\nname = "title"\nrequired = true\n'
+FORM_CHECK = ('id = "dms-form-check"\ntitle = "Check a form"\nrecord = "Form"\n'
+              '[start]\nto = "checking"\n[[state]]\nid = "checking"\n'
+              '[[state.work]]\nid = "check"\nkind = "task"\n'
               '[[state.work.fields]]\nname = "note"\ntype = "text"\n'
               '[[edge]]\nid = "checked"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\n')
 
@@ -592,9 +592,9 @@ def test_a_controlled_documents_periodic_review_ends_with_the_document_made_obso
     assert not hub.db.runs.find_one({"record": ref, "status": "running"})
 
 
-OLD_CHECK = ('id = "dms-old-check"\ntitle = "Check a document the old way"\nrecord = "Document"\n[trigger]\n'
-             'starters = ["document-controller"]\n[start]\nto = "checking"\n[[state]]\nid = "checking"\n'
-             '[[state.work]]\nid = "check"\nkind = "task"\nrole = "document-controller"\n'
+OLD_CHECK = ('id = "dms-old-check"\ntitle = "Check a document the old way"\nrecord = "Document"\n'
+             '[start]\nto = "checking"\n[[state]]\nid = "checking"\n'
+             '[[state.work]]\nid = "check"\nkind = "task"\n'
              '[[state.work.fields]]\nname = "note"\ntype = "text"\n'
              '[[edge]]\nid = "checked"\nfrom = "checking"\nto = "checked"\n[[state]]\nid = "checked"\n')
 CARRY = '''
@@ -628,6 +628,7 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
     install(hub, "dms")
     demo(hub, "dms")
     ref = _document(hub, "Cover rota")
+    give_workflow_to(hub, "dms-old-check", "workshop-manager")   # the workflow is the organization's to give: its manager starts it
     old = hub.engine.start(M(hub, "rana"), "dms-old-check", record=ref)
     assert open_run(hub, "dms-old-check", ref)["id"] == old["id"]
     copy()  # today's: without it, and with an upgrade of its own

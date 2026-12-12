@@ -10,6 +10,7 @@ from nova.groups import GROUP_TYPE
 from nova.hub import Denied
 from nova.live import live_of
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
+from test_pack_policy_edits import _group, _scratch
 
 
 def test_the_core_has_a_group_base_type_and_the_hub_a_type_under_it(yard):  # noqa: F811
@@ -30,20 +31,22 @@ def test_each_group_the_organization_defines_is_one_record_with_its_words(yard):
     assert hub.records.read(GROUP_TYPE, "everyone") is None   # everyone is every person, not a group made here
 
 
-def test_keeping_the_records_in_step_is_idempotent_and_follows_a_group_that_changes(yard):  # noqa: F811
-    hub, _ = yard
-    una, finn = M(hub, "una"), M(hub, "finn")
+def test_keeping_the_records_in_step_is_idempotent_and_follows_a_group_that_changes(tmp_path, monkeypatch):
+    """A group's words and a new group come with an upgrade of the overlay (groups are the overlay's own, no longer proposed
+    under Settings): the records follow."""
+    hub, edit = _scratch(tmp_path, monkeypatch)
     assert hub.sync_group_records() == {"made": [], "changed": []}
     seq = hub.track.list(limit=1)[0]["seq"]
     hub.sync_group_records()
     assert hub.track.list(limit=1)[0]["seq"] == seq   # nothing written when nothing changed
-    row = hub.propose_role(una, "shipwright", "Shipwright", "Does the work on a boat, and signs it off.",
-                           read=["berths"], write=["yardwork"])
-    hub.approve_policy(finn, "role", "shipwright", row["version"])
+
+    def new_words(doc):
+        _group(doc, "shipwright")["description"] = "Does the work on a boat, and signs it off."
+        doc["groups"].append({"id": "permit-clerk", "name": "Permit clerk", "description": "Keeps the permits",
+                              "people_only": True})
+    edit(new_words)
     rec = hub.records.read(GROUP_TYPE, "shipwright")
     assert rec["description"].startswith("Does the work on a boat, and signs") and rec["meta"]["versionId"] == "2"
-    made = hub.propose_role(una, "", "Permit clerk", "Keeps the permits", people_only=True)
-    hub.approve_policy(finn, "role", "permit-clerk", made["version"])
     clerk = hub.records.read(GROUP_TYPE, "permit-clerk")
     assert clerk["name"] == "Permit clerk" and clerk["people_only"] is True
 

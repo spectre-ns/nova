@@ -26,6 +26,8 @@ def _many(v) -> list[str]:
 class AccessPages:
     """Mixed into the web App."""
 
+    REVIEW_DENIED = "who may do what is read by the policy owners and the people who manage members"
+
     def access_routes(self, R):
         R("GET", r"/define/types/(?P<did>[\w-]+)/access", self.page_type_access)
         R("POST", r"/define/types/(?P<did>[\w-]+)/access", self.post_type_access)
@@ -70,15 +72,23 @@ class AccessPages:
                        f'value="{e(gid)}"{" checked" if gid in have else ""}> {e(label)}</label>' for gid, label in opts)
 
     def _list_block(self, field: str, legend: str, help_: str, groups: list[str], editing: bool, *, everyone: bool = True,
-                    warn: str | None = None) -> str:
+                    warn: str | None = None, via: list[str] | None = None, via_empty: bool = False) -> str:
+        """One list. ``via_empty``: it names no group of its own, so the type's Move list takes its place: ``via`` are
+        those groups, said by name in a read-only list (and in the form's hint, ``help_``)."""
         warning = f'<div class="flash warning" role="status"><p>{e(warn)}</p></div>' if warn else ""
         if editing:
             return (f'<fieldset class="choices options"><legend>{e(legend)}</legend>'
                     f'<p class="muted">{e(help_)}</p>{self._group_boxes(field, groups, everyone=everyone)}{warning}</fieldset>')
+        shown = (f'{self._groups_words(via)} <span class="muted">(the type\'s Move list)</span>' if via_empty and via
+                 else self._groups_words(groups))
         return (f'<div class="access-list"><h3>{e(legend)}</h3><p class="muted">{e(help_)}</p>'
-                f'<p>{self._groups_words(groups)}</p>{warning}</div>')
+                f'<p>{shown}</p>{warning}</div>')
 
-    def access_tabs(self, href: str, current: str, first: str) -> str:
+    def access_tabs(self, req, href: str, current: str, first: str) -> str:
+        """The tabs of a type's or a workflow's page: the page itself and its Access tab, which only those who may read
+        who may do what (``_may_review_access``) are offered."""
+        if not self._may_review_access(req["me"]):
+            return ""
         return ('<nav class="tabs" aria-label="Parts of this page">'
                 f'<a href="{e(href)}"{" aria-current=page" if current == "first" else ""}>{e(first)}</a>'
                 f'<a href="{e(href)}/access"{" aria-current=page" if current == "access" else ""}>Access</a></nav>')
@@ -94,8 +104,14 @@ class AccessPages:
         return self._flash(error, done)
 
     # ------------------------------------------------------------------------------------------ a record type's Access tab
+    def _require_review(self, me) -> None:
+        """The Access tabs are read by whoever may read /settings/access, and refused to the rest in the same words."""
+        if not self._may_review_access(me):
+            raise Denied(self.REVIEW_DENIED)
+
     def page_type_access(self, req, did, error: str = "", done: str = "", kept: dict | None = None):
         hub, me = self.hub, req["me"]
+        self._require_review(me)
         rt = hub.record_types().get(did)
         if rt is None or not rt.data_class:
             raise NotFound(f"there is no record type {did!r}")
@@ -121,7 +137,7 @@ class AccessPages:
         else:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
                     f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
-        page = (self._flash(error, done) + self.access_tabs(f"/define/types/{did}", "access", "Definition") + "".join(intro)
+        page = (self._flash(error, done) + self.access_tabs(req, f"/define/types/{did}", "access", "Definition") + "".join(intro)
                 + self._waiting(req, "access", f"scheme:{sid}") + body + self._last_change(f"scheme:{sid}"))
         return self.layout(req, f"{rt.label}: access", page, crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label),
                                                                      (None, "Access")])
@@ -141,24 +157,36 @@ class AccessPages:
     # ------------------------------------------------------------------------------------------ a workflow's Access tab
     def page_workflow_access(self, req, wid, error: str = "", done: str = "", kept: dict | None = None):
         hub, me = self.hub, req["me"]
+        self._require_review(me)
         try:
             wf, _ = hub.workflow(wid)
         except NotFound:
             raise NotFound(f"there is no workflow {wid!r}") from None
         lists = hub.workflow_lists(wid)
         owner = self._owner(me)
-        states = {s["id"]: s.get("label") or s["id"] for s in (wf.shape or {}).get("states", [])}
         start = _many(kept.get("start")) if kept else lists["start"]
-        manual = not (wf.event or wf.schedule or wf.for_each)
-        warn = (f"Nobody may start {wf.title}: its start list names no group, and no event or schedule starts it."
-                if not start and manual else None)
+        warn = hub.start_warning(wf, start)
         blocks = [self._list_block("start", "Start", "Begin a new run of the workflow by hand.", start, owner, warn=warn)]
+        automatic = []
         for x in lists["exits"]:
+            if x["automatic"]:
+                automatic.append(x)
+                continue
             groups = _many(kept.get(f"exit:{x['id']}")) if kept else x["groups"]
-            where = f"from {states.get(x['from'], x['from'])} to {states.get(x['to'], x['to'])}"
-            help_ = (f"{where.capitalize()}. With no group chosen, whoever may move the records (the type's Move list) takes "
-                     f"this exit.")
-            blocks.append(self._list_block(f"exit:{x['id']}", f"Exit: {x['label']}", help_, groups, owner))
+            where = f"From {x['from_label']} to {x['to_label']}."
+            move = [] if groups else hub.move_groups(wf.record)
+            if groups:
+                help_ = where
+            else:
+                names = ", ".join(hub.group_name(g) for g in move)
+                help_ = (f"{where} With no group chosen, whoever may move the records (the type's Move list) takes this exit"
+                         + (f": {names}." if owner and move else "." if move else ", and that list names no group."))
+            blocks.append(self._list_block(f"exit:{x['id']}", f"Exit {x['said']}", help_, groups, owner,
+                                           via=move, via_empty=not groups))
+        if automatic:
+            items = "".join(f"<li>{e(x['said'][:1].upper() + x['said'][1:])}</li>" for x in automatic)
+            blocks.append('<div class="access-list"><h3>Automatic exits</h3><p class="muted">Nova takes these itself when the '
+                          f'work of their state is done: no group takes them.</p><ul class="plain">{items}</ul></div>')
         if not lists["exits"]:
             blocks.append('<p class="muted">This workflow is written as steps, not as states and exits: only who may start it '
                           'is listed here.</p>')
@@ -170,7 +198,7 @@ class AccessPages:
         else:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
                     f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
-        page = (self._flash(error, done) + self.access_tabs(f"/workflows/{wid}", "access", "Workflow")
+        page = (self._flash(error, done) + self.access_tabs(req, f"/workflows/{wid}", "access", "Workflow")
                 + f"<p>Who may start <b>{e(wf.title)}</b> and take each of its exits. The lists are groups of people.</p>"
                 + self._waiting(req, "access", f"workflow:{wid}") + body + self._last_change(f"workflow:{wid}"))
         return self.layout(req, f"{wf.title}: access", page, crumbs=[("/workflows", "Workflows"), (f"/workflows/{wid}", wf.title),
@@ -183,7 +211,7 @@ class AccessPages:
         except NotFound:
             raise NotFound(f"there is no workflow {wid!r}") from None
         asked = {"start": _many(f.get("start")),
-                 "exits": {x["id"]: _many(f.get(f"exit:{x['id']}")) for x in lists["exits"]}}
+                 "exits": {x["id"]: _many(f.get(f"exit:{x['id']}")) for x in lists["exits"] if not x["automatic"]}}
         kept = {"start": asked["start"], **{f"exit:{k}": v for k, v in asked["exits"].items()}}
         try:
             hub.propose_access(req["me"], ("workflow", wid), asked, str(f.get("note", "")))
@@ -213,7 +241,7 @@ class AccessPages:
                  f'<tbody>{rows}</tbody></table></div>')
         wrows = []
         for w in got["workflows"]:
-            exits = ", ".join(x["label"] + (" (by the Move list)" if x.get("via_work") else "") for x in w["exits"] if x["can"])
+            exits = ", ".join(x["said"] + (" (by the Move list)" if x.get("via_work") else "") for x in w["exits"] if x["can"])
             wrows.append(f'<tr><th scope="row"><a href="/workflows/{e(w["id"])}/access">{e(w["title"])}</a></th>'
                          f'<td>{self._yes(w["start"], "start " + w["title"])}</td>'
                          f'<td>{e(exits) if exits else "<span class=muted>none</span>"}</td></tr>')
@@ -229,7 +257,7 @@ class AccessPages:
     def page_access_review(self, req):
         hub, me = self.hub, req["me"]
         if not self._may_review_access(me):
-            raise Denied("who may do what is read by the policy owners and the people who manage members")
+            raise Denied(self.REVIEW_DENIED)
         q = req["query"]
         by = "group" if q.get("by") == "group" else "person"
         who = str(q.get("id") or "")

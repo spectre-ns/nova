@@ -9,7 +9,7 @@ from nova.hub import Invalid
 
 NOTE = '''id = "Aside"
 key = "ASD"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{text}"
 [[field]]
 name = "text"
@@ -24,7 +24,7 @@ type = "reference"
 target = ["*"]
 rel = "more"
 '''
-CHORE = 'id = "Chore"\nkey = "CHR"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n'
+CHORE = 'id = "Chore"\nkey = "CHR"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n'
 
 
 def _type(hub, src, tid):

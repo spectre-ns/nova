@@ -1,5 +1,5 @@
 """An organization that is none of the shipped ones (tests/packs/neutral, a boatyard) runs on the core as it stands: what
-the core used to take from the workshop (a role, a data class, a word) it now takes from the organization."""
+the core used to take from the workshop (a group, a scheme, a word) it now takes from the organization."""
 
 import pytest
 
@@ -12,15 +12,17 @@ def _app(hub):
 
 
 def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # noqa: F811
-    """The workflow a new one starts from names this organization's subject, a role its author holds, the role that
-    hears when work is stuck and the subject's data class, and it is a workflow the hub accepts as written."""
+    """The workflow a new one starts from names this organization's subject and the subject's scheme, says nothing about
+    who starts it or who takes its ways out (those are lists of groups on its Access tab), and it is a workflow the hub
+    accepts as written."""
     boatyard, _ = yard
     source = _app(boatyard)._new_workflow(boatyard.member("mel"))
-    for said in ('"record": "Holder"', '"starters": ["dock-office"]', '"role": "dock-office"', '"role": "yard-lead"',
-                 '"record:berths"'):
+    for said in ('"record": "Holder"', '"record:berths"'):
         assert said in source, said
+    for unsaid in ('"starters"', '"role"', "dock-office", "yard-lead"):   # no group: the lists of groups are the organization's
+        assert unsaid not in source, unsaid
     wf = boatyard.check_workflow(source)
-    assert wf.record == "Holder" and {s.role for s in wf.steps if s.role} == {"dock-office", "yard-lead"}
+    assert wf.record == "Holder"
     workshop = _app(hub)._new_workflow(hub.member("jo"))
     assert '"record": "Customer"' in workshop and hub.check_workflow(workshop).record == "Customer"
     for other in ("workshop-front-desk", "workshop-manager", "workshop-demographics"):   # the workshop's words stay in the workshop
@@ -28,7 +30,7 @@ def test_a_new_workflow_starts_in_the_organization_s_own_words(hub, yard):  # no
 
 
 def test_the_outbox_is_read_under_the_organization_s_own_message_class(hub, yard):  # noqa: F811
-    """Who reads the outbox is who reads the data class the organization files messages under ([organization]
+    """Who reads the outbox is who may view the scheme the organization files messages under ([organization]
     message_class), whatever it is called: the core names no class of its own."""
     boatyard, _ = yard
     assert boatyard.message_class == "messages" and hub.message_class == "correspondence"

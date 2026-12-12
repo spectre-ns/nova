@@ -99,8 +99,8 @@ def test_the_portal_s_ask_files_a_request_with_their_consent_while_its_member_ma
     assert rec["status"] == "new" and school.revision_authors(got["record"]) == {"sail-portal"}
     assert request_run(school, got["record"])["steps"]["read"]["state"] == "active"
     # offered only while the portal's member may write its type: without the role that writes it, it is gone
-    school.authz.delete([("role:sail-intake", "assignee", member_ref("sail-portal")),
-                         ("role:sail-online", "assignee", member_ref("sail-portal"))])
+    school.authz.delete([("group:sail-intake", "member", member_ref("sail-portal")),
+                         ("group:sail-online", "member", member_ref("sail-portal"))])
     assert "lessons" not in Portal(school, dev=True).asks()
 
 
@@ -204,7 +204,7 @@ def test_a_commercial_message_goes_only_with_consent_that_holds_checked_when_que
     it, whatever a page or an agent does: when the message is queued, and again when it is delivered."""
     from nova.engine import act_message_send
     h = school
-    h.authz.write([("data_class:messages", "reader", member_ref("ruth"))])  # the school names no message class
+    h.authz.write([("scheme:messages", "viewer", member_ref("ruth"))])  # the school names no message class
     ruth = h.member("ruth")
     t = today(h)
 
@@ -301,7 +301,7 @@ def test_an_email_refused_at_delivery_shows_on_the_record_linked_to_the_outbox(s
     assert row["status"] == "queued" and school.read_record(gus, ref)["status"] == "contacted"
     school.update_record(gus, ref, {"consent_withdrawn": today(school)})
     # the school names no message class: Gus reads what the message holds, and the outbox
-    school.authz.write([(f"data_class:{c}", "reader", member_ref("gus")) for c in {*row["classes"], "messages"}])
+    school.authz.write([(f"scheme:{c}", "viewer", member_ref("gus")) for c in {*row["classes"], "messages"}])
     gus = school.member("gus")
     app = App(school, dev=False)
     with pytest.raises(Redirect) as went:

@@ -17,7 +17,7 @@ def _with_a_role(mods, name="tiny-a"):
     """The tiny module ``name`` as it ships a role of its own."""
     path = mods / name / "module.json"
     doc = json.loads(path.read_text())
-    doc["roles"] = [{"id": ROLE, "name": "Tiny checker", "description": "Checks the tiny things."}]
+    doc["groups"] = [{"id": ROLE, "name": "Tiny checker", "description": "Checks the tiny things."}]
     path.write_text(json.dumps(doc))
 
 
@@ -47,7 +47,7 @@ def test_removing_the_module_leaves_its_role_with_the_people_who_hold_it_and_ins
     others = [r for r in hub.member(keeper)["roles"] if r != ROLE]
     remove_module(hub, M(hub, "rana"), "tiny-a", "not used")
     assert hub.member(keeper)["roles"] == others and ROLE not in {r["id"] for r in hub.roles()}   # not shown, not offered
-    assert hub.authz.read(obj=f"role:{ROLE}", relation="assignee")   # but still theirs
+    assert hub.authz.read(obj=f"group:{ROLE}", relation="member")   # but still theirs
     assert not _taken_away(hub, keeper)
     with pytest.raises(Invalid):  # nobody is given it while nothing offers it
         hub.set_roles(M(hub, "rana"), keeper, [*others, ROLE])
@@ -61,7 +61,7 @@ def test_installing_a_module_again_gives_back_a_role_an_earlier_nova_took_away(t
     """What was taken on a removal before it was decided people keep their roles (``no longer defined`` on the track) comes back."""
     hub, mods, keeper = _firm_with_the_role(tmp_path, monkeypatch)
     remove_module(hub, M(hub, "rana"), "tiny-a", "not used")
-    hub.authz.delete([(f"role:{ROLE}", "assignee", f"member:{keeper}")])   # what the older Nova did
+    hub.authz.delete([(f"group:{ROLE}", "member", f"member:{keeper}")])   # what the older Nova did
     hub.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "member.roles_changed", f"member:{keeper}",
                      data={"added": [], "removed": [ROLE], "why": "the role is no longer defined (the tiny-a module was removed)"})
     hub.approve_module_code(M(hub, "amara"), "tiny-a")
@@ -76,7 +76,7 @@ def test_a_role_nothing_offers_is_hidden_and_a_removed_modules_role_is_not_taken
     hub.db.set_setting("modules", [])  # the module is gone from the organization, nothing else was done
     again = Hub(tmp_path / "state")
     assert ROLE not in again.member(keeper)["roles"] and ROLE not in {r["id"] for r in again.roles()}
-    assert again.authz.read(obj=f"role:{ROLE}", relation="assignee") and not _taken_away(again, keeper)
+    assert again.authz.read(obj=f"group:{ROLE}", relation="member") and not _taken_away(again, keeper)
 
 
 def test_a_module_installed_but_not_running_keeps_its_roles_on_people(tmp_path, monkeypatch):
@@ -91,7 +91,7 @@ def test_a_module_installed_but_not_running_keeps_its_roles_on_people(tmp_path, 
 
 def test_an_overlay_upgrade_that_stops_defining_a_role_takes_it_off_people(tmp_path, modules_dir):  # noqa: F811
     make_module(modules_dir, "alpha")
-    own = '\n[[roles]]\nid = "own"\nname = "Own"\ndescription = "x"\n'
+    own = '\n[[groups]]\nid = "own"\nname = "Own"\ndescription = "x"\n'
     root = make_root(tmp_path, ["alpha"], requires=["alpha"], extra=own)
     h = Hub(None, pack=str(root))
     h.install(str(root))

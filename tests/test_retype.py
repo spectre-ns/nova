@@ -19,7 +19,7 @@ OLD = '''id = "Alpha"
 label = "Alpha"
 plural = "Alphas"
 key = "AL"
-data_class = "alpha-data"
+scheme = "alpha-data"
 extends = "Record"
 title = "{name}"
 flag = "status"
@@ -50,7 +50,7 @@ NOTE = '''id = "Note"
 label = "Note"
 plural = "Notes"
 key = "NT"
-data_class = "alpha-data"
+scheme = "alpha-data"
 extends = "Record"
 title = "{text}"
 
@@ -92,8 +92,11 @@ def root(tmp_path, words: str = ""):
     (d / "pack.toml").write_text(
         'base = "base"\nmodules = ["alpha"]\n[organization]\nrequires_core = "1"\nid = "order"\nkind = "order"\nname = "Order"\n'
         'timezone = "America/Halifax"\nrequires = ["alpha"]\n\n[[members]]\nid = "lee"\nname = "Lee Fraser"\n'
-        'roles = ["alpha-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
-        'roles = ["alpha-lead"]\nowner = true\n\n[[subjects]]\ntype = "Holder"\nlabel = "Thing"\nplural = "Things"\n'
+        'groups = ["alpha-lead"]\nowner = true\n[[members]]\nid = "kai"\nname = "Kai Murray"\n'
+        'groups = ["alpha-lead"]\nowner = true\n\n[access.organization]\npolicy_owner = ["alpha-lead"]\n'
+        'member_admin = ["alpha-lead"]\n\n[access.schemes.alpha-data]\n'
+        + "".join(f'{a} = ["alpha-lead"]\n' for a in ("view", "create", "edit", "delete", "move"))
+        + '\n[[subjects]]\ntype = "Holder"\nlabel = "Thing"\nplural = "Things"\n'
         'path = "things"\n' + words)
     return d
 
