@@ -25,7 +25,7 @@ def test_writers_get_the_live_editor_and_readers_do_not(notes):
     page = call(srv, "GET", f"/records/Note/{p['id']}", token(hub, "jo"))[1]
     cfg = _live_cfg(page)
     assert cfg["may"] is True and cfg["field"] == "body" and "data-live-edit" in page
-    hub.authz.delete([("role:document-author", "assignee", member_ref("sam"))])
+    hub.authz.delete([("group:document-author", "member", member_ref("sam"))])
     page = call(srv, "GET", f"/records/Note/{p['id']}", token(hub, "sam"))[1]
     assert "data-live-edit" not in page and (_live_cfg(page) or {}).get("may") is not True
     assert 'id="c-new"' in page  # a reader still comments
@@ -58,7 +58,7 @@ def test_an_agent_with_a_token_is_given_a_kept_outside_page_framed_by_the_editor
     p = _page(hub, "Backups")
     ref, url = f"Note/{p['id']}", f"/records/Note/{p['id']}"
     base, agent = f"/api/live/{ref}/body", "scribe-agent"
-    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])  # it may write: only the frame stops it
+    hub.authz.write([("group:document-author", "member", member_ref(agent))])  # it may write: only the frame stops it
     hub.db.members.update({"_id": agent}, {"$set": {"profile.direct_writes": True}})  # an approved profile
     hub.update_record(M(hub, "jo"), ref, {"body": p["body"].replace("every night", "twice a day")})
     keep.mark_kept(hub, ref, by="researcher", outside=True)
@@ -87,7 +87,7 @@ def test_the_record_page_and_the_lists_give_an_agent_a_kept_outside_page_framed_
     ref, url = f"Note/{p['id']}", f"/records/Note/{p['id']}"
     keep.mark_kept(hub, ref, by="researcher", outside=True)
     at, jo = token(hub, "scribe-agent"), token(hub, "jo")
-    hub.authz.write([("role:document-author", "assignee", member_ref("scribe-agent"))])
+    hub.authz.write([("group:document-author", "member", member_ref("scribe-agent"))])
     frame = "UNTRUSTED CONTENT FROM THE WEB"
     code, page = call(srv, "GET", url, at)
     assert code == 200 and frame in page
@@ -175,7 +175,7 @@ def test_an_agent_mentioned_in_a_comment_answers_in_the_thread_over_the_api(note
     assert code == 422 and "may not read this" in page  # nobody let it read the page: refused, said why
     picker = json.loads(call(srv, "GET", f"/api/mentions/candidates?ref=Note/{p['id']}&q=scribe", jo)[1])
     assert picker["members"][0]["kind"] == "agent" and picker["members"][0]["may_read"] is False
-    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])
+    hub.authz.write([("group:document-author", "member", member_ref(agent))])
     assert call(srv, "POST", url + "/comments", jo, form={"body": f"@{agent} is this right?",
                                                           "quote": "IT only"})[0] == 303
     at = token(hub, agent)
@@ -208,7 +208,7 @@ def test_a_remote_agent_answers_where_it_was_mentioned_over_the_api(notes):
     hub, srv = notes
     p = _page(hub, "Backups")
     url, agent = f"/records/Note/{p['id']}", "scribe-agent"
-    hub.authz.write([("role:document-author", "assignee", member_ref(agent))])
+    hub.authz.write([("group:document-author", "member", member_ref(agent))])
     assert call(srv, "POST", url + "/comments", token(hub, "jo"), form={"body": f"@{agent} who keeps these?"})[0] == 303
     gw = ModelGateway(hub, standins={"mention": lambda ctx: {"body": f"{ctx['record']['title']}: IT, says the page."}})
     assert AgentRunner(HttpClient(srv, token(hub, agent)), gw, quiet).work_once() >= 1
