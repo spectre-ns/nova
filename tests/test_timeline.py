@@ -16,7 +16,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 BOOKING = '''id = "Window"
 key = "WNX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "memo"
 [[field]]

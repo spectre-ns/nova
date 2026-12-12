@@ -8,11 +8,11 @@ from test_mcp import call as mcall, enable
 from test_rules import _in_force
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
-ISSUE = ('id = "Thing"\nabstract = true\ndata_class = "workshop-service"\nkey = "THG"\ntitle = "{name}"\n'
+ISSUE = ('id = "Thing"\nabstract = true\nscheme = "workshop-service"\nkey = "THG"\ntitle = "{name}"\n'
          '[[field]]\nname = "name"\nrequired = true\n[[field]]\nname = "extra"\n')
 STORY = 'id = "Tale"\nextends = "Thing"\n[[field]]\nname = "points"\n'
 BUG = 'id = "Glitch"\nextends = "Thing"\n[[field]]\nname = "severity"\nrequired = true\n'
-LONE = 'id = "Lone"\ndata_class = "workshop-service"\n[[field]]\nname = "name"\n'
+LONE = 'id = "Lone"\nscheme = "workshop-service"\n[[field]]\nname = "name"\n'
 
 
 @pytest.fixture

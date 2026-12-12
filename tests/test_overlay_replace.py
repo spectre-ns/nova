@@ -1,7 +1,7 @@
 """An overlay may replace a module's type, workflow, skill or view by its id. It goes in after the module (the
 organization installs last), is owned by the overlay, and is recorded: a later upgrade of the module does not overwrite it
 or call it a clash, and says "overridden by the overlay, the module has a newer version" in its plan and in the
-overrides the hub lists. A role or code id two modules bring still refuses."""
+overrides the hub lists. A group or code id two modules bring still refuses."""
 
 import re
 import shutil
@@ -18,9 +18,6 @@ title = "{title}"
 record = "Alpha"
 summary = "x"
 
-[trigger]
-starters = ["alpha-lead"]
-
 [start]
 to = "doing"
 
@@ -33,7 +30,6 @@ tone = "active"
 id = "do"
 title = "Do it"
 kind = "task"
-role = "alpha-lead"
 persons_only = true
 [[state.work.fields]]
 name = "note"
@@ -48,6 +44,13 @@ to = "done"
 id = "done"
 label = "Done"
 tone = "done"
+"""
+# who starts the flow and who takes its exit: the organization's lists (a module names no group)
+ACCESS = """
+[access.workflows.alpha-flow]
+start = ["alpha-lead"]
+[access.workflows.alpha-flow.exits]
+done = ["alpha-lead"]
 """
 VIEW = """id = "alpha-board"
 title = "{title}"
@@ -82,7 +85,7 @@ def with_extras(modules_dir):
 
 def overlay_root(tmp_path, types=True, workflow=True, view=True, skill=True):
     """An organization over alpha that replaces what the module ships, by id."""
-    root = make_root(tmp_path, ["alpha"], requires=["alpha"])
+    root = make_root(tmp_path, ["alpha"], requires=["alpha"], extra=ACCESS)
     if types:  # the module's own text, with a field more
         (root / "types").mkdir()
         text = (tmp_path / "modules" / "alpha" / "types" / "Alpha.toml").read_text()

@@ -16,7 +16,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 SHIPMENT = '''id = "Shipment"
 extends = "Subject"
 key = "SHX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -28,7 +28,7 @@ type = "date"
 '''
 PARCEL = '''id = "Parcel"
 key = "PCX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 [[field]]
@@ -300,7 +300,7 @@ def test_a_window_the_record_cannot_give_or_too_many_records_say_so_and_draw_not
 
 def test_a_reader_who_may_not_read_a_field_is_told_what_they_need_and_given_no_number(hub):
     _fixture(hub)
-    _type(hub, PARCEL.replace('name = "cost"\ntype = "decimal"', 'name = "cost"\ntype = "decimal"\ndata_class = "workshop-billing"'),
+    _type(hub, PARCEL.replace('name = "cost"\ntype = "decimal"', 'name = "cost"\ntype = "decimal"\nscheme = "workshop-billing"'),
           "Parcel")
     view = viewmod.View(id="t", title="T", widgets=[_widget(days=3, measure="sum(cost)")[0]])
     assert viewmod.compute(hub, M(hub, "noor"), view)[0]["note"] == "needs access to workshop-billing records"
@@ -311,7 +311,7 @@ def test_a_reader_who_may_not_read_a_field_is_told_what_they_need_and_given_no_n
 
 SAMPLE = '''id = "Sample"
 key = "SMX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "customer"
 type = "reference"
@@ -393,7 +393,7 @@ days = 4
 # ---------------------------------------------------------------------------------------------------- via
 WAVE = '''id = "Wave"
 key = "WVX"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 [[field]]

@@ -7,6 +7,7 @@ import urllib.parse
 import pytest
 
 from conftest import M
+from nova import pack as packmod
 from nova.hub import Denied, Invalid
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 
@@ -35,7 +36,7 @@ def _lists(hub, sid="yardwork"):
 
 
 # ------------------------------------------------------------------------------------------ the lists as they stand
-def test_a_schemes_lists_are_read_from_the_tuples_the_old_keys_wrote(yard):  # noqa: F811
+def test_a_schemes_lists_are_read_from_the_tuples_the_organizations_access_wrote(yard):  # noqa: F811
     hub, _ = yard
     lists = _lists(hub)
     assert lists["edit"] == ["dock-office", "online-desk", "shipwright", "yard-lead"] == lists["create"] == lists["move"]
@@ -143,7 +144,8 @@ def test_what_was_changed_here_is_put_back_after_the_pack_writes_its_lists_again
     una, finn = M(hub, "una"), M(hub, "finn")
     row = hub.propose_access(una, ("scheme", "yardwork"), {"delete": ["yard-lead"]})
     hub.approve_policy(finn, "access", "scheme:yardwork", row["version"])
-    hub.authz.write(hub._grant_tuples(hub.pack))            # an upgrade of the organization writes what its pack says
+    fresh = packmod.load(str(hub.pack.dir), run_code=False, run_modules=False)   # an upgrade reads the pack's files again
+    hub.authz.write(hub._grant_tuples(fresh))                # and writes what they say
     assert _lists(hub)["delete"] != ["yard-lead"]
     assert hub.keep_access_lists() is True
     assert _lists(hub)["delete"] == ["yard-lead"] and hub.keep_access_lists() is False
@@ -171,10 +173,13 @@ def test_a_record_types_access_tab_lists_its_five_lists_and_only_a_policy_owner_
     hub, _ = yard
     app = _app(hub)
     code, _, page = _get(app, "mel", "/define/types/Job/access")
+    assert code == 403 and b"read by the policy owners" in page      # as the access page is: not read by who owns no policy
+    assert b'href="/define/types/Job/access"' not in _get(app, "mel", "/define/types/Job")[2]
+    code, _, page = _get(app, "una", "/define/types/Job/access")
     assert code == 200 and b"Access" in page
     for word in (b"View", b"Create", b"Edit", b"Delete", b"Move"):
         assert word in page
-    assert b"Yard lead" in page and b'method="post"' not in page and b"You may read what is in force" in page
+    assert b"Yard lead" in page
     code, _, page = _get(app, "una", "/define/types/Job/access")
     assert b'action="/define/types/Job/access"' in page and b'name="edit" value="yard-lead" checked' in page
     assert b'name="edit" value="everyone"' in page and b"Propose this change" in page
@@ -198,7 +203,7 @@ def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_app
     code, headers, _ = _post(app, "finn", "/settings/policy/approve", [("kind", "access"), ("key", "scheme:yardwork"), ("version", "1")])
     assert code == 303 and str(dict(headers).get("Location", "")).endswith("/define/types/Job/access")
     assert hub.scheme_lists("yardwork")["edit"] == ["yard-lead"]
-    code, _, page = _get(app, "mel", "/define/types/Job/access")
+    code, _, page = _get(app, "una", "/define/types/Job/access")
     assert b"Last changed here" in page
 
 
@@ -215,9 +220,10 @@ def test_a_tab_that_changes_nothing_says_so_and_a_person_who_is_no_owner_is_refu
 def test_a_workflows_access_tab_lists_start_and_each_exit_and_proposes_a_change(yard):  # noqa: F811
     hub, _ = yard
     app = _app(hub)
-    code, _, page = _get(app, "mel", "/workflows/yard-job/access")
-    assert code == 200 and b"Start" in page and b"Exit: Go ahead" in page and b"Exit: Drop the job" in page
-    assert b'method="post"' not in page
+    assert _get(app, "mel", "/workflows/yard-job/access")[0] == 403
+    assert b'href="/workflows/yard-job/access"' not in _get(app, "mel", "/workflows/yard-job")[2]
+    code, _, page = _get(app, "una", "/workflows/yard-job/access")
+    assert code == 200 and b"Start" in page and b"Exit from To agree: Go ahead" in page and b"Exit from To agree: Drop the job" in page
     code, _, page = _get(app, "una", "/workflows/yard-job/access")
     assert b'name="start" value="yard-lead" checked' in page and b'name="exit:go-ahead"' in page
     code, _, wf = _get(app, "una", "/workflows/yard-job")
@@ -236,6 +242,6 @@ def test_a_list_nobody_may_take_is_warned_of_on_the_tab(yard):  # noqa: F811
     app = _app(hub)
     row = hub.propose_access(M(hub, "una"), ("scheme", "yardwork"), {"view": ["yard-lead"], "move": [], "delete": []})
     hub.approve_policy(M(hub, "finn"), "access", "scheme:yardwork", row["version"])
-    code, _, page = _get(app, "mel", "/define/types/Job/access")
+    code, _, page = _get(app, "una", "/define/types/Job/access")
     assert b"Nobody may move Yard job records: its move list names no group." in page.replace(b"&#x27;", b"'")
     assert b"Nobody may delete Yard job records" in page

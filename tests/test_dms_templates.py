@@ -703,7 +703,7 @@ def test_a_template_whose_collabora_has_gone_when_it_is_filled_holds_the_run_wit
 
 
 
-def test_an_agent_that_holds_the_role_supplies_the_values_and_its_answer_is_held_to_the_fields_too(dms, fake):
+def test_an_agent_in_the_group_supplies_the_values_and_its_answer_is_held_to_the_fields_too(dms, fake):
     from nova.agents.runner import run_all_local
     hub = dms
     fake()
@@ -1009,8 +1009,8 @@ def test_with_one_open_step_the_strip_is_as_before(tree, fake):
 
 
 def test_the_fill_in_waits_for_the_person_who_started_it_by_name(tree, fake):
-    """W5 docs5 finding 5: the fill-in's step waited for the role Document author, not for whoever started it. It is theirs by
-    name (the role only limits who may be picked). Undo: take assign_to off the supply step in dms-document-fill.json."""
+    """W5 docs5 finding 5: the fill-in's step waited for the group Document author, not for whoever started it. It is theirs by
+    name (the group only limits who may be picked). Undo: take assign_to off the supply step in dms-document-fill.json."""
     hub = tree
     fake()
     run = hub.engine.start(M(hub, "sam"), "dms-document-fill", record=made_from_template(hub))

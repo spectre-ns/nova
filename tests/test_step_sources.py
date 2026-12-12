@@ -22,6 +22,7 @@ from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
 from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
+import dms_groups
 from test_web_work import Client, _ctx, _runner, call
 
 DOC = "type:Document@in_use"
@@ -105,7 +106,7 @@ def test_a_source_may_be_limited_to_the_records_in_force_in_text_or_object_form_
 def _flow(extra, kind="task"):
     return json.dumps({"id": "look", "title": "Look", "summary": "x", "record": "Thing", "start": {"to": "open"},
                        "state": [{"id": "open", "label": "Open", "work": [{"id": "look", "title": "Look", "kind": kind,
-                                                                           "role": "reader", "skill": "s",
+                                                                           "skill": "s",
                                                                            **json.loads("{" + extra + "}")}]},
                                  {"id": "closed", "label": "Closed"}],
                        "edge": [{"id": "done", "from": "open", "to": "closed"}]})
@@ -115,7 +116,7 @@ def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_
     h = firm
     src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "Agency",
                       "state": [{"id": "open", "label": "Open", "work": [{
-                          "id": "look", "title": "Look", "kind": "task", "role": "sbir-analyst", "skill": "openteams-sbir-review",
+                          "id": "look", "title": "Look", "kind": "task", "skill": "openteams-sbir-review",
                           "sources": ["type:Agency@in_use", "type:Nothing"],
                           "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed"}],
                       "edge": [{"id": "done", "from": "open", "to": "closed"}]})
@@ -446,18 +447,20 @@ def _desk_dir() -> str:
         "field": [{"name": "title", "type": "string", "required": True}, {"name": "stage", "type": "choice",
                   "choices": ["reading", "check", "done"], "required": True}],
         "lifecycle": {"field": "stage", "initial": "reading", "abandoned": {"reading": "reading", "check": "check"}}}))
+    docs = dms_groups.access()["schemes"]["documents"]   # document control's lists, and the digester agent reads them too
     pack = {"base": "base", "requires": ["dms>=11"],
             "organization": {"requires_core": "1.19", "id": "docdesk", "name": "Doc Desk", "escalation_role": "desk-lead",
                              "timezone": "America/Toronto"},
-            "schemes": [{"id": "desk", "name": "Desk questions", "record_types": ["Question"]}],
+            "schemes": [{"id": "desk", "name": "Desk questions", "description": "The desk's questions.", "record_types": ["Question"]}],
             "groups": [{"id": "desk-lead", "name": "Desk lead", "description": "Starts the digest."},
                        {"id": "digester", "name": "Digester", "description": "An agent that reads the controlled documents."},
                        *dms_groups.GROUPS],
             "access": dms_groups.access(
-                schemes={"desk": {"create": ["desk-lead"], "edit": ["desk-lead"], "delete": ["desk-lead"], "move": ["desk-lead"]},
-                         "documents": {**dms_groups.access()["schemes"]["documents"],
-                                       "view": [*dms_groups.access()["schemes"]["documents"]["view"], "digester"]}},
-                workflows={"docdesk-digest": {"start": ["desk-lead"], "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
+                schemes={"desk": {"view": ["desk-lead", "digester"], "create": ["desk-lead"], "edit": ["desk-lead"],
+                                  "delete": ["desk-lead"], "move": ["desk-lead"]},
+                         "documents": {**docs, "view": [*docs["view"], "digester"]}},
+                workflows={"docdesk-digest": {"start": ["desk-lead"],
+                                              "exits": {"read-done": ["digester"], "checked": ["desk-lead"]}}},
                 organization={"policy_owner": ["desk-lead"], "member_admin": ["desk-lead"]}),
             "members": [{"id": "lena", "name": "Lena Ross", "groups": ["desk-lead", "document-author", "document-controller"]},
                         {"id": "omar", "name": "Omar Haddad", "groups": ["desk-lead", "document-author", "document-controller"]},
@@ -592,7 +595,7 @@ def test_a_source_that_names_a_template_still_reads_it(firm):
 
 def test_a_pattern_field_must_be_a_yes_no_field_of_the_type():
     from nova import schema
-    base = {"id": "Form", "label": "Form", "data_class": "documents", "field": [{"name": "title", "type": "string"}, {"name": "blank", "type": "boolean"}]}
+    base = {"id": "Form", "label": "Form", "scheme": "documents", "field": [{"name": "title", "type": "string"}, {"name": "blank", "type": "boolean"}]}
     assert schema.parse(json.dumps({**base, "pattern_field": "blank"})).pattern_field == "blank"
     for bad, says in (("title", "is string"), ("nothing", "there is no field")):
         with pytest.raises(schema.DefinitionError, match=says):

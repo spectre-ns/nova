@@ -4250,7 +4250,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         details = ('<aside class="details below"><h3>Details</h3><dl>'
                    + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in dl) + "</dl></aside>") if dl else ""
         if wf is not None:   # the workflow and who may start and move it, as tabs
-            main.insert(0, self.access_tabs(f"/workflows/{wid}", "first", "Workflow"))
+            main.insert(0, self.access_tabs(req, f"/workflows/{wid}", "first", "Workflow"))
         # no side column: the page's content first, its details below (a stage's own panel opens under the graph)
         return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
                            crumbs=[("/workflows", "Workflows")],

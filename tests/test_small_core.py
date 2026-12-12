@@ -6,11 +6,11 @@ from decimal import Decimal
 
 from nova import decimals, models, sources
 from nova.models import ModelGateway
-from tests.conftest import M
+from tests.conftest import M, give_workflow_to
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, the test-only neutral organization, built once)
 
 AGENCY = '''id = "Agency"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "label"
 match = true
@@ -20,13 +20,13 @@ match = true
 '''
 INSTRUMENT = '''id = "Instrument"
 key = "XQI"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
 '''
 CALIBRATION = '''id = "Calibration"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "Calibrate {instrument} for {checker}"
 [[field]]
 name = "instrument"
@@ -93,7 +93,7 @@ def test_a_field_is_read_through_the_base_not_by_its_name():
     from nova import schema
     rt = schema.parse('''id = "Note"
 extends = "Page"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [base]
 title = "heading"
 keeper = "writer"
@@ -136,17 +136,17 @@ def test_a_hosted_default_model_is_off_the_premises_and_keeps_files_from_an_agen
 
 
 BERTHING = json.dumps({
-    "id": "Berthing", "label": "Berthing", "data_class": "berths", "title": "{name}",
+    "id": "Berthing", "label": "Berthing", "scheme": "berths", "title": "{name}",
     "members": {"field": "people", "restricted": "private"},
     "field": [{"name": "name", "type": "string", "required": True},
               {"name": "people", "label": "People", "type": "member", "list": True},
               {"name": "private", "type": "boolean"}]})
 PLAN = json.dumps({
-    "id": "Plan", "label": "Plan", "data_class": "berths", "title": "{what}", "access": {"scope": "berthing"},
+    "id": "Plan", "label": "Plan", "scheme": "berths", "title": "{what}", "access": {"scope": "berthing"},
     "field": [{"name": "what", "type": "string", "required": True},
               {"name": "berthing", "type": "reference", "target": ["Berthing"], "required": True}]})
 VISIT = json.dumps({
-    "id": "Visit", "label": "Visit", "data_class": "berths", "title": "Visit about {plan}", "access": {"scope": "berthing"},
+    "id": "Visit", "label": "Visit", "scheme": "berths", "title": "Visit about {plan}", "access": {"scope": "berthing"},
     "field": [{"name": "plan", "type": "reference", "target": ["Plan"]},
               {"name": "berthing", "type": "reference", "target": ["Berthing"], "required": True}]})
 SECRET = "Sell the Marguerite quietly"
@@ -244,7 +244,7 @@ def test_the_title_index_keeps_the_whole_title_whoever_is_reading_when_it_is_wri
 
 
 ERRAND = json.dumps({
-    "id": "Errand", "label": "Errand", "data_class": "berths", "title": "Errand about {plan}", "access": {"scope": "berthing"},
+    "id": "Errand", "label": "Errand", "scheme": "berths", "title": "Errand about {plan}", "access": {"scope": "berthing"},
     "workflow": {"id": "errand", "when": "record.stage == 'open'"},
     "field": [{"name": "plan", "type": "reference", "target": ["Plan"]},
               {"name": "berthing", "type": "reference", "target": ["Berthing"], "required": True},
@@ -253,7 +253,7 @@ ERRAND = json.dumps({
 ERRAND_WORKFLOW = json.dumps({
     "id": "errand", "title": "Errand", "record": "Errand", "start": {"to": "open"},
     "state": [{"id": "open", "label": "Open", "tone": "active",
-               "work": [{"id": "look", "title": "Look at it", "kind": "task", "role": "yard-lead",
+               "work": [{"id": "look", "title": "Look at it", "kind": "task",
                          "fields": [{"name": "note", "type": "text"}]}]},
               {"id": "done", "label": "Done", "tone": "done"}],
     "edge": [{"id": "looked", "from": "open", "to": "done",
@@ -278,6 +278,7 @@ def test_what_an_action_stores_for_others_names_a_closed_record_to_no_one_but_a_
     monkeypatch.setitem(hub.pack.actions, "yard.say", _say_what_it_was)
     hub.approve(finn, "type", "Errand", hub.propose("type", una, ERRAND)["version"])
     hub.approve_workflow(finn, "errand", hub.propose_workflow(una, ERRAND_WORKFLOW)["version"])
+    give_workflow_to(hub, "errand", "yard-lead", start=False, by="una", approved_by="finn")   # the yard lead takes its one exit (what its step's role said)
     dock = hub.records.read("Visit", visit["id"])["berthing"]
     errand = hub.create_record(una, "Errand", {"plan": {"reference": f"Plan/{plan['id']}"}, "berthing": dock, "stage": "open"})
     ref = f"Errand/{errand['id']}"

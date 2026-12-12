@@ -5,14 +5,12 @@ edge starts that has no work waiting where it begins asks nothing."""
 
 import pytest
 
-from conftest import M
+from conftest import M, set_access
 from nova.hub import Invalid, member_ref
 
 HAND_ON = '''id = "hand-on"
 title = "Hand on"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "review"
 [[state]]
@@ -21,7 +19,6 @@ id = "review"
 id = "decide"
 kind = "gate"
 title = "Decide it"
-role = "workshop-technician"
 meaning = "I decided it"
 [[edge]]
 id = "to-person"
@@ -59,7 +56,6 @@ id = "with-person"
 id = "by-person"
 kind = "task"
 title = "Do it by hand"
-role = "workshop-assistant"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -73,7 +69,6 @@ id = "with-agent"
 id = "by-agent"
 kind = "task"
 title = "Write it up"
-role = "workshop-billing"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -87,7 +82,6 @@ id = "with-nobody"
 id = "by-nobody"
 kind = "task"
 title = "Bill it"
-role = "workshop-director"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -105,8 +99,6 @@ id = "finished"
 CHILD_PLAIN = '''id = "child-plain"
 title = "Plain child"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 label = "Go"
 [[start.do]]
@@ -118,8 +110,6 @@ params = { role = "workshop-technician", text = "hello" }
 CHILD_STAFFED = '''id = "child-staffed"
 title = "Staffed child"
 record = "Customer"
-[trigger]
-starters = ["workshop-front-desk"]
 [start]
 to = "open"
 [[state]]
@@ -128,7 +118,6 @@ id = "open"
 id = "tidy"
 kind = "task"
 title = "Tidy up"
-role = "workshop-assistant"
 [[state.work.fields]]
 name = "done"
 type = "boolean"
@@ -141,6 +130,16 @@ id = "closed"
 '''
 
 
+# Who starts each workflow and who takes each exit: the groups that held the work's role are on the exits out of its state.
+ACCESS = {"hand-on": {"start": ["workshop-front-desk"],
+                      "exits": {"to-person": ["workshop-technician"], "to-agent": ["workshop-technician"],
+                                "to-nobody": ["workshop-technician"], "to-plain": ["workshop-technician"],
+                                "to-staffed": ["workshop-technician"], "person-done": ["workshop-assistant"],
+                                "agent-done": ["workshop-billing"], "nobody-done": ["workshop-director"]}},
+          "child-plain": {"start": ["workshop-front-desk"]},
+          "child-staffed": {"start": ["workshop-front-desk"], "exits": {"tidied": ["workshop-assistant"]}}}
+
+
 @pytest.fixture
 def decision(hub):
     jo, rana = M(hub, "jo"), M(hub, "rana")
@@ -150,6 +149,7 @@ def decision(hub):
             hub.approve_workflow(rana, wid, hub.propose_workflow(jo, src, "hand on")["version"])
         except Invalid as bad:
             raise AssertionError((wid, bad.problems)) from None
+        set_access(hub, wid, **ACCESS[wid])
     pat = "Customer/" + hub.records.search("Customer", limit=1)[0]["id"]
     run = hub.engine.run(hub.engine.start(jo, "hand-on", record=pat)["id"])
     return hub, run, hub.workflow("hand-on")[0].step("decide")
@@ -172,7 +172,7 @@ def test_work_nobody_holds_the_role_for_is_not_asked_about_and_waits_for_its_rol
     hub, run, step = decision
     amara = M(hub, "amara")
     assert [n["key"] for n in hub.engine.assignments_needed(run, step, "to-nobody", amara)] == ["hand-on/by-nobody"]
-    hub.authz.delete([("role:workshop-director", "assignee", member_ref("amara"))])    # the one who held it
+    hub.authz.delete([("group:workshop-director", "member", member_ref("amara"))])    # the one who held it
     assert hub.active_holders("workshop-director") == []
     assert hub.engine.assignments_needed(run, step, "to-nobody", amara) == []
     assert hub.engine.assignable("hand-on", "Hand on", hub.workflow("hand-on")[0].step("by-nobody")) is None

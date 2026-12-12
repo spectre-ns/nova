@@ -391,7 +391,7 @@ def test_the_sync_s_work_is_named_in_words_on_the_banner_and_in_history(marina, 
     assert app.who("tick:beacon.sync").count("Beacon sync") == 1 and app.member_name("tick:beacon.sync") == "Beacon sync"
 
 
-def test_a_data_class_is_named_mid_sentence_keeping_a_capital_inside_a_word(marina, web):
+def test_a_scheme_is_named_mid_sentence_keeping_a_capital_inside_a_word(marina, web):
     assert "Kept with" not in page_of(marina, web, widget(marina), "lee")   # the page does not say the class (the words are not a record's)
     from nova.web.server import App
     app = App(marina, dev=False)

@@ -313,7 +313,7 @@ def test_a_bpmn_diagram_carries_the_remarks_and_gives_them_back():
     from nova import bpmn
     wf = remarks.dumps({"remark": "why", "id": "w", "title": "W", "record": "Alpha", "start": {"to": "a", "label": "Go"},
                         "state": [{"id": "a", "label": "A", "remark": "first", "work": [
-                            {"id": "do-it", "title": "Do it", "kind": "task", "role": "alpha-lead",
+                            {"id": "do-it", "title": "Do it", "kind": "task",
                              "fields": [{"name": "note", "label": "Note", "type": "text"}]}]},
                                   {"id": "b", "label": "B", "tone": "done"}],
                         "edge": [{"id": "done", "label": "Done", "from": "a", "to": "b"}]})
@@ -374,7 +374,7 @@ def _unit(tmp_path) -> Path:
     d = tmp_path / "mods" / "alpha"
     (d / "types").mkdir(parents=True)
     (d / "workflows").mkdir()
-    (d / "module.toml").write_text('[module]\nid = "alpha"\nname = "Alpha"\nversion = "1"\n\n# a role\n[[roles]]\nid = "r"\nname = "R"\n')
+    (d / "module.toml").write_text('[module]\nid = "alpha"\nname = "Alpha"\nversion = "1"\n\n# a group\n[[groups]]\nid = "r"\nname = "R"\ndescription = "A group."\n')
     (d / "types" / "T.toml").write_text(OLD)
     (d / "workflows" / "alpha-w.toml").write_text('id = "alpha-w"\ntitle = "W"\n')
     (d / "pack.py").write_text("ACTIONS = {}\n")

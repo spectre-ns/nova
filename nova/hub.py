@@ -3739,9 +3739,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         edges = {e["id"] for e in (wf.shape or {}).get("edges", [])}
         for edge in sorted(set(spec.get("exits") or {}) - edges):
             out.append(f"The access lists name the exit {edge} of {wf.title}, which it has no edge for.")
-        manual = not (wf.event or wf.schedule or wf.for_each)
-        if "start" in spec and manual and not spec.get("start"):
-            out.append(f"Nobody may start {wf.title}: its start list names no group, and no event or schedule starts it.")
+        warn = self.start_warning(wf, spec.get("start") or []) if "start" in spec else None
+        if warn:
+            out.append(warn)
         return out
 
     def _nobody_takes_warnings(self, wf: wfmod.Workflow) -> list[str]:

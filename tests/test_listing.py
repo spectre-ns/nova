@@ -16,7 +16,7 @@ from test_view_numbers import _lockbox, _customers
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 CHORE = """id = "Chore"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 [[field]]
 name = "title"
@@ -52,7 +52,7 @@ list = true
 name = "cost"
 type = "decimal"
 scale = 2
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "customer"
 type = "reference"
@@ -64,7 +64,7 @@ type = "string"
 """
 
 DOSSIER = """id = "Dossier"
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "title"
 required = true
@@ -443,7 +443,7 @@ CLIENT_T = """id = "Client"
 label = "Client"
 plural = "Clients"
 key = "CLT"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{name}"
 [[field]]
 name = "name"
@@ -457,7 +457,7 @@ ENGAGEMENT_T = """id = "Engagement"
 label = "Engagement"
 plural = "Engagements"
 abstract = true
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 key = { from = "client.code" }
 title = "{title}"
 [[field]]
@@ -558,7 +558,7 @@ MATTER_T = """id = "Matter"
 label = "Matter"
 plural = "Matters"
 key = "MTR"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{name}"
 [[field]]
 name = "name"
@@ -576,7 +576,7 @@ rel = "subject"
 VAULT_T = """id = "Vault"
 label = "Vault"
 plural = "Vaults"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -585,7 +585,7 @@ required = true
 BRIEF_T = """id = "Brief"
 label = "Brief"
 plural = "Briefs"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{title}"
 [[field]]
 name = "title"
