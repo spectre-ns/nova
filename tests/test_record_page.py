@@ -71,7 +71,7 @@ def test_a_signed_move_says_what_is_signed_and_takes_the_signers_confirmation(hu
     seen = re.search(r'name="_seen" value="([^"]+)"', screen).group(1)
     code, page = call(server, "POST", f"{url}/move", tok, form={"to": "approved", "_screen": "1", "_seen": seen,
                                                                  "_comment": "Checked the log"})
-    assert code == 422 and "tick that you have read it" in page and "Checked the log" in page  # the comment kept
+    assert code == 422 and "Tick that you have read it" in page and "Checked the log" in page  # the comment kept
     code, page = call(server, "POST", f"{url}/move", tok, form={"to": "approved", "_screen": "1", "_seen": seen,
                                                                  "_sign_ok": "1", "passphrase": "wrong words",
                                                                  "_comment": "Checked the log"})
@@ -155,7 +155,7 @@ def test_work_is_cancelled_from_the_record_and_a_refusal_says_why_there(hub, ser
     if refuser:  # someone the work is not theirs to cancel: the record's page again, saying why
         code, page = call(server, "POST", f"/runs/{run['id']}/cancel", token(hub, refuser),
                           form={"reason": "not needed", "_back": back})
-        assert code == 403 and "you may not cancel it" in page and 'id="work"' in page
+        assert code == 403 and "You may not cancel it" in page and 'id="work"' in page
         assert hub.engine.run(run["id"])["status"] == "running"
     code, _ = call(server, "POST", f"/runs/{run['id']}/cancel", token(hub, "jo"),
                    form={"reason": "booked by phone", "_back": back})

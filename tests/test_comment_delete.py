@@ -102,7 +102,7 @@ def test_another_person_cannot_delete_it_there_is_no_button_and_the_post_is_refu
     with pytest.raises(Denied, match="only the person who wrote"):
         live.delete(liam, ref, c["id"], r["id"])
     code, body = call(server, "POST", f"/records/{ref}/comments/{c['id']}/delete", token(hub, "liam"), form={})
-    assert code == 403 and "only the person who wrote a comment may delete it" in body
+    assert code == 403 and "Only the person who wrote a comment may delete it" in body
     code, _ = call(server, "POST", f"/records/{ref}/comments/{c['id']}/replies/{r['id']}/delete", token(hub, "liam"), form={})
     assert code == 403
     assert not hub.db.live_comments.get(c["id"]).get("deleted") and not hub.db.live_comments.get(c["id"])["replies"][0].get("deleted")

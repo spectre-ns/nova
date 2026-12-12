@@ -364,7 +364,7 @@ def test_the_track_s_refusal_names_who_holds_it_here(marina, web):
     code, text = call(web, "GET", "/track", token(marina, "wren"))
     assert code == 403 and "a policy owner (someone who holds the Kit lead role)" in text
     code, text = call(web, "GET", "/access", token(marina, "wren"))
-    assert code == 403 and "who accessed a file is reported by a policy owner (someone who holds the Kit lead role)" in text
+    assert code == 403 and "Who accessed a file is reported by a policy owner (someone who holds the Kit lead role)" in text
     marina.authz.write([("organization:main", "policy_owner", member_ref("dale"))])      # a person it is given to, by name
     assert marina.policy_owners_words() == "a policy owner (someone who holds the Kit lead role or Dale Hines)"
 

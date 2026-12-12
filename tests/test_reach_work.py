@@ -910,7 +910,7 @@ def test_the_item_context_api_refuses_work_out_of_reach_as_the_item_page_does(hu
     code, body = call(server, "GET", f"/api/items/{item['id']}/context", liam)
     page_code, page = call(server, "GET", f"/items/{item['id']}", liam)
     assert code in (403, 404) and "this item is not yours to open" in body
-    assert "this item is not yours to open" in page
+    assert "This item is not yours to open" in page
     assert "Plan the job" not in body and "team" not in body.lower() and "Paint the shed" not in body, body
     assert any(e["subject"] == f"item:{item['id']}" for e in hub.track.list(actor="liam", limit=50)
                if e["action"] == "access.denied")
