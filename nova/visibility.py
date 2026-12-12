@@ -382,6 +382,27 @@ def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
     return ok and not hub.kept_from(me, run.get("record"), reach=reach)
 
 
+def involved_in_run(hub, me: dict, run: dict) -> bool:
+    """Whether the work of ``run`` is the member's: they started it, or any of its items is assigned to them or to a
+    group they are in."""
+    if run.get("started_by") == me.get("id"):
+        return True
+    groups = list(me.get("roles") or [])
+    return bool(hub.db.items.find_one({"run_id": run["id"], "$or": [{"assignee": me.get("id")},
+                                                                   {"role": {"$in": groups}}]}, fields=["id"]))
+
+
+def may_see_run(hub, me: dict, run: dict, reach=None) -> bool:
+    """Whether a member may see a run (in a list, a search, or by its address). One about a record out of their reach is
+    not seen. The hub's own notices (a mention, a change waiting for approval: runs of version 0) are told to the people
+    they are for, and are seen by them (and by whoever started them) and by no one else. Any other work is listed to
+    whoever reaches its record: what a member may not read of it is left out of its page, not the whole of it."""
+    ref = run.get("record")
+    if ref and kept_by_reach(hub, me, ref, reach or hub.reach(me)):
+        return False
+    return run.get("version") != 0 or involved_in_run(hub, me, run)
+
+
 class Viewer:
     """One member's view; caches workflow lookups, and what the member may read, for a page's worth of events (a
     Viewer lives for one page or call, so a grant changed meanwhile applies from the next)."""

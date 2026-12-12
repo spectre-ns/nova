@@ -836,7 +836,8 @@ def test_the_engine_runs_page_through_what_is_left_out_so_a_limit_is_still_full(
     amara, liam = M(hub, "amara"), M(hub, "liam")
     for _ in range(3):
         _item(hub, amara, w["b"], "job-sort", "sort")  # newer runs, out of Liam's reach
-    whole = [r["id"] for r in hub.engine.runs(limit=1000) if r.get("record") != w["b"]]
+    whole = [r["id"] for r in hub.engine.runs(limit=1000) if r.get("record") != w["b"]  # (and the hub's notices told to others)
+             and (r["version"] != 0 or visibility.involved_in_run(hub, liam, r))]
     assert [r["id"] for r in hub.engine.runs(limit=1000, member=liam)] == whole
     for n in (1, 2, 5, len(whole)):
         assert [r["id"] for r in hub.engine.runs(limit=n, member=liam)] == whole[:n]

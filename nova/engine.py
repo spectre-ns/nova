@@ -1047,10 +1047,10 @@ class Engine:
     def runs(self, *, record: str | None = None, mentions: str | None = None, status: str | None = None,
              limit: int = 100, member: dict | None = None) -> list[dict]:
         """``record``: runs about that record. ``mentions``: runs about it or that carry it in their inputs or data
-        (a result review is about the client, and its input is the result). ``member``: leave out the runs about a
-        record out of that member's reach under scopes (the one place a list of runs is limited by reach; the
-        newest ``limit`` of what they reach are returned). Without it nothing is left out: the hub's own automation
-        asks of all of them."""
+        (a result review is about the client, and its input is the result). ``member``: leave out the runs that member
+        may not see (``visibility.may_see_run``: about a record out of their reach under scopes, or a notice told to
+        others; the one place a list of runs is limited so; the newest ``limit`` of what they may see are returned).
+        Without it nothing is left out: the hub's own automation asks of all of them."""
         flt: dict = {}
         if record:
             flt["record"] = record
@@ -1059,19 +1059,15 @@ class Engine:
         order = RUNS_NEWEST
         if mentions:  # about it, or carrying it anywhere in its data: a run keeps the records it carries in ``refs``
             flt["refs"] = mentions
-        reach = self.hub.reach(member) if member is not None else None
-        if reach is None or reach.sees_all:
+        if member is None:
             return [_plain(r) for r in self.hub.db.runs.find(flt, sort=order, limit=limit)]
+        reach = visibility.KeptMemo(self.hub.reach(member))  # each record asked of once
         out: list[dict] = []
-        seen: dict[str, bool] = {}
         chunk, skip = max(limit, 100), 0
         while len(out) < limit:  # a page at a time, so what is left out does not shorten the answer
             rows = self.hub.db.runs.find(flt, sort=order, limit=chunk, skip=skip)
             for r in rows:
-                ref = r.get("record")
-                if ref and ref not in seen:
-                    seen[ref] = bool(reach.keeps_from(ref))
-                if ref and seen[ref]:
+                if not visibility.may_see_run(self.hub, member, r, reach):
                     continue
                 out.append(_plain(r))
                 if len(out) >= limit:

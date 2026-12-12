@@ -565,6 +565,18 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             raise NotFound("this item is not yours to open")
         return item, run
 
+    def _run_for(self, me, rid):
+        """A run, for a member who may see it (``visibility.may_see_run``). Others are told only that there is no such
+        work (a notice's title can name a person and why)."""
+        from ..visibility import may_see_run
+        run = self.hub.engine.run(rid)
+        if run.get("record"):
+            self.hub.require_reach(me, run["record"])  # a run about a record out of reach is refused as the record is
+        if not may_see_run(self.hub, me, run):
+            self.hub.track.append(me, "access.denied", f"run:{rid}", data={"relation": "reader", "what": "a piece of work"})
+            raise NotFound("this work is not yours to open")
+        return run
+
     def page_item_or_its_record(self, req, iid):
         """An item's own address: open work on a record goes to the record's page, where it is done; anything else
         has the item's page."""
@@ -745,7 +757,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             self.hub.note_view(me, run["record"], how=f"run {run['id']}")
 
     def api_run(self, req, rid):
-        run = self.hub.engine.run(rid)
+        run = self._run_for(req["me"], rid)
         if run.get("record"):
             self.hub.require_reach(req["me"], run["record"])  # refused as opening the record is (no view is noted)
         self._note_run_view(req["me"], run)
@@ -3806,7 +3818,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """Work about a record is worked on the record's page: there it goes, to its work (303). Work about no
         record (or a record of a type this member may not read) keeps this page: where it is and its steps."""
         me, hub = req["me"], self.hub
-        run = hub.engine.run(rid)
+        run = self._run_for(me, rid)
         ref = run.get("record")
         if ref and "/" in ref:
             hub.require_reach(me, ref)  # a run about a record out of reach is refused as the record is
