@@ -3151,7 +3151,6 @@ def test_a_rebuilt_unsealed_chain_is_never_sealed_on_start(tmp_path, monkeypatch
         raw.events.update({"seq": row["seq"]}, {"$set": {"data": d, "prev": prev, "hash": h, "mac": None}})
         prev = h
     (state / "track.anchors").unlink(missing_ok=True)
-    raw.records.delete({"type": "UserGroup"})   # the records of the groups (the organization's own) are made again on start
     hub = Hub(state)
     assert hub.pack_problem and not marker.exists()
     assert not hub.track.verify()["ok"]
