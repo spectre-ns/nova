@@ -9257,6 +9257,9 @@ def test_on_cancel_actions_run_in_the_cancel_and_cancel_by_gives_cancelling_to_t
             parse(bad)
         assert any(says in p for p in exc.value.problems), (says, exc.value.problems)
     _jobs(hub, walked=False)
+    with pytest.raises(DefinitionError) as exc:   # a group nothing defines cannot be named in cancel_by: the pack check says so
+        hub.check_workflow(JOB_CHECK.replace('cancel_by = ["workshop-technician"]', 'cancel_by = ["workshop-wizard"]'))
+    assert any("cancel_by: there is no group 'workshop-wizard'" in p for p in exc.value.problems), exc.value.problems
     rana, amara, liam, noor = M(hub, "rana"), M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     w = hub.propose_workflow(rana, JOB_CHECK, "checks")
     hub.approve_workflow(amara, "job-check", w["version"])
