@@ -9,7 +9,7 @@ from nova.workflows import DefinitionError
 
 FOLDER = '''id = "Binder"
 title = "{name}"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 [[field]]
 name = "name"
 required = true
