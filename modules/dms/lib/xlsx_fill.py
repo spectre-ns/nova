@@ -849,6 +849,24 @@ def field_states(data: bytes) -> list[tuple[Field, str]]:
     return [(fd, _state(book, fd)) for fd in book.fields if not fd.problem and fd.rect]
 
 
+def field_words(data: bytes) -> dict[str, str]:
+    """What each ``fill_`` name of a workbook holds now, by its alias (the name without ``fill_``): the words of its cells, a
+    rectangle's cells separated by a bar. A name that holds nothing, or holds :data:`MARK`, is left out."""
+    data, _ = _f().template_to_document(data, "xltx")
+    book = Book(data)
+    out = {}
+    for fd in book.fields:
+        if fd.problem or not fd.rect:
+            continue
+        c1, r1, c2, r2 = fd.rect
+        sh = book.sheet(fd.part, (r2, c2))
+        words = [w.strip() for r in range(r1, r2 + 1) for c in range(c1, c2 + 1) if (w := _words_at(book, sh, r, c)) is not None]
+        if any(MARK in w for w in words) or not any(words):
+            continue
+        out.setdefault(fd.alias, " | ".join(w for w in words if w))
+    return out
+
+
 def _marks(book: Book, mark, values: dict, todo: dict) -> dict[str, dict[tuple[int, int], tuple[int, bool]]]:
     """``{sheet part: {(row, column): (its style now, red)}}``: the first cell of each field of ``mark`` (given no value), made
     to hold :data:`MARK` in ``todo``, to be made red; and each cell ``todo`` writes a value into that holds the mark now, to

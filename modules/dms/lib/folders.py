@@ -29,6 +29,8 @@ documents, 8 levels, 200 MB), a template with no released revision. Each comes b
 comment on what it was made in."""
 
 
+import json
+
 from nova import schema
 from nova.hub import Denied, Invalid, NotFound
 from nova.natural import natural_key
@@ -441,13 +443,45 @@ def _package_kind(hub, kind) -> str:
     return kind
 
 
+SET_BY_MAKING = ("title", "keeper", "made_from", "made_from_revision", "every_field_required", "no_task", "gaps", "owned_by",
+                "parent", "status", "id", "resourceType")   # what making a package itself sets: ``fields`` may not name them
+
+
+def _own_fields(hub, kind: str, raw) -> dict:
+    """The values ``fields`` gives a new package of ``kind`` for its own fields (an object, or its JSON text), a value that is
+    blank left out. Raises ValueError, in words, for text that is not an object, for a field the kind has not, and for one that
+    making the package sets itself. What the kind's type says of a value is checked when the package is made."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            raise ValueError("fields is a JSON object keyed by the package's own field names.") from None
+    if raw in (None, ""):
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("fields is an object keyed by the package's own field names.")
+    rt = hub.record_type(kind)
+    have = {f["name"] for f in (rt.fields if rt is not None else [])}
+    out = {}
+    for name, value in raw.items():
+        name = str(name)
+        if name in SET_BY_MAKING:
+            raise ValueError(f"fields may not give {name}: making the package sets it.")
+        if name not in have:
+            raise ValueError(f"{kind} has no field called {name}, so fields cannot give it a value.")
+        if value not in (None, "", []):
+            out[name] = value
+    return out
+
+
 def act_use_template(engine, run, step, params, actor, released: dict | None = None):
     """``dms.use-template``: make a document package in ``where`` (a document space or a folder), titled ``title`` and held
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
     last released, made again as new drafts, each said to be made from it. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
     later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled; ``values`` (an object keyed by a field's
-    tag or ``fill_`` name) fills those a new package's documents already know, and ``every_field_required`` holds the
+    tag or ``fill_`` name) fills those a new package's documents already know, ``fields`` (an object keyed by the package's
+    own field names) gives the new package those values as it is made (the kind's type checks them), and ``every_field_required`` holds the
     package back until each of its fields is filled (dms 26). ``released``: ``released_revision``'s answer
     for the template and the one who starts the run, when the caller has just got it (``_make_package``)."""
     hub = engine.hub
@@ -470,7 +504,8 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     package, made_now = _make_or_find(hub, actor, kind, where, title, tpl, {
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
         **({"every_field_required": True} if params.get("every_field_required") is True else {}),
-        **({"no_task": True} if params.get("no_task") is True else {})},
+        **({"no_task": True} if params.get("no_task") is True else {}),
+        **_own_fields(hub, kind, params.get("fields"))},
         run["id"], "package")
     result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
                        released=info)
@@ -665,7 +700,7 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     if found:
         return found, []
     made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper,
-                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task") if k in params},
+                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task", "fields") if k in params},
                                                       "kind": kind},
                             actor, released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])

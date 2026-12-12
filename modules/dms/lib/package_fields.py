@@ -36,10 +36,12 @@ def _word_parts(zf) -> list[str]:
     return out
 
 
-def file_fields(data: bytes, ext: str) -> list[dict] | None:
+def file_fields(data: bytes, ext: str, context: bool = False) -> list[dict] | None:
     """Each field of a Word document (``docx``) or a workbook (``xlsx``) once, in order: ``{key, title, state}``, ``key``
     the tag (or the ``fill_`` name without ``fill_``), ``state`` filled, empty, guidance or marked (a field that is in more
-    than one place is unfilled when any of them is). None when the file is neither, or cannot be read."""
+    than one place is unfilled when any of them is). With ``context``, each also has ``context``: the words around its first
+    place (a Word field's label or the paragraph above it; the label cell beside a workbook name, else the one above it).
+    None when the file is neither, or cannot be read."""
     flat = lib.office_flip   # noqa: F821
     rank = {"filled": 0, "empty": 1, "marked": 2, "guidance": 3}
     out: dict[str, dict] = {}
@@ -48,15 +50,20 @@ def file_fields(data: bytes, ext: str) -> list[dict] | None:
             wc = lib.word_controls   # noqa: F821
             zf = flat.open_zip(data)
             for part in _word_parts(zf):
-                for c in wc.scan(flat.xml_text(zf, part) or ""):
+                xml = flat.xml_text(zf, part) or ""
+                for c in wc.scan(xml):
                     if wc.is_field(c):
-                        got = out.setdefault(c.tag, {"key": c.tag, "title": (c.alias or c.tag).strip(), "state": "filled"})
+                        if c.tag not in out:
+                            out[c.tag] = {"key": c.tag, "title": (c.alias or c.tag).strip(), "state": "filled",
+                                          **({"context": wc.context_before(xml, c)} if context else {})}
+                        got = out[c.tag]
                         st = wc.state(c)
                         if rank[st] > rank[got["state"]]:
                             got["state"] = st
         elif ext == "xlsx":
             for fd, st in lib.xlsx_fill.field_states(data):   # noqa: F821
-                out.setdefault(fd.alias, {"key": fd.alias, "title": fd.title, "state": st})
+                out.setdefault(fd.alias, {"key": fd.alias, "title": fd.title, "state": st,
+                                          **({"context": fd.labels.get("left") or fd.labels.get("above") or ""} if context else {})})
         else:
             return None
     except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
@@ -172,9 +179,19 @@ def _sheet_values(data: bytes, values: dict, states: list) -> tuple[dict, list[s
     return good, left
 
 
-def fill_file(data: bytes, ext: str, values: dict, mark: bool = False) -> tuple[bytes, list[str], list[str]]:
+def _chosen(mark, key: str) -> bool:
+    """Whether ``mark`` (True, or a set of tags) says the field ``key`` is marked when it is left unfilled (a workbook's
+    name may be given with or without ``fill_``)."""
+    if isinstance(mark, (set, frozenset, list, tuple)):
+        wanted = {str(t).casefold() for t in mark}
+        return key.casefold() in wanted or f"fill_{key}".casefold() in wanted
+    return bool(mark)
+
+
+def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, list[str], list[str]]:
     """``(file, filled, marked)``: the Word document or workbook with each unfilled field given a value in ``values`` (by tag,
-    or by the ``fill_`` name) holding it, and, with ``mark``, each one still unfilled holding :data:`MARK` in red. What a
+    or by the ``fill_`` name) holding it, and, with ``mark``, each one still unfilled holding :data:`MARK` in red. ``mark``
+    is True (every field left unfilled) or a set of tags (only those of them that are left unfilled after the write). What a
     field already holds is never written over. ``filled`` and ``marked`` are field keys."""
     flat = lib.office_flip   # noqa: F821
     if ext == "docx":
@@ -193,7 +210,7 @@ def fill_file(data: bytes, ext: str, values: dict, mark: bool = False) -> tuple[
     if ext == "xlsx":
         states = file_fields(data, "xlsx") or []
         good, left = _sheet_values(data, values, states)
-        marks = [k for k in left if next(f["state"] for f in states if f["key"] == k) != "marked"] if mark else []
+        marks = [k for k in left if _chosen(mark, k) and next(f["state"] for f in states if f["key"] == k) != "marked"]
         if not good and not marks:
             return data, [], []
         return lib.xlsx_fill.fill(data, good, mark=marks), list(good), marks   # noqa: F821
@@ -246,11 +263,11 @@ def unmark_written(doc: dict, data: bytes, values: dict) -> str | None:
     return _prefilled_text({k: v for k, v in held.items() if k not in lost})
 
 
-def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark: bool = False, run_id=None,
+def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
                   said: str = "Filled", source: str = "") -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. ``to_fill`` says whether any field is still unfilled. None when the document
-    is not a draft, has no Word document or workbook, or nothing changed."""
+    is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`)."""
     if doc.get("status") != "draft":
         return None
     got = _file(hub, doc)
@@ -284,7 +301,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark: boo
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left)}
 
 
-def fill_package(hub, actor: dict, pkg: str, values: dict, mark: bool = False, run_id=None,
+def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=None,
                  said: str = "Filled", source: str = "") -> dict:
     """Fill every draft document in the package from ``values`` (one map for all of them, by tag or ``fill_`` name), each as
     :func:`fill_document`. ``{documents: [what each said], filled: n, marked: n}``."""
@@ -303,6 +320,76 @@ def unfilled_fields(hub, pkg: str) -> list[dict]:
     return [{"document": hub.key_of(ref) or ref, "title": hub.short_title(doc),
              "fields": [{"key": f["key"], "title": f["title"], "state": f["state"]} for f in fields]}
             for ref, doc, fields in still_to_fill(hub, pkg) if doc.get("status") == "draft"]
+
+
+# ------------------------------------------------------------------------------------------------------------- a chunk at a time
+CHUNK_FIELDS = 30        # fields in one chunk
+CHUNK_CHARS = 24000      # characters of titles and context in one chunk
+DIGEST_CHARS = 12000     # characters of the digest of what is filled
+DIGEST_VALUE = 300       # characters of one value in the digest
+
+
+def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUNK_CHARS) -> dict | None:
+    """The next chunk of a package to fill, for a person or a model that fills a long package a piece at a time; None when no
+    field is left to fill. It comes from the first draft document of the package, in the order the package holds them, that
+    has a field which is empty or still shows the template's guidance (a marked field is passed over, so each pass leaves
+    fewer): its first fields, at most ``limit`` of them, while their titles and context total at most ``max_chars`` (one
+    field is always given). ``{document, key, title, fields: [{key, title, state, context}], left, documents_left}``;
+    ``context`` is the words around the field in the document, ``left`` the fields to fill in the whole package and
+    ``documents_left`` the documents that have any."""
+    chunk, left, documents = None, 0, 0
+    for ref, doc in package_documents(hub, pkg):
+        if doc.get("status") != "draft":
+            continue
+        got = _file(hub, doc)
+        todo = [f for f in (file_fields(*got, context=True) if got else None) or [] if f["state"] in ("empty", "guidance")]
+        if not todo:
+            continue
+        left += len(todo)
+        documents += 1
+        if chunk is None:
+            fields, used = [], 0
+            for f in todo:
+                used += len(f["title"]) + len(f.get("context") or "")
+                if fields and (len(fields) >= limit or used > max_chars):
+                    break
+                fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or ""})
+            chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
+    if chunk is None:
+        return None
+    return {**chunk, "left": left, "documents_left": documents}
+
+
+def _held(data: bytes, ext: str) -> dict[str, str]:
+    """What each field of a Word document or workbook holds now, by key: only what has words of its own."""
+    if ext == "docx":
+        return lib.templates._held_words(data)   # noqa: F821
+    return lib.xlsx_fill.field_words(data)   # noqa: F821
+
+
+def package_digest(hub, pkg: str, cap: int = DIGEST_CHARS) -> str:
+    """What the documents of a package say so far, so that what is written next agrees with it: for each document that holds a
+    filled field, a line with its key and title, then a line ``tag: value`` for each (a long value is cut). A field that is
+    empty, shows guidance or is marked is left out. Cut at ``cap`` characters, at the end of a line."""
+    lines = []
+    for ref, doc in package_documents(hub, pkg):
+        got = _file(hub, doc)
+        try:
+            held = _held(*got) if got else {}
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            held = {}
+        if not held:
+            continue
+        lines.append(f"## {_named(hub, ref, doc)}")
+        for key, words in held.items():
+            words = " ".join(str(words).split())
+            lines.append(f"{key}: {words[:DIGEST_VALUE]}{'…' if len(words) > DIGEST_VALUE else ''}")
+    out = ""
+    for line in lines:
+        if len(out) + len(line) + (1 if out else 0) > cap:
+            return out if out else line[:cap]
+        out += ("\n" if out else "") + line
+    return out
 
 
 # ------------------------------------------------------------------------------------------------------------- actions
@@ -329,12 +416,13 @@ def _values(raw) -> dict:
 def act_package_fields(engine, run, step, params, actor):
     """``dms.package-fields``: what is still to fill in a package (``package``, the run's record when not given): each draft
     document with a field still to fill, by its key and title, and each such field's key (its tag, or its ``fill_`` name
-    without ``fill_``), title and state (empty, guidance, marked)."""
+    without ``fill_``), title and state (empty, guidance, marked). ``next`` is true while a chunk is left to fill
+    (:func:`next_to_fill`: a field that is empty or shows guidance; a marked one is not)."""
     hub = engine.hub
     pkg = _package(hub, run, params)
     docs = unfilled_fields(hub, pkg)
     n = sum(len(d["fields"]) for d in docs)
-    return {"package": pkg, "documents": docs,
+    return {"package": pkg, "documents": docs, "next": next_to_fill(hub, pkg) is not None,
             "summary": (f"{n} field(s) in {len(docs)} document(s) of {hub.key_of(pkg) or pkg} are still to fill."
                         if n else f"Every field of {hub.key_of(pkg) or pkg} is filled.")}
 
