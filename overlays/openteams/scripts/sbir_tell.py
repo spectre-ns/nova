@@ -1,8 +1,8 @@
-"""Telling people about a proposal: the SBIR lead when it is withdrawn, the lead and the managers when the agency answers.
+"""Telling people about an SBIR submission: the SBIR lead when it is withdrawn, the lead and the managers when the agency answers.
 
-Notices go to people only (``alert`` and the board never reach an agent). Each says the proposal's key and title and, for a
-withdrawal, the reason the person typed, or the agency's answer; nothing else of the record, because a notice's title may be
-shown where the record is not."""
+Notices go to people only (``alert`` and the board never reach an agent). Each says the submission's key and title and, for a
+withdrawal, the reason the person typed (else the one written on the submission, ``withdrawn_reason``), or the agency's answer;
+nothing else of the record, because a notice's title may be shown where the record is not."""
 
 MAX_TEXT = 200   # a notice's title
 
@@ -38,19 +38,22 @@ def _name(hub, ref: str) -> str:
     rec = hub.records.read(*ref.split("/", 1)) or {}
     key = hub.key_of(ref) or ""
     title = " ".join(str(rec.get("title") or "").split())
-    return " ".join(x for x in (key, f"“{title}”" if title else "") if x) or "A proposal"
+    return " ".join(x for x in (key, f"“{title}”" if title else "") if x) or "A submission"
 
 
 def act_tell(engine, run, step, params, actor):
-    """``openteams.sbir-tell``: tells the SBIR lead, by a notice, that a proposal was withdrawn and why, or, with ``managers``, tells the
-    lead and each manager the agency's answer. ``reason`` is the person's own words; ``answer`` is what the agency said, in
-    words. People only: a notice is never sent to an agent."""
+    """``openteams.sbir-tell``: tells the SBIR lead, by a notice, that a submission was withdrawn and why, or, with ``managers``, tells the
+    lead and each manager the agency's answer. ``reason`` is the person's own words (the submission's ``withdrawn_reason`` when it is
+    not given); ``answer`` is what the agency said, in words. People only: a notice is never sent to an agent."""
     hub = engine.hub
     from nova import schema
     ref = schema.ref_text(params.get("ref")) or str(run["record"])
     what = _name(hub, ref)
-    reason = " ".join(str(params.get("reason") or "").split())
     answer = " ".join(str(params.get("answer") or "").split())
+    reason = " ".join(str(params.get("reason") or "").split())
+    if not reason and not answer:
+        rec = hub.records.read(*ref.split("/", 1)) or {}
+        reason = " ".join(str(rec.get("withdrawn_reason") or "").split())
     if answer:
         text = f"{what}: {answer}"
     else:
