@@ -39,16 +39,23 @@ class HolderWords:
         except Exception:  # noqa: BLE001 - a role since removed
             return role
 
-    def _agent_of_role(self, role: str | None) -> str:
-        """"the review agent" when only agents hold the role (so the work waits for an agent, not for a person), else "":
-        what a wait for the role reads as."""
+    def _agent_holders(self, role: str | None) -> list[dict]:
+        """The members of the role when only agents hold it (so work waiting for the role waits for an agent, not for a
+        person), else an empty list."""
         if not role:
-            return ""
+            return []
         try:
             holders = self.hub.role(role).get("holders") or []
         except Exception:  # noqa: BLE001 - a role since removed
-            return ""
+            return []
         if not holders or any((m or {}).get("kind") != "agent" for m in holders):
+            return []
+        return holders
+
+    def _agent_of_role(self, role: str | None) -> str:
+        """"the review agent" when only agents hold the role (so the work waits for an agent, not for a person), else "":
+        what a wait for the role reads as."""
+        if not self._agent_holders(role):
             return ""
         name = self._holder_role(role)
         return f"the {name}" if name.lower().endswith("agent") else f"the {name} agent"
@@ -86,9 +93,13 @@ class HolderWords:
         return why
 
     def holder_avatar(self, item: dict) -> str:
-        """A board tile's avatar: the holder's, or an empty one that says which role it waits for."""
+        """A board tile's avatar: the holder's, or an empty one that says which role it waits for. Work that waits
+        for a role held by a single agent shows that agent, by name, as work given to a person shows the person."""
         h = holder(item)
         if h["member"]:
             return self._av(h["member"])
+        agents = self._agent_holders(h["role"])
+        if len(agents) == 1:
+            return self._av(agents[0])
         words = f"Waiting for {self._agent_of_role(h['role']) or self._holder_role(h['role'])}" if h["role"] else "Nobody has taken this yet"
         return f'<span class="av empty" role="img" title="{e(words)}" aria-label="{e(words)}">?</span>'
