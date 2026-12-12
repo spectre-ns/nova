@@ -21,6 +21,7 @@ WATCH = {"id": "night-watch", "name": "Night watch", "agents_only": True}
 
 def with_watch(doc):
     doc["groups"].append(dict(WATCH))
+    doc["groups"].append({"id": "harbour-master", "name": "Harbour master", "people_only": True})
 
 
 @pytest.fixture
@@ -132,3 +133,52 @@ def test_the_openteams_analyst_group_is_agents_only_and_the_sbir_groups_people_o
     said = {g["id"]: (g.get("people_only"), g.get("agents_only")) for g in doc["groups"]}
     assert said["sbir-analyst"] == (None, True)
     assert all(said[g] == (True, None) for g in ("sbir-lead", "sbir-manager", "sbir-sme"))
+
+
+# ------------------------------------------------------------------------- a field that picks groups by name
+SPACE = {"id": "Room", "label": "Room", "plural": "Rooms", "title": "{name}", "scheme": "logbooks",
+         "field": [{"name": "name", "label": "Name", "type": "string", "required": True},
+                   {"name": "seers", "label": "Groups that may see it", "type": "choice", "list": True,
+                    "choices_from": "groups"}]}
+
+
+def test_a_field_that_takes_its_choices_from_groups_offers_each_by_name_and_refuses_an_id_no_group_has(tmp_path, monkeypatch):
+    from nova.web.server import App
+    from test_groups_access import LOGBOOK, new_keys
+
+    def edit(doc):
+        new_keys(doc)
+        with_watch(doc)
+    hub, _ = a_yard(tmp_path, monkeypatch, edit=edit, types=(LOGBOOK, SPACE))
+    ann = M(hub, "ann")
+    made = hub.create_record(ann, "Room", {"name": "Dock", "seers": ["shipwright", "night-watch"]})
+    assert sorted(hub.records.read("Room", made["id"])["seers"]) == ["night-watch", "shipwright"]   # stored as group ids
+    with pytest.raises(Exception) as refused:
+        hub.create_record(ann, "Room", {"name": "Yard", "seers": ["shipwrights"]})
+    assert any("Groups that may see it: 'shipwrights' is not one of" in p for p in refused.value.problems)
+    app = App(hub, dev=True)
+    code, _, page = app.handle("GET", "/records/Room/new", {"cookie": "nova_as=ann"}, b"")
+    assert code == 200 and b"Shipwright" in page and b"Night watch" in page and b'value="shipwright"' in page
+
+
+def test_the_openteams_document_space_picks_groups_by_name_and_its_help_is_whole():
+    from pathlib import Path
+    doc = json.loads((Path(__file__).resolve().parent.parent / "overlays" / "openteams" / "types" / "DocumentSpace.json").read_text())
+    field = {f["name"]: f for f in doc["field"]}
+    assert field["reach_roles"]["label"] == "Groups that may see it"
+    assert field["reach_roles"]["type"] == "choice" and field["reach_roles"]["choices_from"] == "groups" and field["reach_roles"]["list"]
+    assert not field["private"]["help"].rstrip().endswith(" are") and "role" not in field["private"]["help"]
+
+
+def test_a_group_for_people_only_is_not_offered_to_an_agent_on_its_page_and_is_refused_it(yard):
+    from nova.web.server import App
+    hub, _ = yard
+    app = App(hub, dev=True)
+    code, _, page = app.handle("GET", "/team/yard-agent", {"cookie": "nova_as=una"}, b"")
+    assert code == 200 and b"Harbour master" not in page.split(b"Change groups")[1] and b"Night watch" in page.split(b"Change groups")[1]
+    code, _, page = app.handle("GET", "/team/bo", {"cookie": "nova_as=una"}, b"")
+    assert b"Harbour master" in page.split(b"Change groups")[1]
+    with pytest.raises(Denied, match=r"for people only"):
+        hub.set_roles(M(hub, "una"), "yard-agent", ["shipwright", "harbour-master"])
+    code, _, page = app.handle("GET", "/team/new", {"cookie": "nova_as=una"}, b"")
+    assert page.count(b"data-people-only") == 1 and page.count(b"data-agents-only") == 1
