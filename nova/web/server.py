@@ -1223,7 +1223,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         body = (f'{ok}{err}<form method="post" action="/settings/organization" class="card settings stack" style="max-width:760px">'
                 f'<h2>The organization</h2>{"".join(inputs)}<datalist id="tz-list">{tzs}</datalist>'
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
-                f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the role told when a '
+                f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
                 f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
                 f'<h2>Office files</h2><div class="field"><label>New documents and exports are<select name="office_format" '
                 f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">what a new '
@@ -1457,7 +1457,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             mine_by_role = [v for v in views if v.roles and set(v.roles) & set(me.get("roles") or [])]
             rest = [v for v in views if v not in mine_by_role]
             if mine_by_role:
-                parts.append('<div class="sec">For your role</div>')
+                parts.append('<div class="sec">For your groups</div>')
                 parts += [view_link(v) for v in mine_by_role]
             if rest:
                 parts.append('<div class="sec">Views</div>')
@@ -1885,7 +1885,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         words), never the workflow's name, which reads the same at every step; About says what the work is about
         (``Hub.run_title``); Status the state of the record it is about, when it has one (given ``me``)."""
         if not items:
-            return '<div class="empty-state">Nothing here yet. Work shows up here as it is given to you or to a role you hold.</div>'
+            return '<div class="empty-state">Nothing here yet. Work shows up here as it is given to you or to a group you are in.</div>'
         rows = []
         reach = self.hub.reach(me) if me else None
         for it in items:
@@ -1899,7 +1899,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                         f'<td>{e(self._role_words(it["role"]))}</td><td>{self.holder_html(it) if it["kind"] != "notice" else ""}</td>'
                         f'<td>{self._item_status(me, it, reach) if me else self._item_loz(it)}</td>'
                         f'<td class="muted" style="white-space:nowrap">{self._at(handed_at(it))}</td></tr>')
-        return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Role</th><th>Assignee</th>'
+        return ('<table class="list"><tr><th>Key</th><th>Work</th><th>About</th><th>Group</th><th>Assignee</th>'
                 f'<th>Status</th><th>Created</th></tr>{"".join(rows)}</table>')
 
     def _modules_stopped_band(self, me) -> str:
@@ -2144,7 +2144,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         parts.append(f'<h2>Ready for you ({len(ready)})</h2>{self._item_rows(ready, me=me)}')
         parts.append(f'<h2>Notices ({len(notices)})</h2>{self._item_rows(notices, me=me)}')
         if other:
-            parts.append(f'<details class="section"><summary><b>Work in your roles that you cannot take ({len(other)})</b>'
+            parts.append(f'<details class="section"><summary><b>Work for your groups that you cannot take ({len(other)})</b>'
                          f'</summary>{self._item_rows(other, True, me)}</details>')
         parts.append(self._home_records(me))
         sponsored = [m for m in self.hub.members() if m["sponsor"] == me["id"]]
@@ -2392,7 +2392,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if group == "workflow":
                 return run_of(it["run_id"])["workflow_id"]
             if group == "role":
-                return self._role_words(it["role"]) if it["role"] else "(no role)"
+                return self._role_words(it["role"]) if it["role"] else "(no group)"
             return ""
 
         lanes: dict = {}
@@ -2424,7 +2424,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                    + self._chip(q, "who", "agents", "Agents") + self._chip(q, "who", "people", "People")
                    + '<span class="gap"></span><span class="lbl">Group by</span>'
                    + self._chip(q, "group", "", "None") + self._chip(q, "group", "workflow", "Workflow")
-                   + self._chip(q, "group", "role", "Role") + "</div>")
+                   + self._chip(q, "group", "role", "Group") + "</div>")
         flows = [w["workflow"] for w in self.hub.workflows()]
         if flows:  # one workflow on a column per stage
             opts = "".join(f'<option value="{e(w.id)}"{" selected" if w.id == wid else ""}>{e(w.title)}</option>'
@@ -2846,7 +2846,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             step = None
         crumbs = [("/board", "Board"), (self.run_href(run), self.hub.run_title(req["me"], run)), ("", self._key(iid))]
         dl = [("Status", self._item_loz(item) + self._urgency(item)), ("Assignee", self.holder_html(item)),
-              ("Role", e(self._role_words(item["role"]) or "—")),
+              ("Group", e(self._role_words(item["role"]) or "—")),
               ("Type", f'{self._ki(item["kind"])} {e({"gate": "decision", "hold": "approval"}.get(item["kind"], item["kind"]))}')]
         if step and item["kind"] in ("task", "gate"):
             risk = f'<span class="badge risk-{e(step.risk)}">{e(step.risk)}</span>'
@@ -3241,8 +3241,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             # the notes sit under the choice and are read with it (aria-describedby); in the label they were its name
             out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required '
                        f'aria-describedby="{hid}"><option value="">Choose a person…</option>{opts}</select></label>'
-                       f'<small class="help" id="{hid}">It goes to this person, not to everyone who holds the '
-                       f'{e(self.hub.role_name(n["role"]))}.{barred}</small></div>')
+                       f'<small class="help" id="{hid}">It goes to this person, not to everyone in '
+                       f'{e(self.hub.group_names(n.get("groups") or n["role"]))}.{barred}</small></div>')
         return "".join(out)
 
     def page_decide(self, req, iid, *, kept: dict | None = None, error=None):
@@ -3605,7 +3605,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 return e(self.hub.definition_title("workflow", rest.split("@")[0]) or "a workflow")
         if kind == "block" and rest:
             return e(self.hub.definition_title("block", rest) or "a block")
-        words = {"step": "a step", "item": "a work item", "member": "a member", "role": "a role", "block": "a block",
+        words = {"step": "a step", "item": "a work item", "member": "a member", "role": "a group", "block": "a block",
                  "type": "a record type", "view": "a view", "skill": "a skill", "module": "a module"}
         if kind in words and rest:
             m = self.hub.db.members.get(rest) if kind == "member" else None
@@ -3858,7 +3858,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             missing = viewer.missing(visibility_classes(wf))
             kinds = " and ".join(self._class_name(c).lower() for c in missing) or "restricted"
             rows.append(f'<div class="row muted"><div class="t">{unseen} more step{"s" if unseen != 1 else ""} '
-                        f'{"are" if unseen != 1 else "is"} kept from your role: '
+                        f'{"are" if unseen != 1 else "is"} kept from you: '
                         f'{"they show" if unseen != 1 else "it shows"} {e(kinds)} information.</div></div>')
         events = list(reversed(hub.track.list(run_id=rid, limit=500)))
         actions = ""
@@ -3926,7 +3926,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             else:
                 missing = viewer.step_visible(wf, at)[1] if step else []
                 kinds = " and ".join(self._class_name(c).lower() for c in missing)
-                now = (f'<b>{schema.a_an(e(kinds))} step</b> <span class="muted">(kept from your role)</span>' if kinds
+                now = (f'<b>{schema.a_an(e(kinds))} step</b> <span class="muted">(kept from you)</span>' if kinds
                        else '<b>a step you may not see</b>')
             lines.append(("Now", now + (self._urgency(item) if item["status"] != "waiting" else "")))
             if item["status"] == "waiting":
@@ -3975,7 +3975,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return (f'{probs}<form method="post" action="/workflows/propose" class="card"><label>Workflow (JSON)'
                 f'<textarea name="source" rows="28" class="code" spellcheck="false">{e(source)}</textarea></label>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
-                f'<small>Actions available to automations: {e(actions)}. Roles: '
+                f'<small>Actions available to automations: {e(actions)}. Groups: '
                 f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small><button>Propose</button></form>')
 
     def _actions(self):
@@ -5074,7 +5074,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if not sections:
             parts.append("<p class='muted'>Nothing recorded yet.</p>")
         if chart["hidden"] or hidden:
-            parts.append('<p class="muted">Some records are kept from your role and are not shown.</p>')
+            parts.append('<p class="muted">Some records are kept from you and are not shown.</p>')
         word = sc["label"].lower()
         # its own record (every field, its moves, signatures and history): no other page links there, as a subject's
         # ref opens this page
@@ -5852,7 +5852,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             lines.append(f'{e(self._role_words(ev["data"]["removed"]))} taken away {self._at(ev["at"])} by '
                          f'{self.who(ev["actor"])}.')
         if not removed:
-            lines.append("No roles taken away in the last 90 days.")
+            lines.append("No groups taken away in the last 90 days.")
         now = clock.real().replace(microsecond=0).isoformat().replace("+00:00", "Z")
         n = hub.db.sessions.count({"member": mid, "revoked": 0, "expires_at": {"$gt": now}})
         lines.append(f'{n} open session{"s" if n != 1 else ""} now.' if n else "No open sessions now.")
@@ -6093,7 +6093,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'asked that {e(m["name"])} be in {asked}.</p>{self._account_history(m)}{btns}</div>')
         if (admin or owner_path) and mid != me["id"] and m["status"] == "active":
             note = ('<p class="muted">You do not manage members, so any change you ask for waits for a second policy '
-                    'owner: two policy owners together can give someone a role that manages members.</p>'
+                    'owner: two policy owners together can give someone a group that manages members.</p>'
                     if owner_path else "")
             out.append(f'<h2>Change groups</h2><form method="post" action="/team/{e(mid)}/roles" class="card">{note}'
                        f'<fieldset class="choices options"><legend>Groups {e(m["name"])} is in</legend>'

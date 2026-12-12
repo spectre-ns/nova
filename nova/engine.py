@@ -3124,7 +3124,8 @@ class Engine:
             record = rec if rec is not None else (self.hub.records.read(*about.split("/", 1)) if about and "/" in about else None)
             default = next((w for w in self.default_people(s, {"record": record or {}, "run": (run or {}).get("ctx", {}).get("run") or {}},
                                                            None if deciding else mover) if w in offered), None)
-        return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role, "people": people,
+        return {"key": f"{wid}/{s.id}", "title": s.title, "workflow": wtitle, "role": s.role,
+                "groups": self.hub.work_takers(s) or ([s.role] if s.role else []), "people": people,
                 "barred": barred, "unreached": unreached, "default": default,
                 "last": last if last in offered else None}
 

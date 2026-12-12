@@ -887,10 +887,20 @@ class MovesMixin:
         return out
 
     def role_name(self, rid) -> str:
-        """A role as a sentence names it, never by its id: "quality manager role"; several (a list), any one of
-        them: "manager (reviewer) or partner (CPA) role". A role since removed is said by its id."""
+        """A group as a sentence names it, never by its id: "quality manager group"; several (a list), any one of
+        them: "manager (reviewer) or partner (CPA) groups". A group since removed is said by its id."""
         rids = [rid] if isinstance(rid, str) else list(rid)
-        return " or ".join(schema.mid_sentence((self.db.roles.get(r) or {}).get("name") or r) for r in rids) + " role"
+        return " or ".join(schema.mid_sentence((self.db.roles.get(r) or {}).get("name") or r) for r in rids) + \
+            (" group" if len(rids) == 1 else " groups")
+
+    def group_names(self, rid) -> str:
+        """Groups named as the organization wrote them, for a sentence that already says what they are: "Director",
+        "Director or Document controller", "Author, Editor or Reviewer". A group since removed is said by its id."""
+        rids = [rid] if isinstance(rid, str) else list(rid)
+        names = [(self.db.roles.get(r) or {}).get("name") or r for r in rids]
+        if not names:
+            return "no group"
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
 
 
 def _either_way(n: dict, others: list[dict | None]) -> dict | None:
