@@ -3599,6 +3599,7 @@ def _hosted_entry(files):
 
 def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(hub, server, monkeypatch):
     rana = token(hub, "rana")
+    monkeypatch.setattr(hub.models, "allow_external", True)   # the sidebar's notice is for a server that allows them
     for files, said, not_said in ((True, "record text and the documents it reads",
                                    "never a document"),
                                   (False, "record text only, never a document", "documents it reads")):
@@ -3615,6 +3616,10 @@ def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(h
         assert "Data stays in" in banner and f"{the} sends {said}" in banner
     monkeypatch.setattr(hub, "hosted_policy", lambda: [])
     assert "Some data goes to" not in call(server, "GET", "/records/Document", rana)[1]
+    monkeypatch.setattr(hub, "hosted_policy", lambda: [_hosted_entry(False)])
+    monkeypatch.setattr(hub.models, "allow_external", False)   # listed, but switched off on this server: nothing goes
+    shell = call(server, "GET", "/records/Document", rana)[1]
+    assert "Some data goes to" not in shell and "data is kept in" not in shell
 
 
 def test_an_upload_over_the_limit_gets_a_page_in_words_with_the_way_back(hub, server):

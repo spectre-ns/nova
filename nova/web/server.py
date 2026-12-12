@@ -1507,9 +1507,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """Who works on organization data off the premises, and for which agents, by what the organization has listed (its
         pack's ``[[models.hosted]]``, and what a second policy owner approved on an agent's profile: reviewed
         settings): ``{"Anthropic, outside Canada": [agent ids]}``, once each. A record's values go there, never a
-        file. The hub's own policy is read, never a guess: it is the one place that knows both lists."""
+        file. The hub's own policy is read, never a guess: it is the one place that knows both lists. Nothing while the
+        server does not allow hosted models (``NOVA_ALLOW_EXTERNAL_MODELS``): the list is what the organization decided,
+        and the switch decides whether any of it happens."""
         rows = self.hub.hosted_policy() if self.hub.pack else []
         out: dict[str, list[str]] = {}
+        if not getattr(getattr(self.hub, "models", None), "allow_external", True):
+            return out   # hosted models are switched off on this server (the switch the runner reads): nothing goes there
         for r in rows:
             if r.get("agents"):
                 who = out.setdefault(f"{r['provider']}, {r['region']}", [])
