@@ -126,8 +126,10 @@ def status_inside(shape: dict, stop: str, statuses, initial: str | None) -> str 
 def resting_stops(shape: dict, statuses) -> dict[str, str]:
     """The ends of a workflow its record's status has no value for, that the record rests at in one of its statuses:
     a state with no work and no edge out, that is no status, entered only from one status (an outcome its work wrote
-    down: a submitted proposal Accepted stays Released). ``{stop: the status it rests in}``, in the order the
-    workflow lists them. Each list, board and strip that says where a record is reads its outcome from here."""
+    down: a submitted proposal Accepted stays Released), or from stops that are all inside that one status (an
+    answer written down at the stop where it was waited for: ``status_inside``). ``{stop: the status it rests in}``,
+    in the order the workflow lists them. Each list, board and strip that says where a record is reads its outcome
+    from here."""
     statuses = set(statuses or ())
     edges = [e for e in shape.get("edges") or [] if e.get("id")]
     out: dict[str, str] = {}
@@ -136,8 +138,9 @@ def resting_stops(shape: dict, statuses) -> dict[str, str]:
         if not sid or sid in statuses or st.get("work") or st.get("out"):
             continue
         froms = {e.get("from") for e in edges if sid in (e.get("lands") or [e.get("to")])}
-        if len(froms) == 1 and (src := next(iter(froms))) in statuses:
-            out[sid] = src
+        rests = {src if src in statuses else status_inside(shape, src, statuses, None) for src in froms}
+        if len(rests) == 1 and None not in rests:
+            out[sid] = next(iter(rests))
     return out
 
 

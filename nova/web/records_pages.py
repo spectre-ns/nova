@@ -2638,7 +2638,7 @@ class RecordPages:
         tone = self._state_tone(st, rt)
         words = rt.state_label(st) if rt is not None else schema.state_words(st)
         status = rt.status_label(st) if isinstance(rt, schema.RecordType) else words
-        return f'<span class="loz {tone}">{e(status if status == words else f"{status} · {words}")}</span>'
+        return f'<span class="loz {tone}">{e(schema.stage_words(status, words))}</span>'
 
     @staticmethod
     def _a_label(rt) -> str:
@@ -2656,7 +2656,7 @@ class RecordPages:
             return ""
         words = rt.state_label(st) if rt is not None else schema.state_words(st)
         status = rt.status_label(st) if isinstance(rt, schema.RecordType) else words
-        return schema.mid_sentence(status if status == words else f"{status} · {words}")
+        return schema.mid_sentence(schema.stage_words(status, words))
 
     @staticmethod
     def _group_words(rt, w, k) -> str:

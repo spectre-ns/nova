@@ -3804,6 +3804,17 @@ def state_words(st) -> str:
     return text[:1].upper() + text[1:] if text and not text.isupper() else text
 
 
+def stage_words(status: str | None, said: str) -> str:
+    """Where a record is, in words: its status, then the workflow's words for the stage it is at (``Draft · Deciding on
+    the draft``). The status is not said twice: when the stage's words are the status's, or begin with them (``Released``,
+    ``Released, to submit``), they stand alone."""
+    if not status or said == status:
+        return said
+    if said.startswith(status) and not said[len(status):len(status) + 1].isalnum():
+        return said
+    return f"{status} · {said}"
+
+
 def words(v) -> str:
     """A value as plain words: what a base text field holds, whatever shape the pack keeps it in."""
     if v is None:

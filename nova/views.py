@@ -1361,6 +1361,22 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
     return value
 
 
+def _stopped_value(hub, value, stops: dict, held: dict, rtype: str):
+    """``value`` (a board's cell) reading where a card is when its own work is at a stop its status has no value for, or
+    ended at an outcome that is none (``Hub.stops_of``), wherever its status is asked for: the status, then the stop
+    (``Hub.stop_words``), as the record's page says it. A card being revised while a version of it is in use (``held``)
+    is where it is in use, unless its work ended at an outcome, as the board's columns say."""
+    def stopped(row: dict, path: str):
+        ref = f"{row.get('resourceType') or rtype}/{row.get('id')}"
+        s = stops.get(ref)
+        if s and (s["ended"] or ref not in held):
+            rt = hub.type_for(hub.record_type(row.get("resourceType") or rtype), row)
+            if rt is not None and rt.lifecycle and path in (rt.lifecycle["path"], rt.lifecycle.get("field")):
+                return hub.stop_words(rt, s)
+        return value(row, path)
+    return stopped
+
+
 def _in_force_value(hub, value, held: dict[str, str], rtype: str, faces: dict | None = None, member: dict | None = None):
     """``value`` (a records widget's cell) reading the state a record is in force in (``Hub.in_force_states``: ``held``,
     by ref) wherever its status is asked for, and as it stands for every other field. ``faces`` (a board's cards,
@@ -2013,6 +2029,9 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
         held = {ref: hub.record_type(ref.split("/", 1)[0]).lifecycle["in_use"] for ref in faces}
         if held:
             value = _in_force_value(hub, value, held, w["type"], faces if w["kind"] == "board" else None, member)
+        stops = hub.stops_of(member, rows) if w["kind"] == "board" and w["source"] == "records" else None  # once
+        if stops:  # a card at a stop its status has no value for says the stop, as its page does
+            value = _stopped_value(hub, value, stops, held, w["type"])
         rank = _rank_of(hub, w)
         if rank:  # in the order people dragged them to: those not yet placed last, as they were
             placed = [r for r in rows if schema.first(r, rank["path"]) not in (None, "")]
@@ -2045,7 +2064,6 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
             d.update(timeline_of(hub, member, w, rows, value, ctx))
         elif w["kind"] in ("board", "chart"):
             groups: dict = {}
-            stops = hub.stops_of(member, rows) if w["kind"] == "board" and w["source"] == "records" else None  # once
             key = board_key(hub, member, w, rows, stops) if w["kind"] == "board" else \
                 (lambda r: str(_value(r, w["group_by"]) or "none"))
             for r in rows:
