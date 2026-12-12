@@ -183,6 +183,8 @@ class Places:
         pkg = self.package_at(ref, itself=True)
         if pkg is not None and pkg.hold in ("locked", "frozen"):
             return hub.package_lock_words(pkg)
+        if pkg is not None and pkg.hold == "let_go":   # released: it governs nothing now, and takes nothing new
+            return hub.package_closed_words(pkg)
         if self.closed(ref):
             return f"{name} takes nothing new: it is closed."
         if rt is not None and rt.package:

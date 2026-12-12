@@ -9371,7 +9371,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A record the package it is below governs (``[package]``) is not added, changed, moved in or moved out while the
         package holds it: ``locked``, unless by a run about the package itself (its own workflow: a release step), and
         ``frozen``, by no one; a pack upgrade is let through either way. While the package governs (any hold but
-        ``let_go``), the contents' own state is moved only by the package's run, never by hand (but to a state its lifecycle
+        ``let_go``), nothing new is added to a package that let go (released: ``package_closed_words``), the contents' own
+        state is moved only by the package's run, never by hand (but to a state its lifecycle
         puts aside, ``gone``, by a person while the package is editable), and a record with a run
         open of its own does not move into one. A package is never made inside another. A part a record covers keeps
         its own lock (``_check_part_lock``)."""
@@ -9396,6 +9397,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         changed_state = bool(rt.lifecycle and before is not None
                              and schema.first(before, rt.lifecycle["path"]) != schema.first(after, rt.lifecycle["path"]))
         for pkg in dict.fromkeys(p for p in (was, now) if p):
+            if pkg.hold == "let_go" and pkg is now and (was is None or was.ref != pkg.ref) and ran != pkg.ref:
+                raise Invalid(f"{self.package_closed_words(pkg)} Its {plural} are not {'added' if before is None else 'moved in'}")
             if pkg.hold in ("locked", "frozen") and not (pkg.hold == "locked" and ran == pkg.ref):
                 how = ("added" if before is None else "moved in" if pkg is now and (was is None or was.ref != pkg.ref)
                        else "moved out" if pkg is was and (now is None or now.ref != pkg.ref) else "changed")
@@ -9503,6 +9506,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         else:
             pkg = self.package_of(rec, rt)
         return pkg if pkg is not None and pkg.hold in ("locked", "frozen") else None
+
+    def package_closed_words(self, pkg) -> str:
+        """Why a package that let go of what it held (it is released) takes nothing new: ``DPKG-1 is released: it takes
+        nothing new.`` The Location pick, a start's guard and the write all say it."""
+        return f"{self._package_name(pkg)} is {pkg.rt.state_label(pkg.state).lower()}: it takes nothing new."
 
     def package_lock_words(self, pkg) -> str:
         """The one banner of a record a package locks: ``Locked: part of the template TPL-1, which is released. Revise

@@ -7,7 +7,7 @@ from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 from test_dms_training import dms  # noqa: F401  (document control with its demo)
-from test_web import server, token  # noqa: F401 - server is a fixture
+from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
@@ -96,3 +96,29 @@ def test_work_passed_up_because_hosted_models_are_off_says_so_and_not_that_the_m
     listed = passed_up(NotAllowed("anthropic/x is not listed for this agent"), True)
     assert listed.startswith("the model was not called: anthropic/x is not listed") and "failed" not in listed
     assert passed_up(ModelError("the server did not answer"), True) == "model failed: the server did not answer"
+
+
+# ------------------------------------------------------------------------------ a released package takes nothing new
+def test_a_released_package_is_not_offered_as_a_location_and_a_new_document_in_it_is_refused(tree, server):
+    import re
+
+    from dmstree import decide, doc, folder, link, package, ref, space
+    from test_dms_packages import a_package, send
+    from conftest import M
+    h = tree
+    drafting = a_package(h)
+    send(h, drafting)
+    decide(h, drafting["package"], "approve", workflow="dms-package")
+    open_ = package(h, "Still drafting", space(h, "Monthly"))
+    page = call(server, "GET", "/records/Document/new", token(h, "sam"))[1]
+    sel = page.split('<select name="owned_by"', 1)[1].split("</select>", 1)[0]
+    got = {v for v, _ in re.findall(r'<option value="([^"]+)"[^>]*>([^<]*)</option>', sel)}
+    assert ref(open_) in got                                           # a package still being drafted takes a document
+    assert drafting["package"] not in got and drafting["folder"] not in got   # a released one, and its folders, do not
+    with pytest.raises(Invalid, match="takes nothing new"):             # and the write agrees
+        h.create_record(M(h, "sam"), "Document", {"title": "Late addition", "owned_by": link(drafting["package"]),
+                                                  "parent": link(drafting["package"])})
+    made = h.create_record(M(h, "sam"), "Document", {"title": "On time", "owned_by": link(ref(open_)),
+                                                     "parent": link(ref(open_))})
+    assert made["id"]
+
