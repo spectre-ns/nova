@@ -515,9 +515,17 @@ class RecordPages:
         def walking(wf) -> bool:
             return bool(wf.record) and not wf.new_record and wf.id not in own
 
+        def button(wf) -> str:
+            look = f'btn{" " + e(kind) if kind else ""}'
+            if hub.engine.start_opens_form(wf):  # nothing to ask, and a form next: one click starts it, no empty dialog first
+                return (f'<form method="post" action="/start" class="inline"><input type="hidden" name="_workflow" '
+                        f'value="{e(wf.id)}"><input type="hidden" name="_record" value="{e(ref)}">'
+                        f'<input type="hidden" name="_fixed" value="1"><button class="{look}">{e(wf.title)}</button></form>')
+            return (f'<a class="{look}" href="/start/{e(wf.id)}?record={e(urllib.parse.quote(ref, safe=""))}" '
+                    f'data-modal>{e(wf.title)}</a>')
+
         return "".join(
-            f'<a class="btn{" " + e(kind) if kind else ""}" href="/start/{e(wf.id)}?record='
-            f'{e(urllib.parse.quote(ref, safe=""))}" data-modal>{e(wf.title)}</a>'
+            button(wf)
             for wf in (w["workflow"] for w in hub.workflows())
             if (walks is None or walking(wf) == walks)
             and rtype in hub.engine.start_on(wf) and hub.can(me, "starter", f"workflow:{wf.id}")
