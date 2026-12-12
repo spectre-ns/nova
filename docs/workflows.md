@@ -1688,7 +1688,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 | `input` / `input.<name>` | the run's inputs, or one of them |
 | `<work>` | earlier work's (or an automation's) whole output |
 | `<work>.<field>` | one field of it |
-| `provider:<name>` | computed data: `free-slots`, `members`, or a provider a module adds |
+| `provider:<name>` | computed data: `free-slots`, `members`, `groups` (the organization's groups, by name), or a provider a module adds |
 | `file:<field>` | the file in that attachment field of the run's record: its name, type, size and words (none for a scan or a photo), and whether it is a picture; never its bytes. It needs a `record:<class>` entry beside it, the run's record's class |
 
 **What a person's step shows of it.** A person's step shows what it reads in a "What this step reads" box: each

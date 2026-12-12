@@ -679,7 +679,8 @@ class CatalogMixin:
             name = f.get("choices_from")
             if not name:
                 continue
-            fn = (self.pack.providers if self.pack else {}).get(name)
+            from .engine import CORE_PROVIDERS
+            fn = CORE_PROVIDERS.get(name) or (self.pack.providers if self.pack else {}).get(name)
             engine = getattr(self, "engine", None)  # not yet, while the hub is being made: none for now
             try:
                 items = list(fn(engine, {}, None, None) or []) if fn and engine is not None else []
@@ -1171,7 +1172,8 @@ class CatalogMixin:
                 problems.append(f"field {f['name']}: change_by: there is no role "
                                 f"{', '.join(repr(r) for r in f['change_by']['roles'] if r not in roles)}")
             name = f.get("choices_from")
-            if name and self.pack and name not in self.pack.providers:
+            from .engine import CORE_PROVIDERS
+            if name and self.pack and name not in self.pack.providers and name not in CORE_PROVIDERS:
                 problems.append(f"field {f['name']}: choices_from: there is no provider {name!r} (a pack's pack.py "
                                 f"PROVIDERS: {', '.join(sorted(self.pack.providers)) or 'none'})")
         known = self.type_ids() | {rt.id} | self.member_types() | set(schema.bases()) | {schema.ROOT}

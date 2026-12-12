@@ -549,7 +549,7 @@ service there is refused. Add `"agents": true` to a field an agent may be chosen
 `"roles": ["coach"]` (group ids) to one only members of a group may be named in (a lesson request's owner): its picker
 offers only them, and a create, an edit or a step's answer naming anyone else is refused (someone kept from before,
 who has since left the group, still saves). A `choice` whose list is the organization's own setting takes it from a
-module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, in place of `choices` and
+module's provider (`"choices_from": "school-courses"`, a name in a `pack.py`'s `PROVIDERS`, or the core's `groups`, the organization's groups by name, with `"list": true` to tick several; in place of `choices` and
 `labels`): the form offers that list, a new value outside it is refused, every page says a value by the provider's
 label, and a value kept from before (a course since dropped) still saves. A type's `flag` names a field shown
 beside each of its records in a list (a test's result, a lot's status): a choice there reads in its words, in the tone

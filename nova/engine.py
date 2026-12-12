@@ -830,7 +830,12 @@ def prov_members(engine, run, step, member):
     return [{"value": m["id"], "label": f"{m['name']} ({m['kind']})"} for m in engine.hub.members() if m["status"] == "active"]
 
 
-CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members}
+def prov_groups(engine, run, step, member):
+    """The organization's groups, each by its name (the value is the group's id)."""
+    return [{"value": g["id"], "label": g["name"]} for g in engine.hub.roles()]
+
+
+CORE_PROVIDERS = {"free-slots": prov_free_slots, "members": prov_members, "groups": prov_groups}
 
 
 # urgent work first, then what is due soonest, then the oldest

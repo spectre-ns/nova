@@ -2205,7 +2205,7 @@ def _check_members(rt: RecordType, raw) -> list[str]:
         lf = rt.field(raw["roles"]) if isinstance(raw["roles"], str) else None
         if lf is None or lf["type"] not in ("string", "choice") or "*" in lf["path"] or not (
                 lf.get("list") or lf["type"] == "string"):
-            out.append("members.roles: name a field (a list of words, with \"people\": true) that lists the roles "
+            out.append("members.roles: name a field (a list of words or choices) that lists the groups "
                        "that reach a record of the type")
             lf = None
     if not out:
