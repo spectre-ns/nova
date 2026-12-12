@@ -203,7 +203,7 @@ def test_a_person_named_for_work_takes_only_the_exits_whose_groups_they_are_in(t
     shown = hub.engine.context(mel, item["id"])
     assert shown["step"]["outcomes"] == ["go-ahead"]
     assert next(f for f in shown["fields"] if f["name"] == "outcome")["choices"] == ["go-ahead"]
-    with pytest.raises(Denied, match="may not take 'Drop the job': it is for the yard lead"):
+    with pytest.raises(Denied, match="may not take 'Drop the job': it is for the Yard lead group"):
         hub.engine.decide(mel, item["id"], "drop", "not mine to take")
     assert hub.db.items.get(item["id"])["step_id"] == "agree"   # refused: still at the decision
     hub.engine.decide(mel, item["id"], "go-ahead", "agreed")
