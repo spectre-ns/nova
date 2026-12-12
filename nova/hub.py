@@ -3746,12 +3746,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _nobody_takes_warnings(self, wf: wfmod.Workflow) -> list[str]:
         """A person's task or decision that no group may take: none of the ways out of its state lists a group, and the Move
-        list of the record type is empty (or the workflow is about no record type). One person's own work (``assign_to``)
-        is no group's, and is not warned of. Said as a warning, not refused: the lists are the organization's, changed in
+        list of the record type is empty (or the workflow is about no record type). A step given to a named person (``assign_to``) is
+        warned of like any other: the person named is limited to those who take its exits. Said as a warning, not refused: the lists are the organization's, changed in
         the web after the files are read, and a module's workflow is read before the organization lists its groups."""
         out = []
         for s in wf.steps:
-            if s.kind in ("task", "gate") and s.exits and not s.assign_to and not self.work_takers(s):
+            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s):
                 about = (f"nobody may move {schema.mid_sentence(self.record_type(wf.record).label) if self.record_type(wf.record) else wf.record} "
                          f"records" if wf.record else "the workflow is about no record type")
                 out.append(f"Nobody may take '{s.title}' in {wf.title}: none of the ways out of its state lists a group, and {about}.")
@@ -3759,14 +3759,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def work_takers(self, step) -> list[str]:
         """The groups that take a step's work: those that take the exits out of its state (each exit's own list, or the
-        Move list of the record type where it lists none), in order. Empty for work that is one person's own (an
-        ``assign_to`` whose exits list no group of their own: nobody else takes it) and for a step with no exits."""
+        Move list of the record type where it lists none), in order. Empty where no group may take them (no exit lists
+        one and the Move list is empty: ``assign_to`` does not change it, a person named is limited to those who take the
+        exits) and for a step with no exits."""
         wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
         if not wid or not exits or step.kind not in ("task", "gate"):
             return []
         own = {e: self.exit_groups(wid, e) for e in exits}
-        if getattr(step, "assign_to", None) and not any(own.values()):
-            return []
         groups = [g for e in exits for g in own[e]]
         if not all(own.values()):
             groups += self.exit_takers(wid, next(e for e in exits if not own[e]))
@@ -3774,9 +3773,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def work_role(self, step) -> str | None:
         """The group a step's work waits for, to say so and to hold the item: the first of those that take it
-        (``work_takers``); None when it is one person's own work or nobody may take it."""
-        groups = self.work_takers(step)
-        return groups[0] if groups else None
+        (``work_takers``); None when everyone alone takes it (one person's own work, given by name) or nobody may take it."""
+        return next((g for g in self.work_takers(step) if g != EVERYONE), None)
 
     def _is_work_role(self, step, role: str | None) -> bool:
         """Whether ``role`` is what the work was given to (None, or one of the groups that take it), not a group that took

@@ -5159,7 +5159,8 @@ class RecordPages:
         if step.at_state != cur or not hub.engine.eligibility(me, item)[0]:
             return {}
         # a step with outcomes ends by one of them, each an edge; a step with none ends by its one way on
-        edges = set(hub.engine.open_outcomes(run, step)) if step.outcomes else {step.on_edge}
+        edges = set(hub.engine.open_outcomes(run, step, me, item)) if step.outcomes else {step.on_edge}
+        edges = {x for x in edges if hub.engine.exit_open_to(me, item, step, x)}   # only the exits they take
         verb = "decide" if step.kind == "gate" else "answer"
         iid = item.get("id") or item.get("_id")
         out = {}

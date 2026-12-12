@@ -9709,21 +9709,21 @@ id = "read"
 """
 
 
-def test_a_task_with_no_role_is_its_one_persons_own_work_and_nobody_else_does_it(hub):
-    """Rule: a task with ``assign_to`` whose exits list no group of their own is that one person's own work
-    (``Hub.work_takers``, ``Engine._route``, ``Engine.eligibility``, ``Engine.may_reassign``): it goes to them when
-    they are an active person; nobody else takes it, does it or is given it, and no agent ever does. When the one it
-    names is not an active person here (an agent, say), it is raised, never left to wait unseen
-    (``Engine._nobody_holds``)."""
+def test_a_task_for_everyone_given_to_one_person_is_their_own_work_and_nobody_else_does_it(hub):
+    """Rule: a task with ``assign_to`` whose exit lists ``everyone`` is that one person's own work (``Hub.work_takers``,
+    ``Engine._route``, ``Engine.eligibility``, ``Engine.may_reassign``): it goes to them when they are an active person;
+    nobody else takes it, does it or is given it, and no agent ever does. When the one it names is not an active person
+    here (an agent, say), it is raised, never left to wait unseen (``Engine._nobody_holds``). (An exit that lists nothing is
+    the Move list's, as for any step: naming a person gives no one else's work to them.)"""
     from nova import workflows as wfmod
-    assert not wfmod.parse(OWN_WORK).step("read").role
+    assert not wfmod.parse(OWN_WORK).step("read").role   # read alone, a step has no takers
     jo, rana, noor = M(hub, "jo"), M(hub, "rana"), M(hub, "noor")
     w = hub.propose_workflow(jo, OWN_WORK, "own reading")
     hub.approve_workflow(rana, "own-reading", w["version"])
-    set_lists(hub, "own-reading", start=["workshop-front-desk"])
+    set_lists(hub, "own-reading", start=["workshop-front-desk"], exits={"read": ["everyone"]})
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "noor"})
     item = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "read"))
-    assert item["assignee"] == "noor" and not item["role"]
+    assert item["assignee"] == "noor" and not item["role"]   # everyone takes it: no group holds it
     for other in ("jo", "rana", "amara", "service-admin-agent"):
         ok, why = hub.engine.eligibility(M(hub, other), item)
         assert not ok and why in ("it is assigned to someone else", "it is one person's own work: only they do it")
@@ -9735,7 +9735,7 @@ def test_a_task_with_no_role_is_its_one_persons_own_work_and_nobody_else_does_it
     assert hub.engine.run(run["id"])["status"] == "completed"
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "scribe-agent"})
     item = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "read"))
-    assert item["assignee"] is None and not item["role"]   # an agent named: nobody is given it
+    assert item["assignee"] is None   # an agent named: nobody is given it
     assert not hub.engine.eligibility(M(hub, "scribe-agent"), item)[0] and not hub.engine.eligibility(noor, item)[0]
     assert hub.db.events.find_one({"action": "item.unstaffed", "subject": f"item:{item['id']}"})   # and it is raised
 
@@ -9869,7 +9869,7 @@ def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgen
     jo, rana = M(hub, "jo"), M(hub, "rana")
     w = hub.propose_workflow(jo, OWN_WORK, "own reading")
     hub.approve_workflow(rana, "own-reading", w["version"])
-    set_lists(hub, "own-reading", start=["workshop-front-desk"])
+    set_lists(hub, "own-reading", start=["workshop-front-desk"], exits={"read": ["everyone"]})
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "noor"})
     iid = item_for(hub, hub.engine.run(run["id"]), "read")
     hub.db.items.set(iid, {"due_at": "2020-01-01T00:00:00Z"})   # past its time

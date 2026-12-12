@@ -279,16 +279,14 @@ class Pack:
 
     def step_takers(self, step) -> list[str]:
         """The groups that take a step's work, as the organization's files say (``access``): the groups its exits list,
-        and the Move list of its workflow's record type for an exit that lists none; none for one person's own work
-        (``assign_to`` with no list on its exits). A hub asks its own tuples instead (``Hub.work_takers``)."""
+        and the Move list of its workflow's record type for an exit that lists none (``assign_to`` does not change
+        it). A hub asks its own tuples instead (``Hub.work_takers``)."""
         wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
         if not wid or not exits or step.kind not in ("task", "gate"):
             return []
         access = self.access or {}
         listed = ((access.get("workflows") or {}).get(wid) or {}).get("exits") or {}
         own = {e: list(listed.get(e) or []) for e in exits}
-        if getattr(step, "assign_to", None) and not any(own.values()):
-            return []
         groups = [g for e in exits for g in own[e]]
         if not all(own.values()):
             groups += self._move_list(wid)
@@ -340,8 +338,9 @@ class Pack:
                 if r and r not in roles:
                     problems.append(f"step {s.id}: there is no role {r!r} (roles: {', '.join(sorted(roles))})")
             if s.kind == "task" and s.assign_to and (s.escalate_to or s.people_role) and not self.step_takers(s):
-                problems.append(f"step {s.id}: a task given to one person (assign_to) whose ways out list no group is that "
-                                f"person's own work: nobody takes it over, so it has no escalate_to or people_role")
+                problems.append(f"step {s.id}: a task given to one person (assign_to) that no group may take (its ways out "
+                                f"list none, and the Move list of its record type is empty): nobody takes it over, so it has no "
+                                f"escalate_to or people_role")
             if s.skill and s.skill not in skills:
                 problems.append(f"step {s.id}: there is no skill {s.skill!r}")
             for f in s.fields:
