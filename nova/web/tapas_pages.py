@@ -123,7 +123,7 @@ class TapasPages:
                 f'<form method="post" action="/team/access/{e(tid)}/admit" class="stack">'
                 f'<label>Name<input name="name" value="{e(r.get("display") or r.get("username") or "")}"></label>'
                 f'<fieldset class="choices options"><legend>Roles</legend>'
-                f'{self._role_boxes((), reasons=reasons)}</fieldset>{use}'
+                f'{self._role_boxes((), reasons=reasons, kind="person")}</fieldset>{use}'
                 f'<div class="filters"><button class="primary">Admit</button></div></form>'
                 f'<form method="post" action="/team/access/{e(tid)}/decline" class="inline">'
                 f'<input name="reason" placeholder="why (optional)" aria-label="Why you decline"> '
@@ -147,7 +147,7 @@ class TapasPages:
                   f'Admitting leaves the invite until you withdraw it or choose to use it up.</p>{invited}'
                   f'<form method="post" action="/team/invite" class="card stack">'
                   f'<label>Email<input name="email" type="email" required></label>'
-                  f'<fieldset class="choices options"><legend>Roles</legend>{self._role_boxes((), reasons=reasons)}'
+                  f'<fieldset class="choices options"><legend>Roles</legend>{self._role_boxes((), reasons=reasons, kind="person")}'
                   f'</fieldset><div class="filters"><button class="primary">Invite</button></div></form>')
 
     def _request_warnings(self, r: dict) -> str:

@@ -3386,6 +3386,20 @@ function kindFields(root) {
     kinds_.forEach((k) => k.addEventListener("change", sync));
     sync();
   });
+  // a group for agents only is not offered while the member being added is a person
+  root.querySelectorAll("form").forEach((form) => {
+    const only = form.querySelectorAll("[data-agents-only]");
+    const kinds_ = form.querySelectorAll("[name=kind]");
+    if (!only.length || !kinds_.length || form.dataset.agentsOnlyReady) return;
+    form.dataset.agentsOnlyReady = "1";
+    const sync = () => {
+      const on = [...kinds_].find((k) => k.type !== "radio" || k.checked);
+      const person = !on || on.value === "person";
+      only.forEach((l) => { l.hidden = person; const c = l.querySelector("input"); if (c) { c.disabled = person; if (person) c.checked = false; } });
+    };
+    kinds_.forEach((k) => k.addEventListener("change", sync));
+    sync();
+  });
 }
 
 function formModal() {
