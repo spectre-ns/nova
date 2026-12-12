@@ -46,6 +46,7 @@ from ..engine import handed_at
 from ..sandbox import ALLOWED_IMPORTS, TIMEOUT as SANDBOX_TIMEOUT
 from ..integrations import tapas
 from ..authz import SCHEME_RELATIONS
+from ..owners import MAX_OWNER_DEPTH
 from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissing, _and, member_ref
 from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
@@ -2176,6 +2177,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            actions=f'<a class="btn secondary" href="/board?who=mine">Your board</a>')
 
     HOME_RECORDS = 12  # the records Home lists as the member's own, and 8 more it lists as recent
+    HOME_SCAN = 200    # the records of one type it looks through to find them (parts are folded into what they are in first)
 
     @staticmethod
     def _naming(me: dict, rt, paths: list[str]) -> dict:
@@ -2197,7 +2199,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def _home_records(self, me) -> str:
         """The records the member leads (named in the type's keeper field, or one its ``followers`` name them in) or
         follows (asked to, or by commenting), whatever state they wait in, and the ones they opened lately, each with
-        where it stands: where a person starts who has no work of their own to do today. Only what they may read."""
+        where it stands: where a person starts who has no work of their own to do today. Only what they may read.
+
+        A record that is part of one the member leads (owned by it, however many records between) is not listed on its
+        own: the line of the one it is part of says so, "You lead it, and 15 documents in it", so a package a person
+        leads is not lost among the parts of it that they also lead. A part of something they do not lead is listed as
+        before, and so is any record they lead that is part of nothing."""
         hub = self.hub
         mine, seen = [], set()
         followed = {r["ref"] for r in hub.db.follows.find({"member": me["id"]}) if r.get("how") != "off"}
@@ -2208,28 +2215,20 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
             if ref in seen:
                 return
-            link = self._ref_html(me, ref, rec, redacted=redacted)
-            if not link:
-                return
             seen.add(ref)
-            mine.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(st, rt) if st is not None else ""}'
-                        f'</td><td class="muted">{how}</td></tr>')
+            mine.append({"ref": ref, "rt": rt, "rec": rec, "how": how, "st": st, "redacted": redacted})
 
         for tid, rt in sorted(hub.record_types().items()):
             keeper = rt.base_field("keeper")
             paths = ([keeper["path"]] if keeper and keeper["type"] == "member" else []) + list(rt.followers or [])
-            if len(mine) >= self.HOME_RECORDS:
-                break
             if not paths or not self._may_read(me, tid):
                 continue
             try:  # the records that name them, asked of the database: a type with many records cannot hide theirs
-                recs = hub.search_records(me, tid, limit=self.HOME_RECORDS, match=self._naming(me, rt, paths)) \
+                recs = hub.search_records(me, tid, limit=self.HOME_SCAN, match=self._naming(me, rt, paths)) \
                     if not any("*" in x for x in paths) else hub.search_records(me, tid, limit=200)
             except HubError:
                 continue
             for rec in recs:
-                if len(mine) >= self.HOME_RECORDS:
-                    break
                 ref = f"{rec.get('resourceType') or tid}/{rec['id']}"
                 if rt.lifecycle and rt.is_final(schema.first(rec, rt.lifecycle["path"])):
                     continue
@@ -2243,13 +2242,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         for ref in sorted(followed - seen):  # followed by asking (or by commenting), in a type that names no follower
             rtype, _, rid = ref.partition("/")
             rt = hub.record_type(rtype)
-            if len(mine) >= self.HOME_RECORDS or rt is None or not self._may_read(me, rtype) \
+            if len(mine) >= self.HOME_SCAN or rt is None or not self._may_read(me, rtype) \
                     or self.reach_of(me).keeps_from(ref):
                 continue
             rec = hub.records.read(rtype, rid)
             if rec and not (rt.lifecycle and rt.is_final(schema.first(rec, rt.lifecycle["path"]))):
                 row(ref, rt, rec, "You follow it")
-        led = "".join(mine)
+        led = "".join(self._home_lines(me, mine))
         recent, tried = [], 0
         for ev in hub.db.events.find({"actor": me["id"], "action": "record.viewed"}, sort=[("seq", -1)], limit=80):
             ref = ev.get("subject") or ""
@@ -2278,6 +2277,49 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     f'<table class="list"><tr><th>Record</th><th>Type</th><th>Where it is</th><th>Opened</th></tr>'
                     f'{"".join(recent)}</table></section>')
         return out
+
+    def _home_lines(self, me, mine: list[dict]) -> list[str]:
+        """The table rows of Home's records the member leads or follows (``mine``: each ref, type, record, how and
+        state), the parts of a record they lead folded into its line, and no more than ``HOME_RECORDS`` of them."""
+        hub = self.hub
+        led = {c["ref"] for c in mine if c["how"] == "You lead it"}
+        above: dict[str, str | None] = {}   # a record's owner, read once for all the parts of it
+
+        def into(c):  # the nearest record they lead that this one is part of, else None
+            owner, seen = hub.direct_owner(c["rec"], c["rt"]), set()
+            while owner and owner not in seen and len(seen) < MAX_OWNER_DEPTH:
+                if owner in led:
+                    return owner
+                seen.add(owner)
+                if owner not in above:
+                    kind, _, rid = owner.partition("/")
+                    above[owner] = hub.direct_owner(hub.records.read(kind, rid))
+                owner = above[owner]
+            return None
+
+        parts: dict[str, list[dict]] = {}
+        shown = []
+        for c in mine:
+            whole = into(c)
+            (parts.setdefault(whole, []) if whole else shown).append(c)
+        rows = []
+        for c in shown:
+            if len(rows) >= self.HOME_RECORDS:
+                break
+            link = self._ref_html(me, c["ref"], c["rec"], redacted=c["redacted"])
+            if not link:
+                continue
+            how, rt = c["how"], c["rt"]
+            kinds: dict[str, list] = {}
+            for part in parts.get(c["ref"], []):
+                kinds.setdefault(part["rt"].id, []).append(part["rt"])
+            if kinds:
+                how += ", and " + " and ".join(schema.counted(len(v), schema.mid_sentence(v[0].label),
+                                                              schema.mid_sentence(v[0].plural))
+                                                for v in kinds.values()) + " in it"
+            rows.append(f'<tr><td>{link}</td><td>{e(rt.label)}</td><td>{self._state_loz(c["st"], rt) if c["st"] is not None else ""}'
+                        f'</td><td class="muted">{how}</td></tr>')
+        return rows
 
     def _get_set_up(self, me) -> str:
         """A card for a new organization (one person, no records, no work): where to start. Shown to whoever may set the
