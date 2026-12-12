@@ -220,6 +220,6 @@ def test_the_page_offers_the_changes_to_a_policy_owner_and_to_no_one_else(org):
                              ("version", "1"))
     assert code == 303 and hub.pack.internet["only"]["scout-agent"] == ["fetch", "search"]
     code, _, page = _post(app, "una", "/settings/data-location/internet-agent", ("agent", "writer-agent"), ("tool", "fetch"))
-    assert code == 422 and b"its roles let it change things" in page
+    assert code == 422 and b"its groups let it change things" in page
     code, _, page = _post(app, "una", "/settings/data-location/models", ("agent", "scout-agent"), ("spec", OPUS), ("stop", "1"))
     assert code == 200 and b"Proposed" in page

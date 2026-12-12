@@ -8441,11 +8441,11 @@ def test_a_record_s_history_tells_its_edits_moves_and_steps_in_words_folding_wha
     i = text.index("Moved from doing to done, with Outcome: New seal fitted; Hours worked: 3")
     assert tl[i]["who"] == liam["name"] and tl[i]["at"]
     assert "Moved from done to approved; signed 'Approved' by " + amara["name"] in text
-    assert "'Do the work' started, for the technician role" in text
+    assert "'Do the work' started, for the Technician group" in text
     assert f"'Do the work' done by {liam['name']}" in text
     assert text.index("Moved from doing to done, with Outcome: New seal fitted; Hours worked: 3") < \
         text.index(f"'Do the work' done by {liam['name']}")
-    assert "'File the job sheet' started, for the technician role" in text
+    assert "'File the job sheet' started, for the Technician group" in text
     blob = json.dumps(tl)
     assert ref.split("/")[1] not in blob and "{" not in "".join(text) and run["id"] not in blob
     # who may not read the service class sees the stretches folded, and nothing of what they hold

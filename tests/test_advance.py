@@ -306,7 +306,7 @@ def test_a_pick_of_someone_who_does_not_hold_the_role_fails_the_step(chores):
     run = _go(hub, ref, "checking", '[start.do.params.answer]\nnote = "x"\n[start.do.params.assign]\n'
                                     '"chore-flow/check" = "jo"\n')  # jo is front desk
     st = run["steps"]["close"]
-    assert st["state"] == "failed" and "technician role" in st["error"]
+    assert st["state"] == "failed" and "Technician group" in st["error"]
     assert _status(hub, ref) == "working" and hub.engine.run(_run(hub, ref)["id"])["steps"]["do"]["state"] == "active"
 
 
