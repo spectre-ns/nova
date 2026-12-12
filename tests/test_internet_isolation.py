@@ -268,7 +268,7 @@ def test_a_web_agent_is_given_no_write_role_by_the_team_page_nor_when_it_is_made
     h = team
     held = list(M(h, WEB)["roles"])
     for owner in ("daniel", "sophie"):
-        with pytest.raises(Denied, match="has internet access, so it cannot hold a role that writes"):
+        with pytest.raises(Denied, match="has internet access, so it cannot hold a group that writes"):
             h.set_roles(M(h, owner), WEB, [*held, "document-author"])
     assert M(h, WEB)["roles"] == held and "document-author" not in held
     with pytest.raises(Invalid, match="write directly"):

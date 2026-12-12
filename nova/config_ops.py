@@ -382,7 +382,7 @@ def _work(sid: str, op: dict, doc, i, name, default_title: str) -> dict:
     if not role:
         role = next((w.get("role") for s in _own(doc.get("state")) for w in _own(s.get("work")) if w.get("role")), None)
     if not role:
-        raise OpError(f"op {i} ({name}): say which role does the work (role: the id of a role other steps use)")
+        raise OpError(f"op {i} ({name}): say which group does the work (role: the id of a group other steps use)")
     wid = f"{sid}-work"
     if any(w.get("id") == wid for s in _own(doc.get("state")) for w in _own(s.get("work"))):
         wid += "-2"

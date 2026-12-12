@@ -1033,7 +1033,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     "sliders") for g in self.hub.declared_groups().values()],
                  ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
         audit = ([("/track", "Track", "everything that happened, signed and chained", "track"),
-                  ("/access", "Access report", "who may read and write what", "access"),
+                  ("/access", "Access report", "who opened, changed or exported a file, and when", "access"),
                   ("/settings/analytics", "Process analytics", "where time goes in each workflow", "chart")]
                  if owner else [])
         if self._may_review_access(me):   # the policy owners and the people who manage members
@@ -1076,7 +1076,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         path = (req.get("path") or "/").rstrip("/") or "/"
         groups = self._settings(me)
         hrefs = ["/settings"] + [h for _, links in groups for h, *_ in links]
-        hits = [h for h in hrefs if path == h or path.startswith(h + "/")]
+        # (Overview is lit on its own page only: a page the person may not open, or none that exists, lights nothing)
+        hits = [h for h in hrefs if path == h or (h != "/settings" and path.startswith(h + "/"))]
         best = max(hits, key=len) if hits else None
 
         def link(h, label, icon):
@@ -3242,7 +3243,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             out.append(f'<div class="field"><label>Who does “{e(n["title"])}”{where} *<select name="{e(name)}" required '
                        f'aria-describedby="{hid}"><option value="">Choose a person…</option>{opts}</select></label>'
                        f'<small class="help" id="{hid}">It goes to this person, not to everyone in '
-                       f'{e(self.hub.group_names(n.get("groups") or n["role"]))}.{barred}</small></div>')
+                       f'{e(self.hub.group_words(n.get("groups") or n["role"]))}.{barred}</small></div>')
         return "".join(out)
 
     def page_decide(self, req, iid, *, kept: dict | None = None, error=None):
@@ -3460,7 +3461,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     f = field_of(over.group(1)) if over and rt is not None else None
                     if f is not None:
                         return e(f["label"])
-                if k in ("role", "escalate_to", "to_role") and self.hub._role_known(v):
+                if (k in ("role", "escalate_to", "to_role") or k in self.GROUP_KEYS
+                        and str(ev.get("action") or "").startswith("member.roles_")) and self.hub._role_known(v):
                     return e(self.hub.role(v)["name"])
                 if k in ("step", "step_id") and wf is not None:
                     try:
@@ -3508,7 +3510,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                name = "Kind of file" if k in self.EVENT_FILE_KIND else self.human(k)
+                name = ("Kind of file" if k in self.EVENT_FILE_KIND else "Groups" if k == "roles" else "Group" if k in ("role", "to_role") else self.human(k))
                 lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:
@@ -3959,7 +3961,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             prop = f' <span class="badge proposed">{w["proposed"]} proposed</span>' if w["proposed"] else ""
             rows.append(f'<tr><td><a href="/workflows/{e(wf.id)}"><b>{e(wf.title)}</b></a>{prop}'
                         f'<div class="muted">{e(schema.clip(wf.summary, 160))}</div></td><td>v{w["row"]["version"]}</td>'
-                        f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(", ".join(self.hub.start_groups(wf.id)))}'
+                        f'<td>{len(wf.steps)}</td><td>{agents}</td><td>{e(self._role_words(self.hub.start_groups(wf.id)))}'
                         f'{"<div class=muted>on " + e(wf.event) + "</div>" if wf.event else ""}</td>'
                         f'<td><a href="/workflows/{e(wf.id)}/edit">Edit</a></td></tr>')
         body = (f'<p class="muted">How this organization works, written down. Anyone may propose a change; a policy owner who '
@@ -5178,7 +5180,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """An event's name in words: the label its organization or module declares for it (``[[events]]`` with an ``id`` and
         a ``label``), else the key as words (``record.created`` -> Record created)."""
         pack = self.hub.pack
-        return (pack.event_label(action) if pack is not None else None) or self.human(action.replace(".", " "))
+        return ((pack.event_label(action) if pack is not None else None) or self.ACTION_WORDS.get(action)
+                or self.human(action.replace(".", " ")))
+
+    # events whose stored name keeps an older word (history is never rewritten): said with the word on screen today
+    ACTION_WORDS = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
+                    "member.roles_withdrawn": "Member groups withdrawn"}
+    GROUP_KEYS = frozenset({"added", "removed", "roles", "needs_approval"})   # what such an event lists: groups by id
 
     def _events(self, events, me, raw: bool = True) -> str:
         """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
@@ -5475,60 +5483,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            crumbs=[("/team", "Team"), (None, "Add people")])
 
     def _role_reach(self, roles: set[str], actor: dict | None, many: bool = False) -> dict[str, str]:
-        """What each role reaches that ``actor`` does not, in words ('reads visits and writes intake forms'), or what
-        it reaches at all when ``actor`` is None (``many``: said of several, 'they read', not 'it reads'). Only restricted data classes, emergency access and a closed scope's
-        override role (every record of the scope) count."""
-        hub, rclasses = self.hub, self.hub.restricted_classes()
-        found: dict[str, dict[str, list[str]]] = {}
-        for obj, rel, sub in hub.authz.read():
-            if not (sub.startswith("group:") and sub.endswith("#member")):
-                continue
-            role = sub.removeprefix("group:").removesuffix("#member")
-            if role not in roles or (actor is not None and hub.can(actor, rel, obj)):
-                continue
-            if rel in SCHEME_RELATIONS.values() and obj.startswith("scheme:") and obj[7:] in rclasses:
-                found.setdefault(role, {}).setdefault(self._class_name(obj[7:]), []).append(
-                    "reads" if rel == "viewer" else "writes")
-            elif rel == "break_glass" and obj == "organization:main":
-                found.setdefault(role, {}).setdefault("withheld files in an emergency", []).append("opens")
-        labels = reachmod.plan_of(hub).labels
-        for root, held in hub.scope_override_roles(actor).items():  # a closed scope's override role: all of it
-            for role in held & set(roles):
-                found.setdefault(role, {}).setdefault(f"every {labels.get(root) or 'scope'} kept to its members",
-                                                      []).append("reaches")
-        out = {}
-        for role, classes in found.items():
-            said = (lambda v: v.removesuffix("es") if v.endswith("ches") else v.removesuffix("s")) if many else (lambda v: v)
-            parts = [f'{" and ".join(said(v) for v in sorted(set(verbs), reverse=True))} {what}' for what, verbs in classes.items()]
-            out[role] = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
-        return out
+        """What each group reaches that ``actor`` does not, in words (``Hub.role_reach``)."""
+        return self.hub.role_reach(roles, actor, many)
 
     def _role_reasons(self, me: dict | None, kind: str = "person", sponsor: dict | None = None) -> dict[str, str]:
-        """Why each role the viewer may not give at once waits for a second policy owner, in words; and, for an agent
-        or a service, the roles its sponsor does not reach (giving one would be refused). Roles not named are given
-        at once."""
-        hub = self.hub
-        if me is None:
-            return {r: "a second policy owner approves" for r in hub.privileged_roles()}
-        priv, beyond = hub.privileged_roles(), hub.beyond_roles(me)
-        data = hub.data_roles() if kind != "person" else set()
-        out: dict[str, str] = {}
-        mine = self._role_reach(beyond, me)
-        for r in beyond:
-            out[r] = f"a second policy owner approves: it {mine.get(r, 'reaches information')}, which you do not"
-        for r in priv - beyond:
-            out[r] = "a second policy owner approves: it approves changes or manages members"
-        reach = self._role_reach(data - beyond - priv, None)
-        for r in data - beyond - priv:
-            out[r] = (f"a second policy owner approves: it {reach.get(r, 'reaches restricted information')}, "
-                      f"for an {kind}")
-        if sponsor is not None:
-            sp_beyond = hub.beyond_roles(sponsor)
-            theirs = self._role_reach(sp_beyond, sponsor)
-            for r in sp_beyond:
-                out[r] = (f"its owner does not reach this: it {theirs.get(r, 'reaches information')}, which "
-                          f"{sponsor['name']} does not")
-        return out
+        """Why each group the viewer may not give at once waits for a second policy owner (``Hub.role_wait_reasons``)."""
+        return self.hub.role_wait_reasons(me, kind, sponsor)
 
     def _role_boxes(self, have=(), pending=(), held: set[str] | None = None,
                     reasons: dict[str, str] | None = None) -> str:
@@ -5606,6 +5566,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                                                "sponsor": f.get("sponsor")}, error=exc)) from None
         raise Redirect(f"/team/{out['id']}")
 
+    # what the Team page says once an approval, or a request withdrawn, has gone through (``?done=`` on the address)
+    MEMBER_DONE = {"approve-roles": "Approved. The change to their groups is in force.",
+                   "withdraw-roles": "Withdrawn. Their groups stay as they were.",
+                   "approve-profile": "Approved. The new profile is in force.",
+                   "withdraw-profile": "Withdrawn. The profile stays as it was.",
+                   "approve-disable": "Approved. They are switched off.",
+                   "withdraw-disable": "Withdrawn. They stay switched on."}
+
     def page_member(self, req, mid, new_token: str | None = None, empty: list | None = None,
                     setup: dict | None = None, passphrase: tuple = ("", False), issued: dict | None = None):
         me, hub = req["me"], self.hub
@@ -5633,9 +5601,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            f'<label class="visually-hidden" for="token-label">What the token is for</label>'
                            f'<input id="token-label" name="label" placeholder="what the token is for">'
                            f'<button class="secondary">Issue a token</button></form>')
-        token = ""
+        token = (f'<div class="ok" role="status">{e(self.MEMBER_DONE[req["query"]["done"]])}</div>'
+                 if req["query"].get("done") in self.MEMBER_DONE else "")
         if new_token:  # shown in this response only: never put in a URL, where history and logs keep it
-            token = (f'<div class="card"><p>The new token, shown once (only its hash is stored). Copy it now:</p>'
+            token += (f'<div class="card"><p>The new token, shown once (only its hash is stored). Copy it now:</p>'
                      f'<pre>{e(new_token)}</pre></div>')
         if setup:  # shown in this response only, like a new token; only its hash is stored
             token += (f'<div class="card"><p>A one-time setup code for {e(m["name"])}, shown once. Give it to them in '
@@ -6045,7 +6014,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'outside the work it is given</label><p class="muted">Left off, the agent changes records '
                        f'only by answering the steps it is given: the workflow writes what it answers, within its '
                        f'skills, its highest risk and its owner\'s hold. Turned on, it may also create, change '
-                       f'and move the records its roles may write, by the API or a tool, where none of those apply.'
+                       f'and move the records its groups may write, by the API or a tool, where none of those apply.'
                        f'</p></fieldset>'
                        f'<fieldset class="choices options"><legend>Research</legend><label class="radio multi">'
                        f'<input type="checkbox" class="opt-input" name="settle" value="1"'
@@ -6223,7 +6192,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 hub.withdraw_switch_off(me, mid)
             else:
                 hub.revoke_token(me, mid, str(f.get("credential", "")))
-            raise Redirect(f"/team/{mid}")
+            done = self.MEMBER_DONE.get(verb)
+            raise Redirect(f"/team/{mid}" + (f"?done={verb}" if done else ""))
         if verb == "approve-disable":
             out = hub.approve_switch_off(me, mid)
         else:
@@ -6232,7 +6202,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                  hand_over=hand, stop=stop, work=self._work_choices(f, mid))
         if out.get("roles_left_empty"):
             return self.page_member(req, mid, empty=out["roles_left_empty"])
-        raise Redirect(f"/team/{mid}")
+        raise Redirect(f"/team/{mid}" + ("?done=approve-disable" if verb == "approve-disable" else ""))
 
     # ------------------------------------------------------------------------------------------ track, outbox, schedule
     def page_track(self, req):

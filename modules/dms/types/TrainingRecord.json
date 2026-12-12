@@ -52,7 +52,7 @@
       "name": "asked_as",
       "label": "Asked as",
       "by": "workflow",
-      "help": "why they must read it: the role the document names that they hold, or that it names them"
+      "help": "why they must read it: the group the document names that they are in, or that it names them"
     },
     {
       "remark": [

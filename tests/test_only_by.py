@@ -45,7 +45,7 @@ def test_a_move_with_only_by_is_made_by_who_it_names_or_a_holder_of_its_roles_an
     for how in (lambda: hub.move_record(jo, ref, "filed"), lambda: hub.update_record(jo, ref, {"status": "filed"})):
         with pytest.raises(Denied) as no:  # Jo may write a folder, but is not its owner and holds no technician role
             how()
-        assert str(no.value) == "only the owner or the technician role may move it to filed (File)"
+        assert str(no.value) == "only the owner or the Technician group may move it to filed (File)"
     screen = hub.transition_screen(jo, ref)
     assert [m["label"] for m in screen["may"]] == ["Dropped"] and screen["may_not"][0]["label"] == "File"
     assert "File" in {m["label"] for m in hub.transition_screen(noor, ref)["may"]}  # the one the owner field names
@@ -76,4 +76,4 @@ def test_only_by_is_checked_when_the_type_is_proposed(hub):
     assert "only_by is an object" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', "{}"))
     assert "only_by: there is no field 'nobody'" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["nobody"]'))
     assert "only_by: name is string" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["name"]'))
-    assert "only_by: there is no role 'nobody'" in refused(FOLDER.replace('"workshop-technician"', '"nobody"'))
+    assert "only_by: there is no group 'nobody'" in refused(FOLDER.replace('"workshop-technician"', '"nobody"'))

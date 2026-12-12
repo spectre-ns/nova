@@ -70,7 +70,7 @@ def check_spec(spec: dict) -> list[str]:
     roles = spec.get("roles")
     if roles is not None and not (isinstance(roles, list) and roles and all(isinstance(r, str) for r in roles)
                                   and spec.get("type") == "member"):
-        problems.append(f"field {spec.get('name')!r}: roles is for a member field: a list of role ids, e.g. "
+        problems.append(f"field {spec.get('name')!r}: roles is for a member field: a list of group ids, e.g. "
                         f"[\"lead\"] (only someone holding one of them may be picked)")
     agents = spec.get("agents")
     if agents is not None and not (isinstance(agents, bool) and spec.get("type") == "member"):

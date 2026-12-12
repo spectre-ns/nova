@@ -4,7 +4,7 @@
     "staff member's own chart masked from colleagues). The core reads a restriction through these fields only",
     "(``nova/restrictions.py``): while it is active, what it masks of its subject's file is withheld from every",
     "member it does not allow, on every page, list, search, export, MCP call and agent context, and the reader is told",
-    "that something is withheld. A member whose role may override (``break_glass``) opens it with a reason, on the track."
+    "that something is withheld. A member whose group may override (``break_glass``) opens it with a reason, on the track."
   ],
   "id": "Restriction",
   "label": "Restriction",
@@ -52,10 +52,10 @@
     },
     {
       "name": "roles",
-      "label": "Still allowed: roles",
+      "label": "Still allowed: groups",
       "type": "string",
       "list": true,
-      "help": "holders of these roles still see what it masks"
+      "help": "people in these groups still see what it masks"
     },
     {
       "name": "active",

@@ -4171,10 +4171,10 @@ def test_a_role_that_is_not_there_is_refused_on_a_space_in_words(firm):
     ref = ref_of("DocumentSpace", space_page(firm))
     with pytest.raises(Invalid) as got:
         firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
-    assert "Roles that may see it: there is no role 'sbir-wizard': choose from the roles the organization has" in got.value.problems
+    assert "Groups that may see it: there is no group 'sbir-wizard': choose from the groups the organization has" in got.value.problems
     with pytest.raises(Invalid) as got:
         firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
-    assert any("there is no role 'sbir-wizard'" in p for p in got.value.problems)
+    assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
     assert read(firm, ref)["reach_roles"] == SBIR_FOUR
     firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a role the overlay has is fine
 

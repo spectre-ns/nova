@@ -72,7 +72,7 @@ def test_change_by_is_checked_when_the_type_is_proposed(hub):
         return ""
     assert "no field 'boss'" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["boss"]'))
     assert "name is string" in refused(FOLDER.replace('fields = ["owner"]', 'fields = ["name"]'))
-    assert "there is no role 'wizard'" in refused(FOLDER.replace('roles = ["workshop-technician"]', 'roles = ["wizard"]'))
+    assert "there is no group 'wizard'" in refused(FOLDER.replace('roles = ["workshop-technician"]', 'roles = ["wizard"]'))
     assert "change_by is an object" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', '"owner"'))
     assert "change_by is an object" in refused(FOLDER.replace('{ fields = ["owner"], roles = ["workshop-technician"] }', '{}'))
     assert refused(FOLDER) == ""

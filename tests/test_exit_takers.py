@@ -75,7 +75,7 @@ def test_the_pick_list_the_inbox_and_the_refusal_follow_the_move_list(tmp_path, 
     offered = hub.engine.assignable("yard-job", "Yard job", step)
     assert {p["id"] for p in offered["people"]} == {"mel"}
     assert item["id"] in {i["id"] for i in hub.engine.inbox(mel)} and item["id"] not in {i["id"] for i in hub.engine.inbox(bo)}
-    assert hub.engine.eligibility(bo, item)[1] == "it needs the dock office role"
+    assert hub.engine.eligibility(bo, item)[1] == "it needs the Dock office group"
     assert hub.engine.eligibility(mel, item)[0]
     assert not hub.engine.agents_that_could(step)   # the estimating agent is a shipwright, and no list gives it the work
 

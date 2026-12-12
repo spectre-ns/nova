@@ -1,12 +1,12 @@
 {
   "remark": [
     "What is outstanding is a training record still waiting to be read (assigned, or overdue). A matrix of documents",
-    "against roles is not something a view draws: the boards by document and by role, and the table sorted by",
+    "against roles is not something a view draws: the boards by document and by group, and the table sorted by",
     "document, are its rows and its columns."
   ],
   "id": "dms-training",
   "title": "Training",
-  "summary": "Who still has to read which controlled document, by person, by document and by role, and every reading signed.",
+  "summary": "Who still has to read which controlled document, by person, by document and by group, and every reading signed.",
   "widget": [
     {
       "kind": "count",
@@ -34,7 +34,7 @@
     },
     {
       "kind": "chart",
-      "title": "Still to read, by role",
+      "title": "Still to read, by group",
       "type": "TrainingRecord",
       "where": "record.status in ['assigned', 'overdue']",
       "group_by": "asked_as",

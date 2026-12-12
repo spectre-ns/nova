@@ -362,7 +362,7 @@ def test_a_pack_whose_agent_without_internet_access_holds_a_role_of_outside_work
     other = {"id": "other", "kind": "agent", "roles": ["clerk"], "profile": {}}
     words = flow("clerk", skill="writer").replace('instructions = "Look."', 'instructions = "Look."\ncontext = ["provider:mail"]')
     mail = {"mail": "the text of an email someone outside wrote"}
-    with pytest.raises(ValueError, match="the agent other is not among the agents with internet access, and it holds a role whose work is "
+    with pytest.raises(ValueError, match="the agent other is not among the agents with internet access, and it is in a group whose work is "
                                          "outside work \\(step look of workflow look \\(role clerk\\) reads words written "
                                          "outside the organization\\).*List it among the agents with internet access"):
         web_access.check_pack(fake_pack([PACK_BOT, other, PEOPLE], reads, {"look": words}, outside_read=mail))

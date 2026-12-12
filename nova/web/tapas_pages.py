@@ -68,7 +68,7 @@ class TapasPages:
         body = (f'<p>You are signed in through Tapas as <b>{who}</b> '
                 f'(<span class="muted">{e(r.get("id") or "")}</span>), but you are not a member here yet.</p>'
                 f'<p><b>Ask an admin to add you.</b> {self._admins_who_help()} sees your request on the Team page and '
-                f'adds you with the roles you need. Come back once they have.</p>')
+                f'adds you with the groups you need. Come back once they have.</p>')
         return self.layout(req, "Ask an admin to add you", body)
 
     def page_unauthenticated(self, req) -> str:
@@ -111,8 +111,8 @@ class TapasPages:
             suggest = use = ""
             if r["invited"]:
                 suggest = (f'<p class="muted">The invite for {e(r.get("email") or "")} suggested: '
-                           f'{e(self._role_words(r["invite_roles"]) or "no roles")}. Tapas does not promise the email is '
-                           f'theirs, so nothing is ticked: choose the roles yourself.</p>')
+                           f'{e(self._role_words(r["invite_roles"]) or "no groups")}. Tapas does not promise the email is '
+                           f'theirs, so nothing is ticked: choose the groups yourself.</p>')
                 use = ('<label class="radio multi"><input type="checkbox" class="opt-input" name="use_invite" '
                        'value="1"> This is who the invite was for: use it up. Left unticked, the invite stays until '
                        'you withdraw it.</label>')
@@ -122,7 +122,7 @@ class TapasPages:
                 f'{self._at(r["at"])}</span>{groups}</p>{warn}{suggest}'
                 f'<form method="post" action="/team/access/{e(tid)}/admit" class="stack">'
                 f'<label>Name<input name="name" value="{e(r.get("display") or r.get("username") or "")}"></label>'
-                f'<fieldset class="choices options"><legend>Roles</legend>'
+                f'<fieldset class="choices options"><legend>Groups</legend>'
                 f'{self._role_boxes((), reasons=reasons)}</fieldset>{use}'
                 f'<div class="filters"><button class="primary">Admit</button></div></form>'
                 f'<form method="post" action="/team/access/{e(tid)}/decline" class="inline">'
@@ -135,19 +135,19 @@ class TapasPages:
                 f'</td><td><form method="post" action="/team/invite/withdraw" class="inline">'
                 f'<input type="hidden" name="email" value="{e(i["email"])}"><button class="secondary">Withdraw</button>'
                 f'</form></td></tr>')
-        invited = ('<table><tr><th>Invited email</th><th>Roles</th><th>By</th><th></th></tr>' + "".join(invites)
+        invited = ('<table><tr><th>Invited email</th><th>Groups</th><th>By</th><th></th></tr>' + "".join(invites)
                    + "</table>") if invites else ""
         return (f'<h2 id="access">Asking to join</h2>'
                 + (f'<p class="muted">Each signed in through Tapas and is no member yet. Admitting adds them as a '
                    f'person, keyed by their Tapas name.</p>{"".join(rows)}' if rows
                    else '<p class="muted">No one is waiting to be added.</p>')
                 + f'<h2>Invite someone ahead</h2><p class="muted">When someone with this email asks to join, their request '
-                  f'says it matches the invite and suggests these roles in words. An invite admits no one and ticks '
-                  f'nothing: Tapas does not promise an email is verified, so you still admit them and choose the roles. '
+                  f'says it matches the invite and suggests these groups in words. An invite admits no one and ticks '
+                  f'nothing: Tapas does not promise an email is verified, so you still admit them and choose the groups. '
                   f'Admitting leaves the invite until you withdraw it or choose to use it up.</p>{invited}'
                   f'<form method="post" action="/team/invite" class="card stack">'
                   f'<label>Email<input name="email" type="email" required></label>'
-                  f'<fieldset class="choices options"><legend>Roles</legend>{self._role_boxes((), reasons=reasons)}'
+                  f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes((), reasons=reasons)}'
                   f'</fieldset><div class="filters"><button class="primary">Invite</button></div></form>')
 
     def _request_warnings(self, r: dict) -> str:

@@ -298,13 +298,13 @@ def test_a_move_the_member_may_not_make_opens_a_page_that_says_why_and_a_refused
     assert code == 200
     assert "<h1>Can&#x27;t approve Job</h1>" in page
     alert = html.unescape(page.split('role="alert">', 1)[1].split("</div>", 1)[0])
-    assert alert == "<p>Signing 'Approved' needs the workshop director role.</p>"
+    assert alert == "<p>Signing 'Approved' needs the Workshop director group.</p>"
     assert 'Job is done.' in page
     assert f'<a class="btn secondary" href="/records/{ref}" data-modal-close>Back</a>' in page
     assert "<form" not in page.split("data-modal-body", 1)[1]  # no form to fill in
     # the same page after a post: the hub's reason is the page's, said once
     code, page = call(server, "POST", f"/records/{ref}/move", liam, form={"to": "approved", "_screen": "1"})
-    assert code == 403 and page.count("needs the workshop director role") == 1
+    assert code == 403 and page.count("needs the Workshop director group") == 1
     # after a post refused for another reason first (the record moved on while it was read), what the hub said leads
     # and the reason the move is closed follows it, in its own box
     app = App(hub, dev=False)
@@ -314,7 +314,7 @@ def test_a_move_the_member_may_not_make_opens_a_page_that_says_why_and_a_refused
     said = said[2].decode() if isinstance(said, tuple) else said
     alerts = [html.unescape(x) for x in re.findall(r'<div class="flash error" role="alert">(.*?)</div>', said)]
     assert alerts == ["<p>it was changed by someone else</p>",
-                      "<p>Signing 'Approved' needs the workshop director role.</p>"]
+                      "<p>Signing 'Approved' needs the Workshop director group.</p>"]
     # a move to where it does not go says so, in words
     code, page = call(server, "GET", f"/records/{ref}/move?to=open", token(hub, "amara"))
     assert code == 422 and "does not move to open from done" in html.unescape(page)

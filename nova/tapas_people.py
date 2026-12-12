@@ -163,7 +163,7 @@ class TapasMixin:
         known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
         for r in roles:
             if r not in known:
-                raise Invalid(f"there is no role {r!r}")
+                raise Invalid(f"there is no group {r!r}")
         with self.db:
             self.db.access_invites.replace({"_id": email, "email": email, "roles": roles, "invited_by": actor["id"],
                                             "at": utcnow()})

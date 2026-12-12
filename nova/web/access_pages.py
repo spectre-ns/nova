@@ -91,7 +91,7 @@ class AccessPages:
                 f'{self.who(done["approved_by"])}. {e(self._at(done["approved_at"]))}</p>')
 
     def _access_done(self, req, done: str, error: str) -> str:
-        return self._flash(error, done)
+        return self._flash(error, done, req)
 
     # ------------------------------------------------------------------------------------------ a record type's Access tab
     def page_type_access(self, req, did, error: str = "", done: str = "", kept: dict | None = None):
@@ -121,7 +121,7 @@ class AccessPages:
         else:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
                     f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
-        page = (self._flash(error, done) + self.access_tabs(f"/define/types/{did}", "access", "Definition") + "".join(intro)
+        page = (self._flash(error, done, req) + self.access_tabs(f"/define/types/{did}", "access", "Definition") + "".join(intro)
                 + self._waiting(req, "access", f"scheme:{sid}") + body + self._last_change(f"scheme:{sid}"))
         return self.layout(req, f"{rt.label}: access", page, crumbs=[("/define/types", "Record types"), (f"/define/types/{did}", rt.label),
                                                                      (None, "Access")])
@@ -170,7 +170,7 @@ class AccessPages:
         else:
             body = (f'<div class="card stack">{"".join(blocks)}</div>'
                     f'<p class="muted">A policy owner proposes changes here; another approves them. You may read what is in force.</p>')
-        page = (self._flash(error, done) + self.access_tabs(f"/workflows/{wid}", "access", "Workflow")
+        page = (self._flash(error, done, req) + self.access_tabs(f"/workflows/{wid}", "access", "Workflow")
                 + f"<p>Who may start <b>{e(wf.title)}</b> and take each of its exits. The lists are groups of people.</p>"
                 + self._waiting(req, "access", f"workflow:{wid}") + body + self._last_change(f"workflow:{wid}"))
         return self.layout(req, f"{wf.title}: access", page, crumbs=[("/workflows", "Workflows"), (f"/workflows/{wid}", wf.title),

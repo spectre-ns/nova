@@ -606,7 +606,7 @@ def test_a_pick_that_is_refused_leaves_nothing_of_the_move_on_the_track(chores):
     actor = hub.engine.automation_actor(caller)
     step = hub.workflow("the-caller")[0].step("close")
     before = hub.db.events.count({"run_id": walked["id"], "action": "item.claimed"})
-    with pytest.raises(Exception, match="holds the technician role"):  # jo is front desk: not for the work the move sets going
+    with pytest.raises(Exception, match="is in the Technician group"):  # jo is front desk: not for the work the move sets going
         engmod.act_record_advance(hub.engine, caller, step, {
             "ref": ref, "to": "checking", "answer": {"note": "x"}, "assign": {"chore-flow/check": "jo"}}, actor)
     assert hub.db.events.count({"run_id": walked["id"], "action": "item.claimed"}) == before

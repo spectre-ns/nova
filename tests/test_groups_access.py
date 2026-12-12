@@ -392,7 +392,7 @@ def test_delete_is_a_move_into_a_gone_state_that_needs_the_delete_list_besides_t
     # max may move it and not delete it: closing is a move, putting it aside is a delete as well
     max_, dee = M(hub, "max"), M(hub, "dee")
     assert hub.move_refusal(max_, rt, ref, raw, close) is None
-    assert hub.move_refusal(max_, rt, ref, raw, gone) == "putting a logbook entry aside needs deleting logbooks records"
+    assert hub.move_refusal(max_, rt, ref, raw, gone) == "putting a logbook entry aside is for the Can delete group"
     assert hub.move_refusal(dee, rt, ref, raw, gone) is None   # dee deletes, and is on the move list as well
     with pytest.raises(Denied):
         hub.move_record(max_, ref, "set-aside")
@@ -402,7 +402,7 @@ def test_delete_is_a_move_into_a_gone_state_that_needs_the_delete_list_besides_t
     hub.authz.delete([("scheme:logbooks", "mover", "group:can-delete#member")])
     rec2 = hub.create_record(ann, "Logbook", {"note": "More tides", "state": "open"})
     raw2 = hub.records.read("Logbook", rec2["id"])
-    assert "needs writing" in hub.move_refusal(dee, rt, f"Logbook/{rec2['id']}", raw2, gone)
+    assert hub.move_refusal(dee, rt, f"Logbook/{rec2['id']}", raw2, gone) == "moving a logbook entry is for the Can all or Can move groups"
 
 
 # ---------------------------------------------------------------------------------------------------- Start and exits
@@ -449,7 +449,7 @@ def test_an_exit_is_taken_by_its_groups_and_the_work_by_the_groups_of_all_its_ex
         assert hub.allowed(mel, "take", ("exit", "yard-job", edge)) and not hub.allowed(una, "take", ("exit", "yard-job", edge))
     assert [m["id"] for m in hub.step_holders(step)] == ["mel"]
     assert hub.engine.eligibility(mel, item)[0] and not hub.engine.eligibility(una, item)[0]
-    assert hub.engine.eligibility(una, item)[1] == "it needs the dock office role"   # the sentence, with the group's name
+    assert hub.engine.eligibility(una, item)[1] == "it needs the Dock office group"   # the sentence, with the group's name
     # the drop exit lists the yard lead and the new group: the work is taken by both exits' takers together
     rewrite(path, lambda d: d["access"]["workflows"]["yard-job"]["exits"].update(drop=["yard-lead", "can-all"]))
     hub.review_pack(M(hub, "finn"))
@@ -465,7 +465,7 @@ def test_an_exit_is_taken_by_its_groups_and_the_work_by_the_groups_of_all_its_ex
     assert {p["id"] for p in offered["people"]} == {"mel", "una", "finn", "ann"}
     finn = M(hub, "finn")
     assert hub.engine.eligibility(una, item)[0] and hub.engine.eligibility(finn, item)[0] and hub.engine.eligibility(mel, item)[0]
-    assert hub.engine.eligibility(bo, item)[1] == "it needs the dock office or yard lead or can all role"   # all of them, as one sentence
+    assert hub.engine.eligibility(bo, item)[1] == "it needs the Dock office, Yard lead or Can all groups"   # all of them, as one sentence
     assert hub.engine.eligibility(ann, item)[1].startswith("it reads 'Estimate the job'")   # a taker, but the work reads what ann may not
     assert item["id"] in {i["id"] for i in hub.engine.inbox(finn)} and item["id"] not in {i["id"] for i in hub.engine.inbox(bo)}
     # choosing the exit that lists others is refused to a member the work is theirs by another exit: mel may not drop it

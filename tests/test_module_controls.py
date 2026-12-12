@@ -123,8 +123,8 @@ def test_a_module_page_names_its_roles_no_one_holds_and_offers_to_give_them(firm
     assert [r["id"] for r in firm.module_roles_unheld("beta")] == ["beta-lead"]   # alpha's lead role is held by the owners
     assert firm.module_roles_unheld("alpha") == []
     page = str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "beta"))
-    assert "Roles no one holds" in page and 'action="/modules/beta/give-role"' in page and "Give the role" in page
-    assert "Roles no one holds" not in str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "alpha"))
+    assert "Groups no one is in" in page and 'action="/modules/beta/give-role"' in page and "Give the group" in page
+    assert "Groups no one is in" not in str(App(firm, dev=False).page_module(_req(M(firm, "lee")), "alpha"))
     firm.authz.write([("role:beta-lead", "assignee", "member:kai")])
     assert firm.module_roles_unheld("beta") == []
 

@@ -189,7 +189,7 @@ class McpPages:
         body += self._token_section(everyone, reachable, home, base)
         if manage:
             body += ("<div class='section'><h2>Who may connect</h2><p class='muted'>Switching a server on, or "
-                     "letting more roles, members or clients in, waits for a second policy owner. Narrowing it, or "
+                     "letting more groups, members or clients in, waits for a second policy owner. Narrowing it, or "
                      "switching it off, applies at once.</p>" + "".join(manage) + "</div>")
         elif not owner:
             body += "<p class='muted'>A policy owner decides who may connect, and a second one approves.</p>"
@@ -216,7 +216,7 @@ class McpPages:
         return (f'<details class="card"><summary><b>{e(s["name"])}</b> · '
                 f'{"on" if s["enabled"] else "off"}</summary>'
                 f'<form method="post" action="/settings/connections/{sid}/ask">'
-                f'<fieldset class="choices options"><legend>Roles that may connect</legend>{roles}</fieldset>'
+                f'<fieldset class="choices options"><legend>Groups that may connect</legend>{roles}</fieldset>'
                 f'<fieldset class="choices options"><legend>Members who may connect</legend>{members}</fieldset>'
                 f'<label>Clients (AI apps or programs) that may connect <small class="help">one per line: name | '
                 f'where it sends what it reads (where its model runs). No client connects until it is named here.'

@@ -41,7 +41,7 @@ def test_an_sme_who_is_not_its_keeper_is_refused_and_the_record_stays_as_it_was(
     _policy_in_force(firm)
     ref = _document(firm, keeper="priya")
     _stop_its_work(firm, ref)
-    with pytest.raises(Denied, match="only the owner or the document controller role may"):
+    with pytest.raises(Denied, match="only the owner or the Document controller group may"):
         firm.change_kind(firm.member("chloe"), ref, "Policy", {})
     assert firm.records.read("Document", ref.split("/")[1]) and not firm.records.read("Policy", ref.split("/")[1])
     assert firm.kinds_for_change(firm.member("chloe"), ref)  # her write access is not what refuses her
@@ -134,7 +134,7 @@ def test_the_header_offers_change_kind_to_its_keeper_only_and_the_dialog_names_t
     assert code == 200 and "keeps its comments, followers, history and links" in dialog
     assert f"Policy: it gets a new key (POL-…). The old key, {old_key}, still opens it." in dialog
     code, refused = call(web, "GET", f"/records/{ref}/kind", token(firm, "chloe"))
-    assert "only the owner or the document controller role may" in refused and 'name="to"' not in refused
+    assert "only the owner or the Document controller group may" in refused and 'name="to"' not in refused
     code, _ = call(web, "POST", f"/records/{ref}/kind", token(firm, "chloe"), form={"to": "Policy"})
     assert code == 422 and firm.records.read("Document", ref.split("/")[1])
     code, _ = call(web, "POST", f"/records/{ref}/kind", token(firm, "priya"), form={"to": "Policy"})

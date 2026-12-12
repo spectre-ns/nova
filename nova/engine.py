@@ -446,7 +446,7 @@ def act_notice_send(engine, run, step, params, actor):
             ids += engine.alert(run, step, text, role=esc, priority=prio, about=about or None)
     return {"told": list(told.values()), "notices": ids,
             "summary": (f"Told {', '.join(told.values())}" if told else
-                        "Nobody on duty who can see the record holds the role: the next in line was told"
+                        "Nobody on duty who can see the record is in the group: the next in line was told"
                         if waiting or unreached else "Nobody on duty to tell")}
 
 
@@ -3229,7 +3229,7 @@ class Engine:
                 continue
             if who not in {m["id"] for m in n["people"]}:
                 named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
-                problems.append(f"“{n['title']}” is done by someone who holds the {self.hub.role_name(n['role'])}: "
+                problems.append(f"“{n['title']}” is done by someone who is in the {self.hub.role_name(n['role'])}: "
                                 f"{named} does not")
                 continue
             picks.update(dict.fromkeys(keys, who))
@@ -3373,7 +3373,7 @@ class Engine:
         if taken:
             if set(taken) & set(actor.get("roles") or []):
                 return None
-            return (f"its work was taken up by the {self.hub.role_name(taken)}: only that role or a policy owner may "
+            return (f"its work was taken up by the {self.hub.role_name(taken)}: only that group or a policy owner may "
                     f"cancel it now")
         if run["started_by"] != actor["id"]:
             return "only whoever started it or a policy owner may cancel a run"
@@ -4034,8 +4034,8 @@ class Engine:
                                f"item:{item_id}", run_id=run["id"], cause=cause,
                                data={"role": step.role, "kept_out": [{"member": m["id"], "why": why}
                                                                      for m, why in blocked]})
-        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): everyone holding the {self.hub.role_name(step.role)} is "
-                f"kept out: {who}. Give the role to someone else.")
+        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): everyone in the {self.hub.role_name(step.role)} is "
+                f"kept out: {who}. Give the group to someone else.")
         owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m)]
         for mid in owners:
             self._notice(run, step, text, assignee=mid, cause=seq, priority="urgent", about=f"item:{item_id}")
@@ -4616,7 +4616,7 @@ class Engine:
         if route["assignee"] and (self.hub.db.members.get(route["assignee"]) or {}).get("kind") != "agent":
             return Invalid, f"'{step.title}' names a person for it, not an agent"
         if not any(self._agent_fits(m, step, capability, run=run) for m in self.hub.step_holders(step)):
-            return Invalid, (f"no agent that can do '{step.title}' holds the {self.hub.role_name(step.role)} now: "
+            return Invalid, (f"no agent that can do '{step.title}' is in the {self.hub.role_name(step.role)} now: "
                              f"ask someone to turn one on, or do it yourself")
         return None
 
@@ -4807,7 +4807,7 @@ class Engine:
                               for r in step.reassign_by)
             return (f"{member['name']} may not reassign this: only {who} moves “{self.what(item)}” to someone else"
                     f" (the person it is with gives it on too)")
-        return f"{member['name']} may not reassign this: the escalation role or a policy owner does"
+        return f"{member['name']} may not reassign this: the escalation group or a policy owner does"
 
     def may_take_over(self, member: dict, item: dict) -> bool:
         """Overdue work in someone else's hands (claimed by them, or assigned to them and waiting) can be taken back
@@ -4845,7 +4845,7 @@ class Engine:
                 if not self.may_reassign(member, item):
                     raise Denied(self.reassign_refusal(member, item))
             elif not self.may_take_over(member, item):
-                raise Denied(f"{member['name']} may not take this over: only overdue work, by the escalation role or a"
+                raise Denied(f"{member['name']} may not take this over: only overdue work, by the escalation group or a"
                              " policy owner")
             if not (note or "").strip():
                 raise Invalid("say why the work is moved: the one who had it will see it")

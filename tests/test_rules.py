@@ -7904,12 +7904,12 @@ def test_move_record_writes_what_the_move_asks_with_the_state_and_only_who_may_m
         hub.move_record(amara, ref, "approved")
     with pytest.raises(Denied, match="only a person signs"):
         hub.move_record(agent, ref, "approved", signature="Approved")
-    with pytest.raises(Denied, match="needs the workshop director role"):
+    with pytest.raises(Denied, match="needs the Workshop director group"):
         hub.move_record(liam, ref, "approved", signature="Approved")
     hub.move_record(amara, ref, "approved", signature={"meaning": "Approved", "comment": "Checked"})
     sig = hub.signatures(amara, ref)[0]
     assert sig["meaning"] == "Approved" and sig["by"] == "amara" and sig["current"]
-    with pytest.raises(Denied, match="needs writing workshop-visits records"):
+    with pytest.raises(Denied, match="moving a .* is for the .* groups?"):
         hub.move_record(M(hub, "sam"), ref, "cancelled")
 
 
@@ -8085,9 +8085,9 @@ def test_a_signed_move_a_step_lets_through_is_its_signers_whoever_holds_the_step
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
     assert "'Do the work' is assigned to" in why["doing"] and "stopped" not in why  # unsigned: still the holder's
     assert "stopped" in [m["to"] for m in hub.transition_screen(amara, ref)["may"]]
-    with pytest.raises(Denied, match="needs the workshop director role"):
+    with pytest.raises(Denied, match="needs the Workshop director group"):
         hub.move_record(liam, ref, "stopped", signature="Stopped")  # holding the step is not signing it
-    with pytest.raises(Denied, match="needs the workshop director role"):
+    with pytest.raises(Denied, match="needs the Workshop director group"):
         hub.move_record(noor, ref, "stopped", signature="Stopped")
     hub.move_record(amara, ref, "stopped", signature="Stopped")
     assert hub.records.read(*ref.split("/"))["status"] == "stopped"
@@ -8150,7 +8150,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     scr = hub.transition_screen(amara, ref)
     assert [(m["to"], m["sign"]) for m in scr["may"]] == [("approved", "Approved"), ("cancelled", None)]
     why = {m["to"]: m["why"] for m in hub.transition_screen(liam, ref)["may_not"]}
-    assert why == {"approved": "signing 'Approved' needs the workshop director role"}
+    assert why == {"approved": "signing 'Approved' needs the Workshop director group"}
     why = {m["to"]: m["why"] for m in hub.transition_screen(M(hub, "scribe-agent"), ref)["may_not"]}
     assert "only a person signs" in why["approved"]
 
@@ -8297,7 +8297,7 @@ def test_a_member_field_with_roles_names_only_someone_holding_one(hub):
                                      'roles = ["workshop-technician"]\n[[signature]]', 1)
     with pytest.raises(Invalid) as exc:
         hub.propose("type", rana, src.replace('roles = ["workshop-technician"]', 'roles = ["astronaut"]'), "jobs")
-    assert "field lead: there is no role 'astronaut'" in exc.value.problems, exc.value.problems
+    assert "field lead: there is no group 'astronaut'" in exc.value.problems, exc.value.problems
     with pytest.raises(DefinitionError) as exc:  # only on a member field (or a reference to members)
         schema.parse(src.replace('label = "Outcome"\ntype = "text"', 'label = "Outcome"\ntype = "text"\nroles = ["x"]'))
     assert any("roles is for a member field" in p for p in exc.value.problems), exc.value.problems
@@ -9232,7 +9232,7 @@ def test_on_cancel_actions_run_in_the_cancel_and_cancel_by_gives_cancelling_to_t
     run = hub.engine.start(noor, "job-check", record=ref)
     hub.engine.claim(liam, run["item"])
     why = hub.engine.cancel_refusal(noor, run)
-    assert why == "its work was taken up by the technician role: only that role or a policy owner may cancel it now"
+    assert why == "its work was taken up by the technician group: only that group or a policy owner may cancel it now"
     with pytest.raises(Denied, match="taken up by the technician role"):
         hub.engine.cancel(noor, run["id"], "changed my mind")
     with pytest.raises(Invalid, match="'Tell nobody' did not go through"):  # a told-nobody cancel keeps nothing
@@ -9507,7 +9507,7 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")   # an assistant's step, escalated to the technicians
     liam = M(hub, "liam")
-    assert hub.engine.eligibility(liam, hub.engine.item(iid)) == (False, "it needs the assistant role")
+    assert hub.engine.eligibility(liam, hub.engine.item(iid)) == (False, "it needs the Assistant group")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
     hub.engine.tick(clock.real())
@@ -9779,8 +9779,8 @@ def test_an_agent_named_by_assign_to_that_could_not_do_the_work_is_refused_in_wo
     from nova.workflows import parse
     run, item = _named(hub, "scribe-agent")
     assert item["assignee"] is None and item["role"] == "workshop-service-assistant"
-    assert hub.engine.eligibility(M(hub, "scribe-agent"), item) == (False, "it needs the service assistant role")
-    with pytest.raises((Denied, Invalid), match="needs the service assistant role"):
+    assert hub.engine.eligibility(M(hub, "scribe-agent"), item) == (False, "it needs the Service assistant group")
+    with pytest.raises((Denied, Invalid), match="needs the Service assistant group"):
         hub.engine.claim(M(hub, "scribe-agent"), item["id"])
     assert hub.engine.eligibility(M(hub, "service-admin-agent"), item)[0]   # the role's own agent still may
     agent = M(hub, "service-admin-agent")
@@ -13689,7 +13689,7 @@ def test_a_view_for_some_roles_refuses_anyone_else_by_its_address_too(hub):
     v = hub.view("front-desk-day")
     assert v in hub.views_for(noor) and v not in hub.views_for(jo)
     assert hub.view_refusal(noor, v) is None and hub.view_refusal(rana, v) is None
-    assert hub.view_refusal(jo, v) == "“Front desk day” is a view for Assistant; you hold none of those roles"
+    assert hub.view_refusal(jo, v) == "“Front desk day” is a view for Assistant; you hold none of those groups"
     with pytest.raises(Denied, match="is a view for Assistant"):
         app.page_view({"me": jo, "query": {}, "path": "/views/front-desk-day"}, "front-desk-day")
 

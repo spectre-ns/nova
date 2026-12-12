@@ -29,7 +29,12 @@ class PolicyPages:
     def _owner(self, me) -> bool:
         return bool(me and me.get("kind") == "person" and self.hub.is_policy_owner(me))
 
-    def _flash(self, error: str = "", done: str = "") -> str:
+    # what an approval, a decline or a withdrawal says on the page it goes back to (``?done=`` on the address)
+    DONE_WORDS = {"approved": "Approved and signed. It is in force now.", "declined": "Declined. Nothing changed.",
+                  "withdrawn": "Withdrawn. Nothing changed."}
+
+    def _flash(self, error: str = "", done: str = "", req=None) -> str:
+        done = done or (self.DONE_WORDS.get(req["query"].get("done", "")) if req else "") or ""
         return ((f'<div class="error" role="alert" tabindex="-1">{e(error)}</div>' if error else "")
                 + (f'<div class="ok" role="status">{e(done)}</div>' if done else ""))
 
@@ -71,12 +76,15 @@ class PolicyPages:
         f, me, hub = self.form(req), req["me"], self.hub
         kind, key, version = str(f.get("kind", "")), str(f.get("key", "")), int(f.get("version") or 0)
         back = hub.policy_href({"kind": kind, "key": key})
+        row = hub.db.policy_changes.get(f"{kind}|{key}@{version}") or {}
         if verb == "approve":
             hub.approve_policy(me, kind, key, version)
+            said = "approved"
         else:
             hub.withdraw_policy(me, kind, key, version, str(f.get("reason", "")))
+            said = "withdrawn" if row.get("author") == me["id"] else "declined"
         from .server import Redirect
-        raise Redirect(back)
+        raise Redirect(f"{back}{'&' if '?' in back else '?'}done={said}")
 
     def _render(self, req, page, status: int = 422, **kw):
         from .server import Rendered
@@ -126,7 +134,7 @@ class PolicyPages:
         now = now if isinstance(now, dict) else {}
         rows = "".join(f'<tr><th scope="row">{e(f["label"])}</th><td>{e(hub._setting_text(now.get(f["name"])) or "nothing")}</td></tr>'
                        for f in g["fields"])
-        body = (f'{self._flash(error, done)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
+        body = (f'{self._flash(error, done, req)}<p class="muted">{e(g["description"])}</p>{self._view_only(req["me"])}'
                 f'{self._waiting(req, "setting", key)}<table class="kv">{rows}</table>'
                 + self._declared_form(key, f"/settings/declared/{key}", now, req["me"], kept))
         return self.layout(req, g["label"], body, crumbs=[("/settings", "Settings"), (None, g["label"])])
@@ -267,7 +275,7 @@ class PolicyPages:
                      f'<tbody>{"".join(rows)}</tbody></table></div>' if agents else "")
                     + (f'<p>They may read: {e(", ".join(allowed["now"])) or "any address their tools reach"}.</p>'
                        if net.get("agents") else '<p class="muted">No agent has internet access.</p>'))
-        body = (f'{self._flash(error, done)}<p class="muted">Where what the organization keeps may go: the law it works '
+        body = (f'{self._flash(error, done, req)}<p class="muted">Where what the organization keeps may go: the law it works '
                 f'under, the models off the premises its agents use, and what agents with internet access may read. A change '
                 f'is proposed by one policy owner and approved by another.</p>{self._view_only(me)}'
                 f'{self._waiting(req, "setting", "jurisdiction")}{self._waiting(req, "setting", "privacy_law")}'
