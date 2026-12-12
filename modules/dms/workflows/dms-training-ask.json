@@ -9,8 +9,8 @@
   "id": "dms-training-ask",
   "title": "Ask whoever must read a document in force",
   "summary": [
-    "Each morning, everyone a document in force names (by a role they hold, or by name) who has not been asked",
-    "to read its revision, or signed it, is asked to: someone given a role since it came into force reads it too."
+    "Each morning, everyone a document in force names (by a group they are in, or by name) who has not been asked",
+    "to read its revision, or signed it, is asked to: someone put in a group since it came into force reads it too."
   ],
   "trigger": {
     "schedule": "daily 06:15"

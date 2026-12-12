@@ -201,7 +201,7 @@ def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_app
     code, _, page = _get(app, "finn", "/define/types/Job/access")
     assert b"Approve and sign" in page and b"Who may edit Yard jobs records: Yard lead" in page and b"Proposed by Una" in page
     code, headers, _ = _post(app, "finn", "/settings/policy/approve", [("kind", "access"), ("key", "scheme:yardwork"), ("version", "1")])
-    assert code == 303 and str(dict(headers).get("Location", "")).endswith("/define/types/Job/access")
+    assert code == 303 and str(dict(headers).get("Location", "")).split("?")[0].endswith("/define/types/Job/access")
     assert hub.scheme_lists("yardwork")["edit"] == ["yard-lead"]
     code, _, page = _get(app, "una", "/define/types/Job/access")
     assert b"Last changed here" in page

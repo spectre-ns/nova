@@ -2,15 +2,23 @@
 from types import SimpleNamespace
 
 from nova import schema
+from nova.hub import Hub
 from nova.web.journey_pages import JourneyPages
 from nova.web.server import App
 
 
-def test_an_assign_field_names_the_role_by_its_name_not_its_id():
-    stub = SimpleNamespace(hub=SimpleNamespace(role_name=lambda r: "QA manager role"), human=App.human)
-    need = {"key": "w/review", "title": "Review", "role": "qa-manager", "workflow": "w", "people": [], "barred": []}
+def test_an_assign_field_names_every_group_by_its_name_not_its_id():
+    """The help under the choice of a person names each group on the exit as the organization wrote it, and says group."""
+    names = {"director": "Director", "document-controller": "Document controller"}
+    hub = SimpleNamespace(group_words=lambda g: Hub.group_words(SimpleNamespace(db=SimpleNamespace(
+        roles=SimpleNamespace(get=lambda r: {"name": names[r]}))), g))
+    stub = SimpleNamespace(hub=hub, human=App.human)
+    need = {"key": "w/review", "title": "Review", "role": "director", "groups": ["director", "document-controller"],
+            "workflow": "w", "people": [], "barred": []}
     out = App._assign_selects(stub, [need], {}, here="w")
-    assert "everyone who holds the QA manager role." in out and "Qa manager" not in out
+    assert "not to everyone in Director or Document controller." in out and "role" not in out.replace('class="', "")
+    need["groups"] = ["director"]
+    assert "not to everyone in Director." in App._assign_selects(stub, [need], {}, here="w")
 
 
 def test_a_type_s_title_keeps_its_acronym_in_the_middle_of_a_sentence():

@@ -999,7 +999,7 @@ def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
         and 'name="title"' not in page
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "kept"})
-    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "choose who does" in page
+    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "Choose who does" in page
     assert hub.records.read("Document", doc["id"])["status"] == "draft"
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "Replaced",
                                                                 "assign:dms-document/retire": "amara"})
@@ -3201,7 +3201,7 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
     # nobody chosen: refused in words, nothing moves
     status, said = call(server, "POST", f"/items/{iid}/take-over", amara,
                         form={"pick": "1", "to": "", "note": "away"})
-    assert status == 422 and "choose who the work goes to" in said
+    assert status == 422 and "Choose who the work goes to" in said
     assert eng.item(iid)["assignee"] == "noor" and eng.item(iid)["status"] == "open"
     # a named person
     status, _ = call(server, "POST", f"/items/{iid}/take-over", amara,
@@ -3364,7 +3364,7 @@ def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_se
     kim = token(hub, "kim")
     for tok, path in ((kim, f"/{key}"), (kim, f"/api/keys/{key}"), (amara, "/CUS-99999"), (amara, "/api/keys/CUS-0")):
         code, page = call(server, "GET", path, tok)
-        assert code == 404 and "nothing you may open has the key" in page, path
+        assert code == 404 and "othing you may open has the key" in page, path   # a page capitalises it; the API's JSON does not
     code, _, _ = _get_with(server, f"/{hub.pack.subject['path']}?q=Ellen", amara)
     assert code == 200  # a name is searched as before
 
@@ -3600,6 +3600,7 @@ def _hosted_entry(files):
 
 def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(hub, server, monkeypatch):
     rana = token(hub, "rana")
+    monkeypatch.setattr(hub.models, "allow_external", True)   # the sidebar's notice is for a server that allows them
     for files, said, not_said in ((True, "record text and the documents it reads",
                                    "never a document"),
                                   (False, "record text only, never a document", "documents it reads")):
@@ -3616,6 +3617,10 @@ def test_the_data_statement_names_the_agents_and_says_whether_documents_go_too(h
         assert "Data stays in" in banner and f"{the} sends {said}" in banner
     monkeypatch.setattr(hub, "hosted_policy", lambda: [])
     assert "Some data goes to" not in call(server, "GET", "/records/Document", rana)[1]
+    monkeypatch.setattr(hub, "hosted_policy", lambda: [_hosted_entry(False)])
+    monkeypatch.setattr(hub.models, "allow_external", False)   # listed, but switched off on this server: nothing goes
+    shell = call(server, "GET", "/records/Document", rana)[1]
+    assert "Some data goes to" not in shell and "data is kept in" not in shell
 
 
 def test_an_upload_over_the_limit_gets_a_page_in_words_with_the_way_back(hub, server):

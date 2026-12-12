@@ -116,7 +116,7 @@ def test_work_still_open_is_in_the_stage_the_record_is_in_and_says_where_it_bega
     j = hub.record_journey(M(hub, "amara"), ref)
     (end,) = _work(j["stages"][-1])  # opened when the visit started, still open now that the customer stepped out
     assert (end["title"], end["status"], end["since"]) == ("End the visit", "open", "In progress")
-    assert end["for"] == "technician role" and end["by"] is None
+    assert end["for"] == "Technician group" and end["by"] is None
 
 
 def test_a_move_that_did_not_go_through_is_told_where_it_was_tried_with_its_retries(hub):

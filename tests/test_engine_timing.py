@@ -280,7 +280,7 @@ def test_a_deadline_names_a_role_the_organization_has(hub):
     with pytest.raises(Exception) as exc:
         hub.propose_workflow(M(hub, "jo"), _wf("sla", ONE_TASK, extra='[deadline]\nwithin = "1d"\n'
                                                                        'escalate_to = "nobody-here"\n'), "x")
-    assert "deadline: there is no role 'nobody-here'" in str(getattr(exc.value, "problems", "")) + str(exc.value)
+    assert "deadline: there is no group 'nobody-here'" in str(getattr(exc.value, "problems", "")) + str(exc.value)
 
 
 # ------------------------------------------------------------------------------------------------ on the page

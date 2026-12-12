@@ -371,6 +371,11 @@
           "return": ["document-controller"]
         }
       },
+      "dms-training": {
+        "exits": {
+          "read": ["everyone"]
+        }
+      },
       "dms-periodic-review": {
         "exits": {
           "confirm": ["document-author"],

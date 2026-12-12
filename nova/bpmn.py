@@ -656,7 +656,7 @@ def _refusal(root) -> list[str]:
             out.append(f"And {total - named} more, not listed here.")
     else:
         out.append("The file holds no tasks.")
-    out.append("A lane is usually a role, and a task is the work on a state or an automation on an edge: see "
+    out.append("A lane is usually a group, and a task is the work on a state or an automation on an edge: see "
                "\"States and edges\" in docs/workflows.md.")
     return out
 

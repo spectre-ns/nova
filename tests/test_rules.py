@@ -7199,7 +7199,7 @@ def test_a_change_waiting_for_a_second_policy_owner_tells_those_who_may_approve_
     after = {m: len(_notices_for(hub, m)) for m in before}
     assert after["amara"] == before["amara"] + 1 and after["deputy"] == before["deputy"] + 1
     assert after["rana"] == before["rana"] and after["jo"] == before["jo"]  # never the one who asked, nor the subject
-    (n,) = [i for i in _notices_for(hub, "amara") if i["title"] == "Roles for Jo Tremblay wait for your approval"]
+    (n,) = [i for i in _notices_for(hub, "amara") if i["title"] == "Groups for Jo Tremblay wait for your approval"]
     assert n["output"]["where"] == "/team/jo"
     assert hub.db.events.exists({"action": "approval.owners_told"})
     (w,) = hub.waiting_approvals(M(hub, "amara"))
@@ -7949,12 +7949,12 @@ def test_move_record_writes_what_the_move_asks_with_the_state_and_only_who_may_m
         hub.move_record(amara, ref, "approved")
     with pytest.raises(Denied, match="only a person signs"):
         hub.move_record(agent, ref, "approved", signature="Approved")
-    with pytest.raises(Denied, match="needs the workshop director role"):
+    with pytest.raises(Denied, match="needs the Workshop director group"):
         hub.move_record(liam, ref, "approved", signature="Approved")
     hub.move_record(amara, ref, "approved", signature={"meaning": "Approved", "comment": "Checked"})
     sig = hub.signatures(amara, ref)[0]
     assert sig["meaning"] == "Approved" and sig["by"] == "amara" and sig["current"]
-    with pytest.raises(Denied, match="needs writing workshop-visits records"):
+    with pytest.raises(Denied, match="moving a .* is for the .* groups?"):
         hub.move_record(M(hub, "sam"), ref, "cancelled")
 
 
@@ -7967,7 +7967,7 @@ def test_the_move_a_step_makes_is_the_step_and_doing_the_step_makes_the_move(hub
     _jobs(hub)
     amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     ref, run = _job(hub)
-    with pytest.raises(Denied, match="'Do the work' is for the technician role"):
+    with pytest.raises(Denied, match="'Do the work' is for the Technician group"):
         hub.move_record(noor, ref, "doing")
     hub.engine.claim(liam, run["item"])
     with pytest.raises(Denied, match="Dr Liam|Liam"):  # the holder is named
@@ -8131,9 +8131,9 @@ def test_a_signed_move_a_step_lets_through_is_its_signers_whoever_holds_the_step
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
     assert "'Do the work' is assigned to" in why["doing"] and "stopped" not in why  # unsigned: still the holder's
     assert "stopped" in [m["to"] for m in hub.transition_screen(amara, ref)["may"]]
-    with pytest.raises(Denied, match="needs the workshop director role"):
+    with pytest.raises(Denied, match="needs the Workshop director group"):
         hub.move_record(liam, ref, "stopped", signature="Stopped")  # holding the step is not signing it
-    with pytest.raises(Denied, match="needs the workshop director role"):
+    with pytest.raises(Denied, match="needs the Workshop director group"):
         hub.move_record(noor, ref, "stopped", signature="Stopped")
     hub.move_record(amara, ref, "stopped", signature="Stopped")
     assert hub.records.read(*ref.split("/"))["status"] == "stopped"
@@ -8186,7 +8186,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     assert done["asks"][1]["min"] == 0 and not done["asks"][1]["required"] and done["sign"] is None
     assert not by["cancelled"]["forward"]
     why = {m["to"]: m["why"] for m in hub.transition_screen(noor, ref)["may_not"]}
-    assert why == {"done": "'Do the work' is for the technician role"}
+    assert why == {"done": "'Do the work' is for the Technician group"}
     hub.engine.claim(liam, run["item"])
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
     assert "'Do the work' is assigned to" in why["done"] and "Liam" in why["done"]
@@ -8197,7 +8197,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     scr = hub.transition_screen(amara, ref)
     assert [(m["to"], m["sign"]) for m in scr["may"]] == [("approved", "Approved"), ("cancelled", None)]
     why = {m["to"]: m["why"] for m in hub.transition_screen(liam, ref)["may_not"]}
-    assert why == {"approved": "signing 'Approved' needs the workshop director role"}
+    assert why == {"approved": "signing 'Approved' needs the Workshop director group"}
     why = {m["to"]: m["why"] for m in hub.transition_screen(M(hub, "scribe-agent"), ref)["may_not"]}
     assert "only a person signs" in why["approved"]
 
@@ -8343,7 +8343,7 @@ def test_a_member_field_with_roles_names_only_someone_holding_one(hub):
                                      'roles = ["workshop-technician"]\n[[signature]]', 1)
     with pytest.raises(Invalid) as exc:
         hub.propose("type", rana, src.replace('roles = ["workshop-technician"]', 'roles = ["astronaut"]'), "jobs")
-    assert "field lead: there is no role 'astronaut'" in exc.value.problems, exc.value.problems
+    assert "field lead: there is no group 'astronaut'" in exc.value.problems, exc.value.problems
     with pytest.raises(DefinitionError) as exc:  # only on a member field (or a reference to members)
         schema.parse(src.replace('label = "Outcome"\ntype = "text"', 'label = "Outcome"\ntype = "text"\nroles = ["x"]'))
     assert any("roles is for a member field" in p for p in exc.value.problems), exc.value.problems
@@ -8441,11 +8441,11 @@ def test_a_record_s_history_tells_its_edits_moves_and_steps_in_words_folding_wha
     i = text.index("Moved from doing to done, with Outcome: New seal fitted; Hours worked: 3")
     assert tl[i]["who"] == liam["name"] and tl[i]["at"]
     assert "Moved from done to approved; signed 'Approved' by " + amara["name"] in text
-    assert "'Do the work' started, for the technician role" in text
+    assert "'Do the work' started, for the Technician group" in text
     assert f"'Do the work' done by {liam['name']}" in text
     assert text.index("Moved from doing to done, with Outcome: New seal fitted; Hours worked: 3") < \
         text.index(f"'Do the work' done by {liam['name']}")
-    assert "'File the job sheet' started, for the technician role" in text
+    assert "'File the job sheet' started, for the Technician group" in text
     blob = json.dumps(tl)
     assert ref.split("/")[1] not in blob and "{" not in "".join(text) and run["id"] not in blob
     # who may not read the service class sees the stretches folded, and nothing of what they hold
@@ -9273,8 +9273,8 @@ def test_on_cancel_actions_run_in_the_cancel_and_cancel_by_gives_cancelling_to_t
     run = hub.engine.start(noor, "job-check", record=ref)
     hub.engine.claim(liam, run["item"])
     why = hub.engine.cancel_refusal(noor, run)
-    assert why == "its work was taken up by the technician role: only that role or a policy owner may cancel it now"
-    with pytest.raises(Denied, match="taken up by the technician role"):
+    assert why == "its work was taken up by the Technician group: only that group or a policy owner may cancel it now"
+    with pytest.raises(Denied, match="taken up by the Technician group"):
         hub.engine.cancel(noor, run["id"], "changed my mind")
     with pytest.raises(Invalid, match="'Tell nobody' did not go through"):  # a told-nobody cancel keeps nothing
         hub.engine.cancel(liam, run["id"], "tell nobody")
@@ -9548,7 +9548,7 @@ def test_the_escalation_role_may_take_overdue_work_itself_from_its_notice(hub):
                            inputs={"question": "My knee hurts"})
     iid = item_for(hub, run, "technician")   # an assistant's step, escalated to the technicians
     liam = M(hub, "liam")
-    assert hub.engine.eligibility(liam, hub.engine.item(iid)) == (False, "it needs the assistant role")
+    assert hub.engine.eligibility(liam, hub.engine.item(iid)) == (False, "it needs the Assistant group")
     hub.engine.claim(M(hub, "noor"), iid)
     hub.db.items.set(iid, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
     hub.engine.tick(clock.real())
@@ -9709,21 +9709,21 @@ id = "read"
 """
 
 
-def test_a_task_with_no_role_is_its_one_persons_own_work_and_nobody_else_does_it(hub):
-    """Rule: a task with ``assign_to`` whose exits list no group of their own is that one person's own work
-    (``Hub.work_takers``, ``Engine._route``, ``Engine.eligibility``, ``Engine.may_reassign``): it goes to them when
-    they are an active person; nobody else takes it, does it or is given it, and no agent ever does. When the one it
-    names is not an active person here (an agent, say), it is raised, never left to wait unseen
-    (``Engine._nobody_holds``)."""
+def test_a_task_for_everyone_given_to_one_person_is_their_own_work_and_nobody_else_does_it(hub):
+    """Rule: a task with ``assign_to`` whose exit lists ``everyone`` is that one person's own work (``Hub.work_takers``,
+    ``Engine._route``, ``Engine.eligibility``, ``Engine.may_reassign``): it goes to them when they are an active person;
+    nobody else takes it, does it or is given it, and no agent ever does. When the one it names is not an active person
+    here (an agent, say), it is raised, never left to wait unseen (``Engine._nobody_holds``). (An exit that lists nothing is
+    the Move list's, as for any step: naming a person gives no one else's work to them.)"""
     from nova import workflows as wfmod
-    assert not wfmod.parse(OWN_WORK).step("read").role
+    assert not wfmod.parse(OWN_WORK).step("read").role   # read alone, a step has no takers
     jo, rana, noor = M(hub, "jo"), M(hub, "rana"), M(hub, "noor")
     w = hub.propose_workflow(jo, OWN_WORK, "own reading")
     hub.approve_workflow(rana, "own-reading", w["version"])
-    set_lists(hub, "own-reading", start=["workshop-front-desk"])
+    set_lists(hub, "own-reading", start=["workshop-front-desk"], exits={"read": ["everyone"]})
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "noor"})
     item = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "read"))
-    assert item["assignee"] == "noor" and not item["role"]
+    assert item["assignee"] == "noor" and not item["role"]   # everyone takes it: no group holds it
     for other in ("jo", "rana", "amara", "service-admin-agent"):
         ok, why = hub.engine.eligibility(M(hub, other), item)
         assert not ok and why in ("it is assigned to someone else", "it is one person's own work: only they do it")
@@ -9735,7 +9735,7 @@ def test_a_task_with_no_role_is_its_one_persons_own_work_and_nobody_else_does_it
     assert hub.engine.run(run["id"])["status"] == "completed"
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "scribe-agent"})
     item = hub.engine.item(item_for(hub, hub.engine.run(run["id"]), "read"))
-    assert item["assignee"] is None and not item["role"]   # an agent named: nobody is given it
+    assert item["assignee"] is None   # an agent named: nobody is given it
     assert not hub.engine.eligibility(M(hub, "scribe-agent"), item)[0] and not hub.engine.eligibility(noor, item)[0]
     assert hub.db.events.find_one({"action": "item.unstaffed", "subject": f"item:{item['id']}"})   # and it is raised
 
@@ -9813,8 +9813,8 @@ def test_an_agent_named_by_assign_to_that_could_not_do_the_work_is_refused_in_wo
     from nova.workflows import parse
     run, item = _named(hub, "scribe-agent")
     assert item["assignee"] is None and item["role"] == "workshop-service-assistant"
-    assert hub.engine.eligibility(M(hub, "scribe-agent"), item) == (False, "it needs the service assistant role")
-    with pytest.raises((Denied, Invalid), match="needs the service assistant role"):
+    assert hub.engine.eligibility(M(hub, "scribe-agent"), item) == (False, "it needs the Service assistant group")
+    with pytest.raises((Denied, Invalid), match="needs the Service assistant group"):
         hub.engine.claim(M(hub, "scribe-agent"), item["id"])
     assert hub.engine.eligibility(M(hub, "service-admin-agent"), item)[0]   # the role's own agent still may
     agent = M(hub, "service-admin-agent")
@@ -9869,7 +9869,7 @@ def test_one_persons_own_work_is_listed_to_them_alone_and_late_is_in_their_urgen
     jo, rana = M(hub, "jo"), M(hub, "rana")
     w = hub.propose_workflow(jo, OWN_WORK, "own reading")
     hub.approve_workflow(rana, "own-reading", w["version"])
-    set_lists(hub, "own-reading", start=["workshop-front-desk"])
+    set_lists(hub, "own-reading", start=["workshop-front-desk"], exits={"read": ["everyone"]})
     run = hub.engine.start(jo, "own-reading", record=_customer(hub), inputs={"who": "noor"})
     iid = item_for(hub, hub.engine.run(run["id"]), "read")
     hub.db.items.set(iid, {"due_at": "2020-01-01T00:00:00Z"})   # past its time
@@ -13006,7 +13006,7 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     gw.allow_external = False
     n = len(asked)
     item, _ = look()
-    assert len(asked) == n and "does not allow models hosted outside" in item["note"] and len(used()) == 1
+    assert len(asked) == n and "hosted models are off for this organization" in item["note"] and len(used()) == 1
     # the pack no longer lists it for this agent: nothing is sent either
     gw.allow_external = True
     monkeypatch.setattr(hub.pack, "models", {"hosted": [{**HOSTED["hosted"][0], "agents": ["intake-agent"]}]})
@@ -13728,7 +13728,7 @@ def test_a_view_for_some_roles_refuses_anyone_else_by_its_address_too(hub):
     v = hub.view("front-desk-day")
     assert v in hub.views_for(noor) and v not in hub.views_for(jo)
     assert hub.view_refusal(noor, v) is None and hub.view_refusal(rana, v) is None
-    assert hub.view_refusal(jo, v) == "“Front desk day” is a view for Assistant; you hold none of those roles"
+    assert hub.view_refusal(jo, v) == "“Front desk day” is a view for Assistant; you hold none of those groups"
     with pytest.raises(Denied, match="is a view for Assistant"):
         app.page_view({"me": jo, "query": {}, "path": "/views/front-desk-day"}, "front-desk-day")
 

@@ -167,12 +167,12 @@ def ask_access(hub, actor: dict, sid: str, *, roles=(), members=(), clients=(), 
     roles = sorted(dict.fromkeys(str(r) for r in roles if str(r)))
     bad = [r for r in roles if r not in known]
     if bad:
-        raise Invalid(f"there is no role {', '.join(bad)}")
+        raise Invalid(f"there is no group {', '.join(bad)}")
     mids = sorted(dict.fromkeys(str(m) for m in members if str(m)))
     for mid in mids:
         hub.member(mid)
     if not roles and not mids:
-        raise Invalid("name the roles or members who may connect (to let nobody in, switch the server off)")
+        raise Invalid("name the groups or members who may connect (to let nobody in, switch the server off)")
     new = {"roles": roles, "members": mids, "clients": _clean_clients(clients), "reason": reason}
     old = access(hub).get(sid)
     with hub.db:
@@ -212,7 +212,7 @@ def approve_access(hub, actor: dict, sid: str) -> dict:
                          data={"server": sid, **pol[sid], "residency": residency(hub)},
                          signed={"server": sid, "roles": pol[sid]["roles"], "members": pol[sid]["members"],
                                  "clients": pol[sid]["clients"],
-                                 "meaning": f"I let these roles, members and clients reach the {sid} MCP server"})
+                                 "meaning": f"I let these groups, members and clients reach the {sid} MCP server"})
     return pol[sid]
 
 

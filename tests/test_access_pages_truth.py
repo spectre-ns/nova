@@ -14,7 +14,7 @@ from nova.web.server import App
 from test_openteams_sbir import firm  # noqa: F401  (OpenTeams on document control, built once)
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
-SAME_AS_ACCESS = "who may do what is read by the policy owners and the people who manage members"
+SAME_AS_ACCESS = "Who may do what is read by the policy owners and the people who manage members"
 
 
 def _get(hub, mid, path):

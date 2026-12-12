@@ -528,10 +528,18 @@ def cmd_member(args):
     warn = hub.member_admin_warning()
     if warn and args.sub in ("list", "groups", "approve-groups", "disable", "approve-disable"):
         print("warning:", warn)
-    if args.sub in ("add", "groups") and hub.role_request(args.id):
-        print("a group that approves changes or manages members, or gives an agent or service restricted data, "
-              "waits for a second policy owner: "
-              f"nova member approve-groups {args.id} --as <another policy owner>")
+    req = hub.role_request(args.id) if args.sub in ("add", "groups") else None
+    if req:
+        target = hub.member(args.id)
+        reasons = hub.role_wait_reasons(actor, target["kind"], hub.db.members.get(target["sponsor"] or "")
+                                        if target["kind"] != "person" else None)
+        waiting = [r for r in req.get("roles") or [] if r in reasons and r not in target["roles"]]
+        for r in waiting:   # the same reasons the Team page gives, one for each group that waits
+            why = reasons[r].split(": ", 1)[1] if ": " in reasons[r] else ""
+            print(f"{hub.group_words(r)} waits for a second policy owner" + (f": {why}" if why else ""))
+        if not waiting:
+            print("this change waits for a second policy owner")
+        print(f"nova member approve-groups {args.id} --as <another policy owner>")
 
 
 def cmd_selfcheck(args):

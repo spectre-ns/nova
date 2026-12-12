@@ -511,8 +511,8 @@ def test_a_scope_lists_its_members_in_a_member_field_that_holds_a_list(hub):
     assert _parse_refused(CLIENT.replace('restricted = "private"', 'restricted = "name"')) == [
         "members.restricted: name is string; it is a yes or no (boolean) of one value"]
     assert _parse_refused(CLIENT.replace('override = ["workshop-assistant"]', 'override = "workshop-assistant"')) == [
-        'members.override: a list of the roles that reach every record of the type, each once, e.g. ["auditor"]']
-    assert _refused(hub, CLIENT.replace('["workshop-assistant"]', '["workshop-assistant", "ghost"]')) == ["members.override: there is no role 'ghost'"]
+        'members.override: a list of the groups that reach every record of the type, each once, e.g. ["auditor"]']
+    assert _refused(hub, CLIENT.replace('["workshop-assistant"]', '["workshop-assistant", "ghost"]')) == ["members.override: there is no group 'ghost'"]
 
 
 def test_a_scope_is_never_under_a_scope_and_a_part_takes_its_owners_scope(hub):
@@ -574,7 +574,7 @@ def test_without_a_restricted_field_every_scope_is_limited_and_none_may_list_nob
     (problem,) = _refused(hub, all_limited)
     assert problem.startswith("members: without a field that says which are limited (restricted), every client is "
                               "limited to its members; 1 of them list none (Client/")
-    assert problem.endswith(") and would be seen only by an override role: give them members first")
+    assert problem.endswith(") and would be seen only by an override group: give them members first")
 
 
 TICKET = """id = "Ticket"

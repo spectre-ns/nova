@@ -71,7 +71,7 @@ def _flow(to, text="Hello"):
 
 def test_the_workflow_check_reads_a_notice_s_to_and_text_when_the_workflow_is_written(yard):  # noqa: F811
     hub, _ = yard
-    for to, text, said in (("role:nobody-holds-this", "Hi", "no such role"), ("ghost", "Hi", "no such member"),
+    for to, text, said in (("role:nobody-holds-this", "Hi", "no such group"), ("ghost", "Hi", "no such member"),
                            ([], "Hi", "who is told"), ("role:shipwright", "  ", "has none")):
         with pytest.raises(wfmod.DefinitionError) as e:
             hub.check_workflow(_flow(to, text))

@@ -234,7 +234,7 @@ class PassPages:
                 return self._choice_label(g, x)
             if g.get("people") and isinstance(x, str):  # a role or a member, by name
                 kind, words = self.hub.named_by(x)
-                return f"{words} (role)" if kind == "role" else words
+                return f"{words} (group)" if kind == "role" else words
             ref = schema.ref_of(x)
             if ref and (isinstance(x, dict) or schema.REF_TEXT.fullmatch(x)):
                 return str(ref_words(self.hub, me, ref)) if me else ref
@@ -304,9 +304,9 @@ class PassPages:
         if not blocked:
             return ""
         who = "".join(f"<li>{e(m['name'])}: {e(why)}</li>" for m, why in blocked)
-        return (f'<div class="error blocked" role="alert"><p><b>Nobody may take this.</b> Everyone who holds the role '
+        return (f'<div class="error blocked" role="alert"><p><b>Nobody may take this.</b> Everyone in the group '
                 f'{e(self._role_words(item.get("role")) or item.get("role") or "")} is kept out of it:</p>'
-                f'<ul>{who}</ul><p>A policy owner has been told. Give the role to someone else to go on.</p></div>')
+                f'<ul>{who}</ul><p>A policy owner has been told. Give the group to someone else to go on.</p></div>')
 
     @staticmethod
     def _open_wait(run: dict, wf):

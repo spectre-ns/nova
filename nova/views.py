@@ -294,7 +294,7 @@ ROW_FIELDS = {
     "items": [{"name": "title", "path": "title", "label": "Title", "type": "string"},
               # what the work is: the step it is at (Check the draft), else its title
               {"name": "work", "path": "work", "label": "Work", "type": "string"},
-              {"name": "role", "path": "role", "label": "Role", "type": "role"},
+              {"name": "role", "path": "role", "label": "Group", "type": "role"},
               {"name": "kind", "path": "kind", "label": "Kind", "type": "choice",
                "choices": ["task", "gate", "notice", "hold"]},
               {"name": "priority", "path": "priority", "label": "Priority", "type": "string"},
@@ -1337,7 +1337,7 @@ def _words_value(hub, member: dict, rtype: str | None, every_kind: bool = False)
             return ref_words(hub, member, v, reach)
         if f.get("people") and isinstance(v, str):  # a role or a member, by name
             kind, words = hub.named_by(v)
-            return f"{words} (role)" if kind == "role" else words
+            return f"{words} (group)" if kind == "role" else words
         return v
 
     def value(row: dict, path: str):

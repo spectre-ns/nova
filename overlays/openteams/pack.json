@@ -84,7 +84,7 @@
           "name": "lead",
           "label": "Default owner",
           "kind": "person",
-          "help": "Owns each month's batch and leads its review. They hold the SBIR lead role."
+          "help": "Owns each month's batch and leads its review. They are in the SBIR lead group."
         },
         {
           "name": "space",
@@ -169,7 +169,7 @@
       "id": "sbir-analyst",
       "agents_only": true,
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a proposal needs, and because SBIR batches and proposals are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing: a person reads each draft and decides. Give it only to an agent that has internet access (a role whose tasks read words from outside the company may be held only by such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
+      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a proposal needs, and because SBIR batches and proposals are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing: a person reads each draft and decides. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
     },
     {
       "id": "document-controller",
