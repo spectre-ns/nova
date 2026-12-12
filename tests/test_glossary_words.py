@@ -1,7 +1,7 @@
 """One idea, one name (UI plan 6.2): the glossary's "Not" words are not on the pages people read.
 
 The main pages of the test-only neutral organization (a boatyard) and of the OpenTeams demo (its SBIR month, with a batch
-and two proposals) are drawn as each of a few members, and what a page says (its markup without scripts, styles, stored data shown as written
+and two submissions) are drawn as each of a few members, and what a page says (its markup without scripts, styles, stored data shown as written
 and the builders' fold) is read for the words the glossary says not to use. The glossary is in docs/customizing.md.
 
 The end walk (2026-12-11) found more words of the glossary's "Not" column, and engine ids and syntax, on the pages
@@ -18,8 +18,8 @@ package is also the glossary's own word for what a template makes; version is th
 as of a record; lead is a role's name (the SBIR lead); parent, kept in and owned by occur on no page (they are in the
 definitions' remarks, which no page shows);
  withdraw, supersede, discard and retire are the glossary's own statuses and verbs. One place keeps a checked word: a batch's
-and a proposal's page of its workflow, and the pages of the two workflows that only start or end one, whose table of statuses lists "Retiring", a status of the document lifecycle they inherit
-and never take, which a type under another cannot reword (see NEVER_TAKEN)."""
+and a submission's page of its workflow, and the page of the workflow that only starts one, whose table of statuses lists "Retiring", a status of the document lifecycle they inherit
+and never take, which a type under another cannot reword (see NEVER_TAKEN); and the sentence on a package's document that says who holds the package (see PACKAGE_HOLDER)."""
 
 import html
 import re
@@ -28,11 +28,34 @@ import pytest
 
 from conftest import M
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
-from test_openteams_sbir import firm, proposed  # noqa: F401  (OpenTeams' SBIR month)
+from test_openteams_sbir import firm, proposed, released_submission_template  # noqa: F401  (OpenTeams' SBIR month)
+
+
+def submitted(h):
+    """The SBIR month as far as the submissions: a template released, the batch kept, two topics assigned and accepted. The batch's ref."""
+    released_submission_template(h)
+    return proposed(h)
+
+
+def ordinary_doc(h):
+    """The firm's one ordinary controlled document (the others are the documents of a template and of the submissions)."""
+    return next(d for d in h.records.search("Document", limit=None)
+                if str((d.get("owned_by") or {}).get("reference", "")).startswith(("DocumentSpace/", "DocumentFolder/")))
+
+
+def ethans(h):
+    """The submission whose SME is Ethan."""
+    return next(p for p in h.records.search("SbirPackage", limit=None) if p["sme"] == "ethan")
+
 
 NOT = [r"keepers?", r"responsible members?", r"who holds it", r"held by", r"effective from", r"in use from", r"frozen",
        r"retiring", r"retirement", r"transitions?", r"sponsors?", r"sponsored", r"\d+ items?", r"change kind"]
 NOT_RX = re.compile(r"\b(" + "|".join(NOT) + r")\b", re.I)
+
+
+# A document of a package says where its package is and who holds it ("Part of SBIR-1, with the sme (editable), held by Ethan
+# Bouchard", nova/hub.py ``package_words``, which tests/test_package_folder.py pins as it is): the one place a checked word stays.
+PACKAGE_HOLDER = re.compile(r"(Part of [^,]+, [^,]+ \((?:editable|locked)\)), held by [A-Z][\w'-]+(?: [A-Z][\w'-]+)*")
 
 
 def visible(body: bytes) -> str:
@@ -43,12 +66,12 @@ def visible(body: bytes) -> str:
     text = re.sub(r'(?s)<details class="builders">.*?</details>', " ", text)
     text = re.sub(r"(?s)<pre\b.*?</pre>", " ", text)   # a record's stored data, as written (the History tab): its field names are keys
     said = " ".join(re.findall(r'(?:title|placeholder|aria-label|alt)="([^"]*)"', text))
-    return html.unescape(re.sub(r"<[^>]+>", " ", text) + " " + said)
+    return PACKAGE_HOLDER.sub(r"\1", html.unescape(re.sub(r"<[^>]+>", " ", text) + " " + said))
 
 
-# A batch's and a proposal's page of its workflow lists the statuses of the document lifecycle they inherit and never take, and
+# A batch's and a submission's page of its workflow lists the statuses of the document lifecycle they inherit and never take, and
 # a type under another cannot word an inherited status (its lifecycle is Document's), so "Retiring" stays there.
-NEVER_TAKEN = re.compile(r"/records/Sbir(Batch|Proposal)/[^/?]+/workflow|/workflows/openteams-sbir-(monthly|withdraw-late)$")
+NEVER_TAKEN = re.compile(r"/records/Sbir(Batch|Package)/[^/?]+/workflow|/workflows/openteams-sbir-monthly$")
 
 
 def leaks(app, members, urls) -> dict:
@@ -88,12 +111,12 @@ def test_the_main_pages_of_the_boatyard_say_none_of_the_glossary_s_not_words(yar
 
 def test_the_main_pages_of_the_openteams_demo_say_none_of_the_glossary_s_not_words(firm):  # noqa: F811
     from nova.web.server import App
-    ref = proposed(firm)
+    ref = submitted(firm)
     app = App(firm, dev=True)
-    urls = list(MAIN) + ["/views/openteams-sbir-batches", "/views/openteams-sbir-proposals"]
+    urls = list(MAIN) + ["/views/openteams-sbir-batches", "/views/openteams-sbir-submissions"]
     for w in firm.workflows():
         urls.append(f"/workflows/{w['row']['workflow_id']}")
-    for rtype in ("Document", "DocumentFolder", "DocumentSpace", "SbirBatch", "SbirProposal", "Agency"):
+    for rtype in ("Document", "DocumentFolder", "DocumentSpace", "SbirBatch", "SbirPackage", "Agency"):
         urls.append(f"/records/{rtype}")
         for rec in firm.records.search(rtype, limit=3):
             base = f"/records/{rtype}/{rec['id']}"
@@ -142,9 +165,9 @@ def test_a_signature_is_said_as_who_signs_what_and_when_in_words(firm):  # noqa:
 
 def test_a_record_shows_one_number_for_its_issue_a_revision_where_its_type_has_them(firm):  # noqa: F811
     from nova.web.server import App
-    proposed(firm)
+    submitted(firm)
     app = App(firm, dev=True)
-    doc = firm.records.search("Document", limit=1)[0]
+    doc = ordinary_doc(firm)
     shown = page(app, "priya", f"/records/Document/{doc['id']}")
     assert "<th>Revision</th>" in shown and "<th>Version</th>" not in shown
     signed = page(app, "priya", f"/records/Document/{doc['id']}?tab=signatures")
@@ -182,14 +205,14 @@ def said_on(app, who, url):
 
 def test_the_pages_the_walk_visited_say_none_of_the_words_it_found(firm):  # noqa: F811
     from nova.web.server import App
-    proposed(firm)
+    submitted(firm)
     app = App(firm, dev=True)
-    doc = firm.records.search("Document", limit=1)[0]
-    prop = firm.records.search("SbirProposal", limit=1)[0]
+    doc = ordinary_doc(firm)
+    prop = ethans(firm)
     urls = [(who, url) for who in ("priya", "ethan") for url in (
         f"/records/Document/{doc['id']}", f"/records/Document/{doc['id']}?tab=history", f"/records/Document/{doc['id']}/workflow",
-        f"/records/SbirProposal/{prop['id']}", f"/records/SbirProposal/{prop['id']}?tab=links",
-        "/records/Document/new", "/records", "/runs", "/board", "/views/openteams-sbir-proposals", "/search", "/start")]
+        f"/records/SbirPackage/{prop['id']}", f"/records/SbirPackage/{prop['id']}?tab=links",
+        "/records/Document/new", "/records", "/runs", "/board", "/views/openteams-sbir-submissions", "/search", "/start")]
     urls += [("sophie", url) for url in (
         "/workflows/dms-document", "/define/types/Agency", "/define/types/Agency/edit",
         "/define/types/Document/edit", "/settings", "/settings/organization", "/settings/access", "/settings/access?by=group", "/team",
@@ -204,11 +227,11 @@ def test_the_pages_the_walk_visited_say_none_of_the_words_it_found(firm):  # noq
 
 def test_no_record_page_numbers_an_issue_twice_and_the_runs_list_shows_who_started_work_by_name(firm):  # noqa: F811
     from nova.web.server import App
-    proposed(firm)
+    submitted(firm)
     app = App(firm, dev=True)
-    doc = firm.records.search("Document", limit=1)[0]
-    prop = firm.records.search("SbirProposal", limit=1)[0]
-    for url in (f"/records/Document/{doc['id']}", f"/records/SbirProposal/{prop['id']}"):
+    doc = ordinary_doc(firm)
+    prop = ethans(firm)
+    for url in (f"/records/Document/{doc['id']}", f"/records/SbirPackage/{prop['id']}"):
         _said, raw = said_on(app, "priya", url)
         assert "<th>Version</th>" not in raw and "<th>Kept with</th>" not in raw, url
     _said, runs = said_on(app, "priya", "/runs")
@@ -235,27 +258,27 @@ def test_a_key_that_is_not_a_key_is_told_in_json_not_in_the_older_toml():
 
 def test_typing_a_key_in_the_search_box_suggests_that_record_first(firm):  # noqa: F811
     from nova.web.server import App
-    proposed(firm)
+    submitted(firm)
     app = App(firm, dev=True)
-    prop = firm.records.search("SbirProposal", limit=1)[0]
-    key = firm.db.records.find_one({"_id": f"SbirProposal/{prop['id']}"}, fields=["key"])["key"]   # SBIR-1
+    prop = ethans(firm)
+    key = firm.db.records.find_one({"_id": f"SbirPackage/{prop['id']}"}, fields=["key"])["key"]   # SBIR-1
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")
     first = body.decode().split("</a>", 1)[0]
-    assert code == 200 and f"/records/SbirProposal/{prop['id']}" in first, (key, first)
+    assert code == 200 and f"/records/SbirPackage/{prop['id']}" in first, (key, first)
 
 
 def test_typing_a_key_in_the_search_box_suggests_nothing_to_a_member_who_may_not_read_that_record(firm):  # noqa: F811
     from nova.web.server import App
-    proposed(firm)
+    submitted(firm)
     app = App(firm, dev=True)
-    prop = firm.records.search("SbirProposal", limit=1)[0]
-    key = firm.db.records.find_one({"_id": f"SbirProposal/{prop['id']}"}, fields=["key"])["key"]
+    prop = ethans(firm)
+    key = firm.db.records.find_one({"_id": f"SbirPackage/{prop['id']}"}, fields=["key"])["key"]
     jacob = firm.member("jacob")   # holds nothing of the SBIR scheme
     assert not firm.allowed(jacob, "view", ("scheme", "sbir")) and firm.find_key(jacob, key) is None
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=jacob"}, b"")
-    assert code == 200 and f"SbirProposal/{prop['id']}" not in body.decode() and key not in body.decode()
+    assert code == 200 and f"SbirPackage/{prop['id']}" not in body.decode() and key not in body.decode()
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")
-    assert f"/records/SbirProposal/{prop['id']}" in body.decode()   # the SME it is for still gets it
+    assert f"/records/SbirPackage/{prop['id']}" in body.decode()   # the SME it is for still gets it
 
 
 def test_a_missing_record_is_a_404_in_words_with_no_address(firm):  # noqa: F811
@@ -263,14 +286,14 @@ def test_a_missing_record_is_a_404_in_words_with_no_address(firm):  # noqa: F811
     app = App(firm, dev=True)
     code, _h, body = app.handle("GET", "/records/NoSuchType/abc", {"cookie": "nova_as=priya"}, b"")
     assert code == 404 and "This record is not there." in body.decode()
-    code, _h, body = app.handle("GET", "/records/SbirProposal/doesnotexist", {"cookie": "nova_as=priya"}, b"")
+    code, _h, body = app.handle("GET", "/records/SbirPackage/doesnotexist", {"cookie": "nova_as=priya"}, b"")
     text = html.unescape(body.decode())
-    assert code == 404 and "That SBIR proposal is not there." in text and "SbirProposal/doesnotexist is" not in text and "there is no SbirProposal" not in text
+    assert code == 404 and "That SBIR submission is not there." in text and "SbirPackage/doesnotexist is" not in text and "there is no SbirPackage" not in text
 
 
 def test_an_agent_s_page_tells_each_action_in_words_with_no_json(firm):  # noqa: F811
     from nova.web.server import App
-    proposed(firm)
+    submitted(firm)
     app = App(firm, dev=True)
     _said, raw = said_on(app, "sophie", "/team/sbir-analyst")   # a member's actions list only for them and those who administer members or policy: the managing director
     assert "Recent actions" in raw and "<pre>" not in raw and "<summary class=\"meta\">Details</summary>" not in raw
@@ -290,7 +313,7 @@ def _actions_of_ethan(firm, batch, data):
 
 
 def test_an_agent_s_searched_documents_are_each_a_record_by_its_title_and_the_part_not_a_key_with_its_id_stripped(firm):  # noqa: F811
-    batch = proposed(firm)
+    batch = submitted(firm)
     title = firm.title(firm.records.read(*batch.split("/", 1)))
     table, _first = _actions_of_ethan(firm, batch, {"tool": "sources_search", "query": "x",
                                                     "passages": [f"{batch}#file:0123456789abcdef", f"{batch}#topics"]})
@@ -301,7 +324,7 @@ def test_an_agent_s_searched_documents_are_each_a_record_by_its_title_and_the_pa
 
 
 def test_an_agent_s_output_on_its_page_is_said_without_markdown_marks(firm):  # noqa: F811
-    batch = proposed(firm)
+    batch = submitted(firm)
     table, _first = _actions_of_ethan(firm, batch, {"tool": "sources_search",
                                                     "output": {"body": "## Technical objectives\n- first **bold** point\n- second"}})
     line = re.search(r"<li><span class=\"muted\">Output:</span>(.*?)</ul></li>", table, re.S).group(1)
@@ -311,7 +334,7 @@ def test_an_agent_s_output_on_its_page_is_said_without_markdown_marks(firm):  # 
 
 
 def test_the_because_column_says_what_the_event_answered_in_words_and_links_it(firm):  # noqa: F811
-    batch = proposed(firm)
+    batch = submitted(firm)
     table, first = _actions_of_ethan(firm, batch, {"tool": "sources_search", "query": "x"})
     cell = re.search(r'<td class="muted"><a href="/track/%d">(.*?)</td>' % first, table, re.S)
     assert cell and cell.group(1).startswith("Record updated</a>"), table
@@ -319,12 +342,12 @@ def test_the_because_column_says_what_the_event_answered_in_words_and_links_it(f
     assert f'/records/{batch}' in cell.group(1)                                  # and what it was about, linked
 
 
-def test_a_proposal_names_its_batch_in_its_header_and_not_again_under_linked_here(firm):  # noqa: F811
+def test_a_submission_names_its_batch_in_its_header_and_not_again_under_linked_here(firm):  # noqa: F811
     from nova.web.server import App
-    batch = proposed(firm)
-    prop = firm.records.search("SbirProposal", limit=1)[0]
+    batch = submitted(firm)
+    prop = ethans(firm)
     app = App(firm, dev=True)
-    url = f"/records/SbirProposal/{prop['id']}"
+    url = f"/records/SbirPackage/{prop['id']}"
     _said, page = said_on(app, "ethan", url)
     assert f'<span class="rs-item rs-back">' in page and f'href="/records/{batch}"' in page   # the header names it
     assert 'id="link-SbirBatch"' not in page and f"/records/SbirBatch?linked=" not in page
