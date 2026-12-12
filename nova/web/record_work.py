@@ -122,7 +122,7 @@ class RecordWork:
         tone = self.TONE_CLASS.get(here.get("tone") or "", "default")
         words = here.get("label") or at
         status = rt.status_label(st) if st is not None and st in rt.states() else None
-        return f'<span class="loz {tone}">{e(f"{status} · {words}" if status and status != words else words)}</span>'
+        return f'<span class="loz {tone}">{e(schema.stage_words(status, words))}</span>'
 
     def ended_loz(self, run: dict, wf, rt, st) -> str | None:
         """The lozenge of the stop a record's own workflow ended at, when that stop is no state of the record (an
@@ -868,12 +868,12 @@ class RecordWork:
             w = words.get(sid) or {}
             if sid in rt.states():  # a status of the record: its own words lead, then the workflow's (In review · Management review)
                 said, status = rt.state_label(sid), rt.status_label(sid)
-                out.append({"id": sid, "label": said if status == said else f"{status} · {said}",
+                out.append({"id": sid, "label": schema.stage_words(status, said),
                             "tone": self._state_tone(sid, rt)})
             else:  # a stop only the workflow keeps: after the status it is inside (Draft · Deciding on the draft) where the record is at it
                 said = w.get("label") or schema.state_words(sid)
                 inside = rt.status_label(st) if sid == at and st in rt.states() else None
-                out.append({"id": sid, "label": f"{inside} · {said}" if inside and inside != said else said,
+                out.append({"id": sid, "label": schema.stage_words(inside, said),
                             "tone": self.TONE_CLASS.get(w.get("tone") or "", "default")})
         return self._stopped_at(rt, out, here), here
 

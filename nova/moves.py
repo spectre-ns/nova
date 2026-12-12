@@ -556,7 +556,7 @@ class MovesMixin:
             if stop:
                 here = next((x for x in (stop["wf"].shape or {}).get("states") or [] if x["id"] == stop["at"]), None)
                 words = (here or {}).get("label") or stop["at"]
-                out[ref] = f"{status} · {words}" if status and status != words else words
+                out[ref] = schema.stage_words(status, words)
             elif status:
                 out[ref] = status
         return out
