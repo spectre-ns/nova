@@ -314,7 +314,7 @@ def test_a_move_the_member_may_not_make_opens_a_page_that_says_why_and_a_refused
     said = app._move_page(req, rt, rec, "approved", problem=Invalid("it was changed by someone else"))
     said = said[2].decode() if isinstance(said, tuple) else said
     alerts = [html.unescape(x) for x in re.findall(r'<div class="flash error" role="alert">(.*?)</div>', said)]
-    assert alerts == ["<p>it was changed by someone else</p>",
+    assert alerts == ["<p>It was changed by someone else</p>",
                       "<p>Signing 'Approved' needs the workshop director role.</p>"]
     # a move to where it does not go says so, in words
     code, page = call(server, "GET", f"/records/{ref}/move?to=open", token(hub, "amara"))
