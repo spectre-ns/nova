@@ -12,7 +12,7 @@ from conftest import M, item_for, set_access
 from nova.hub import Invalid
 from nova.web.server import App
 from test_office import _page
-from test_rules import VENDOR, VENDOR_FLOW, VENDOR_STARTED, _job, _jobs, _type
+from test_rules import VENDOR, VENDOR_FLOW, VENDOR_STARTED, _job, _jobs, _type, set_lists
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 TICKET = '''id = "Ticket"
@@ -279,6 +279,7 @@ def _vendor(hub):
     _type(hub, VENDOR.format(top=""), "Vendor")
     hub.approve_workflow(amara, "vendor-flow", hub.propose_workflow(
         rana, VENDOR_FLOW.format(head=VENDOR_STARTED), "vendors")["version"])
+    set_lists(hub, "vendor-flow", work={"proposed": "workshop-technician"})   # who takes the work the move sets going
     _type(hub, VENDOR.format(top='workflow = { id = "vendor-flow", when = "record.status in [\'proposed\']" }')
           .replace('initial = "draft"', 'initial = "draft"\nabandoned = { proposed = "draft" }'), "Vendor")
     return f"Vendor/{hub.create_record(amara, 'Vendor', {'title': 'Harbour Surgical'})['id']}"
