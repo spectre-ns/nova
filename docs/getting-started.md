@@ -101,7 +101,7 @@ second one both:
 
 ```sh
 # an organisation whose work is SBIR opportunities: openteams is an overlay on the base organization with SBIR opportunities
-# of its own (a month's batch of topics, an analyst agent that drafts, proposals) and the agencies they come from
+# of its own (a month's batch of topics, an analyst agent that drafts, a submission for each topic picked) and the agencies they come from
 NOVA_DATABASE_NAME=projects nova --state state-projects init --overlay openteams --demo
 ```
 

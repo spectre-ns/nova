@@ -111,10 +111,10 @@ An overlay says its own words without replacing a module's type:
 ```json
 {
   "types": {
-    "ContractProposal": {
+    "SbirPackage": {
       "key": "SBIR",
-      "label": "SBIR proposal",
-      "plural": "SBIR proposals"
+      "label": "SBIR submission",
+      "plural": "SBIR submissions"
     },
     "Document": {
       "key": "DOC"
@@ -157,7 +157,7 @@ reviewed overlay upgrade retires it and keeps runs, records and history (`nova o
 `docs/overlays.md`, "Leaving out what a module brings".
 
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
-(SBIR words for its own `ContractBatch` and `ContractProposal`) shows both; `docs/overlays.md`, "An organization's
+(SBIR words for its own `SbirBatch` and `SbirPackage`) shows both; `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows, demo data and letters are the module's:
 tell the user about them rather than changing the module as part of the overlay, because that reaches every organization and
 takes a version of its own.

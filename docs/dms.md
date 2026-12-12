@@ -55,12 +55,12 @@ read once for a form (not once for each place), a list of more than 300 is a sea
 leaves out the name of a place the person may not read. The start inputs of Use this template and Make a template from this folder
 say what they make (`makes`), which is how the picker knows the type that is to be kept there.
 
-Both also copy a kind of document or folder that only its own workflow makes (`made_by`: an SBIR proposal) as a plain document or
-folder, so a template made from a month's Proposals folder holds documents and starts no proposal workflow.
+Both also copy a kind of document or folder that only its own workflow makes (`made_by`) as a plain document or
+folder, so a template made from a folder of such records holds documents and starts none of their workflows.
 
 A folder's, a space's, a template's and a package's page has a **Holds** list (folders and documents directly in it), beside the
 tree, and the tree's "+" offers the types that may be kept there and that a person may make by hand: a type a workflow makes
-(`made_by`, core 1.35: the SBIR batch and proposal in the OpenTeams overlay) is never offered by Start or a "+".
+(`made_by`, core 1.35) is never offered by Start or a "+".
 
 What a released or reviewed template holds is **locked**, and its page offers nothing the save would refuse: no Edit, Attach, Change
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
@@ -337,6 +337,26 @@ in the office editor is saved first, as the record's own writes do.
 
 The Word helpers under them are generic: `lib/word_write.py` `put_table`, `set_row_cells`, `choose` and `fields`, and
 `lib/word_controls.py` `dropdown`, `dropdowns` and `choose`.
+
+## Fill a package a chunk at a time (version 53)
+
+A workflow that has an agent fill a big package, such as one of 350 fields, hands it a chunk of one document at a time.
+
+- **`package_fields.next_to_fill`** (`hub`, `pkg`, `limit` 30, `max_chars` 24,000) finds the first chunk to fill, or says there is none.
+  The chunk comes from the first draft document of the package, in the package's order, that has a field still empty or still
+  showing the template's guidance. A field that is marked `{REQUIRES INPUT}` is passed over, so each pass leaves fewer to fill. It holds
+  that document's first fields, at most `limit` of them while their titles and the words around them total at most `max_chars`: each
+  field's tag, title, state (empty or guidance) and the words around it, with how many fields and documents are still left in the
+  package. `package_fields.package_digest` (`cap` 12,000) gives the values filled so far, one `tag: value` line each, grouped by
+  document and cut at `cap`, so that what is written next agrees with what is written already.
+- **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
+  step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.
+- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document` (Word and Excel). With a set, only the fields it
+  names are marked `{REQUIRES INPUT}` in red; with yes, every field still unfilled is, as before. A step that answers some of a chunk's
+  fields can then mark just the ones it left empty.
+- **`dms.package-fields`** says `next`, true while a chunk is left to fill, so a workflow can go round again until it is not.
+- **`dms.make-package`** takes `fields`: an object of the new package's own field values, which `{{record.<field>}}` may name in the
+  action's other params. The package's kind validates them as it does any record's fields.
 
 ## Version 11 (from 10)
 
