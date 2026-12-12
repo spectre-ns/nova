@@ -393,4 +393,9 @@ a setting or environment variable name: whoever looks after the server is the on
   not by @mentions in a page's text. No migration is needed: the overlay is not in production, and the demo database is rebuilt.
   The overlay's `pack.json` has no `version`, so the change is recorded here.
 
-Tests: `tests/test_openteams_sbir.py`, `tests/test_openteams_sbir_templates.py`.
+Tests: `tests/test_openteams_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
+`tests/test_openteams_sbir_submission.py` (a submission from its analyst fill to the agency's answer),
+`tests/test_openteams_sbir_templates.py` (the monthly summary template), `tests/test_openteams_sbir_export.py` (reading SBIR.gov's
+file), `tests/test_openteams_start.py` (what Start offers and what only a workflow makes), `tests/test_step_sources.py` (what the
+analyst reads) and, for what the fill leans on in document control, `tests/test_dms_next_to_fill.py`,
+`tests/test_dms_required_fields.py` and `tests/test_dms_make_package.py`.
