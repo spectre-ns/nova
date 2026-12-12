@@ -280,13 +280,13 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
 
 
 def test_the_analyst_fills_every_chunk_until_none_is_left_and_the_run_waits_in_drafting_with_the_sme_s_task(firm, monkeypatch):
-    only_chunks_of(monkeypatch, firm, 1)                         # one chunk for each of the five fields of the cover sheet and the cost workbook
+    only_chunks_of(monkeypatch, firm, 1)                         # one chunk for each of the four fields of the cover sheet and the cost workbook Nova does not know
     subs = accepted(firm, ("DEMO-C01-01",), fielded=True)
     ref = subs["DEMO-C01-01"]
-    assert len(left_of(firm, ref)) == 5
+    assert len(left_of(firm, ref)) == 4                          # the Proposal field is the submission's own key, filled when it was made
     run = fill_loop(firm, ref)
     passes = [e for e in firm.db.events.find({"run_id": run["id"], "action": "action.ran"}) if e["data"].get("step") == "write-fill"]
-    assert len(passes) == 5 and all(e["data"]["output"]["written"] == 1 for e in passes)      # one chunk each, never more than it was shown
+    assert len(passes) == 4 and all(e["data"]["output"]["written"] == 1 for e in passes)      # one chunk each, never more than it was shown
     assert left_of(firm, ref) == {}                                    # every field of every document is filled, none marked
     assert read(firm, ref)["status"] == "drafting" and stage(firm, ref) == "drafting" and run["status"] == "running"
     task = open_item(firm, run, "finish")

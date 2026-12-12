@@ -1298,16 +1298,14 @@ def test_accepting_with_no_released_template_is_refused_in_words_and_makes_nothi
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     docs, folders = len(firm.records.search("Document", limit=None)), len(firm.records.search("DocumentFolder", limit=None))
-    decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")    # no template made first: the move is answered, not made
-    _comes_back(firm, ref, "SBIR submission template")
-    error = firm.record_activity(firm.member("priya"), ref)[-1]["ran"][-1]["error"]
-    assert "no template called “SBIR submission template”" in error and error.endswith("Nothing was made."), error   # the words say what is missing and that nothing was made
+    said = " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))   # no template made first: refused before anything runs
+    assert "there is no template called" in said and "“SBIR submission template”" in said and "Not accepted, the batch is still open." in said, said
     assert not firm.records.search("SbirPackage", limit=None) and read(firm, ref)["status"] != "released"
     assert not [r for r in read(firm, ref)["topics"] if r.get("submission")] and not read(firm, ref).get("outcome")
     assert len(firm.records.search("Document", limit=None)) == docs and len(firm.records.search("DocumentFolder", limit=None)) == folders
     from dmstree import template
     template(firm, "priya", "SBIR submission template", ref_of("DocumentSpace", space_page(firm)))   # a template that is only a draft is not made from either
-    decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    assert "has no released revision yet" in " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))
     assert not submissions(firm) and stop(firm, ref) == "under-review"
     released_submission_template(firm)                                                                   # once one is released, the same accept goes
     decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")
@@ -1323,8 +1321,6 @@ def test_each_submission_s_lead_is_the_person_who_accepted_and_its_sme_the_one_a
     assert {p["keeper"] for p in submissions(firm)} == {"chloe", "ethan"}                                   # the SME keeps it, the lead submits it
 
 
-@pytest.mark.xfail(strict=True, reason="a code bug: the accept action takes the lead from its actor, which is the workflow's own automation, "
-                                       "so a lead who is not the batch's keeper but accepts it is not recorded: the edge should pass {{assign.by}}")
 def test_the_lead_who_accepts_a_batch_another_lead_keeps_is_the_submission_s_lead(firm):
     ensure_template(firm)
     firm._create_member(firm.member("priya"), {"id": "dana", "kind": "person", "name": "Dana Lee", "roles": ["sbir-lead", "document-author"]})
@@ -1440,7 +1436,8 @@ COST_NAMES = [("fill_agency", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3"), ("fi
 
 def fielded_submission_template(h) -> str:
     """A released "SBIR submission template" whose documents have fields: a Word cover sheet (what Nova knows of a topic, a
-    technical abstract, and a principal investigator no one has said) and a cost workbook (the agency, a rate and a start date)."""
+    technical abstract, a principal investigator no one has said, and the Proposal field the accept fills with the submission's own key)
+    and a cost workbook (the agency, a rate and a start date)."""
     from dmstree import doc, ref as ref_of_record, release, template
     from test_dms_templates import dotx, para, sdt, sdt_block
     from test_dms_xlsx_fill import book
@@ -1450,7 +1447,7 @@ def fielded_submission_template(h) -> str:
         para("Topic: ", sdt(2, "topic_number", "Topic number")),
         para("Title: ", sdt(3, "topic_title", "Topic title")), para("Agency: ", sdt(4, "agency", "Agency")),
         para("Expert: ", sdt(5, "sme", "Subject matter expert")), sdt_block(6, "abstract", "Technical abstract"),
-        para("Lead: ", sdt(7, "pi_name", "Principal investigator")))))
+        para("Lead: ", sdt(7, "pi_name", "Principal investigator")), para("Proposal: ", sdt(8, "proposal_key", "Proposal key")))))
     doc(h, "priya", "Cost workbook", t, ("Cost workbook.xltx", book(COST_NAMES, template=True)))
     ref = ref_of_record(t)
     release(h, ref, who="priya", controller="ethan")
@@ -1648,9 +1645,9 @@ def test_a_submission_is_made_from_the_released_template_titled_sbir_submission_
     release(firm, ref_of_record(old), who="priya", controller="ethan")
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
-    decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    said = " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))
     assert not submissions(firm) and stop(firm, ref) == "under-review"                                   # the old title makes nothing
-    assert "no template called “SBIR submission template”" in firm.record_activity(firm.member("priya"), ref)[-1]["ran"][-1]["error"]
+    assert "there is no template called" in said and "“SBIR submission template”" in said, said
     new = released_submission_template(firm)
     assert read(firm, new)["title"] == "SBIR submission template" and read(firm, new)["status"] == "released"
     decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")
@@ -2386,7 +2383,7 @@ def test_the_status_follows_the_submission_through_the_moves_the_workflow_makes_
     assert _strip_now(page("priya")) == "In review · With document control"
     decide(firm, "priya", sref, WF, "control", "approve-release", comment="Released.")
     run_all_local(firm, log=quiet)                                                                                  # the release is an automation's instant
-    assert _strip_now(page("priya")) == "Released · Released, to submit" and read(firm, sref)["status"] == "released"
+    assert _strip_now(page("priya")) == "Released, to submit" and read(firm, sref)["status"] == "released"
     assert "Release the documents" not in page("priya").split('class="wf-strip"', 1)[1].split("</section>", 1)[0]      # no stage of its own
 
 
@@ -2504,9 +2501,12 @@ def test_a_released_batch_and_a_released_submission_offer_no_move_their_kind_nev
         assert "is not edited. It is kept as it is." in page, (ref, who)
         rt = firm.record_type(ref.split("/")[0])
         assert not [o for o in firm.move_options(firm.member(who), rt, ref, read(firm, ref)) if o["why"] is None]
-    for view, ref in (("openteams-sbir-batches", batch), ("openteams-sbir-submissions", prop)):
-        cols, cards = _board(web, firm, "priya", view)
-        assert not [m for k, m in cards.items() if ref.split("/")[1] in k], view   # its card is moved nowhere
+    cols, cards = _board(web, firm, "priya", "openteams-sbir-batches")
+    assert not [m for k, m in cards.items() if batch.split("/")[1] in k]           # the batch's card is moved nowhere
+    cols, cards = _board(web, firm, "priya", "openteams-sbir-submissions")
+    offered = [m for k, m in cards.items() if prop.split("/")[1] in k]
+    assert [sorted(m) for m in offered] == [["withdrawn-after"]], offered           # only its workflow's own exit, the lead's withdraw
+    assert all("/answer?outcome=withdraw-submitted" in v["href"] for m in offered for v in m.values())
 
 
 def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no_column_it_never_takes(firm, web):
@@ -2544,16 +2544,13 @@ def test_the_header_says_the_status_with_the_state_and_the_locked_line_says_the_
     assert firm.record_type("SbirPackage").state_label("review") == "Management review"   # the workflow's words stay
     assert firm.record_type("Document").status_label("review") == firm.record_type("Document").state_label("review")
     released_for_the_agency(firm, ref)
-    assert _strip_now(page("ethan")) == "Released · Released, to submit"
+    assert _strip_now(page("ethan")) == "Released, to submit"
     submitted_to_the_agency(firm, ref)
     assert _strip_now(page("ethan")) == "Released · With the agency"
     other = pref(firm, "DEMO-N02-01")                                              # still with its SME
     assert _strip_now(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1]) == "Drafting · With the SME"
 
 
-@pytest.mark.xfail(strict=True, reason="a display gap: once the agency's answer is recorded the strip, the header and the lists say 'Released · Released, to submit' "
-                                       "(the state with-agency is no status, so the outcome is no resting stop: states.resting_stops); the old proposal told "
-                                       "'Released · Selected for award'")
 def test_the_agency_s_answer_is_told_on_the_header_the_strip_and_the_list_once_recorded(firm, web):
     fielded_submission_template(firm)
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
@@ -2588,7 +2585,7 @@ def test_where_a_submission_is_is_told_alike_on_the_records_linked_to_it_on_the_
     li = next(r.split("</li>", 1)[0] for r in page.split("<li>")[1:] if f"{title}</a>" in r)
     assert lozenges(li) == [said]
     cols, moves = _board(web, firm, "ethan", "openteams-sbir-submissions")
-    assert cols == ["drafting", "review", "approved", "released", "with-agency", "withdrawn"]   # a column of its own for the stop its status has no value for
+    assert cols == ["drafting", "review", "approved", "released", "with-agency", "selected", "not-selected", "withdrawn-after", "withdrawn"], " ".join(cols)   # a column of its own for each stop its status has no value for, the agency's answer and a withdraw after it too
     board = call(web, "GET", "/views/openteams-sbir-submissions", tok)[1]
     column = lambda c: board.split(f'data-col="{c}"', 1)[1].split("</section>", 1)[0]          # noqa: E731
     assert ref in column("with-agency") and ref not in column("released") and other in column("review")
