@@ -6995,7 +6995,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not set(f["roles"]) & set(self.roles_of(mid)):
                     names = [self.role(r)["name"] for r in f["roles"] if self._role_known(r)] or f["roles"]
                     out.append(f"{f['label']}: only someone who is {schema.a_an(' or '.join(names).lower())} may be chosen")
-        m = reachmod.plan_of(self).scopes.get(rt.id)  # the roles a scope record lists: each one a role some definition offers
+        m = reachmod.plan_of(self).scopes.get(rt.id)  # the groups a scope record lists: each one a group some definition offers
         if m is not None and m.roles_path:
             known = set(self.db.roles.distinct("_id")) - self.undefined_role_ids()
             field = rt.field(m.roles_path)

@@ -4171,17 +4171,18 @@ def test_taking_a_role_off_the_sbir_space_releases_its_holders_open_work_there(f
     assert not chloe_work   # an SME too: the role was taken off for every holder
 
 
-def test_a_role_that_is_not_there_is_refused_on_a_space_in_words(firm):
+def test_a_group_that_is_not_there_is_refused_on_a_space_in_words(firm):
     priya = firm.member("priya")
     ref = ref_of("DocumentSpace", space_page(firm))
     with pytest.raises(Invalid) as got:
         firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "sbir-wizard"]})
     assert "Groups that may see it: there is no group 'sbir-wizard': choose from the groups the organization has" in got.value.problems
+    assert not any("role" in p for p in got.value.problems)   # the hub's message and the groups provider's both say group
     with pytest.raises(Invalid) as got:
         firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
     assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
     assert read(firm, ref)["reach_roles"] == SBIR_FOUR
-    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a role the overlay has is fine
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the overlay has is fine
 
 
 # ------------------------------------------------------------------------------------------ the strip shows the workflow
