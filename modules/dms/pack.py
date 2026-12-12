@@ -436,7 +436,38 @@ def provide_package_left(engine, run, step, member) -> list[str]:
             *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs]]
 
 
-PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left}
+def provide_next_to_fill(engine, run, step, member) -> dict:
+    """``dms-next-to-fill``: the next chunk of the run's document package to fill (the run's record is a document package, or a
+    kind of one): one document's next fields, as a form to read, with what the package says so far. ``{found, package,
+    document, document_key, form, tags, digest, left}``. ``form`` is plain text: a header naming the document by its key and
+    title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``;
+    ``tags`` are the fields' tags in order; ``digest`` the values filled so far, by document (cut at 12,000 characters);
+    ``left`` the fields still to fill in the whole package. ``found`` is False, and ``form`` says every field is filled, when
+    none is left, and False for a record that is not a document package.
+
+    The words in ``form`` and ``digest`` are the organization's own: its template's titles and guidance, and what its documents
+    already hold. They are not words from outside."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    none = {"found": False, "package": "", "document": "", "document_key": "", "form": "", "tags": [], "digest": "", "left": 0}
+    if "/" not in ref or not hub.is_a(ref.split("/", 1)[0], "DocumentPackage") or hub.records.read(*ref.split("/", 1)) is None:
+        return {**none, "form": "The record is not a document package, so it has no fields to fill."}
+    name = hub.key_of(ref) or ref
+    got = lib.package_fields.next_to_fill(hub, ref)   # noqa: F821
+    if got is None:
+        return {**none, "package": name, "form": f"Every field of {name} is filled: there is nothing left to fill."}
+    how = {"empty": "empty", "guidance": "shows the template's guidance"}
+    lines = [f"Document {got['key']} {got['title']}".strip() + f": {len(got['fields'])} of its fields to fill."]
+    for f in got["fields"]:
+        near = f' \u2014 near: "{f["context"]}"' if f.get("context") else ""
+        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}")
+    return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
+            "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
+            "digest": lib.package_fields.package_digest(hub, ref), "left": got["left"]}   # noqa: F821
+
+
+PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
+             "dms-next-to-fill": provide_next_to_fill}
 
 
 def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
@@ -730,6 +761,8 @@ ACTION_PARAMS = {
          "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
         {"name": "values", "label": "Values the record already knows", "type": "text",
          "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), with the words to write into each document of a new package where that field is still unfilled; {{record.<field>}} in each value"},
+        {"name": "fields", "label": "Fields of the package", "type": "text",
+         "help": "an object keyed by the new package's own field names (a kind of package the organization defines may have some), with the value each holds from the start; {{record.<field>}} in each value; a field the kind has not is refused"},
         {"name": "values_from", "label": "Where the values came from", "type": "string",
          "help": "said by the fill-in form beside each field Nova filled, as 'Filled from DOC-12': a short name of the record; or {{record.<field>}}"},
         {"name": "no_task", "label": "No task for its owner", "type": "boolean",
