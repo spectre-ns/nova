@@ -278,11 +278,39 @@ def set_text(xml: str, c: Control, text: str, red: bool = False) -> str | None:
     return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
 
 
-def write_fields(xml: str, values: dict, mark: bool = False) -> tuple[str, list[str], list[str]]:
+_SDT_CONTENT = re.compile(r"<w:sdtContent\b[^>]*?(?:/>|>.*?</w:sdtContent>)", re.S)
+CONTEXT_CHARS = 300
+
+
+def _plain(xml: str) -> str:
+    return " ".join(unescape("".join(_TEXTS.findall(xml))).split())
+
+
+def context_before(xml: str, c: Control, limit: int = CONTEXT_CHARS) -> str:
+    """The words a person reads just before the field ``c`` (found by :func:`scan` of this same text): the words before it in
+    its own paragraph (a label such as ``Client:``) or, when it is the first thing in its paragraph, the nearest paragraph
+    above it that has words (a heading, a question, a table cell's label). What other fields hold is left out. Cut to its last
+    ``limit`` characters, a cut one starting with an ellipsis. Empty when nothing comes before it."""
+    before = _SDT_CONTENT.sub("", xml[:c.start])
+    for para in reversed(before.split("</w:p>")):
+        words = _plain(para)
+        if words:
+            return words if len(words) <= limit else "…" + words[-limit:].lstrip()
+    return ""
+
+
+def _chosen(mark, tag: str) -> bool:
+    """Whether ``mark`` (True, or a set of tags) says the field ``tag`` is marked when it is left unfilled."""
+    if isinstance(mark, (set, frozenset, list, tuple)):
+        return tag.casefold() in {str(t).casefold() for t in mark}
+    return bool(mark)
+
+
+def write_fields(xml: str, values: dict, mark=False) -> tuple[str, list[str], list[str]]:
     """``(xml, filled, marked)``: each field of ``xml`` that is still unfilled (:func:`unfilled`) given a value in ``values``
     (keyed by its tag; a blank value is no value) holds it; with ``mark``, each one still unfilled that was given none holds
-    :data:`MARK` in red. A field that holds words a person or an earlier fill wrote is left as it is. ``filled`` and
-    ``marked`` are the tags, each once, in document order."""
+    :data:`MARK` in red. ``mark`` is True (every such field) or a set of tags (only those of them). A field that holds words a
+    person or an earlier fill wrote is left as it is. ``filled`` and ``marked`` are the tags, each once, in document order."""
     by_tag = {str(k): v for k, v in (values or {}).items()}
     folded = {str(k).casefold(): v for k, v in (values or {}).items()}
     filled, marked = [], []
@@ -297,7 +325,7 @@ def write_fields(xml: str, values: dict, mark: bool = False) -> tuple[str, list[
                 xml = new
                 filled.append(c.tag)
                 continue
-        if mark and state(c) != "marked":
+        if _chosen(mark, c.tag) and state(c) != "marked":
             new = set_text(xml, c, MARK, red=True)
             if new is not None:
                 xml = new
