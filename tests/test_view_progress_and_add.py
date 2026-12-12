@@ -9,7 +9,7 @@ from nova import views as viewmod
 
 PLAN = '''id = "Plan"
 key = "PLN"
-data_class = "workshop-visits"
+scheme = "workshop-visits"
 title = "{name}"
 [[field]]
 name = "name"
@@ -22,7 +22,7 @@ type = "date"
 '''
 CHORE = '''id = "Chore"
 key = "CHR"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [[field]]
 name = "name"
@@ -42,7 +42,7 @@ type = "number"
 CHORES = '''id = "Chores"
 key = "CHS"
 abstract = true
-data_class = "workshop-service"
+scheme = "workshop-service"
 [[field]]
 name = "name"
 '''
