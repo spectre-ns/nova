@@ -975,7 +975,7 @@ that names a new file whose name ends in another extension is refused, saying wh
 before the list was written still saves. `accept` is for an attachment field, and a type under another may only narrow it to
 some of its parent's kinds.
 
-An attachment field that says `"attach": false` holds a file its workflow makes (an SBIR proposal's Word document): the
+An attachment field that says `"attach": false` holds a file its workflow makes (an SBIR batch's Word document): the
 record's page offers no **Attach** and no **New document** for it, and a file sent to the page for it is refused. With
 `office` it is still edited together in the suite.
 
@@ -2525,8 +2525,8 @@ status: never a field's value, a hidden input or a cookie.
 
 ```python
 OUTSIDE = {"openteams-sbir-topic": "the title and description of one solicitation topic and its solicitation, written by the agency"}
-UNREAD = {"openteams.sbir-write-application-draft": {"params": ["body", "gaps", "agent", "outside"],
-          "words": "writes the analyst agent's draft application, as it wrote it, into the proposal's own Word document"}}
+UNREAD = {"openteams.sbir-fill-document": {"params": ["fields", "gaps", "agent", "by_kind", "outside"],
+          "words": "writes the analyst agent's answers, as it wrote them, into one chunk of the fields of a submission's documents"}}
 ```
 
 (The openteams overlay's, shortened, from its `scripts/sbir_hooks.py`.)
