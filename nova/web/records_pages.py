@@ -686,7 +686,7 @@ class RecordPages:
         them; anything else as written."""
         kind, words = self.hub.named_by(value)
         if kind == "role":
-            return f'{e(words)} <span class="muted small">(role)</span>'
+            return f'{e(words)} <span class="muted small">(group)</span>'
         if kind == "member":
             return self.who(value.strip())
         return e(words)
@@ -3636,7 +3636,7 @@ class RecordPages:
             belongs.append(self.started_from(me, ref, rt, skip=listed))  # what was made from it (a visit's referrals, orders)
             belongs.append(sections)
             if hidden:
-                belongs.append('<p class="muted">Some records are kept from your role and are not shown.</p>')
+                belongs.append('<p class="muted">Some records are kept from you and are not shown.</p>')
 
         beside = self._draft_name(me, rt, rec, ref, st) if used and not editing else ""
         parts = self.record_work_parts(req, ref, rt, rec, st, url, editing=editing,
@@ -5159,7 +5159,8 @@ class RecordPages:
         if step.at_state != cur or not hub.engine.eligibility(me, item)[0]:
             return {}
         # a step with outcomes ends by one of them, each an edge; a step with none ends by its one way on
-        edges = set(hub.engine.open_outcomes(run, step)) if step.outcomes else {step.on_edge}
+        edges = set(hub.engine.open_outcomes(run, step, me, item)) if step.outcomes else {step.on_edge}
+        edges = {x for x in edges if hub.engine.exit_open_to(me, item, step, x)}   # only the exits they take
         verb = "decide" if step.kind == "gate" else "answer"
         iid = item.get("id") or item.get("_id")
         out = {}
@@ -5258,7 +5259,7 @@ class RecordPages:
                 if hub.pack_problem and may else "")
         warn += "".join(f'<div class="card" role="status"><b>The organization pack</b>: {e(w)}</div>'
                         for w in getattr(hub, "pack_warnings", []) if may)
-        body = (warn + "<p class='muted'>A module adds roles, record types, workflows and views, and may add fields to "
+        body = (warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
                 "types another module owns (shown with +). Modules build on each other: one module's records can point "
                 "at another's, and its workflow can send them there for review.</p>"
                 "<div class='tablewrap'><table><thead><tr><th scope='col'>Module</th><th scope='col'>What it adds</th>"
@@ -5304,7 +5305,7 @@ class RecordPages:
                 ("pending", "Already proposed, waiting for approval"),
                 ("removed", "Retired: this version no longer has them"),
                 ("stays_retired", "Left retired: a policy owner retired these here, and the module has not changed them"),
-                ("roles", "New roles"), ("data_classes", "New access classes"),
+                ("roles", "New groups"), ("data_classes", "New access classes"),
                 ("grants_added", "Access it gives"), ("grants_removed", "Access it takes back")]
         reviewers = [r for r in plan["reviewed_by"]]
         review = ("Reviewed by " + ", ".join(self.who(r) for r in reviewers) + "." if reviewers else
@@ -5345,7 +5346,7 @@ class RecordPages:
                         f"<li>{e(x)}</li>" for x in arrives) + "</ul>")
                 out.append("<p class='muted'>Nothing waits for approval: another policy owner reviewed the module, and "
                            "installing it is signed by you." + (" Records it left when it was removed open again, and "
-                           "people who held its roles hold them again." if again else "") + "</p>")
+                           "people who were in its groups are in them again." if again else "") + "</p>")
                 shown = [r for r in rows if r[0] in ("unread", "clashes", "roles", "data_classes", "grants_added")]
             for key, label in shown:
                 if plan[key]:
@@ -5376,13 +5377,13 @@ class RecordPages:
                 rows_ = "".join(
                     f'<li><b>{e(r["name"])}</b>: no one holds it. <form method="post" action="/modules/{e(mid)}/give-role" '
                     f'class="inline"><input type="hidden" name="role" value="{e(r["id"])}"><select name="member" '
-                    f'aria-label="Give {e(r["name"])} to">{opts}</select> <button class="secondary">Give the role</button>'
+                    f'aria-label="Give {e(r["name"])} to">{opts}</select> <button class="secondary">Give the group</button>'
                     f'</form></li>' for r in unheld)
-                out.append(f"<div class='section'><h2>Roles no one holds</h2><p class='muted'>The module's work is given to "
-                           f"these roles. Giving one may wait for a second policy owner.</p><ul>{rows_}</ul></div>"
+                out.append(f"<div class='section'><h2>Groups no one is in</h2><p class='muted'>The module's work is given to "
+                           f"these groups. Giving one may wait for a second policy owner.</p><ul>{rows_}</ul></div>"
                            if people else "")
             else:
-                out.append("<div class='section'><h2>Roles it brings</h2><p class='muted'>No one holds these yet: give them "
+                out.append("<div class='section'><h2>Groups it brings</h2><p class='muted'>No one is in these yet: give them "
                            "from this page once it is installed.</p><ul>" + "".join(
                                f"<li>{e(r['name'])}</li>" for r in unheld) + "</ul></div>")
         if installed:
@@ -5400,7 +5401,7 @@ class RecordPages:
             else:
                 out.append(f'<div class="section"><h2>Remove</h2><p class="muted">Its workflows, views and types are '
                            f'retired, and what it added to other definitions is taken out. Records stay, to read, with '
-                           f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their roles, and '
+                           f'their history and signatures, and cannot be changed. Access it gave is taken back; people keep their groups, and '
                            f'have them again if it is installed again. A second policy owner approves the removal.</p>'
                            f'<form method="post" action="/modules/{e(mid)}/remove"><label>Why *<input name="reason" '
                            f'required></label><button class="danger" data-confirm="Ask to remove {e(mid)}?">Ask to '

@@ -420,9 +420,9 @@ def check_config(pack) -> list[str]:
         rl = k.get("roles")
         if slot != "none":
             if not isinstance(rl, list) or not rl:
-                problems.append(f"{w}.roles: whose calendars it books (roles)")
+                problems.append(f"{w}.roles: whose calendars it books (groups)")
             else:
-                problems += [f"{w}.roles: there is no role {r!r}" for r in rl if r not in roles]
+                problems += [f"{w}.roles: there is no group {r!r}" for r in rl if r not in roles]
         for key, lo, hi in (("minutes", 5, 480), ("horizon_days", 1, 365), ("max_slots", 1, 200),
                             ("max_upcoming", 1, 20)):
             if key in k or (key in ("minutes", "horizon_days") and slot != "none"):

@@ -826,8 +826,8 @@ changes hands afterwards.
 - **Reassigning work someone holds**, or **taking over** overdue work, is the same form: **Move from X to** a named
   person (the choice is required), or **Back to the queue (anyone who can)**, where whoever is in those groups takes it.
   Work already in the queue cannot be sent "back" to it. Taking over is only for overdue work someone holds, and
-  claims it for the one who takes it when they may do it. A piece of one person's own work (`assign_to`, no groups) is
-  moved to no one else.
+  claims it for the one who takes it when they may do it. A piece of work no group may take (no exit lists one and the type's
+  Move list is empty) is moved to no one else.
 - **Switching a person off** asks, for each piece of work they hold, who takes it: a named person who could do it, or
   the queue. The choice is required in the browser (a select for each piece, on the person's page and in a policy
   owner's request to switch them off, which a second policy owner approves). Over the API, `work`
@@ -982,10 +982,11 @@ with a button per edge (unsigned).
   dialog offers first. A list, tried in order: `"mover"` is whoever makes a move of the record (only in a move's dialog: a decision's dialog has none, since a decision judges what others wrote and does not do the work), any other entry a placeholder
   naming a member. The first that is an active person in those groups, and (in the dialog) is not barred by `not_by` or
   scope, is used; the dialog still asks, and its pick wins. It takes the place of "whoever did it last" as the preselection.
-- `assign_to` and no group to take the exits: the work is that one person's own (reading a document they must follow, and signing
-  that they understood it). It goes to them when they are an active person. Nobody else takes it, does it or is
-  given it, an agent never does, and it has no `escalate_to` or `people_role`. When there is nobody to do it (the
-  member it names is an agent, or is not active), the organization's escalation group is told. A gate always has groups that may take its exits.
+- `assign_to` widens nothing: the person named is given the work, and may take each exit, only if they are in the groups that take that
+  exit (its own list, else the Move list of the record's type, as for anyone). Someone in only one exit's group is offered, and
+  may take, only that exit. Where no exit lists a group and the Move list is empty, no group may take the work at all: it is
+  given to nobody, an agent never does it, it has no `escalate_to` or `people_role`, and the organization's escalation group is
+  told, so it is not left waiting unseen. A gate always has groups that may take its exits.
 - `"requires_links": ["report"]` (tasks and gates): the record must have these links before the work is done. On a
   gate, `{ "rel": "report", "outcomes": ["send"] }` asks for one only before those decisions. The work's page says what
   is still to link, and of which decisions when only some need it ("Before “Send” is decided, the record needs:

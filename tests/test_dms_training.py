@@ -460,7 +460,7 @@ def test_the_training_view_shows_what_is_still_to_read_by_person_document_and_ro
     from nova import views as viewmod
     w = {x["title"]: x for x in viewmod.compute(hub, M(hub, "rana"), hub.view("dms-training"))}
     assert w["Still to read"]["total"] == 1 and w["Overdue"]["total"] == 0   # sam's; noor read it
-    assert w["Still to read, by role"]["counts"] == {"Billing": 1}
+    assert w["Still to read, by group"]["counts"] == {"Billing": 1}
     assert list(w["Still to read, by person"]["groups"]) == ["Sam Comeau"]
     assert list(w["Still to read, by document"]["groups"]) == ["Masks"]
     assert sorted(r["trainee"] for r in w["Training records, by document"]["rows"]) == ["noor", "sam"]

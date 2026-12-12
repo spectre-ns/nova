@@ -103,7 +103,7 @@ def test_work_open_in_an_earlier_stage_says_where_it_began_and_who_it_waits_for(
     journey = _history(server, hub, ref)
     stage = html.unescape(_stage(journey, "Customer stepped out"))
     work = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", stage.split('<li class="jr-line jr-work', 1)[1].split("</li>", 1)[0]))
-    assert "End the visit : to do, for the technician role, no one has taken it, open since In progress" in work
+    assert "End the visit : to do, for the Technician group, no one has taken it, open since In progress" in work
 
 
 # ------------------------------------------------------------------------------------------------ an answer refused

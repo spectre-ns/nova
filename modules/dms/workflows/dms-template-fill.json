@@ -10,7 +10,7 @@
   "title": "Fill a document template",
   "summary": [
     "A document author fills a released template (a Word document with fill-in fields) into a new draft controlled document:",
-    "a person, or an agent that holds the role, supplies the value of each field, Nova has Collabora fill the file, and the result",
+    "a person, or an agent in the group, supplies the value of each field, Nova has Collabora fill the file, and the result",
     "is filed as a draft, kept by the author, that names the template and, if given, the record it is for. Document control's own",
     "workflow takes it from there: review and release."
   ],

@@ -362,11 +362,11 @@ def test_the_track_names_a_connector_s_events_by_their_labels_never_as_the_key_t
 
 def test_the_track_s_refusal_names_who_holds_it_here(marina, web):
     code, text = call(web, "GET", "/track", token(marina, "wren"))
-    assert code == 403 and "a policy owner (someone who holds the Kit lead role)" in text
+    assert code == 403 and "a policy owner (someone in the Kit lead group)" in text
     code, text = call(web, "GET", "/access", token(marina, "wren"))
-    assert code == 403 and "Who accessed a file is reported by a policy owner (someone who holds the Kit lead role)" in text
+    assert code == 403 and "Who accessed a file is reported by a policy owner (someone in the Kit lead group)" in text
     marina.authz.write([("organization:main", "policy_owner", member_ref("dale"))])      # a person it is given to, by name
-    assert marina.policy_owners_words() == "a policy owner (someone who holds the Kit lead role or Dale Hines)"
+    assert marina.policy_owners_words() == "a policy owner (someone in the Kit lead group or Dale Hines)"
 
 
 def test_the_sync_s_work_is_named_in_words_on_the_banner_and_in_history(marina, web):

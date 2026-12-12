@@ -1086,7 +1086,7 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     if "change_by" in raw and not _change_by_shape(raw["change_by"]):
         problems.append(f"{where}: change_by is an object of who may change the field once the record exists: "
                         f"{{ \"fields\": [\"lead\"], \"roles\": [\"admin\"] }} (fields: member fields of the record, "
-                        f"whoever they name; roles: role ids)")
+                        f"whoever they name; roles: group ids)")
     if "same" in raw and (typ != "reference" or raw.get("list") or "*" in str(raw.get("path") or "")):
         problems.append(f"{where}: same is for a reference to one record: the field of this record that the record "
                         f"it names must share")
@@ -1102,12 +1102,12 @@ def _spec(raw, i: int, table: str | None = None) -> tuple[dict | None, list[str]
     elif raw.get("pin") is True and "*" in str(raw.get("path") or ""):
         problems.append(f"{where}: a pinned reference is one field (\"list\": true for several), not a path through a list")
     if raw.get("people") is True and typ not in ("list", "string"):
-        problems.append(f"{where}: people is for a list (or a string) whose values name roles or members by id, "
+        problems.append(f"{where}: people is for a list (or a string) whose values name groups or members by id, "
                         f"each shown by its name (this one is {typ})")
     if raw.get("agents") is True and typ != "member":
         problems.append(f"{where}: agents is for a member field (an agent may be chosen for it, not only a person)")
     if "roles" in raw and not (_strings(raw["roles"]) and raw["roles"]):
-        problems.append(f"{where}: roles is a list of role ids, e.g. [\"lead\"]: only members holding one of them")
+        problems.append(f"{where}: roles is a list of group ids, e.g. [\"lead\"]: only members holding one of them")
     elif "roles" in raw and typ not in ("reference", "member"):
         problems.append(f"{where}: roles is for a member field, or a reference field that points at members (this one "
                         f"is {typ})")
@@ -1581,7 +1581,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
             if only_by is not None and not _change_by_shape(only_by):
                 problems.append(f"{where}: only_by is an object of who may make the move: "
                                 f"{{ \"fields\": [\"owner\"], \"roles\": [\"admin\"] }} (fields: member fields of the record, "
-                                f"whoever they name; roles: role ids)")
+                                f"whoever they name; roles: group ids)")
                 only_by = None
             trans.append(move_row(frm, to, by=by, label=str(t.get("label") or labels.get(to) or state_words(to)),
                                   asks=asks, requires=requires,
@@ -1725,7 +1725,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if g.get("moves_to") and (lc is None or g["moves_to"] not in lc["states"]):
             problems.append(f"signature {meaning!r}: moves_to {g['moves_to']!r} is not one of its states")
         if g.get("moves_to") and not g.get("roles"):
-            problems.append(f"signature {meaning!r}: a signature that moves the record says which roles may sign it")
+            problems.append(f"signature {meaning!r}: a signature that moves the record says which groups may sign it")
     for t in (lc or {}).get("transition", []):
         # a type that lists no signature at all lets whoever may write it sign with the meaning of the move (a training record's own);
         # one under another, or one that lists some, names the signature its move signs
@@ -2198,7 +2198,7 @@ def _check_members(rt: RecordType, raw) -> list[str]:
                    f"that holds a list (\"list\": true)")
     override = raw.get("override", [])
     if not _strings(override) or len(set(override)) != len(override):
-        out.append('members.override: a list of the roles that reach every record of the type, each once, e.g. '
+        out.append('members.override: a list of the groups that reach every record of the type, each once, e.g. '
                    '["auditor"]')
         override = []
     rf = None
@@ -2211,7 +2211,7 @@ def _check_members(rt: RecordType, raw) -> list[str]:
         lf = rt.field(raw["roles"]) if isinstance(raw["roles"], str) else None
         if lf is None or lf["type"] not in ("string", "choice") or "*" in lf["path"] or not (
                 lf.get("list") or lf["type"] == "string"):
-            out.append("members.roles: name a field (a list of words, with \"people\": true) that lists the roles "
+            out.append("members.roles: name a field (a list of words, with \"people\": true) that lists the groups "
                        "that reach a record of the type")
             lf = None
     if not out:
@@ -2343,7 +2343,7 @@ def _edit_by(v, states: list, problems: list) -> dict | None:
     if not ok:
         problems.append("lifecycle.edit_by: an object of who edits a record in some states: { \"states\": [\"draft\"], "
                         "\"fields\": [\"keeper\"], \"roles\": [\"editor\"], \"authors\": true, \"work\": [\"revise\"] } (fields: member fields of the "
-                        "record; roles: role ids; authors: whoever wrote it so far; work: steps whose open work on it makes "
+                        "record; roles: group ids; authors: whoever wrote it so far; work: steps whose open work on it makes "
                         "its holder one); others comment")
         return None
     bad = [st for st in v["states"] if st not in states]
@@ -2970,7 +2970,7 @@ def _check_change_kind_by(rt: RecordType, raw) -> list[str]:
     fields as paths)."""
     if not _change_by_shape(raw):
         return ['change_kind_by: an object of who may change a record\'s kind: { "fields": ["keeper"], "roles": '
-                '["admin"] } (fields: member fields of the record, whoever they name; roles: role ids)']
+                '["admin"] } (fields: member fields of the record, whoever they name; roles: group ids)']
     out, paths = [], []
     for name in raw.get("fields") or []:
         f, why = _one_field(rt, name, "a member field of one value", ("member",), "change_kind_by")
@@ -3474,7 +3474,7 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 for move in _signing_moves(out.get("lifecycle"), x.get(name)):   # a move it still has that signs it
                     problems.append(f"{own.get('id') or 'a type'} drops the signature {x.get(name)!r} that its move {move!r} signs: "
                                     f"drop the move too (a move that signs a meaning its type cannot sign would leave out the "
-                                    f"roles and the separation of duties that meaning carries)")
+                                    f"groups and the separation of duties that meaning carries)")
                 merged[i] = None
             elif k == "link" and isinstance(x, dict) and isinstance(merged[i], dict):  # a link it narrows
                 old, new = merged[i], {**merged[i], **x}

@@ -88,13 +88,13 @@ class PolicyMixin:
             self._tell_approvers(actor, seq, set(), title, summary, href, waits=f"policy:{kind}:{key}")
         return row
 
-    def _second_person(self, actor: dict, author: str) -> None:
+    def _second_person(self, actor: dict, author: str, what: str = "approve a change to the organization's settings") -> None:
         """Whoever approves a change is a policy owner other than who proposed it, and not their sponsor, nor someone who
         issued them a credential still in use (the rule a record type's approval holds, ``_approvable``)."""
         from .hub import Denied
         if actor.get("kind") != "person":
             raise Denied("a change to the organization's settings is approved by a person, never an agent")
-        self.require(actor, "policy_owner", "organization:main", "approve a change to the organization's settings")
+        self.require(actor, "policy_owner", "organization:main", what)
         why = self.approval_refusal(actor, {"author": author})
         if why:
             raise Denied(why)
@@ -106,10 +106,13 @@ class PolicyMixin:
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed change can be approved")
         if kind not in KINDS:
-            raise Invalid("roles and access classes are no longer changed here: groups and schemes are the overlay's, and "
+            raise Invalid("groups and schemes are no longer changed here: they are the overlay's, and "
                           "who may do what is a list on the Access tabs")
-        self._second_person(actor, row["author"])
         words = self.policy_words(row)
+        title = str(words.get("title") or "")
+        # a change to who may do what says which one in the refusal, not "the organization's settings"
+        self._second_person(actor, row["author"], **({"what": "approve a change to " + title.removeprefix("Change ")}
+                                                     if kind == "access" and title.startswith("Change ") else {}))
         digest = hashlib.sha256(json.dumps(row["payload"], sort_keys=True).encode()).hexdigest()
         meaning = meaning or f"I approve this change to the {KINDS[kind]}: {words['title']}"
         with self.db:

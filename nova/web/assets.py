@@ -3155,7 +3155,7 @@ function editor(root, boot) {
         text("Or on a schedule", wf.trigger, "schedule", { placeholder: "e.g. weekdays 07:00", help: "hourly, every 15m, daily 07:00, weekdays 07:00, weekly mon,wed,fri 08:00, monthly 1 09:00 or monthly last 17:00" })),
       el("fieldset", {}, el("legend", {}, "Deadline"),
         text("Done within", deadlineOf(), "within", { placeholder: "e.g. 5d", help: "a run still open after this is flagged, once" }),
-        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation role" })),
+        select("Then tell", deadlineOf(), "escalate_to", roles, { blank: "the organization's escalation group" })),
       fieldsEditor(wf, "input", "What the starter gives"),
       el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
   }
@@ -6279,8 +6279,8 @@ function dashEditor(root) {
       const sts = s === "items" ? spec.item_status : spec.run_status;
       panel.append(chips(s === "items" ? "Status (none chosen: open and claimed)" : "Status (none chosen: any)",
         sts.map((x) => [x, x]), w.status, (v) => set(w, "status", v)));
-      if (s === "items") panel.append(field("For the role", select_(cat.roles.map((r) => [r.id, r.name]), w.role,
-        (v) => set(w, "role", v), "Any role")));
+      if (s === "items") panel.append(field("For the group", select_(cat.roles.map((r) => [r.id, r.name]), w.role,
+        (v) => set(w, "role", v), "Any group")));
     }
     if (has(w, "filter")) filterPanel(w);
     if (has(w, "measure") && s === "records") measurePanel(w);

@@ -203,7 +203,7 @@ def test_the_decision_dialog_shows_a_return_s_comment_as_required_and_not_an_app
 def test_revise_is_for_the_keeper_or_a_controller_asks_what_changes_and_why_and_the_reviewer_reads_it(dms):
     h = dms
     d = released(h, "Hygiene", space(h, "Policies"))
-    with pytest.raises(Denied, match="only the owner or the document controller"):
+    with pytest.raises(Denied, match="only the owner or the Document controller group"):
         h.move_record(M(h, "noor"), d, "draft", {"revision_reason": "I would like it shorter"})   # an author, not its keeper
     with pytest.raises(Invalid, match="What changes, and why"):
         h.move_record(M(h, "sam"), d, "draft", {})   # its keeper, with no reason
@@ -375,7 +375,7 @@ def test_the_keeper_starts_as_whoever_makes_the_document_so_its_author_discards_
     h.move_record(M(h, "sam"), mine, "discarded", {"discarded_because": "Not needed"})
     assert status(h, mine) == "discarded"
     theirs = ref(doc(h, "sam", "Cover", sp, keeper="rana"))   # an author who does not keep it is told why not
-    with pytest.raises(Denied, match="only the owner or the document controller role may move it to discarded"):
+    with pytest.raises(Denied, match="only the owner or the Document controller group may move it to discarded"):
         h.move_record(M(h, "sam"), theirs, "discarded", {"discarded_because": "Mine"})
 
 

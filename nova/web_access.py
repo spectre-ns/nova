@@ -519,8 +519,8 @@ def check_pack(pack) -> None:
             if (m.get("profile") or {}).get("direct_writes"):
                 can.append("writes directly (its profile's direct_writes)")
             if can:
-                raise ValueError(f"{where}: the agent {aid} has internet access, and its roles let it change things "
-                                 f"({'; '.join(dict.fromkeys(can))}). {WHY}. Give it a role that only reads")
+                raise ValueError(f"{where}: the agent {aid} has internet access, and its groups let it change things "
+                                 f"({'; '.join(dict.fromkeys(can))}). {WHY}. Give it a group that only reads")
     else:
         workflows = _workflows(pack, quick=not outside_of(pack))
     roles = web_roles_of(pack)
@@ -528,9 +528,9 @@ def check_pack(pack) -> None:
         if m.get("kind") == "agent" and aid not in web:
             bad = plain_role_problems(pack, m.get("roles") or [], workflows, roles)
             if bad:
-                raise ValueError(f"{where}: the agent {aid} is not among the agents with internet access, and it holds a role whose work "
+                raise ValueError(f"{where}: the agent {aid} is not among the agents with internet access, and it is in a group whose work "
                                  f"is outside work ({'; '.join(bad[:3])}): among agents only one with internet access "
-                                 f"(which writes nothing) may do it. List it among the agents with internet access, or give it another role")
+                                 f"(which writes nothing) may do it. List it among the agents with internet access, or give it another group")
     types = None   # the record types, read once and only if some workflow has outside work
     problems = []
     no_web = "no agent with internet access is in a group that takes it"   # an organization with no web agent at all (no [internet]) may run a
@@ -562,7 +562,7 @@ def check_roles(pack, member: dict, roles, *, why: str | None = None) -> None:
     if can:
         raise ValueError(f"{member.get('name') or member['id']} "
                          f"has internet access, so it cannot hold a "
-                         f"role that {'; '.join(dict.fromkeys(can))}. {why or WHY}")
+                         f"group that {'; '.join(dict.fromkeys(can))}. {why or WHY}")
 
 
 # ------------------------------------------------------------------------------------------------ a draft goes to a person
