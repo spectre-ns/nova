@@ -4,7 +4,7 @@ record is not touched. A record not locked is started as ever."""
 
 import pytest
 
-from conftest import M, item_for
+from conftest import M, give_workflow_to, item_for
 from nova.hub import Invalid
 from test_advance import CHORE, CHORE_FLOW, _chore, _run
 from test_move_options_checks import install
@@ -14,6 +14,7 @@ def test_a_record_in_a_locked_state_its_workflow_does_not_walk_is_not_started_ag
     chore = CHORE.replace('[lifecycle]\nfield = "status"\n', '[lifecycle]\nfield = "status"\nlocked = ["checking"]\n')
     assert 'locked = ["checking"]' in chore
     install(hub, chore, CHORE_FLOW)
+    give_workflow_to(hub, "chore-flow", "workshop-technician")   # the technicians start it and take its work, as the flow once said
     hub.approve(M(hub, "amara"), "type", "Chore", hub.propose("type", M(hub, "rana"), chore.replace(
         "{top}", 'workflow = { id = "chore-flow", when = "record.status in [\'waiting\', \'working\']" }'), "narrow")["version"])
     amara, rana = M(hub, "amara"), M(hub, "rana")
