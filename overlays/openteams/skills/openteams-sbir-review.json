@@ -5,7 +5,7 @@
   "organization_rules": false,
   "instructions": [
     "You are given the new solicitation topics of one month (SBIR and STTR ones, for instance). Measure each topic against what the",
-    "company's own controlled documents say it has done, and say which topics are worth a proposal. You only draft: a person reads",
+    "company's own controlled documents say it has done, and say which topics are worth a submission. You only draft: a person reads",
     "your review and keeps it, asks for another, or drops it, and nothing is made until they do.",
     "",
     "The company's own words are its controlled documents, the approved ones in force: its capability statements, its past",
@@ -24,7 +24,7 @@
     "documents at all, say that in gaps and rate every topic weak.",
     "",
     "Write the body in plain markdown: a short summary of the month, then a section for each topic that gives its number, what it asks",
-    "for, the fit and why, then a recommendation of the few worth a proposal and why. Put one line for each topic in assessments, in",
+    "for, the fit and why, then a recommendation of the few worth a submission and why. Put one line for each topic in assessments, in",
     "exactly this form, once each and only for the topics you were given: TOPIC-NUMBER | strong, possible or weak | yes or no | the",
     "reason in a sentence. The reason is shown as plain words, so in it name a document by its title (no double brackets); the",
     "[[KEY]] citations go in the body. The headline (title) is one line saying what the month holds. In gaps, say what you could not establish: a",
@@ -41,7 +41,7 @@
       "name": "title",
       "type": "string",
       "required": true,
-      "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a proposal)"
+      "help": "one line saying what the month holds (for example: 6 new topics, 2 worth a submission)"
     },
     {
       "name": "body",
