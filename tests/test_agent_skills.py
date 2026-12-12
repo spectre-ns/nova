@@ -170,8 +170,12 @@ def test_work_an_agent_gives_up_goes_to_the_person_the_step_names_when_they_hold
     for assign, people_role, who in (("finn", "yard-lead", "finn"), ("mel", "yard-lead", None), ("finn", "dock-office", None)):
         wf = json.loads(json.dumps(ESTIMATE))
         wf["id"] = f"yard-estimate-{who or assign}-{people_role}"
-        wf["state"][0]["work"][0].update({"assign_to": assign, "people_role": people_role})
         _workflow(yard, wf, ESTIMATE_ACCESS)
+        # a task given to a person needs its exit's list to name who else may take it (people_role): the lists can only be set
+        # once the workflow exists, so the person comes in with the next version of it, as it would in the browser
+        wf["state"][0]["work"][0].update({"assign_to": assign, "people_role": people_role})
+        again = yard.propose_workflow(M(yard, "una"), json.dumps(wf), "to a person")
+        yard.approve_workflow(M(yard, "finn"), wf["id"], again["version"])
         run = eng.start(bo, wf["id"], record=_job(yard))
         item = yard.db.items.find_one({"run_id": run["id"], "step_id": "estimate"})
         eng.claim(agent, item["id"])
