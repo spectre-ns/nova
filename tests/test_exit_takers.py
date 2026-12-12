@@ -170,7 +170,7 @@ def test_work_given_to_a_named_person_whose_exits_list_nothing_is_limited_to_the
     assert hub.work_takers(step) == ["dock-office"] and hub.pack.step_takers(step) == ["dock-office"] and step.role == "dock-office"
     assert item["assignee"] is None and item["role"] == "dock-office"   # not given to the person named: they are not in the dock office
     ok, why = hub.engine.eligibility(una, item)
-    assert not ok and why == "it needs the dock office role"
+    assert not ok and why == "it needs the Dock office group"
     assert hub.engine.eligibility(mel, item)[0]
     assert item["id"] not in {i["id"] for i in hub.engine.inbox(una)} and item["id"] in {i["id"] for i in hub.engine.inbox(mel)}
     with pytest.raises(Denied):
