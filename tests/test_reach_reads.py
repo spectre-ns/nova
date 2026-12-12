@@ -22,7 +22,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 CLIENT = '''id = "Client"
 label = "Client"
 key = "CLT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{name}"
 [members]
 field = "members"
@@ -42,7 +42,7 @@ type = "boolean"
 MATTER = '''id = "Matter"
 label = "Matter"
 key = "MTR"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [access]
 scope = "client"
@@ -73,7 +73,7 @@ type = "attachment"
 MEMO = '''id = "Memo"
 label = "Memo"
 key = "MEM"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{title}"
 [[field]]
 name = "title"
@@ -190,8 +190,9 @@ def test_a_count_is_its_list_and_a_page_is_full(hub):
     # the types list and the export page count what the list shows
     app = _app(hub)
     page = app.page_record_types({"me": amara, "query": {}, "path": "/records"})
-    assert re.search(r"<a href=\"/records/Matter\">Matters</a>.*?<td>7</td>", page, re.S)
-    assert not re.search(r"<a href=\"/records/Matter\">Matters</a>.*?<td>14</td>", page, re.S)
+    row = r"<a href=\"/records/Matter\">Matters</a>(?:(?!</tr>).)*?"   # in Matters' own row (a later row may say 14: the groups, say)
+    assert re.search(row + r"<td>7</td>", page, re.S)
+    assert not re.search(row + r"<td>14</td>", page, re.S)
 
 
 def _app(hub):
@@ -385,7 +386,7 @@ def test_an_import_matches_only_what_the_importer_reaches(hub):
 NOTE = '''id = "Note"
 label = "Note"
 key = "NOT"
-data_class = "workshop-service"
+scheme = "workshop-service"
 title = "{subject}"
 unique = ["ref"]
 [access]
