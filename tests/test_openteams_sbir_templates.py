@@ -1,7 +1,7 @@
-"""The openteams overlay's two Word templates (an invented monthly summary template and proposal document template, built in code,
-released in the demo by two different people, made as drafts by an overlay upgrade) and the batch's and the proposal's own Word file
-made from their latest released revision: the fields Nova knows filled, the analyst's words in the template's places, what nobody
-could answer red {REQUIRES INPUT}, and the plain document written as before, said in words, when there is no released template."""
+"""The openteams overlay's Word template (an invented monthly summary template, built in code, released in the demo by two different
+people, made as a draft by an overlay upgrade) and the batch's own Word file made from its latest released revision: the fields Nova
+knows filled, the analyst's words in the template's places, and the plain document written as before, said in words, when there is
+no released template. The submission template (the package each accepted topic becomes) is loaded by a person, not made here."""
 import io
 import re
 import zipfile
@@ -12,12 +12,11 @@ from nova import filetext
 from conftest import snapshot_hub
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
 from test_openteams_sbir import (FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
-                                 kept, note_of, opened, pref, proposal, proposed, read, ref_of, release, reviewed, run_of, said_by,
+                                 kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,
                                  sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the overlay without its demo)
 from test_openteams_sbir import firm  # noqa: F401
 
 SUMMARY = "SBIR monthly summary template"
-PROPOSAL = "SBIR proposal document template"
 NO_SUMMARY = f"No released {SUMMARY}, so the review was written as a plain document."
 
 
@@ -56,11 +55,13 @@ def demo(monkeypatch, fake):
 
 @pytest.fixture
 def templated(firm):
-    """The firm with both templates released, as the demo leaves them, and the company's documents written first (released documents
-    of the firm's stop ``company_documents`` writing them, and the analyst would find no fit)."""
+    """The firm with the summary template released, as the demo leaves it, the company's documents written first (released documents
+    of the firm's stop ``company_documents`` writing them, and the analyst would find no fit) and the submission template loaded
+    (accepting a batch makes a submission from it, and is refused with none)."""
     company_documents(firm)
     made = tpl(firm).make_demo(firm, firm._lib.config.settings(firm))
-    assert [m["released"] for m in made] == [True, True]
+    assert [m["released"] for m in made] == [True]
+    released_submission_template(firm)
     return firm
 
 
@@ -71,42 +72,34 @@ def draft_review(h, ref, body="The month in short.\n\n## Fit\n\n| Topic | Recomm
 
 
 # ------------------------------------------------------------------------------------------------------- the two templates
-def test_the_demo_has_both_templates_released_by_two_different_people_and_they_pass_the_template_check(demo):
+def test_the_demo_has_the_summary_template_released_by_someone_who_did_not_keep_it_and_it_passes_the_template_check(demo):
     from dmstree import ref as ref_of_record
     got = templates_of(demo)
-    assert [d["title"] for d in got] == [SUMMARY, PROPOSAL]
+    assert [d["title"] for d in got] == [SUMMARY]
     space = next(s for s in demo.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates")
-    assert not [f for f in demo.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: they sit in the space
-    keepers, signers = set(), set()
-    for d in got:
-        assert d["status"] == "released" and d["revision"] == 0 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
-        who = [by for by, _ in signed_meanings(demo, ref_of_record(d))]
-        assert len(who) == 1 and who[0] != d["keeper"]                      # nobody released what they kept
-        keepers.add(d["keeper"])
-        signers.add(who[0])
-    assert len(keepers) == 2 and len(signers) == 2                          # two people kept them, and two other turns released them
+    assert not [f for f in demo.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: it sits in the space
+    (d,) = got
+    assert d["status"] == "released" and d["revision"] == 0 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
+    who = [by for by, _ in signed_meanings(demo, ref_of_record(d))]
+    assert len(who) == 1 and who[0] != d["keeper"]                          # nobody released what they kept
     lib = dms(demo)
-    for d in got:
-        data = bytes_of(demo, d)
-        assert d["file"]["name"].endswith(".docx") and zipfile.ZipFile(io.BytesIO(data)).testzip() is None
-        assert lib.template_check.file_problems(data, "dotx") == []         # the upload check of a template
-        assert lib.templates.template_problems(demo, d) == []               # it is one that can be filled
-        found = lib.templates.read_fields(data, "docx")
-        assert found["skipped"] == []
-    summary = lib.templates.read_fields(bytes_of(demo, got[0]), "docx")
-    assert [f["tag"] for f in summary["fields"]] == ["month", "topic_count", "programs", "lead", "date", "topics", "summary", "review"]
-    proposal_fields = lib.templates.read_fields(bytes_of(demo, got[1]), "docx")
-    assert [f["tag"] for f in proposal_fields["fields"]] == ["proposal_key", "topic_number", "topic_title", "agency", "program_phase",
-                                                             "sme", "lead", "month", "application", "gaps"]
-    assert all(f["guidance"] for f in summary["fields"] + proposal_fields["fields"])
+    data = bytes_of(demo, d)
+    assert d["file"]["name"].endswith(".docx") and zipfile.ZipFile(io.BytesIO(data)).testzip() is None
+    assert lib.template_check.file_problems(data, "dotx") == []             # the upload check of a template
+    assert lib.templates.template_problems(demo, d) == []                   # it is one that can be filled
+    found = lib.templates.read_fields(data, "docx")
+    assert found["skipped"] == []
+    assert [f["tag"] for f in found["fields"]] == ["month", "topic_count", "programs", "lead", "date", "topics", "summary", "review"]
+    assert all(f["guidance"] for f in found["fields"])
 
 
-def test_the_titles_of_the_two_templates_are_settings_with_defaults(firm):
+def test_the_title_of_the_template_is_a_setting_with_a_default_and_there_is_no_proposal_template_setting(firm):
     cfg = firm._lib.config.settings(firm)
-    assert (cfg["summary_template"], cfg["proposal_template"]) == (SUMMARY, PROPOSAL)
+    assert cfg["summary_template"] == SUMMARY and "proposal_template" not in cfg
     firm.db.set_setting("organization_local", {"sbir": {**firm.organization["sbir"], "summary_template": "Our monthly report"}})
     cfg = firm._lib.config.settings(firm)
-    assert (cfg["summary_template"], cfg["proposal_template"]) == ("Our monthly report", PROPOSAL)
+    assert cfg["summary_template"] == "Our monthly report"
+    assert tpl(firm).titles(firm) == {"summary": "Our monthly report"}
 
 
 def test_a_place_takes_a_body_of_headings_paragraphs_and_a_table_and_a_field_alone_in_its_line_is_still_a_place(firm):
@@ -171,7 +164,8 @@ def test_the_close_fills_the_summary_fields_and_the_counts_come_right(templated)
     assert "Monthly summary" not in words                                              # no section is put in: the fields are filled
     assert got["month"] == "December 2026" and got["topic_count"] == str(b["topic_count"]) and got["programs"] == b["programs"] == "SBIR, STTR"
     assert got["date"] == "2026-12-01" and got["lead"] == "Priya Singh"
-    keys = {n: templated.key_of(pref(templated, n)) for n in ("DEMO-C01-01", "DEMO-N02-01")}
+    keys = {p["topic_number"]: templated.key_of(ref_of("SbirPackage", p)) for p in templated.records.search("SbirPackage", limit=None)}
+    assert set(keys) == {"DEMO-C01-01", "DEMO-N02-01"}
     recommended = sum(1 for r in b["topics"] if r.get("pursue") is True)
     assert recommended == 3
     assert got["summary"] == (f"The analyst recommended {recommended} of the {b['topic_count']} topics it assessed, and Priya Singh kept the "
@@ -252,11 +246,12 @@ def test_with_no_released_template_the_plain_document_is_written_and_the_note_sa
     assert got["summary"].endswith(NO_SUMMARY) and read(firm, ref)["status"] == "draft"
     # a template that is only a draft is none either, and it is made once
     made = tpl(firm).make_drafts(firm, firm.member("priya"), firm._lib.config.settings(firm))
-    assert [m["title"] for m in made] == [SUMMARY, PROPOSAL]
+    assert [m["title"] for m in made] == [SUMMARY]
     assert draft_review(firm, ref)["summary"].endswith(NO_SUMMARY)
 
 
 def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and_with_no_file_says_why(firm, monkeypatch):
+    released_submission_template(firm)                                                  # (a batch is accepted only with a template for its submissions)
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
@@ -273,54 +268,6 @@ def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and
     assert "No released SBIR monthly summary template, so the summary was written as a plain document." in " ".join(history_comments(firm, ref))
 
 
-# ------------------------------------------------------------------------------------------------------ the proposal
-def test_a_proposal_s_draft_is_made_from_the_proposal_template_with_its_known_fields(templated):
-    ref = proposed(templated, ("DEMO-C01-01",), ("ethan",))
-    p = proposal(templated, "DEMO-C01-01")
-    pr = ref_of("SbirProposal", p)
-    got = held(templated, pr)
-    assert got["proposal_key"] == templated.key_of(pr) and got["topic_number"] == "DEMO-C01-01" and got["topic_title"] == p["title"]
-    assert got["agency"] == p["agency"] and got["sme"] == "Ethan Bouchard" and got["lead"] == "Priya Singh" and got["month"] == "December 2026"
-    assert got["program_phase"] == f"{p['program']} {p['phase']}".strip()
-    assert got["application"] and got["gaps"]                                          # the agent's body and its gaps, in their places
-    assert "{REQUIRES INPUT}" not in " ".join(got.values()) and set(states(templated, pr).values()) == {"filled"}
-    assert note_of(templated, pr).startswith("Drafted by SBIR analyst agent")
-    assert "Made from SBIR proposal document template, revision 0." in " ".join(history_comments(templated, pr, "ethan"))
-    assert read(templated, pr)["status"] == "draft"
-
-
-def test_a_field_neither_nova_nor_the_agent_can_answer_is_red_requires_input(templated, monkeypatch):
-    ref = proposed(templated, ("DEMO-C01-01",), ("ethan",))
-    pr = ref_of("SbirProposal", proposal(templated, "DEMO-C01-01"))
-    real = templated._lib.release.known_values
-    monkeypatch.setattr(templated._lib.release, "known_values",
-                        lambda hub, r, prop: {k: v for k, v in real(hub, r, prop).items() if k not in ("agency", "program_phase")})
-    params = {"body": "The application.\n\n## Approach\n\nWe will build it.", "gaps": "", "agent": "SBIR analyst agent",
-              "fields": "agency | Department of Energy (the agent's answer)\n- nothing_here | x"}
-    out = templated.pack.actions["openteams.sbir-write-application-draft"](templated.engine, run_of(templated, pr, "openteams-sbir-proposal"),
-                                                                           None, params, templated.member("ethan"))
-    assert "Made from SBIR proposal document template" in out["summary"]
-    assert states(templated, pr)["agency"] == "filled" and held(templated, pr)["agency"] == "Department of Energy (the agent's answer)"
-    assert states(templated, pr)["program_phase"] == "marked"                          # nobody could answer it
-    xml = zipfile.ZipFile(io.BytesIO(file_of(templated, pr))).read("word/document.xml").decode()
-    marked = xml[xml.index('w:val="program_phase"'):]
-    marked = marked[:marked.index("</w:sdt>")]
-    assert "{REQUIRES INPUT}" in marked and '<w:color w:val="FF0000"/>' in marked      # in red, as a package's fields are
-    assert held(templated, pr)["gaps"] == "The analyst agent named nothing it could not establish."
-    assert "We will build it." in words_of(templated, pr) and "Approach" in words_of(templated, pr)
-    assert states(templated, pr)["lead"] == "filled" and states(templated, pr)["application"] == "filled"
-
-
-def test_a_proposal_with_no_released_template_gets_the_plain_application_and_the_comment_says_why(firm):
-    ref = proposed(firm, ("DEMO-C01-01",), ("ethan",))
-    pr = ref_of("SbirProposal", proposal(firm, "DEMO-C01-01"))
-    assert not held(firm, pr)
-    said = " ".join(history_comments(firm, pr, "ethan"))
-    assert f"No released {PROPOSAL}, so the draft application was written as a plain document." in said
-    assert note_of(firm, pr).startswith("Drafted by SBIR analyst agent")
-    assert read(firm, pr)["status"] == "draft"
-
-
 # ------------------------------------------------------------------------------------------------------ the upgrade
 def test_the_upgrade_makes_the_templates_as_drafts_for_a_person_to_release_and_does_nothing_twice(firm):
     uid = "openteams-4-sbir-templates"
@@ -328,16 +275,16 @@ def test_the_upgrade_makes_the_templates_as_drafts_for_a_person_to_release_and_d
     assert not templates_of(firm) and uid in firm.db.get_setting("pack_upgrades_done")   # a fresh install has nothing to upgrade
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") if u != uid])
     done = firm.run_pack_upgrades()
-    assert {"upgrade": uid, "templates": 2} in done
+    assert {"upgrade": uid, "templates": 1} in done
     got = templates_of(firm)
-    assert [d["title"] for d in got] == [SUMMARY, PROPOSAL]
+    assert [d["title"] for d in got] == [SUMMARY]
     assert all(d["status"] == "draft" and d["keeper"] == "priya" and d["template"] for d in got)
     (space,) = [s for s in firm.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates"]   # made by the upgrade: the firm had none
     assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in got)
     again = firm.pack.upgrades[uid](firm, {"id": "hub", "kind": "automation", "name": "Nova"})
-    assert again == {"templates": 0} and len(templates_of(firm)) == 2 and len(firm.records.search("DocumentFolder", limit=None)) == 0
+    assert again == {"templates": 0} and len(templates_of(firm)) == 1 and len(firm.records.search("DocumentFolder", limit=None)) == 0
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") if u != uid])
-    assert firm.run_pack_upgrades() == [{"upgrade": uid, "templates": 0}] and len(templates_of(firm)) == 2
+    assert firm.run_pack_upgrades() == [{"upgrade": uid, "templates": 0}] and len(templates_of(firm)) == 1
     # a draft is no template yet: the review is written plain, saying so, until a person has it released
     ref = reviewed(firm)
     assert NO_SUMMARY in " ".join(history_comments(firm, ref))
@@ -349,14 +296,14 @@ def sbir_space(h, name):
 
 def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_documents_space(demo):
     roles = sorted(demo.pack.scripts.sbir_config.SBIR_ROLES)
-    templates, proposals = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Documents")
-    assert templates and proposals and templates["id"] != proposals["id"]
-    for space in (templates, proposals):
+    templates, documents = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Documents")
+    assert templates and documents and templates["id"] != documents["id"]
+    for space in (templates, documents):
         assert space["private"] is True and sorted(space["reach_roles"]) == roles   # the templates are read by no more people than the work
-    assert [d["owned_by"]["reference"] for d in templates_of(demo)] == [f"DocumentSpace/{templates['id']}"] * 2
+    assert [d["owned_by"]["reference"] for d in templates_of(demo)] == [f"DocumentSpace/{templates['id']}"]
     demo.engine.start(demo.member("priya"), "openteams-sbir-monthly")
     (batch,) = [b for b in demo.records.search("SbirBatch", limit=None)]
-    assert demo.owner_chain(batch)[-1] == f"DocumentSpace/{proposals['id']}"      # the month's batch is filed in SBIR Documents
+    assert demo.owner_chain(batch)[-1] == f"DocumentSpace/{documents['id']}"      # the month's batch is filed in SBIR Documents
     assert not [d for d in demo.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
     assert demo.owner_chain(templates_of(demo)[0])[-1] == f"DocumentSpace/{templates['id']}"
 
@@ -366,7 +313,7 @@ def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_t
     cfg = firm._lib.config.settings(firm)
     assert cfg["templates_space"] == "SBIR Templates" and cfg["space"] == "SBIR Documents"
     made = tpl(firm).make_drafts(firm, firm.member("priya"), cfg)
-    assert [m["kind"] for m in made] == ["summary", "proposal"]
+    assert [m["kind"] for m in made] == ["summary"]
     space = sbir_space(firm, "SBIR Templates")
     assert space["private"] is True and sorted(space["reach_roles"]) == sorted(firm.pack.scripts.sbir_config.SBIR_ROLES)
     assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in templates_of(firm))
@@ -383,34 +330,38 @@ def test_the_templates_space_takes_the_name_the_settings_give(firm):
 
 
 def test_a_template_kept_elsewhere_by_its_title_is_found_and_not_made_again(firm):
-    """An organization whose templates still sit in a Templates folder of the submissions space keeps working: they are found by title."""
+    """An organization whose template still sits in a Templates folder of the documents space keeps working: it is found by title."""
     priya, space = firm.member("priya"), sbir_space(firm, "SBIR Documents")
     folder = firm.create_record(priya, "DocumentFolder", {"title": "Templates", "owned_by": {"reference": f"DocumentSpace/{space['id']}"}})
     where = {"reference": f"DocumentFolder/{folder['id']}"}
     old = firm.create_record(priya, "Document", {"title": SUMMARY, "owned_by": where, "parent": where, "template": True, "keeper": "priya"})
     assert [d["id"] for d in tpl(firm).candidates(firm, SUMMARY)] == [old["id"]]
-    made = tpl(firm).make_drafts(firm, priya, firm._lib.config.settings(firm))
-    assert [m["kind"] for m in made] == ["proposal"]                                # only the one that is missing, in the new space
+    assert tpl(firm).make_drafts(firm, priya, firm._lib.config.settings(firm)) == []   # found by its title: nothing is made, no space either
+    assert sbir_space(firm, "SBIR Templates") is None
 
 
 def test_a_template_the_organization_already_has_is_not_made_again_by_the_upgrade(firm):
     cfg = firm._lib.config.settings(firm)
     first = tpl(firm).make_drafts(firm, firm.member("priya"), cfg, {"summary": firm.member("ethan")})
-    assert [m["kind"] for m in first] == ["summary", "proposal"] and [d["keeper"] for d in templates_of(firm)] == ["ethan", "priya"]
+    assert [m["kind"] for m in first] == ["summary"] and [d["keeper"] for d in templates_of(firm)] == ["ethan"]
     assert tpl(firm).make_drafts(firm, firm.member("priya"), cfg) == []
 
 
-def test_the_analyst_s_step_context_lists_neither_sbir_template(templated):
-    """The two templates are released and in force, but they are forms: the analyst's sources leave them out, and a search for a
-    phrase only they hold finds nothing."""
+def test_the_analyst_s_step_context_lists_neither_the_summary_template_nor_the_submission_template(templated):
+    """The summary template and the submission template's documents are released and in force, but they are forms: the analyst's
+    sources (for its review and for its fill) leave them out, and a search for a phrase only they hold finds nothing."""
     from nova import sources
     h = templated
     found = {t["title"]: f"Document/{t['id']}" for t in templates_of(h)}
-    assert set(found) == {SUMMARY, PROPOSAL}
-    wf = h.workflow("openteams-sbir-batch")[0]
-    specs = wf.step("review").sources
-    docs = sources.resolve(h, specs)
-    assert docs and not {d["ref"] for d in docs} & set(found.values())          # the company's documents are read, the templates are not
-    assert not {d["title"] for d in docs} & {SUMMARY, PROPOSAL, "SBIR monthly summary template.docx"}
-    got = sources.search_specs(h, h.member("priya"), specs, "monthly summary template fill-in fields month topic_count")
-    assert not {x.get("ref") for x in got["hits"]} & set(found.values())
+    assert set(found) == {SUMMARY}
+    forms = {d["title"]: f"Document/{d['id']}" for d in h.records.search("Document", limit=None) if d["title"] == "Technical volume"}
+    assert forms                                                                  # the submission template's document is there to be left out
+    for wid, step in (("openteams-sbir-batch", "review"), ("openteams-sbir-submission", "fill")):
+        specs = h.workflow(wid)[0].step(step).sources
+        docs = sources.resolve(h, specs)
+        assert docs and not {d["ref"] for d in docs} & {*found.values(), *forms.values()}   # the company's documents are read, the forms are not
+        assert not {d["title"] for d in docs} & {SUMMARY, "Technical volume", "SBIR monthly summary template.docx"}
+        got = sources.search_specs(h, h.member("priya"), specs, "monthly summary template fill-in fields month topic_count")
+        assert not {x.get("ref") for x in got["hits"]} & set(found.values())
+        got = sources.search_specs(h, h.member("priya"), specs, "Technical objectives")
+        assert not {x.get("ref") for x in got["hits"]} & set(forms.values())
