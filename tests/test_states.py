@@ -706,19 +706,19 @@ def test_the_main_course_does_not_turn_aside_to_an_end_a_record_is_put_aside_at(
     assert stage_path(plain) == ["a", "b"]
 
 
-def test_the_sbir_proposal_s_strip_goes_through_submitted_to_the_agency_s_answer():
-    """The proposal's workflow strip passes Submitted (released) and ends at the agency's answer, not at Discarded
-    after Package to fix: its package's way back to the SME and its withdrawals are branches, not the course."""
+def test_the_sbir_submission_s_strip_goes_through_release_to_the_agency_s_answer():
+    """The submission's workflow strip, from where the SME works on it, passes Released and ends at the agency's answer, not at
+    Withdrawn: its way back to the SME and its withdrawals are branches, not the course."""
     import json
     from pathlib import Path
     from nova.states import compile_states, stage_path
-    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-proposal.json").read_text())
+    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
     shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
-    course = stage_path(shape)
-    assert course == ["open", "to-keep", "sme-review", "review", "to-controller", "package-review", "package-sorting",
-                      "released", "selected"]
-    assert stage_path(shape, "package-fix")[-1] == "discarded" and "released" not in stage_path(shape, "package-fix")
-    assert stage_path(shape, "withdrawn-after")[-3:] == ["package-sorting", "released", "withdrawn-after"]
+    course = stage_path(shape, "drafting")
+    assert course == ["filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
+    assert stage_path(shape, "withdrawn")[-1] == "withdrawn" and "review" not in stage_path(shape, "withdrawn")
+    assert stage_path(shape, "withdrawn-after")[-3:] == ["approved", "released", "withdrawn-after"]
+    assert stage_path(shape, "not-selected")[-3:] == ["released", "with-agency", "not-selected"]
 
 
 def test_a_state_the_record_never_waits_in_is_one_whose_work_is_all_automations_and_no_person_moves_into():
