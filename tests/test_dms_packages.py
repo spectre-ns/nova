@@ -175,7 +175,7 @@ def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_
     assert h.engine.held_refusal(p["two"]) is None and h.engine.where_refusal(fill, p["two"]) is None
     tok = token(h, "sam")
     code, page = call(server, "GET", f"/records/{p['two']}", tok)
-    assert code == 200 and "/start/dms-document-fill?" in page   # drafting: offered
+    assert code == 200 and 'name="_workflow" value="dms-document-fill"' in page   # drafting: offered (one click: nothing to ask first)
     h.update_record(sam, p["package"], {"status": "withdrawn", "withdrawn_because": "Not needed this month"})
     key = h.key_of(p["package"])
     with pytest.raises(Invalid, match=f"kept as it was when {key} was withdrawn: no work is started on it"):
@@ -187,7 +187,7 @@ def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_
         f"Part of {key}, withdrawn. Kept as it was when {key} was withdrawn: nothing in it changes"
     code, page = call(server, "GET", f"/records/{p['two']}", tok)
     # one banner, in the words of the package's own lock (what the page offers, it would refuse): where it is and why
-    assert code == 200 and "/start/dms-document-fill?" not in page
+    assert code == 200 and 'name="_workflow" value="dms-document-fill"' not in page
     assert f"Locked: part of the document package {key}, which is withdrawn. It is kept as it is." in page
 
 

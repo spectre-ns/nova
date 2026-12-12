@@ -231,10 +231,10 @@ def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_f
     assert not read(h, one).get("to_fill")
     tok = token(h, "sam")
     code, page = call(server, "GET", f"/records/{one}", tok)
-    assert code == 200 and f"/start/dms-document-fill?record=Document%2F{one.split('/', 1)[1]}" in page
+    assert code == 200 and 'name="_workflow" value="dms-document-fill"' in page and f'name="_record" value="{one}"' in page
     assert "Fields still to fill" in page and "Client (still shows the template" in page
     code, page = call(server, "GET", f"/records/{none}", tok)
-    assert code == 200 and "/start/dms-document-fill?" not in page and "Fields still to fill" not in page
+    assert code == 200 and 'name="_workflow" value="dms-document-fill"' not in page and "Fields still to fill" not in page
 
 
 def test_the_fill_in_dialog_says_what_each_unfilled_field_is(dms):

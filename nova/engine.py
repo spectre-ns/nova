@@ -5194,6 +5194,22 @@ class Engine:
                 and m.group(1).startswith("record.") else f for f in wf.inputs]
 
     @staticmethod
+    def start_opens_form(wf) -> bool:
+        """Whether starting this workflow asks nothing and leads straight to a form for the person who started it: it has
+        no input to fill in at the start, and the one piece of work its first state sets going is a task for that person
+        (``assign_to`` the starter) with a form of its own. A start dialog for it would be only a Start button before the
+        form, so a page offers the start as one click and the form is what comes next."""
+        if any(not f.get("hidden") for f in wf.inputs):
+            return False
+        first = ((wf.shape or {}).get("start") or {}).get("to")
+        work = [st for st in wf.steps if first and st.at_state == first]
+        if len(work) != 1:
+            return False
+        step = work[0]
+        return step.kind == "task" and bool(step.fields or step.fields_from) \
+            and str(step.assign_to or "").replace(" ", "") == "{{run.started_by}}"
+
+    @staticmethod
     def _read_default(f: dict) -> bool:
         """The field's default is a value read from the run (one placeholder), not one written out."""
         return isinstance(f.get("default"), str) and bool(wfmod.TEMPLATE.fullmatch(f["default"].strip()))
