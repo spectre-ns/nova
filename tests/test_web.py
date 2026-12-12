@@ -999,7 +999,7 @@ def test_screens_arrange_the_forms_and_a_move_asks_what_it_needs(hub, server):
     assert code == 200 and 'name="obsolete_reason"' in page and 'name="assign:dms-document/retire"' in page \
         and 'name="title"' not in page
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "kept"})
-    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "choose who does" in page
+    assert code == 422 and ">kept</textarea>" in page and "data-modal-body" in page and "Choose who does" in page
     assert hub.records.read("Document", doc["id"])["status"] == "draft"
     code, page = call(server, "POST", f"{url}/move", rana, form={"to": "retiring", "obsolete_reason": "Replaced",
                                                                 "assign:dms-document/retire": "amara"})
@@ -3201,7 +3201,7 @@ def test_the_reassign_form_starts_on_nobody_and_refuses_a_post_that_chooses_no_o
     # nobody chosen: refused in words, nothing moves
     status, said = call(server, "POST", f"/items/{iid}/take-over", amara,
                         form={"pick": "1", "to": "", "note": "away"})
-    assert status == 422 and "choose who the work goes to" in said
+    assert status == 422 and "Choose who the work goes to" in said
     assert eng.item(iid)["assignee"] == "noor" and eng.item(iid)["status"] == "open"
     # a named person
     status, _ = call(server, "POST", f"/items/{iid}/take-over", amara,
@@ -3364,7 +3364,7 @@ def test_a_keys_own_address_and_the_search_box_open_what_it_names_for_who_may_se
     kim = token(hub, "kim")
     for tok, path in ((kim, f"/{key}"), (kim, f"/api/keys/{key}"), (amara, "/CUS-99999"), (amara, "/api/keys/CUS-0")):
         code, page = call(server, "GET", path, tok)
-        assert code == 404 and "nothing you may open has the key" in page, path
+        assert code == 404 and "Nothing you may open has the key" in page, path
     code, _, _ = _get_with(server, f"/{hub.pack.subject['path']}?q=Ellen", amara)
     assert code == 200  # a name is searched as before
 
