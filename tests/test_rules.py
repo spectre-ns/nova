@@ -7199,7 +7199,7 @@ def test_a_change_waiting_for_a_second_policy_owner_tells_those_who_may_approve_
     after = {m: len(_notices_for(hub, m)) for m in before}
     assert after["amara"] == before["amara"] + 1 and after["deputy"] == before["deputy"] + 1
     assert after["rana"] == before["rana"] and after["jo"] == before["jo"]  # never the one who asked, nor the subject
-    (n,) = [i for i in _notices_for(hub, "amara") if i["title"] == "Roles for Jo Tremblay wait for your approval"]
+    (n,) = [i for i in _notices_for(hub, "amara") if i["title"] == "Groups for Jo Tremblay wait for your approval"]
     assert n["output"]["where"] == "/team/jo"
     assert hub.db.events.exists({"action": "approval.owners_told"})
     (w,) = hub.waiting_approvals(M(hub, "amara"))
@@ -7967,7 +7967,7 @@ def test_the_move_a_step_makes_is_the_step_and_doing_the_step_makes_the_move(hub
     _jobs(hub)
     amara, liam, noor = M(hub, "amara"), M(hub, "liam"), M(hub, "noor")
     ref, run = _job(hub)
-    with pytest.raises(Denied, match="'Do the work' is for the technician role"):
+    with pytest.raises(Denied, match="'Do the work' is for the Technician group"):
         hub.move_record(noor, ref, "doing")
     hub.engine.claim(liam, run["item"])
     with pytest.raises(Denied, match="Dr Liam|Liam"):  # the holder is named
@@ -8186,7 +8186,7 @@ def test_the_transition_screen_lists_the_moves_a_member_may_make_and_why_not_the
     assert done["asks"][1]["min"] == 0 and not done["asks"][1]["required"] and done["sign"] is None
     assert not by["cancelled"]["forward"]
     why = {m["to"]: m["why"] for m in hub.transition_screen(noor, ref)["may_not"]}
-    assert why == {"done": "'Do the work' is for the technician role"}
+    assert why == {"done": "'Do the work' is for the Technician group"}
     hub.engine.claim(liam, run["item"])
     why = {m["to"]: m["why"] for m in hub.transition_screen(amara, ref)["may_not"]}
     assert "'Do the work' is assigned to" in why["done"] and "Liam" in why["done"]
@@ -9273,8 +9273,8 @@ def test_on_cancel_actions_run_in_the_cancel_and_cancel_by_gives_cancelling_to_t
     run = hub.engine.start(noor, "job-check", record=ref)
     hub.engine.claim(liam, run["item"])
     why = hub.engine.cancel_refusal(noor, run)
-    assert why == "its work was taken up by the technician group: only that group or a policy owner may cancel it now"
-    with pytest.raises(Denied, match="taken up by the technician role"):
+    assert why == "its work was taken up by the Technician group: only that group or a policy owner may cancel it now"
+    with pytest.raises(Denied, match="taken up by the Technician group"):
         hub.engine.cancel(noor, run["id"], "changed my mind")
     with pytest.raises(Invalid, match="'Tell nobody' did not go through"):  # a told-nobody cancel keeps nothing
         hub.engine.cancel(liam, run["id"], "tell nobody")
