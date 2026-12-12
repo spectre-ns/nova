@@ -47,9 +47,9 @@ def test_a_group_that_becomes_people_only_is_taken_from_the_agents_and_services_
     assert "shipwright" in M(hub, "bo")["roles"]   # a person keeps it
     assert [m["id"] for m in hub.active_holders("shipwright")] == ["bo"]
     lost = {e["subject"]: e["data"] for e in hub.db.events.find({"action": "member.roles_changed"})
-            if e["data"].get("why") == "the role is for people only"}
-    assert lost == {"member:yard-agent": {"added": [], "removed": ["shipwright"], "why": "the role is for people only"},
-                    "member:dock-portal": {"added": [], "removed": ["shipwright"], "why": "the role is for people only"}}
+            if e["data"].get("why") == "the group is for people only"}
+    assert lost == {"member:yard-agent": {"added": [], "removed": ["shipwright"], "why": "the group is for people only"},
+                    "member:dock-portal": {"added": [], "removed": ["shipwright"], "why": "the group is for people only"}}
     assert hub.db.events.find_one({"action": "role.people_only_set", "subject": "role:shipwright"})["data"] == {"people_only": True}
     with pytest.raises(Denied, match="for people only"):   # and it is not given back
         hub.set_roles(M(hub, "una"), "yard-agent", [*M(hub, "yard-agent")["roles"], "shipwright"])
