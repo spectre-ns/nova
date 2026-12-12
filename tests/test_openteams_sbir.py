@@ -510,7 +510,9 @@ def test_a_member_admin_with_no_sbir_role_cannot_by_their_own_say_give_one_to_a_
     assert firm.can(olivia, "member_admin", "organization:main")
     sbir = {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
     assert sbir <= firm.beyond_roles(olivia)
-    for role in sorted(sbir):
+    with pytest.raises(Denied, match="SBIR analyst is for agents only"):   # the analyst group is the agents' alone
+        firm.set_roles(olivia, "jacob", ["sbir-analyst"])
+    for role in sorted(sbir - {"sbir-analyst"}):
         got = firm.set_roles(olivia, "jacob", [role])
         assert role not in got["roles"] and firm.role_request("jacob")["roles"] == [role], role
     firm.withdraw_roles(olivia, "jacob")
