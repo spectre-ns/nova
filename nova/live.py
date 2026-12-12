@@ -585,17 +585,24 @@ class Live:
         return {**c, "replies": replies} if len(replies) != len(c.get("replies") or []) else c
 
     def comment(self, member: dict, ref: str, body: str, *, quote: str = "", before: str = "", after: str = "",
-                field: str = "", run: str = "") -> dict:
+                field: str = "", run: str = "", outside: bool = False) -> dict:
         """A comment on the record: on a quoted piece of its text (with a little of the text either side, to find it
         again after edits), or on the whole page. Anyone who may read the record may comment. A comment is never on
         a file the record holds: a person comments on the record, in words (a thread stored before that, on a file, is
         read as a comment on the record that names the file). ``run``: the workflow run that writes it for a person's
-        move (a send-back or decline note): it is marked, as part of the record of that decision, and not deleted."""
+        move (a send-back or decline note): it is marked, as part of the record of that decision, and not deleted.
+        The workflow itself (``member`` the run's automation actor, with ``run``) may leave a note on the record it runs
+        on, for words that are no person's or agent's to sign (what an agent that cannot write could not establish): it
+        names nobody (an ``@`` in it notifies no one), and ``outside`` marks it as words written after reading words
+        from outside, which the page says."""
         rtype, rid = ref.split("/", 1)
-        self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
+        own = member.get("kind") == "automation" and bool(run)
+        if not own:
+            self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
         self._record(ref)
-        self._reached(member, ref, "comment on it")
-        if member.get("kind") not in ("person", "agent"):
+        if not own:
+            self._reached(member, ref, "comment on it")
+        if member.get("kind") not in ("person", "agent") and not own:
             raise Denied("only people and agents comment")
         body = (body or "").strip()
         if not body:
@@ -603,19 +610,20 @@ class Live:
         if len(body) > 5000:
             raise Invalid("a comment is at most 5000 characters")
         quote = (quote or "").strip()[:500]
-        who = self.mentions.check(member, ref, body)  # who may not read the record is not mentioned
+        who = [] if own else self.mentions.check(member, ref, body)  # who may not read the record is not mentioned
         cid = newid.new("c-")
         doc = {"_id": cid, "id": cid, "ref": ref, "field": field or "", "file": "", "quote": quote,
                "before": (before or "")[-60:], "after": (after or "")[:60], "body": body, "by": member["id"],
                "agent": member["kind"] == "agent", "at": utcnow(), "replies": [], "resolved": False,
                "mentions": [m["id"] for m in who],
-               **({"outside": True} if self.hub.is_web_agent(member) else {}), **({"run": run} if run else {})}
+               **({"outside": True} if outside or self.hub.is_web_agent(member) else {}), **({"run": run} if run else {})}
         with self.db:
             seq = self.hub.track.append(member, "comment.added", ref, data={
                 "comment": cid, "on": "text" if quote else "page"})
             doc["seq"] = seq        # "at" is to the second: two comments in one second keep the order they were made in
             self.db.live_comments.insert(doc)
-            self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid)
+            if not own:
+                self.mentions.mention(member, ref, body, anchor=cid, quote=quote, field=field or "", cause=seq, source=cid)
             self.hub.following.commented(member, ref, cause=seq)
         return doc
 

@@ -12,7 +12,8 @@ What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules
 
 The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
 marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when the analyst
-named what it could not establish, a comment on the submission. Nothing is made, moved or released by it. A field a person or an
+named what it could not establish, a comment on the submission, written by the workflow (the analyst agent only answers: Nova
+writes what it says). Nothing is made, moved or released by it. A field a person or an
 earlier pass filled is never written over. When a chunk is shown and it writes and marks nothing, it raises in words, so the
 workflow's ``on_fail`` takes the run to the SME and it never loops; with no chunk left (a template with no fields) it writes nothing
 and the run goes on to the SME at once."""
@@ -218,23 +219,14 @@ def fill_standin(ctx):
 
 
 # ------------------------------------------------------------------------------------------------------------ action
-def _writer(hub, run, params, actor) -> dict | None:
-    """The member who wrote the analyst's step (it signs the comment on gaps): the agent that did the step ``fill``, else the actor
-    when that is a person or an agent."""
-    who = str((((run.get("ctx") or {}).get("fill") or {}).get("by")) or "")
-    member = hub.db.members.get(who) if who else None
-    if member is None and actor.get("kind") in ("person", "agent"):
-        member = actor
-    return member if member and member.get("kind") in ("person", "agent") else None
-
-
 def act_fill_document(engine, run, step, params, actor):
     """``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step (``filled``; ``UNREAD`` in
     ``sbir_hooks.py``). It works out the chunk the analyst was shown again (document control's ``package_fields.next_to_fill``), and
     writes each answered field of it, and only those, into that one draft document (``fill_document``), each field the analyst
     left empty marked ``{REQUIRES INPUT}`` in red, the document's history saying the analyst agent filled them. What a field
-    already holds is never written over. What it could not establish (``gaps``) is a comment on the submission. When no chunk is left
-    (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
+    already holds is never written over. What it could not establish (``gaps``) is a comment on the submission, one for each chunk
+    that has gaps, written by the workflow itself (the analyst agent is a web agent: Nova refuses it a comment), and marked as words
+    written after reading words from outside when an agent said them. When no chunk is left (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
     raises, in words, when a chunk is shown and it writes and marks nothing (the chunk is already as the answers would make it), so
     the workflow's ``on_fail`` takes the run to the SME and the run never loops.
     ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
@@ -272,16 +264,15 @@ def act_fill_document(engine, run, step, params, actor):
         raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
     gaps = str(params.get("gaps") or "").strip()
     commented = ""
-    if gaps:
-        member = _writer(hub, run, params, actor)
+    if gaps:   # the workflow writes it: the analyst agent is a web agent, which writes only the draft of a step a person decides on
         try:
+            from nova.hub import Denied, Invalid, NotFound
             from nova.live import live_of
-            if member is None:
-                raise ValueError("no one to write the comment")
-            live_of(hub).comment(member, ref, f"{chunk.get('key') or docref}: what the analyst agent could not establish. {gaps}"[:MAX_GAPS + 200],
-                                 run=str(run.get("id") or ""))
+            live_of(hub).comment(engine.automation_actor(run), ref,
+                                 f"{chunk.get('key') or docref}: what the analyst agent could not establish. {gaps}"[:MAX_GAPS + 200],
+                                 run=str(run.get("id") or ""), outside=str(params.get("by_kind") or "") != "person")
             commented = " Its gaps are a comment on the submission."
-        except Exception:  # noqa: BLE001 - the fields are written whatever happens to a note
+        except (Denied, Invalid, NotFound):   # the fields are written whatever happens to a note
             commented = " Its gaps could not be written as a comment."
     return {"written": written, "marked": marked, "document": docref,
             "summary": f"Wrote {written} field(s) of {chunk.get('key') or docref} in {key}"

@@ -214,7 +214,7 @@ The automation on the edge out (`openteams.sbir-fill-document`, unread) works ou
 
 1. writes each answered value into that document, with the history saying the analyst agent filled them: a field already filled is never written over;
 2. marks each field left empty `{REQUIRES INPUT}` in red (Word colour FF0000; a red font in Excel);
-3. comments the gaps on the submission, when there are any.
+3. comments the gaps on the submission, when there are any: one comment for each chunk that has gaps, written by the workflow itself (the analyst agent is a web agent, and Nova lets it write only the draft of a step a person decides on), marked as words written after reading words from outside, and naming nobody.
 
 **Why it never loops.** The next chunk passes over marked fields, so each pass leaves fewer to fill, and the run ends when none is left. A pass that is shown a chunk and writes nothing and marks nothing is a failure: the automation refuses it, and the run goes to the SME at once, not round again. A template with no fields leaves no chunk: the analyst agent is shown none, answers with no lines, and the submission goes straight to the SME's task. A submission sent back by management or returned by document control goes straight back to the SME's task, with the manager's or the controller's note on it: the analyst agent is not asked again.
 

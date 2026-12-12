@@ -312,16 +312,29 @@ def test_a_field_the_analyst_could_not_fill_is_marked_for_a_person_and_its_gaps_
     assert "principal investigator was not shown" in said["gaps"]                              # the SME's task shows what the analyst said (the last chunk's)
 
 
-@pytest.mark.xfail(strict=True, reason="the analyst agent is a web agent, so Nova refuses its comment (it writes only the draft of a step a person "
-                                       "decides), and the fill action swallows that refusal ('Its gaps could not be written as a comment'): the "
-                                       "gaps of every chunk but the last are lost, since the step's output holds only the last. The comment "
-                                       "should be written by someone else, or the gaps kept another way. Drop this marker once they are.")
 def test_the_gaps_the_analyst_says_become_a_comment_on_the_submission(firm, monkeypatch):
     analyst_leaving(firm, monkeypatch, "pi_name")
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     fill_loop(firm, ref)
-    (note,) = comments_on(firm, ref)
-    assert "could not establish" in note["body"] and "principal investigator was not shown" in note["body"]
+    notes = comments_on(firm, ref)
+    assert notes and all("could not establish" in n["body"] and "principal investigator was not shown" in n["body"] for n in notes)
+    assert all(n["by"].startswith("workflow:") and n["run"] and n["outside"] for n in notes)    # the workflow writes it, not the analyst agent: it is a web agent
+
+
+def test_each_chunk_s_gaps_are_a_comment_of_their_own_and_a_later_chunk_never_replaces_an_earlier_one(firm, monkeypatch):
+    analyst_leaving(firm, monkeypatch, "pi_name")
+    inner, said = firm.pack.standins["openteams-sbir-fill"], []
+
+    def varied(ctx):
+        out = inner(ctx)
+        said.append(f"Gap number {len(said) + 1} was not shown.")
+        return {**out, "answer": {**out["answer"], "gaps": said[-1]}}
+    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", varied)
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    fill_loop(firm, ref)
+    bodies = [n["body"] for n in comments_on(firm, ref)]
+    assert len(said) > 1 and len(bodies) == len(said)                                      # a comment for every chunk
+    assert all(g in b and "could not establish" in b for g, b in zip(said, bodies))        # each its own, in the order they were said
 
 
 def test_an_analyst_that_answers_nothing_marks_every_field_and_the_loop_ends_all_the_same(firm, monkeypatch):
