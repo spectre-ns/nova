@@ -356,12 +356,13 @@ def test_a_fill_that_fails_goes_to_the_sme_in_drafting_and_is_not_asked_again(fi
     assert told                                                         # in words, on the SME's board
 
 
-def test_the_fill_action_raises_in_words_when_no_chunk_is_left_so_the_run_never_loops(fielded, firm):
+def test_the_fill_action_writes_nothing_and_says_so_when_no_chunk_is_left_and_raises_when_the_submission_moved_on(fielded, firm):
     ref = fielded["DEMO-C01-01"]
     run = {"id": "run-late", "workflow_id": WF, "record": ref, "started_by": "priya"}
     act = firm.pack.actions["openteams.sbir-fill-document"]
-    with pytest.raises(ValueError, match="is left to fill"):
-        act(firm.engine, run, None, {"fields": ["topic_number | x"], "gaps": ""}, firm.member(AGENT))
+    out = act(firm.engine, run, None, {"fields": ["topic_number | x"], "gaps": "Not shown."}, firm.member(AGENT))      # every field is filled: nothing to write, and the run goes on
+    assert out["written"] == 0 and out["marked"] == 0 and "is left to fill" in out["summary"]
+    assert not [c for c in comments_on(firm, ref) if "Not shown." in c["body"]]                                          # and no gaps are said of a chunk that was not shown
     to_review(firm, ref)
     with pytest.raises(ValueError, match="not drafting"):                          # a submission that moved on is left as it is
         act(firm.engine, {**run, "id": "run-late-2"}, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
@@ -404,7 +405,8 @@ def test_the_stand_in_analyst_answers_every_tag_it_was_shown_with_the_topic_s_ow
     answered = dict(line.split(" | ", 1) for line in out["answer"]["fields"])
     assert set(answered) == set(shown["tags"]) and all(v.strip() for v in answered.values())
     assert out["answer"]["gaps"] == ""
-    assert firm.pack.standins["openteams-sbir-fill"]({"context": {}})["escalate"] is True            # nothing shown: nothing to fill
+    nothing = firm.pack.standins["openteams-sbir-fill"]({"context": {}})                              # nothing shown: nothing to fill, and it says so
+    assert nothing["answer"] == {"fields": [], "gaps": ""} and not nothing.get("escalate")
 
 
 # ----------------------------------------------------------------------------------- an escalated step, in words for a person
@@ -707,9 +709,6 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_submissi
     assert "sent back" in note.lower() or "send back" in note.lower()
 
 
-@pytest.mark.xfail(strict=True, reason="a send-back starts a new pass at the analyst's step (the record is drafting again, so its type's workflow "
-                                       "starts over at filling): the SME is handed a fill step with nothing to fill, and the manager's note is "
-                                       "not on the finish task. Fix the workflow so a pass with nothing left goes to the SME's finish task, then drop this marker.")
 def test_after_a_send_back_the_sme_has_the_finish_task_at_once_with_the_manager_s_note_on_it(fielded, firm):
     ref = to_review(firm, fielded["DEMO-C01-01"])
     decide(firm, "daniel", ref, WF, "manage", "send-back", comment="Add a test step.")
@@ -718,10 +717,20 @@ def test_after_a_send_back_the_sme_has_the_finish_task_at_once_with_the_manager_
     task = open_item(firm, run, "finish")
     assert task and task["assignee"] == "ethan" and not open_item(firm, run, "fill")
     assert task["note"] == "Note from Daniel MacDonald: Add a test step."
+    assert run["steps"]["fill"]["state"] == "skipped"                  # the pass took the record up in drafting: the analyst is not asked again
 
 
-@pytest.mark.xfail(strict=True, reason="a template with no fields leaves the analyst nothing to fill, and the SME is handed its fill step: it should "
-                                       "go straight to the SME's finish task. Drop this marker once it does.")
+def test_after_a_return_the_sme_has_the_finish_task_at_once_with_the_controller_s_note_on_it(fielded, firm):
+    ref = to_stage(firm, fielded["DEMO-C01-01"], "controller")
+    decide(firm, "priya", ref, WF, "control", "return", comment="The cost table needs a rate.")
+    run_all_local(firm, log=quiet)                                    # the agents only: no person is asked to do the analyst's step
+    run = running(firm, ref)
+    task = open_item(firm, run, "finish")
+    assert task and task["assignee"] == "ethan" and not open_item(firm, run, "fill")
+    assert task["note"] == "Note from Priya Singh: The cost table needs a rate."
+    assert run["steps"]["fill"]["state"] == "skipped"
+
+
 def test_a_submission_of_a_template_with_no_fields_goes_straight_to_the_sme(firm):
     ref = accepted(firm, ("DEMO-C01-01",))["DEMO-C01-01"]
     for _ in range(4):

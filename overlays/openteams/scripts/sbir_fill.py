@@ -13,8 +13,9 @@ What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules
 The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
 marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when the analyst
 named what it could not establish, a comment on the submission. Nothing is made, moved or released by it. A field a person or an
-earlier pass filled is never written over. When it writes and marks nothing, it raises in words, so the workflow's ``on_fail``
-takes the run to the SME and it never loops."""
+earlier pass filled is never written over. When a chunk is shown and it writes and marks nothing, it raises in words, so the
+workflow's ``on_fail`` takes the run to the SME and it never loops; with no chunk left (a template with no fields) it writes nothing
+and the run goes on to the SME at once."""
 
 import re
 
@@ -206,10 +207,11 @@ def fill_standin(ctx):
     ``tags``): the topic's own value where the tag names one (its number, title, solicitation, agency, close date, program, phase),
     a number for a rate, price, cap, duration, fringe or G&A, and otherwise a short plain sentence naming the field. It leaves
     nothing empty, so a walk reaches the SME with every field filled; a test that wants the empty case passes its own stand-in.
-    ``{"answer": {"fields": [<TAG | value>], "gaps": ""}, "reason": ...}``."""
+    ``{"answer": {"fields": [<TAG | value>], "gaps": ""}, "reason": ...}``. When it was shown no field (a template with none, or a
+    submission with every field filled), it answers with no lines: the step is done, and the submission goes on to the SME."""
     tags = [str(t) for t in _shown(ctx).get("tags") or []]
     if not tags:
-        return {"answer": {}, "escalate": True, "reason": "no fields were shown, so there is nothing to fill"}
+        return {"answer": {"fields": [], "gaps": ""}, "reason": "no fields were shown, so there is nothing to fill"}
     facts = _topic_facts(ctx)
     return {"answer": {"fields": [f"{t} | {_answer(t, facts)}" for t in tags], "gaps": ""},
             "reason": "answered from the topic's own words, and with plain sentences where it says nothing"}
@@ -231,9 +233,10 @@ def act_fill_document(engine, run, step, params, actor):
     ``sbir_hooks.py``). It works out the chunk the analyst was shown again (document control's ``package_fields.next_to_fill``), and
     writes each answered field of it, and only those, into that one draft document (``fill_document``), each field the analyst
     left empty marked ``{REQUIRES INPUT}`` in red, the document's history saying the analyst agent filled them. What a field
-    already holds is never written over. What it could not establish (``gaps``) is a comment on the submission. It raises, in words,
-    when it writes and marks nothing (no chunk is left, or the chunk is already as the answers would make it), so the workflow's
-    ``on_fail`` takes the run to the SME and the run never loops.
+    already holds is never written over. What it could not establish (``gaps``) is a comment on the submission. When no chunk is left
+    (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
+    raises, in words, when a chunk is shown and it writes and marks nothing (the chunk is already as the answers would make it), so
+    the workflow's ``on_fail`` takes the run to the SME and the run never loops.
     ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -246,8 +249,8 @@ def act_fill_document(engine, run, step, params, actor):
         raise ValueError(f"{key} is {pkg.get('status')}, not drafting: its fields are left as they are")
     lib = _lib(hub)
     chunk = lib.next_to_fill(hub, ref)
-    if not chunk:
-        raise ValueError(f"No field of {key} is left to fill: there is nothing for the analyst to write")
+    if not chunk:   # a template with no fields, or every field filled: nothing to write, and the submission goes on to the SME
+        return {"written": 0, "marked": 0, "document": "", "summary": f"No field of {key} is left to fill."}
     shown = [str(f["key"]) for f in chunk["fields"]]
     pairs, _ = answers_of(params.get("fields"))
     given: dict[str, str] = {}

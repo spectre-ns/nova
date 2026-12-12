@@ -216,7 +216,7 @@ The automation on the edge out (`openteams.sbir-fill-document`, unread) works ou
 2. marks each field left empty `{REQUIRES INPUT}` in red (Word colour FF0000; a red font in Excel);
 3. comments the gaps on the submission, when there are any.
 
-**Why it never loops.** The next chunk passes over marked fields, so each pass leaves fewer to fill, and the run ends when none is left. A pass that writes nothing and marks nothing is a failure: the automation refuses it, and the run goes to the SME at once, not round again.
+**Why it never loops.** The next chunk passes over marked fields, so each pass leaves fewer to fill, and the run ends when none is left. A pass that is shown a chunk and writes nothing and marks nothing is a failure: the automation refuses it, and the run goes to the SME at once, not round again. A template with no fields leaves no chunk: the analyst agent is shown none, answers with no lines, and the submission goes straight to the SME's task. A submission sent back by management or returned by document control goes straight back to the SME's task, with the manager's or the controller's note on it: the analyst agent is not asked again.
 
 The demo's stand-in skill is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. So the demo reaches the SME with every field filled. A test that wants the empty case gives its own stand-in.
 

@@ -1528,7 +1528,9 @@ class Engine:
         request sent back, an action found not effective) is walked one pass per run, so such a run never loops: a
         run that ends with its record moved since it started and back where its type's workflow starts (or in a state
         with work of its own, never in an end: ``_walked_again``) hands the
-        record on to a new run of it, of the version in force now, which walks the next pass. A loop back to a stop
+        record on to a new run of it, of the version in force now, which walks the next pass: from where the workflow
+        starts, or, for a record the run itself sent back to a state with work of its own, from that state
+        (``_pass_enters_at``), even when it is also the status the start edge's stop is inside. A loop back to a stop
         inside a status (a send-back to a review the record's status has no value for) is no such end: the run goes
         round itself (``_go_round``), and its own move starts nothing new. A run that never moved its record ends for good,
         whatever its version (it cannot start itself over and over): its record is picked up when it is next
@@ -1574,13 +1576,30 @@ class Engine:
         back to review after it was released, an automation's ``on_fail`` naming the state it was moving from) is walked
         on from that state with its work, so the person picked for it holds it, not sent back to the start edge's
         state. The pass that ends where the workflow starts is walked from its start edge as ever. None for a record
-        back at the start, or in a state with no work of its own."""
+        back at the start, or in a state with no work of its own.
+
+        A state with work of its own that is also a status the start edge's stop is inside (a draft the start edge's
+        steps fill before a person finishes it) is where the workflow starts, too, so a record there is walked from
+        its start edge: unless the run ended the pass itself, by its own move back along a loop edge into that state
+        (``_goes_round``: a send-back, a return), which the run's steps tell (a step done, ``moved``, on such an
+        edge, landing on the record's state now). That is a pass handed back to the work of the state, with the
+        note that came with the move, and not a record that begins again; so the next pass takes it up there, and the
+        start edge's steps (what fills the draft) are not run again. The start edge's own state, and a record the
+        run did not move there (put back by hand, or by another run), start at the start edge."""
         wf, _ = self.hub.workflow(run["workflow_id"])  # the version the new run is of: the one in force
         takes = self.takes_up_in(wf, rt)
         if takes is None:
             return None
         state = schema.first(rec, rt.lifecycle["path"])
-        return state if state and state not in takes[0] and state in takes[1] else None
+        if not state or state not in takes[1]:
+            return None
+        if state not in takes[0]:
+            return state
+        start = (wf.shape.get("start") or {}).get("to")
+        steps = run.get("steps") or {}
+        looped = any(s.state == state and (steps.get(s.id) or {}).get("state") == "done"
+                     and (steps.get(s.id) or {}).get("moved") is True and self._goes_round(wf, s) for s in wf.steps)
+        return state if looped and state != start else None
 
     def _walked_again(self, run: dict, rt, rec: dict) -> bool:
         """Whether the record a run of its type's own workflow ended on is walked on by another run of it
