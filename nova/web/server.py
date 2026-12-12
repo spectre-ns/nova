@@ -5533,14 +5533,16 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def _role_boxes(self, have=(), pending=(), held: set[str] | None = None,
                     reasons: dict[str, str] | None = None, kind: str | None = None) -> str:
         """The role checkboxes: the roles the viewer gives at once first, then those that wait, each saying why. A group
-        for agents only is not offered to a person (``kind`` "person"); where the kind is not known yet (the form that adds a
-        member) it is marked, and the page's script hides it while "Person" is chosen."""
+        for agents only is not offered to a person (``kind`` "person"), nor one for people only to an agent or a service;
+        where the kind is not known yet (the form that adds a member) each is marked, and the page's script hides it while
+        the other kind is chosen."""
         if reasons is None:
             reasons = {r: "a second policy owner approves"
                        for r in (self.hub.privileged_roles() if held is None else held)}
         roles = sorted(self.hub.roles(), key=lambda r: r["id"] in reasons)  # stable: the organization's order within
-        if kind == "person":
-            roles = [r for r in roles if not r.get("agents_only") or r["id"] in have or r["id"] in pending]
+        if kind:
+            hidden = "agents_only" if kind == "person" else "people_only"
+            roles = [r for r in roles if not r.get(hidden) or r["id"] in have or r["id"] in pending]
         waiting = any(r["id"] in reasons for r in roles)
         out = []
         for i, r in enumerate(roles):
@@ -5548,7 +5550,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 out.append('<p class="muted role-wait-head">These wait for a second policy owner:</p>')
             why = reasons.get(r["id"])
             out.append(
-                f'<label class="radio multi"{" data-agents-only" if r.get("agents_only") else ""}>'
+                f'<label class="radio multi"{" data-agents-only" if r.get("agents_only") else ""}'
+                f'{" data-people-only" if r.get("people_only") else ""}>'
                 f'<input type="checkbox" class="opt-input" name="roles" value="{e(r["id"])}"'
                 f'{" checked" if r["id"] in have or r["id"] in pending else ""}> {e(r["name"])}'
                 f'{f" <small>{e(why)}</small>" if why else ""}'
