@@ -130,8 +130,8 @@ class RecordPages:
         if doing and probs_of and (m := re.fullmatch(r"the (.+) has problems", msg)):
             msg = f"Can't {doing} this {m.group(1)}"
         probs = list(dict.fromkeys(str(p) for p in (probs_of or []) if str(p) not in ("", msg)))
-        return (f"<p>{e(lead)}{e(msg)}</p>"
-                + (f'<ul class="problems">{"".join(f"<li>{e(p)}</li>" for p in probs)}</ul>' if probs else ""))
+        return (f"<p>{e(schema.sentence(lead + msg))}</p>"
+                + (f'<ul class="problems">{"".join(f"<li>{e(schema.sentence(p))}</li>" for p in probs)}</ul>' if probs else ""))
 
     def member_choices(self, f: dict, current=None) -> list[dict]:
         """Whom a member field, or a table's member column, offers: the active people, and the active agents too

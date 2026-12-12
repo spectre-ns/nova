@@ -842,6 +842,12 @@ def mid_sentence(label: str) -> str:
                     for w in str(label).split())
 
 
+def sentence(text: str) -> str:
+    """The text as a sentence starts: its first letter a capital (a refusal's reason is written to follow "may not
+    do that: ...", and is shown on its own too). Nothing else is changed."""
+    return text[:1].upper() + text[1:]
+
+
 def a_an(words: str) -> str:
     """The words with "a" or "an" before them, by how they are said: an appointment, a unit, an SOP."""
     w = words.strip()

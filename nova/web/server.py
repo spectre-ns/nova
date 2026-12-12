@@ -4294,9 +4294,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def error_page(self, req, exc, problems) -> str:
         """The one page every refusal is shown on: what was refused, in words, and the way back to where the person
         was (``_back_link``)."""
-        items = "".join(f"<li>{e(str(p))}</li>" for p in problems if str(p) != str(exc))
+        items = "".join(f"<li>{e(schema.sentence(str(p)))}</li>" for p in problems if str(p) != str(exc))
         back = self._back_link(req)
-        body = (f'<div class="error" role="alert"><p>{e(str(exc))}</p>{"<ul>" + items + "</ul>" if items else ""}</div>'
+        body = (f'<div class="error" role="alert"><p>{e(schema.sentence(str(exc)))}</p>{"<ul>" + items + "</ul>" if items else ""}</div>'
                 f'<p><a href="{e(back)}">{"Back to the page you were on" if back != "/" else "Back to your work"}</a></p>')
         code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
         return self.layout(req, self.ERROR_TITLES.get(code, "That did not work"), body)
