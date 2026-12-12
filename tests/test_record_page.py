@@ -10,7 +10,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import M, follow_up_run, item_for, visit_run
+from conftest import M, follow_up_run, give_workflow_to, item_for, visit_run
 from nova import remarks, schema
 from nova.web.server import App
 from test_rules import PAPER, _in_force, _jobs
@@ -839,7 +839,7 @@ def test_a_value_naming_a_member_says_their_name_and_text_keeps_its_lines_and_it
     assert keep_dates("Report <FDA>, due 2026-12-26") == 'Report &lt;FDA&gt;, due <span class="nobr">2026-12-26</span>'
 
 
-GAUGE = ('id = "Gauge"\ndata_class = "workshop-service"\nflag = "{flag}"\n[[field]]\nname = "level"\ntype = "choice"\n'
+GAUGE = ('id = "Gauge"\nscheme = "workshop-service"\nflag = "{flag}"\n[[field]]\nname = "level"\ntype = "choice"\n'
          'choices = ["normal", "high", "odd"]\n{tones}[[field]]\nname = "note"\n{note}')
 
 
@@ -871,8 +871,6 @@ def test_a_flag_is_drawn_in_its_tone_and_a_tone_that_is_not_one_is_refused(hub):
 HELPER_FLOW = """id = "job-check"
 title = "Check the job"
 record = "Job"
-[trigger]
-starters = ["workshop-technician"]
 [start]
 to = "checking"
 [[state]]
@@ -883,7 +881,6 @@ tone = "waiting"
 id = "look"
 title = "Look the job over"
 kind = "task"
-role = "workshop-technician"
 context = ["record:workshop-service"]
 [[state.work.fields]]
 name = "seen"
@@ -906,6 +903,7 @@ def test_a_record_reads_its_own_status_while_work_about_it_shows_where_it_is_apa
     _jobs(hub)
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_workflow(amara, "job-check", hub.propose_workflow(rana, HELPER_FLOW, "helper")["version"])
+    give_workflow_to(hub, "job-check", "workshop-technician")
     ref = "Job/" + hub.create_record(amara, "Job", {"title": "Fix the autoclave"})["id"]
     helper = hub.engine.start(amara, "job-check", record=ref)
     assert hub.engine.run(helper["id"])["at"] == "checking"  # a stop the record's own field has no value for

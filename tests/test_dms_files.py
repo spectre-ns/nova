@@ -15,7 +15,7 @@ from nova import export, schema
 from nova.hub import Invalid
 from nova.web.server import App
 
-BODY = json.dumps({"id": "Thing", "data_class": "x", "field": [
+BODY = json.dumps({"id": "Thing", "scheme": "x", "field": [
     {"name": "scan", "type": "attachment", "accept": ["pdf", ".PNG", "pdf"]}, {"name": "note"}]})
 
 
@@ -40,7 +40,7 @@ def test_a_file_field_names_the_kinds_of_file_it_takes_by_their_extensions():
                      ({"name": "a", "type": "attachment", "accept": []}, "accept is a list of file extensions"),
                      ({"name": "a", "type": "attachment", "accept": ["p df"]}, "accept is a list of file extensions")]:
         with pytest.raises(Exception) as exc:
-            schema.parse(json.dumps({"id": "Thing", "data_class": "x", "field": [bad]}))
+            schema.parse(json.dumps({"id": "Thing", "scheme": "x", "field": [bad]}))
         assert why in " ".join(getattr(exc.value, "problems", [])) or why in str(exc.value), bad
 
 
