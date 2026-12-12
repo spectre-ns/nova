@@ -838,7 +838,7 @@ def test_an_id_taken_by_a_record_out_of_reach_is_only_said_to_be_taken(hub):
 
 ROLE_CLIENT = CLIENT.replace('override = ["workshop-assistant"]\n', 'roles = "reach"\n') + """[[field]]
 name = "reach"
-label = "Groups that may see it"
+label = "Roles that may see it"
 type = "string"
 list = true
 people = true
