@@ -1,17 +1,20 @@
-"""Accepting a batch: a proposal for each topic assigned in the batch's Word document.
+"""Accepting a batch: an SBIR submission for each topic assigned in the batch's Word document.
 
 Each topic of the batch is a row of the table in its Word document, with the analyst's fit, whether it recommends the topic and why,
 once the lead kept its review. The lead picks a person in the Assignee drop-down of each topic to pursue (the people who hold
 ``sbir-sme``: the list offers no one else). Accepting the batch (``openteams.sbir-accept-batch``) comes after the edge's
 ``dms.read-table-choices``, which read those choices into the ``assignee`` of each row of the batch's ``topics`` and refused, in words
 naming the topic, a choice that is wrong (the edge's params say which; ``guards.decision`` says it before the lead's decision is
-taken): each topic with an assignee becomes one proposal (that person its SME), the proposal is written into its row, and the edge's
-``dms.write-table`` then writes each proposal's key into the table's Proposal column."""
+taken): each topic with an assignee becomes one SBIR submission (an ``SbirPackage``: a package of the released submission template's
+documents, that person its SME), the submission is written into its row, and the edge's ``dms.write-table`` then writes each
+submission's key into the table's Submission column. The submission's own workflow starts at once, so the analyst agent begins to
+fill its documents straight away."""
 
 import types
 
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
+TEMPLATE = "SBIR submission template"   # the template a submission is made from, when the accept step names none
 
 
 def _lb():
@@ -20,85 +23,88 @@ def _lb():
 
 
 # ----------------------------------------------------------------------------------------------------- accepting
-PROPOSAL_FIELDS = ("topic_number", "title", "solicitation_number", "agency", "branch", "program", "phase", "close_date", "link",
-                   "fit", "reason")
+SUBMISSION_FIELDS = ("topic_number", "solicitation_number", "agency", "branch", "program", "phase", "close_date", "link", "fit", "reason")
+
+
+def _one(text) -> str:
+    return " ".join(str(text or "").split())
 
 
 def find_agency(hub, said) -> str | None:
     """``Agency/<id>`` of the agency a topic names (by its name or its code, case aside), or None: a topic whose agency is not one the
     organization keeps is left blank, never made up."""
-    want = " ".join(str(said or "").split()).casefold()
+    want = _one(said).casefold()
     if not want or hub.record_type("Agency") is None:
         return None
     for rec in hub.records.search("Agency", limit=None):
-        if want in {" ".join(str(rec.get(k) or "").split()).casefold() for k in ("name", "identifier")}:
+        if want in {_one(rec.get(k)).casefold() for k in ("name", "identifier")}:
             return f"Agency/{rec['id']}"
     return None
 
 
-
-
-def _ref(v) -> str:
-    v = v.get("reference") if isinstance(v, dict) else v
-    return v if isinstance(v, str) and "/" in v else ""
-
-
-def space_ref(hub, batch: dict) -> str:
-    """The document space the batch is kept in: its owner, or, for a batch in a folder, the space the folder is kept in."""
-    ref, seen = _ref(batch.get("owned_by")), set()
-    while ref.startswith("DocumentFolder/") and ref not in seen:
-        seen.add(ref)
-        up = hub.records.read(*ref.split("/", 1))
-        ref = _ref((up or {}).get("owned_by"))
-    return ref if ref.startswith("DocumentSpace/") else ""
-
-
-def proposals_folder(hub, actor: dict, batch: dict, run_id=None, cf=None) -> str:
-    """``DocumentFolder/<id>``: the Proposals folder of the batch's month in the batch's document space (``sbir_pages.month_folders``:
-    the month's folder, "December 2026", holds Topics, Proposals and Submissions, each made when it is not there). Every proposal
-    picked from the batch is kept in it; its package of documents is kept in the month's Submissions."""
-    space = space_ref(hub, batch)
-    if not space:
-        raise ValueError("the batch is not kept in a document space, so there is no Proposals folder to keep its proposals in")
-    period = str(batch.get("period") or "") or (cf or _lb().config).month_of(hub)
-    return _lb().pages.month_folders(hub, actor, space, period, run_id)["proposals"]
+def known_values(hub, row: dict, sme: str) -> dict:
+    """What Nova already knows of a topic, by the tag of the template's field it fills (a Word content control's tag, or a
+    workbook's named cell): the topic's number and title, the agency, the solicitation, the program and phase, the date the topic
+    closes and the SME's name. ``row``: the topic's row of the batch; ``sme``: the member id of the person it is assigned to. A value
+    Nova does not know is left out, for the analyst agent to fill or mark."""
+    who = (hub.db.members.get(sme) or {}) if sme else {}
+    words = {"topic_number": row.get("topic_number"), "topic_title": row.get("title"),
+             "agency": row.get("agency"), "solicitation_number": row.get("solicitation_number"),
+             "program_phase": _one(f"{row.get('program') or ''} {row.get('phase') or ''}"),
+             "close_date": row.get("close_date"), "sme": who.get("name") or sme}
+    return {k: _one(v) for k, v in words.items() if v not in (None, "") and _one(v)}
 
 
 def act_accept_batch(engine, run, step, params, actor):
-    """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse, makes one proposal
-    for each assigned topic (its topic, fit and reason from the batch's row, ``sme`` the assignee, ``batch`` this batch: the proposal's
-    own workflow starts as for any proposal, and each is kept in the Proposals folder of the batch's month, linked to the batch), and
-    writes each into its row of the batch's topics (the table in its Word document is written by the edge's next step)."""
-    from nova.hub import Denied, Invalid, NotFound
+    """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse, and makes one SBIR
+    submission for each assigned topic, by document control's own ``dms.make-package`` code: a package of the released submission
+    template's documents (the edge's ``template`` param, "SBIR submission template" when it names none) kept in the Submissions folder
+    of the batch's month, as an ``SbirPackage`` whose own fields come from the batch's row (its topic, fit and reason; ``sme`` the
+    assignee, who also keeps it; ``batch`` this batch), every field of every document required, the fields Nova already knows filled
+    in (``known_values``, each saying it was filled from the batch), and no task for its keeper (the submission's workflow gives it
+    work when the analyst agent is done). The package's workflow starts at once. Each submission is written into its row of the
+    batch's topics (the table in its Word document is written by the edge's next step).
+
+    ``dms.make-package`` never fails a workflow on its own: it says what went wrong in a note. Here a submission that is not made
+    raises instead, in words naming the topic and the reason, so the whole step is undone and nothing is left half made."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
         raise ValueError("openteams.sbir-accept-batch: the run is about a batch")
-    ids = _lb().source.row_ids(batch.get("topics") or [])
+    lb = _lb()
+    ids = lb.source.row_ids(batch.get("topics") or [])
     picks = [(k, str(r["assignee"]), ids[k]) for k, r in enumerate(batch.get("topics") or []) if r.get("assignee")]
     if not picks:
         raise ValueError(f"{NOT_ACCEPTED} No topic is assigned: choose a person in the Assignee of each topic to pursue in the batch's Word document.")
-    origin = {"step": step.id, "edge": getattr(step, "on_edge", None)}
-    folder = proposals_folder(hub, actor, batch, run.get("id"), cf=_lb().config)
+    space = lb.pages.space_ref_of(hub, batch)
+    if not space:
+        raise ValueError(f"{NOT_ACCEPTED} The batch is not kept in a document space, so there is no Submissions folder to keep its submissions in.")
+    period = str(batch.get("period") or "") or lb.config.month_of(hub)
+    into = lb.pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
+    template = _one(params.get("template")) or TEMPLATE
+    make = hub.pack.actions.get("dms.make-package")
     rows = [dict(r) for r in batch.get("topics") or []]
     made, keys = [], []
     for k, sme, ident in picks:
         row = rows[k]
-        data = {f: row[f] for f in PROPOSAL_FIELDS if row.get(f) not in (None, "")}
-        data.update({"batch": {"reference": ref}, "sme": sme, "keeper": sme, "parent": {"reference": folder}})
+        fields = {f: row[f] for f in SUBMISSION_FIELDS if row.get(f) not in (None, "")}
+        fields.update({"batch": {"reference": ref}, "sme": sme})
         agency = find_agency(hub, row.get("agency"))
         if agency:
-            data["agency_record"] = {"reference": agency}
-        try:
-            rec = hub.create_record(actor, "SbirProposal", data, run_id=run["id"], origin=origin)
-        except (Invalid, Denied, NotFound) as exc:   # all of it is undone with the step: no proposal is left half made
-            why = "; ".join(getattr(exc, "problems", None) or [str(exc)])
-            raise ValueError(f"{NOT_ACCEPTED} The proposal for {ident} could not be made ({why}). Nothing was made.") from None
-        pref = f"SbirProposal/{rec['id']}"
+            fields["agency_record"] = {"reference": agency}
+        title = _one(f"{row.get('topic_number') or ident} {row.get('title') or ''}")[:200]
+        got = make(engine, run, step, {"template": template, "into": into, "kind": "SbirPackage", "keeper": sme, "title": title,
+                                       "every_field_required": True, "no_task": True,
+                                       "values": known_values(hub, row, sme), "values_from": hub.key_of(ref) or "",
+                                       "fields": fields}, actor)
+        pref = str((got or {}).get("package") or "")
+        if not pref:
+            why = _one((got or {}).get("summary")) or "nothing said why"
+            raise ValueError(f"{NOT_ACCEPTED} The submission for {ident} could not be made. {why} Nothing was made.")
         made.append(pref)
-        keys.append(hub.key_of(pref) or rec["id"])
-        row.update({"assignee": sme, "proposal": {"reference": pref}})
+        keys.append(hub.key_of(pref) or pref.split("/", 1)[1])
+        row.update({"assignee": sme, "submission": {"reference": pref}})
     shown = ", ".join(keys)
-    hub.update_record(actor, ref, {"topics": rows}, run_id=run["id"], comment=f"Proposals opened for the assigned topics: {shown}")
-    return {"made": made, "summary": f"Made {len(made)} proposal(s): {shown}."}
+    hub.update_record(actor, ref, {"topics": rows}, run_id=run["id"], comment=f"Submissions made for the assigned topics: {shown}")
+    return {"made": made, "summary": f"Made {len(made)} submission(s): {shown}."}
