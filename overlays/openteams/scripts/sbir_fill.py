@@ -1,0 +1,282 @@
+"""The analyst agent's filling of an SBIR submission, one chunk of one document at a time.
+
+An SBIR submission (``SbirPackage``) is a package of the submission template's documents, with about 350 fields to fill. Each call
+to the analyst is shown one chunk of the first document that has fields left (document control's ``dms-next-to-fill`` provider,
+which comes from ``package_fields.next_to_fill``: at most 30 fields, or 24,000 characters of form), the topic, the month's kept
+review and a digest of what the package already says, and answers each field it was shown as a line ``TAG | value``. A line
+``TAG |`` with nothing after the bar says it cannot answer that field from what it was shown.
+
+What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules on what the analyst hands in), ``fill_standin``
+(``STANDINS["openteams-sbir-fill"]``: the model-free analyst, so the tests and a demo run with no model) and ``act_fill_document``
+(``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step, ``UNREAD`` in ``sbir_hooks.py``).
+
+The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
+marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when the analyst
+named what it could not establish, a comment on the submission. Nothing is made, moved or released by it. A field a person or an
+earlier pass filled is never written over. When it writes and marks nothing, it raises in words, so the workflow's ``on_fail``
+takes the run to the SME and it never loops."""
+
+import re
+
+MARK = "{REQUIRES INPUT}"
+FIELD_TAG = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]{0,99}$")
+PLACEHOLDER = re.compile(r"^\s*(?:\[[^\]]*\]|\{[^}]*\}|<[^>]*>|tbd|tbc|todo|to be (?:confirmed|determined|completed|provided)|unknown|n/?a)\s*\.?\s*$", re.I)
+PLACEHOLDER_IN = re.compile(r"\{\s*requires input\s*\}|\[\s*(?:\.{3}|…)\s*\]|\bTBD\b|\bTODO\b|\bto be confirmed\b", re.I)
+ADDRESS = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://|\bwww\.", re.I)
+HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
+MAX_FIELD = 4000     # characters of one answer
+MAX_SHEET = 1000     # characters of one answer for a workbook's ``fill_`` name
+MAX_GAPS = 4000
+FILLED_BY = "Filled by the analyst agent"
+PROVIDER = "provider:dms-next-to-fill"
+
+
+def _lib(hub):
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
+
+
+def _one(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def answers_of(raw) -> tuple[list[tuple[str, str]], list[str]]:
+    """The analyst's ``fields`` (a list of lines, or text of them) as ``([(tag, value)], lines that do not read)``, in order, each
+    value on one line. A line is ``TAG | value``; a value left empty after the bar is an answer of "cannot say" (kept, as ``""``)."""
+    out, bad = [], []
+    for line in raw if isinstance(raw, list) else str(raw or "").splitlines():
+        text = str(line or "").strip().lstrip("-*").strip()
+        if not text:
+            continue
+        tag, sep, value = text.partition("|")
+        tag = tag.strip().strip("`").strip()
+        if not sep or not FIELD_TAG.match(tag):
+            bad.append(text[:80])
+        else:
+            out.append((tag, _one(value)))
+    return out, bad
+
+
+def _placeholder(value: str) -> bool:
+    return bool(PLACEHOLDER.match(value) or PLACEHOLDER_IN.search(value))
+
+
+def _shown(ctx) -> dict:
+    return ((ctx or {}).get("context") or {}).get(PROVIDER) or {}
+
+
+def _is_sheet(hub, shown: dict) -> bool:
+    """Whether the document the chunk is of is a workbook (its answers are shorter)."""
+    ref = str(shown.get("document") or "")
+    doc = hub.records.read(*ref.split("/", 1)) if hub is not None and "/" in ref else None
+    att = (doc or {}).get("file")
+    return bool(isinstance(att, dict) and str(att.get("name") or "").lower().endswith((".xlsx", ".xlsm")))
+
+
+# ------------------------------------------------------------------------------------------------------------ guard
+def guard_fill(values, ctx, hub=None):
+    """``GUARDS["openteams-sbir-fill"]``: what the analyst hands in for one chunk (``fields``: one ``TAG | value`` line for each tag
+    it was shown, ``provider:dms-next-to-fill``'s ``tags`` in ``ctx["context"]``; ``gaps``). Refused, in words naming the tags: a
+    line that does not read, a tag missing, a tag it was not shown, a tag given twice, a placeholder ({REQUIRES INPUT}, TBD, TODO,
+    "to be confirmed", [...], or the form's own guidance words), an address or HTML, an answer too long (4,000 characters, 1,000 for
+    a workbook's ``fill_`` name). A line ``TAG |`` with no value is the way to say it cannot answer, and is allowed. A person's
+    decision on the step (``outcome``) has no rule of its own."""
+    if "outcome" in (values or {}):
+        return []
+    shown = _shown(ctx)
+    tags = [str(t) for t in shown.get("tags") or []]
+    pairs, bad = answers_of(values.get("fields"))
+    problems = []
+    if bad:
+        problems.append("each line of fields is TAG | value, one line for each field, the tag as the form gives it; these do not read: "
+                        + "; ".join(bad[:5]))
+    seen: dict[str, str] = {}
+    twice, unknown = [], []
+    for tag, value in pairs:
+        if tag in seen:
+            twice.append(tag)
+        elif tag not in tags:
+            unknown.append(tag)
+        seen.setdefault(tag, value)
+    if twice:
+        problems.append("these tags are answered more than once: give each once: " + ", ".join(list(dict.fromkeys(twice))[:10]))
+    if unknown:
+        folded = {t.casefold(): t for t in tags}
+        problems.append("these tags were not shown to you: answer only the fields in the form you were given"
+                        + "".join(f" ({u} is spelled {folded[u.casefold()]})" for u in unknown if u.casefold() in folded) + ": "
+                        + ", ".join(list(dict.fromkeys(unknown))[:10]))
+    missing = [t for t in tags if t not in seen]
+    if missing:
+        problems.append("answer every field you were shown, or leave it empty with TAG | and nothing after the bar; no line for: "
+                        + ", ".join(missing[:15]) + (f" and {len(missing) - 15} more" if len(missing) > 15 else ""))
+    limit = MAX_SHEET if _is_sheet(hub, shown) else MAX_FIELD
+    form = {_one(x).casefold() for x in str(shown.get("form") or "").splitlines() if len(_one(x)) >= 12}
+    placeholders, shown_back, addresses, tagged, long = [], [], [], [], []
+    for tag, value in seen.items():
+        if not value:
+            continue
+        if _placeholder(value):
+            placeholders.append(tag)
+        elif value.casefold() in form:
+            shown_back.append(tag)
+        if ADDRESS.search(value):
+            addresses.append(tag)
+        if HTML.search(value):
+            tagged.append(tag)
+        if len(value) > limit:
+            long.append(tag)
+    if placeholders:
+        problems.append("a placeholder is no answer: leave the field empty with TAG | and nothing after the bar instead of "
+                        "{REQUIRES INPUT}, TBD, TODO, to be confirmed or [...]: " + ", ".join(placeholders[:10]))
+    if shown_back:
+        problems.append("these answers only repeat the form's own guidance words: write the answer, or leave it empty: "
+                        + ", ".join(shown_back[:10]))
+    if addresses:
+        problems.append("leave out web addresses (http, www): say where the reader can look in words: " + ", ".join(addresses[:10]))
+    if tagged:
+        problems.append("leave out HTML (a tag between < and >): write plain words: " + ", ".join(tagged[:10]))
+    if long:
+        problems.append(f"an answer is at most {limit} characters: shorten " + ", ".join(long[:10]))
+    gaps = str(values.get("gaps") or "")
+    if len(gaps) > MAX_GAPS:
+        problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
+    if ADDRESS.search(gaps) or HTML.search(gaps):
+        problems.append("gaps holds a web address or HTML: say it in plain words")
+    return problems
+
+
+# --------------------------------------------------------------------------------------------------------- stand-in
+NUMBERS = {"rate": "85", "price": "100000", "cap": "150000", "duration": "12", "fringe": "30", "ga": "10"}   # by a word of the tag
+HEAD = re.compile(r"^TOPIC (.+?): (.*)$", re.M)
+SOLICITATION = re.compile(r"^Solicitation: (\S+)(?: .*?)? \(([^,()]*), ([^()]*)\), ([^,\n]*)", re.M)
+CLOSES = re.compile(r"^Closes: (.+)$", re.M)
+
+
+def _topic_facts(ctx) -> dict:
+    """What the step was shown of the topic (``provider:openteams-sbir-topic``): its number, title, solicitation, program, phase,
+    agency and the date it closes, as far as its words say."""
+    text = str((((ctx or {}).get("context") or {}).get("provider:openteams-sbir-topic") or {}).get("topic") or "")
+    out = {}
+    if (m := HEAD.search(text)):
+        out["number"], out["title"] = m.group(1).strip(), m.group(2).strip()
+    if (m := SOLICITATION.search(text)):
+        out["solicitation"], out["program"], out["phase"], out["agency"] = (g.strip() for g in m.groups())
+    if (m := CLOSES.search(text)):
+        out["closes"] = m.group(1).strip()
+    return out
+
+
+def _words(tag: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9]+", tag.casefold()) if w]
+
+
+def _answer(tag: str, facts: dict) -> str:
+    """The stand-in's answer to one tag: the topic's own value where the tag's words name one, a number where it names a rate,
+    price, cap, duration, fringe or G&A, else a short plain sentence naming the field."""
+    words = _words(tag)
+    has = set(words)
+    if "topic" in has and "number" in has and facts.get("number"):
+        return facts["number"]
+    if "topic" in has and "title" in has and facts.get("title"):
+        return facts["title"]
+    if "solicitation" in has and facts.get("solicitation"):
+        return facts["solicitation"]
+    if "agency" in has and facts.get("agency"):
+        return facts["agency"]
+    if has & {"close", "closes", "closing", "due"} and facts.get("closes"):
+        return facts["closes"]
+    if "program" in has and "phase" in has and facts.get("program"):
+        return f"{facts['program']} {facts.get('phase', '')}".strip()
+    if "program" in has and facts.get("program"):
+        return facts["program"]
+    if "phase" in has and facts.get("phase"):
+        return facts["phase"]
+    for word, number in NUMBERS.items():
+        if word in has:
+            return number
+    name = " ".join(words) or "this field"
+    topic = f" for topic {facts['number']}" if facts.get("number") else ""
+    return f"This is the company's plain statement of its {name}{topic}, written by the demo's stand-in analyst."
+
+
+def fill_standin(ctx):
+    """``STANDINS["openteams-sbir-fill"]``: the model-free analyst. It answers every tag it was shown (``provider:dms-next-to-fill``'s
+    ``tags``): the topic's own value where the tag names one (its number, title, solicitation, agency, close date, program, phase),
+    a number for a rate, price, cap, duration, fringe or G&A, and otherwise a short plain sentence naming the field. It leaves
+    nothing empty, so a walk reaches the SME with every field filled; a test that wants the empty case passes its own stand-in.
+    ``{"answer": {"fields": [<TAG | value>], "gaps": ""}, "reason": ...}``."""
+    tags = [str(t) for t in _shown(ctx).get("tags") or []]
+    if not tags:
+        return {"answer": {}, "escalate": True, "reason": "no fields were shown, so there is nothing to fill"}
+    facts = _topic_facts(ctx)
+    return {"answer": {"fields": [f"{t} | {_answer(t, facts)}" for t in tags], "gaps": ""},
+            "reason": "answered from the topic's own words, and with plain sentences where it says nothing"}
+
+
+# ------------------------------------------------------------------------------------------------------------ action
+def _writer(hub, run, params, actor) -> dict | None:
+    """The member who wrote the analyst's step (it signs the comment on gaps): the agent that did the step ``fill``, else the actor
+    when that is a person or an agent."""
+    who = str((((run.get("ctx") or {}).get("fill") or {}).get("by")) or "")
+    member = hub.db.members.get(who) if who else None
+    if member is None and actor.get("kind") in ("person", "agent"):
+        member = actor
+    return member if member and member.get("kind") in ("person", "agent") else None
+
+
+def act_fill_document(engine, run, step, params, actor):
+    """``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step (``filled``; ``UNREAD`` in
+    ``sbir_hooks.py``). It works out the chunk the analyst was shown again (document control's ``package_fields.next_to_fill``), and
+    writes each answered field of it, and only those, into that one draft document (``fill_document``), each field the analyst
+    left empty marked ``{REQUIRES INPUT}`` in red, the document's history saying the analyst agent filled them. What a field
+    already holds is never written over. What it could not establish (``gaps``) is a comment on the submission. It raises, in words,
+    when it writes and marks nothing (no chunk is left, or the chunk is already as the answers would make it), so the workflow's
+    ``on_fail`` takes the run to the SME and the run never loops.
+    ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    rtype = ref.split("/", 1)[0]
+    pkg = hub.records.read(*ref.split("/", 1)) if "/" in ref and hub.is_a(rtype, "SbirPackage") else None
+    if pkg is None:
+        raise ValueError("openteams.sbir-fill-document: the run is about an SBIR submission")
+    key = hub.key_of(ref) or ref
+    if pkg.get("status") != "drafting":
+        raise ValueError(f"{key} is {pkg.get('status')}, not drafting: its fields are left as they are")
+    lib = _lib(hub)
+    chunk = lib.next_to_fill(hub, ref)
+    if not chunk:
+        raise ValueError(f"No field of {key} is left to fill: there is nothing for the analyst to write")
+    shown = [str(f["key"]) for f in chunk["fields"]]
+    pairs, _ = answers_of(params.get("fields"))
+    given: dict[str, str] = {}
+    for tag, value in pairs:
+        if tag in shown:
+            given.setdefault(tag, value)
+    values = {t: v for t, v in given.items() if v and not _placeholder(v)}
+    empty = {t for t in shown if t not in values}   # an answer it left out, or left empty, is marked for a person
+    docref = str(chunk["document"])
+    doc = hub.records.read(*docref.split("/", 1))
+    if doc is None:
+        raise ValueError(f"The document {docref} of the chunk is gone")
+    agent = _one(params.get("agent")) or "the analyst agent"
+    said = f"Filled by {agent}" if str(params.get("by_kind") or "") == "person" else FILLED_BY
+    with hub.db:   # a document that cannot be written leaves the submission as it was
+        got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said)
+    written, marked = len((got or {}).get("filled") or []), len((got or {}).get("marked") or [])
+    if not written and not marked:
+        raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
+    gaps = str(params.get("gaps") or "").strip()
+    commented = ""
+    if gaps:
+        member = _writer(hub, run, params, actor)
+        try:
+            from nova.live import live_of
+            if member is None:
+                raise ValueError("no one to write the comment")
+            live_of(hub).comment(member, ref, f"{chunk.get('key') or docref}: what the analyst agent could not establish. {gaps}"[:MAX_GAPS + 200],
+                                 run=str(run.get("id") or ""))
+            commented = " Its gaps are a comment on the submission."
+        except Exception:  # noqa: BLE001 - the fields are written whatever happens to a note
+            commented = " Its gaps could not be written as a comment."
+    return {"written": written, "marked": marked, "document": docref,
+            "summary": f"Wrote {written} field(s) of {chunk.get('key') or docref} in {key}"
+                       + (f", and marked {marked} the analyst could not answer {MARK} in red for a person" if marked else "") + "." + commented}
