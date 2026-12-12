@@ -5688,9 +5688,10 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
             never &= unreached.get(rt.extends, never)
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
     assert walked >= 4 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}  # dms's own four workflows' types, and the overlays'
-    # the exception is that narrow: in the SBIR workflows only the two stops where a person reads an agent's draft qualify as such
-    # (the other stops are stops inside a controlled document's draft, which its kind cannot widen)
-    for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-proposal", {"to-keep", "to-keep-again"})):
+    # the exception is that narrow: in the SBIR batch workflow only the two stops where a person reads an agent's draft qualify as such
+    # (the other stops are stops inside a controlled document's draft, which its kind cannot widen), and in the submission's
+    # none does: the analyst agent fills the package's documents, and a person reads them only after Nova has looked at what is left
+    for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-submission", set())):
         wf = flows[wid]
         states = {st["id"] for st in wf.shape["states"]}
         assert _stops_that_decide_on_a_draft(wf, packs[wid], states) == stops, wid

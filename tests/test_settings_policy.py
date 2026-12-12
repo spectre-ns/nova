@@ -62,7 +62,8 @@ def test_an_overlay_declares_its_settings_with_a_schema_that_is_checked_in_words
 def test_the_openteams_overlay_declares_its_sbir_settings():
     pack = packmod.load("openteams", run_code=False)
     group = next(g for g in pack.settings if g["key"] == "sbir")
-    assert {f["name"] for f in group["fields"]} >= {"lead", "space", "topics_folder", "proposals_folder", "submissions_folder"}
+    assert {f["name"] for f in group["fields"]} >= {"lead", "space", "topics_folder", "submissions_folder"}
+    assert not {"proposals_folder", "proposal_template"} & {f["name"] for f in group["fields"]}   # the proposal step is gone
     assert pack.organization["requires_core"] == "1.38"
 
 

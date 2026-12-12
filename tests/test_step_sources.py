@@ -21,7 +21,7 @@ from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import SOURCE_TOOLS, run_all_local
 from nova.hub import Denied, Hub, Invalid
-from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, pref, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
+from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, ref_of, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
 import dms_groups
 from test_web_work import Client, _ctx, _runner, call
 
@@ -59,6 +59,16 @@ def library(h, author="priya", controller="ethan"):
     supersede(h, refs["old"], author, controller)
     h.update_record(h.member(author), refs["review"], {"status": "review"})
     return refs
+
+
+def analyst_profile(h):
+    """The analyst agent with the skills the overlay gives it (the review and the fill)."""
+    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
+
+
+def submission_of(h, sme):
+    """The submission whose SME is ``sme``: its ref."""
+    return ref_of("SbirPackage", next(p for p in h.records.search("SbirPackage", limit=None) if p["sme"] == sme))
 
 
 def analyst_item(h, step="review"):
@@ -130,18 +140,18 @@ def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_
 def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_it_still_has_no_web_search(firm):
     h = firm
     spec = [{"kind": "type", "type": "Document", "in_use": True}]
-    batch, proposal = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-proposal")[0]
-    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (proposal, ("draft", "redo"), "{{record.sme}}")):
+    batch, submission = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-submission")[0]
+    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("fill",), "{{record.sme}}")):
         for sid in ids:
             assert wf.step(sid).role == "sbir-analyst" and wf.step(sid).sources == spec and wf.step(sid).sources_for == who
-    others = [s for wf in (batch, proposal) for s in wf.steps if s.role != "sbir-analyst"]
+    others = [s for wf in (batch, submission) for s in wf.steps if s.role != "sbir-analyst"]
     assert others and not any(s.sources for s in others)    # the people's steps name none
     assert "dms" in [m.id for m in h.pack.modules]
     # the analyst keeps fetch only: no web search, in any step, whatever the steps name
     analyst = h.member(AGENT)
     assert web_access.only_of(h.pack, AGENT) == ["fetch"]
     assert {t["kind"] for t in web_access.internet_tools(h, analyst)} <= {"fetch"}
-    for wf in (batch, proposal):
+    for wf in (batch, submission):
         assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
     assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
 
@@ -151,29 +161,31 @@ def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is
     and never through a web tool: no step of the overlay lists an internet tool, the analyst has no search, and the steps people take
     name no sources (nothing of the documents is offered to anyone who is not the agent)."""
     h = firm
-    ref = kept(h)                                 # a batch kept, two topics assigned, the batch accepted: the drafts not yet made
+    analyst_profile(h)
+    released_submission_template(h)
+    ref = kept(h)                                 # a batch kept, two topics assigned, the batch accepted: the submissions made, not yet filled
     assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     accept(h, ref)
     analyst = h.member(AGENT)
     by_step = {}
-    for wid, steps in (("openteams-sbir-batch", ("review", "redo")), ("openteams-sbir-proposal", ("draft", "redo"))):
+    for wid, steps in (("openteams-sbir-batch", ("review", "redo")), ("openteams-sbir-submission", ("fill",))):
         for sid in steps:
             by_step[(wid, sid)] = h.workflow(wid)[0].step(sid)
-    for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-proposal", h.workflow("openteams-sbir-proposal")[0])):
+    for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-submission", h.workflow("openteams-sbir-submission")[0])):
         for st in wf.steps:
             assert not st.internet, (wid, st.id)           # no step lists search or fetch: nothing goes to the web
             assert bool(st.sources) == (st.role == "sbir-analyst"), (wid, st.id)
     assert all(st.sources == [{"kind": "type", "type": "Document", "in_use": True}] for st in by_step.values())
-    # a live item of each kind of drafting step: the proposal's draft, and the batch's review (made again by a redraft)
-    run = run_of(h, pref(h, "DEMO-C01-01"), "openteams-sbir-proposal")
-    draft = item_for(h, run, "draft")
+    # a live item of each kind of drafting step: the submission's fill, and the batch's review (made again by a redraft)
+    run = run_of(h, submission_of(h, "ethan"), "openteams-sbir-submission")
+    draft = item_for(h, run, "fill")
     h.engine.claim(analyst, draft)
     view = h.engine.context(analyst, draft)
     assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"] and view["sources"]["of"] == [DOC]
     assert "internet" not in view
     assert "provider:openteams-sbir-pages" not in view["context"]
-    assert "provider:openteams-sbir-kept-review" in view["context"] and "provider:openteams-sbir-topic" in view["context"]
-    assert h.engine.sources_person(h.db.runs.get(run["id"]), h.workflow("openteams-sbir-proposal")[0].step("draft"))["id"] in ("ethan", "chloe")
+    assert {"provider:dms-next-to-fill", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-topic"} <= set(view["context"])
+    assert h.engine.sources_person(h.db.runs.get(run["id"]), h.workflow("openteams-sbir-submission")[0].step("fill"))["id"] == "ethan"
     # the overlay's setting no longer names pages, and the company's words are no provider's: a provider gives topics or the kept review
     assert "company_pages" not in h._lib.config.settings(h) and set(h.pack.providers) >= {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"}
     assert "openteams-sbir-pages" not in h.pack.providers
@@ -191,20 +203,18 @@ def test_a_fresh_demo_has_no_documents_and_the_analyst_says_so_and_cites_nothing
     assert ev and all(e["status"] == "empty" for e in ev if e["tool"] == "sources_search")   # it searched, and the documents held nothing
 
 
-def test_the_stand_in_analyst_draws_each_application_on_the_documents_in_force_for_the_person_it_is_for_and_cites_no_other(firm):
+def test_the_stand_in_analyst_reads_only_the_documents_in_force_for_the_person_it_fills_a_submission_for(firm):
     h = firm
+    analyst_profile(h)
     refs = library(h)
-    in_force = {h.key_of(refs[k]) for k in ("past", "guide")}
-    not_in_force = {h.key_of(refs[k]) for k in ("draft", "review", "old")}
+    released_submission_template(h)
     proposed(h)
-    seen = set()
-    for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
-        run = run_of(h, pref(h, number), "openteams-sbir-proposal")
-        out = run["ctx"]["draft"]
-        seen |= set(re.findall(r"DOC-\d+", json.dumps(out)))
-    assert seen <= in_force and not seen & not_in_force
-    searches = [e["data"] for e in events(h) if e["data"]["tool"] == "sources_search" and e["data"]["step"] == "draft"]
-    assert searches and {e["person"] for e in searches} == {"ethan", "chloe"}      # as the SME each proposal is for
+    searches = [e["data"] for e in events(h) if e["data"]["tool"] == "sources_search" and e["data"]["step"] == "fill"]
+    assert searches and {e["person"] for e in searches} == {"ethan", "chloe"}      # as the SME each submission is for
+    seen = {r for e in searches for r in e["refs"]}
+    assert {refs["past"], refs["guide"]} <= seen                                    # what is in force is found
+    assert not seen & {refs[k] for k in ("draft", "review", "old")}                  # never a draft, one in review or a superseded one
+    assert all(r.startswith("Document/") or r.startswith("SbirBatch/") for r in seen)   # the kept batch is the other record in force
     assert not [e for e in h.db.events.find({"actor": AGENT}) if e["action"] == "agent.internet"]
 
 

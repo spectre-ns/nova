@@ -28,7 +28,7 @@ from test_core_is_neutral import SKIP, _urls, _visible
 NAME = "openteams"
 OVERLAY = packmod.load(str(packmod.find(NAME)), run_code=False)
 MEMBERS = list({(tuple(m["roles"]), m.get("kind", "person")): m["id"] for m in OVERLAY.members}.values())
-DEFINED = {"types": "Agency", "views": "openteams-sbir-proposals", "skills": "openteams-sbir-review"}
+DEFINED = {"types": "Agency", "views": "openteams-sbir-submissions", "skills": "openteams-sbir-review"}
 TYPES = ("Agency",)
 
 
@@ -162,8 +162,8 @@ def test_every_get_route_renders_for_every_kind_of_member(firm, member):
     no traceback, as each kind of member the overlay has (a person of each role set, an agent)."""
     hub, ids = firm
     app = App(hub, dev=True)
-    pick = {"wid": ["openteams-sbir-batch"], "vid": ["openteams-sbir-proposals"], "mid": ["priya", "sbir-analyst"],
-            "did": ["openteams-sbir-proposals"], "field": ["title"], "aid": ["docs-nobody"]}
+    pick = {"wid": ["openteams-sbir-batch"], "vid": ["openteams-sbir-submissions"], "mid": ["priya", "sbir-analyst"],
+            "did": ["openteams-sbir-submissions"], "field": ["title"], "aid": ["docs-nobody"]}
     pages, failed, tracebacks, walked = 0, [], [], 0
     for method, rx, _fn, _auth in app.routes:
         pattern = rx.pattern.removesuffix("/?$")

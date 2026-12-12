@@ -35,13 +35,13 @@ def _no_own_list(hub, wid, edge):
 
 # ------------------------------------------------------------------------------------------ F1: who starts a workflow
 def test_a_workflow_its_record_starts_is_not_one_nobody_may_start(firm):  # noqa: F811
-    for wid in ("dms-document", "openteams-sbir-proposal"):
+    for wid in ("dms-document", "openteams-sbir-submission"):
         wf = firm.workflow(wid)[0]
         assert wf.record and not firm.starts_by_hand(wf) and firm.start_warning(wf, []) is None
         assert firm.workflow_lists(wid)["start"] == []
         assert "Nobody may start" not in _text(_get(firm, "sophie", f"/workflows/{wid}/access")[1])
     assert not [w for w in firm.access_warnings() if w.startswith("Nobody may start")]
-    # the proposal of an empty list says so no more than the page does
+    # the submission of an empty list says so no more than the page does
     row = firm.propose_access(M(firm, "sophie"), ("workflow", "dms-document"), {"start": ["director"], "exits": {}})
     assert "Take care" not in " ".join(firm._access_words(row)["lines"])
 
@@ -175,7 +175,11 @@ def test_the_access_tabs_are_read_by_whoever_may_read_the_access_page_and_by_no_
 
 
 # ------------------------------------------------------------------------------------------ F10: polish
-def test_two_types_with_one_label_are_told_apart(firm):  # noqa: F811
+def test_two_types_with_one_label_are_told_apart(firm, monkeypatch):  # noqa: F811
+    labels = [t["label"] for t in firm.access_of_member(M(firm, "sophie"))["types"]]
+    assert len(labels) == len(set(labels)) and "SBIR submission" in labels       # alone, a label says nothing more
+    # a kind that takes the label of the type it is a kind of (as an organization may word it) names its id too
+    monkeypatch.setattr(firm.record_type("SbirPackage"), "label", "Document package")
     labels = [t["label"] for t in firm.access_of_member(M(firm, "sophie"))["types"]]
     assert len(labels) == len(set(labels))
     assert "Document package (SbirPackage)" in labels and "Document package (DocumentPackage)" in labels
@@ -183,10 +187,10 @@ def test_two_types_with_one_label_are_told_apart(firm):  # noqa: F811
 
 
 def test_exit_help_keeps_the_written_case_of_a_state_and_an_exit_label_carries_its_state(firm):  # noqa: F811
-    page = _text(_get(firm, "sophie", "/workflows/openteams-sbir-proposal/access")[1])
-    assert "From SME review to Management review." in page
-    assert "sme review" not in page and "From sme" not in page
-    assert "Exit from SME review: Send to management" in page
+    page = _text(_get(firm, "sophie", "/workflows/openteams-sbir-submission/access")[1])
+    assert "From With the SME to Management review." in page and "From Management review to With the SME." in page
+    assert "the sme" not in page and "the Sme" not in page and "From with" not in page
+    assert "Exit from With the SME: Send to management" in page
 
 
 def test_the_groups_list_shows_the_name_once(firm):  # noqa: F811
