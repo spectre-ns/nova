@@ -616,27 +616,27 @@ def test_the_controller_s_signature_and_then_the_release_automation_leave_the_pa
     assert not read(firm, ref).get("returned_because")
 
 
-def test_submit_and_the_agency_s_answer_go_to_the_lead_who_accepted_the_batch(firm):
+def test_submit_and_the_agency_s_answer_go_to_the_lead_who_accepted_the_batch_not_to_its_keeper(firm):
     standin_analyst(firm)
-    firm.authz.write([("group:sbir-lead", "member", member_ref("jacob"))])           # a second lead, who accepts the batch
+    firm.authz.write([("group:sbir-lead", "member", member_ref("jacob"))])           # a second lead, who keeps the batch
     fielded_submission_template(firm)
     batch = kept(firm)
     assign_topics(firm, batch, {"DEMO-C01-01": "ethan"})
-    firm.update_record(firm.member("priya"), batch, {"keeper": "jacob"})                  # the batch is kept by Jacob (accepting it: the keeper is the lead)
-    accept(firm, batch)
+    firm.update_record(firm.member("priya"), batch, {"keeper": "jacob"})
+    accept(firm, batch, "priya")                                                       # Priya makes the accept move, Jacob keeps the batch
     (p,) = firm.records.search("SbirPackage", limit=None)
     ref = f"SbirPackage/{p['id']}"
-    assert p["lead"] == "jacob"                                                        # the batch's keeper, who accepts it for the SBIR lead
+    assert read(firm, batch)["keeper"] == "jacob" and p["lead"] == "priya"              # the person who accepted, not the batch's keeper
     fill_loop(firm, ref)
     to_stage(firm, ref, "released")
     task = open_item(firm, running(firm, ref), "submit")
-    assert task["assignee"] == "jacob" and task["persons_only"]
-    assert refused(lambda: decide(firm, "priya", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-8"), Denied)
+    assert task["assignee"] == "priya" and task["persons_only"]
+    assert refused(lambda: decide(firm, "jacob", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-8"), Denied)
     submitted(firm, ref)
     task = open_item(firm, running(firm, ref), "answer")
-    assert task["assignee"] == "jacob" and task["persons_only"]
-    assert refused(lambda: decide(firm, "priya", ref, WF, "answer", "accept", result_on="2027-02-10"), Denied)
-    decide(firm, "jacob", ref, WF, "answer", "accept", result_on="2027-02-10", result_note="Selected (invented).")
+    assert task["assignee"] == "priya" and task["persons_only"]
+    assert refused(lambda: decide(firm, "jacob", ref, WF, "answer", "accept", result_on="2027-02-10"), Denied)
+    decide(firm, "priya", ref, WF, "answer", "accept", result_on="2027-02-10", result_note="Selected (invented).")
     assert read(firm, ref)["result"] == "selected"
 
 
