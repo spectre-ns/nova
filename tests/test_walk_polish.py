@@ -122,3 +122,20 @@ def test_a_released_package_is_not_offered_as_a_location_and_a_new_document_in_i
                                                      "parent": link(ref(open_))})
     assert made["id"]
 
+
+# ------------------------------------------------------------------------------ a discarded draft's strip stops where it was
+def test_the_strip_of_a_discarded_draft_stops_where_it_was_put_aside(tree, server):
+    from dmstree import doc, ref, space
+    from conftest import M
+    h = tree
+    app = App(h, dev=False)
+    rt = h.record_type("Document")
+    shown = lambda st: [x["id"] for x in app.workflow_stages(rt, st)[0]]  # noqa: E731
+    assert shown("draft")[:3] == ["draft", "review", "released"]                      # a draft has the whole way before it
+    assert shown("released")[:3] == ["draft", "review", "released"]
+    assert shown("discarded") == ["draft", "discarded"]                               # put aside from a draft: nothing after it was passed
+    d = doc(h, "sam", "Walk scratch", space(h, "Monthly"))
+    h.move_record(M(h, "sam"), ref(d), "discarded", {"discarded_because": "Not wanted"})
+    page = call(server, "GET", f"/records/{ref(d)}", token(h, "sam"))[1]
+    strip = page.split('<ol class="wfs"', 1)[1].split("</ol>", 1)[0]
+    assert "Discarded" in strip and "Draft" in strip and "In review" not in strip and "Released" not in strip
