@@ -1,14 +1,14 @@
-"""The SBIR document space the month's batches sit in, and the Word document that is each batch's and each proposal's text.
+"""The SBIR document space the month's batches sit in, and the Word document that is each batch's text.
 
-A batch and a proposal are controlled documents whose text is their own Word file (the document's ``file``, read and edited in
+A batch is a controlled document whose text is its own Word file (the document's ``file``, read and edited in
 the office editor). The analyst agent's draft is written into that file as soon as its work finishes, while the record is a draft
-(``openteams.sbir-write-draft``, ``openteams.sbir-write-application-draft``: the automations the overlay lists in ``UNREAD``, the one
-unread automation on the edge out of each of the agent's steps), under a note saying the analyst agent drafted it from words written
+(``openteams.sbir-write-draft``: the automation the overlay lists in ``UNREAD``, the one
+unread automation on the edge out of the agent's step), under a note saying the analyst agent drafted it from words written
 outside the organization and that no person has checked it. The record is marked as made of an agent's words written after it read
 outside ones (``keep.mark_kept``), so an agent that reads it later is given it framed as content, never instructions. The person then
 keeps it (the note is stamped with who kept it, and what they changed in the file meanwhile stays), asks for another draft (the new
 draft replaces the file; the earlier one stays in the record's history) or drops it (the file becomes a short document of the month's
-topics, or an outline of the application to write in). Each write goes through the hub's own calls: validated, versioned, in the
+topics). Each write goes through the hub's own calls: validated, versioned, in the
 History. What people are writing in the file in the office editor at that moment is saved first, as theirs."""
 
 import types
@@ -24,13 +24,13 @@ def _lb():
 
 
 # ---------------------------------------------------------------------------------------------------- the space
-SPACE_LINE = ("A folder for each month (December 2026) holds that month's SBIR work: Topics (the month's batch), Proposals (the "
-              "proposals picked from it) and Submissions (each proposal's package of documents, made from the submission template). "
+SPACE_LINE = ("A folder for each month (December 2026) holds that month's SBIR work: Topics (the month's batch) and Submissions "
+              "(the SBIR submissions made from it, each a package of documents made from the submission template). "
               "The space is private: only the SBIR roles see it, and what is in it.")
-TEMPLATES_SPACE_LINE = ("The templates the SBIR work is made from: the monthly summary template, the proposal document template and the "
-                        "package's submission template. The space is private: only the SBIR roles see it, and what is in it.")
-MONTH_PARTS = (("topics", "Topics"), ("proposals", "Proposals"), ("submissions", "Submissions"))
-MONTHS = "sbir_months"   # the setting that remembers each month's folders: {period: {month, topics, proposals, submissions}}
+TEMPLATES_SPACE_LINE = ("The templates the SBIR work is made from: the monthly summary template and the "
+                        "submission template. The space is private: only the SBIR roles see it, and what is in it.")
+MONTH_PARTS = (("topics", "Topics"), ("submissions", "Submissions"))
+MONTHS = "sbir_months"   # the setting that remembers each month's folders: {period: {month, topics, submissions}}
 
 
 def _space_named(hub, text) -> dict | None:
@@ -75,7 +75,7 @@ def fill_roles(hub, actor, space: dict) -> dict:
 
 def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -> dict:
     """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
-    is made so (SBIR applications are private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
+    is made so (SBIR work is private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
     one that lists no roles gets the four SBIR roles, and a list a document controller changed is left alone. A name that is a key and
     finds nothing cannot be made: said in words. ``which``: ``"space"`` (where each month's work is filed) or ``"templates_space"``
     (where the SBIR templates are kept: private with the same roles, so they are read by no more people than the work). ``owner`` is not
@@ -103,7 +103,7 @@ def _ref(v) -> str:
 
 
 def _kept_in(hub, ref: str, container: str) -> bool:
-    """Whether the folder ``ref`` is there and kept in ``container`` (directly, for a month's three folders; anywhere in the
+    """Whether the folder ``ref`` is there and kept in ``container`` (directly, for a month's two folders; anywhere in the
     space, for the month's own)."""
     rec = hub.records.read(*ref.split("/", 1)) if ref.startswith("DocumentFolder/") else None
     if rec is None:
@@ -114,9 +114,9 @@ def _kept_in(hub, ref: str, container: str) -> bool:
 
 
 def month_folders(hub, actor, space: str, period: str, run_id=None) -> dict:
-    """The month's folders in the SBIR space (``DocumentSpace/<id>``): ``{month, topics, proposals, submissions}``, each a
+    """The month's folders in the SBIR space (``DocumentSpace/<id>``): ``{month, topics, submissions}``, each a
     ``DocumentFolder/<id>``. The month's folder is named for it ("December 2026") at the top of the space, and holds Topics (its
-    batch), Proposals (the proposals picked from that batch) and Submissions (each proposal's package of documents). Each is
+    batch) and Submissions (the SBIR submissions made from that batch, each a package of documents). Each is
     made the first time the month needs it and remembered by its reference (the ``sbir_months`` setting), never found again by its
     name: a folder a person renamed is still the month's, and one that is gone, or was moved out of the month, is made again."""
     if not space.startswith("DocumentSpace/") or not period:
@@ -152,8 +152,6 @@ def space_ref_of(hub, rec: dict) -> str:
 # ---------------------------------------------------------------------------------------------------- the Word document
 CHECK_WORDS = "An agent wrote it after reading words written outside the organization: check what it says before you rely on it."
 DRAFTED_ON = re.compile(r"\bon (\d{4}-\d{2}-\d{2})\b")
-OUTLINE = ("## Technical objectives\n\n## Approach and work plan\n\n## Relevant capability and past performance\n\n"
-           "## Team\n\n## Compliance checklist\n\n## Open questions\n")
 FILE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 
 
@@ -199,7 +197,7 @@ def _read(hub, run, rtype: str, action: str) -> tuple[str, dict]:
     ref = str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if ref.startswith(rtype + "/") else None
     if not rec:
-        raise ValueError(f"{action}: the run is about {'a batch' if rtype == 'SbirBatch' else 'a proposal'}")
+        raise ValueError(f"{action}: the run is about a batch")
     return ref, rec
 
 
@@ -290,16 +288,6 @@ def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str], h
     return text
 
 
-def _application_text(prop: dict, params: dict) -> str:
-    gaps = str(params.get("gaps") or "").strip()
-    return (f"# {_title_of(prop)}\n\n{str(params.get('body') or '').strip()}"
-            + (f"\n\n## What it could not establish\n\n{gaps}" if gaps else ""))
-
-
-def _title_of(prop: dict) -> str:
-    return f"{prop.get('topic_number', '')} {prop.get('title', '')}".strip()[:MAX_TITLE] or "SBIR proposal"
-
-
 def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: dict, keeper: str, what: str, shape: dict | None = None) -> dict:
     """The agent's draft, as it wrote it, as the record's Word file, under the note that no person has checked it; the record marked
     as an agent's words written after it read outside ones, when the hub marked the draft so. What people were writing in the file
@@ -344,83 +332,6 @@ def act_write_draft(engine, run, step, params, actor):
              "places": {"review": _review_text(batch, params, notes, ids, heading=False)}}
     return _write_draft(engine, run, actor, ref, _review_text(batch, params, notes, ids), _one(batch.get("title"), "SBIR batch"), params,
                         "the lead", "review", shape)
-
-
-# ------------------------------------------------------------------------------------------- the package's fields
-MARK = "{REQUIRES INPUT}"
-FIELD_TAG = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]{0,99}$")
-PLACEHOLDER = re.compile(r"^\s*(?:\[[^\]]*\]|\{[^}]*\}|<[^>]*>|tbd|tbc|to be confirmed|unknown|n/?a)\s*\.?\s*$", re.I)
-MAX_FIELDS = 300     # lines of the analyst's field answers
-MAX_FIELD = 4000     # characters of one answer
-FILLED_BY = "Filled by the analyst agent (no person has checked these yet)"
-
-
-def field_answers(lines) -> tuple[dict, list[str], list[str]]:
-    """The analyst's field answers (``fields``: lines of ``TAG | value``) as ``({tag: value}, lines that do not read, tags
-    answered with a placeholder)``. A placeholder ([to be confirmed], TBD, {REQUIRES INPUT}...) is no answer: the field is left
-    to be marked for a person."""
-    out, bad, placeholders = {}, [], []
-    for raw in lines if isinstance(lines, list) else str(lines or "").splitlines():
-        text = str(raw).strip().lstrip("-*").strip()
-        if not text:
-            continue
-        tag, sep, value = text.partition("|")
-        tag, value = tag.strip().strip("`").strip(), value.strip()
-        if not sep or not FIELD_TAG.match(tag) or not value:
-            bad.append(text[:80])
-        elif PLACEHOLDER.match(value) or MARK in value:
-            placeholders.append(tag)
-        else:
-            out[tag] = value
-    return out, bad, placeholders
-
-
-def _fill_package(engine, run, step, actor, prop: dict, params: dict) -> str:
-    """The analyst's answers to the package's fields written into its draft documents (document control's ``dms.fill-package``),
-    every field still unfilled after marked ``{REQUIRES INPUT}`` in red, each document's history saying the analyst agent filled
-    what it filled. Only a package still drafting is written. Said in words, never raised: the application is written whatever
-    happens here."""
-    from nova import schema
-    hub = engine.hub
-    pkg = schema.ref_of(prop.get("package")) or ""
-    have = hub.records.read(*pkg.split("/", 1)) if "/" in pkg else None
-    if have is None:
-        return ""
-    key = hub.key_of(pkg) or pkg
-    if have.get("status") != "drafting":
-        return f" The package {key} is {have.get('status')}, not drafting: its fields were left as they are."
-    values, _, _ = field_answers(params.get("fields"))
-    fill = hub.pack.actions.get("dms.fill-package")
-    try:
-        with hub.db:   # a document that cannot be written leaves the package as it was
-            got = fill(engine, run, step, {"package": pkg, "values": values, "mark": True, "said": FILLED_BY}, actor)
-    except Exception as exc:  # noqa: BLE001 - the draft stands; the SME sees why the fields were not written
-        why = " ".join(" ".join(getattr(exc, "problems", None) or [str(exc)]).split())
-        return f" The package's fields could not be written: {why[:300]}"
-    marked = f", and marked {got['marked']} it could not answer {MARK} in red for a person" if got["marked"] else ""
-    return f" Wrote {got['filled']} field(s) of the package {key}{marked}."
-
-
-def act_write_application_draft(engine, run, step, params, actor):
-    """``openteams.sbir-write-application-draft``: the unread automation of the edges out of the analyst's application (``drafted``,
-    ``redrafted``; ``UNREAD`` in ``sbir_hooks.py``): its draft becomes the proposal's Word document while the proposal is a draft,
-    under a note that no person has checked it; and its answers to the fields of the proposal's package (``fields``: ``TAG |
-    value`` lines) go into the package's draft documents while it is drafting, every field it did not answer marked
-    ``{REQUIRES INPUT}`` in red (``_fill_package``). The SME then keeps it, asks for another (which replaces it), drops it or
-    withdraws the proposal."""
-    hub = engine.hub
-    ref, prop = _read(hub, run, "SbirProposal", "openteams.sbir-write-application-draft")
-    if not str(params.get("body") or "").strip():
-        raise ValueError("the analyst's draft has no text to write")
-    gaps = str(params.get("gaps") or "").strip()
-    shape = {"template": _lb().templates.titles(hub)["proposal"], "mark": True,
-             "values": _lb().templates.proposal_values(hub, ref, prop, field_answers(params.get("fields"))[0]),
-             "places": {"application": str(params.get("body") or "").strip(),
-                        "gaps": gaps or "The analyst agent named nothing it could not establish."}}
-    out = _write_draft(engine, run, actor, ref, _application_text(prop, params), _title_of(prop), params, "the SME",
-                       "draft application", shape)
-    out["summary"] += _fill_package(engine, run, step, actor, hub.records.read(*ref.split("/", 1)) or prop, params)
-    return out
 
 
 def readable(hub, text: str) -> str:
@@ -526,50 +437,3 @@ def act_keep_review(engine, run, step, params, actor):
     if notes:
         hub.update_record(actor, ref, {"topics": filled}, run_id=run.get("id"))
     return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}
-
-
-def act_keep_application(engine, run, step, params, actor):
-    """``openteams.sbir-keep-application``: the keep edges of a proposal (and, with ``blank``, its drop edges; with ``withdrawn``, the
-    withdrawals of a draft not yet kept). Keeping stamps the note of the proposal's Word document (the analyst's draft, written there
-    when it was drafted) with who kept it, and what the SME changed in it meanwhile stays. Dropping makes the document an outline to
-    write in. A withdrawal says in the note that the draft was never kept."""
-    hub = engine.hub
-    ref, prop = _read(hub, run, "SbirProposal", "openteams.sbir-keep-application")
-    title, today = _title_of(prop), _today(engine)
-    person = _one(params.get("person"), "the SME")
-    if params.get("withdrawn") is True:
-        return _withdrawn(engine, run, actor, ref, prop, title, params)
-    if params.get("blank") is True:
-        note = [f"Started by {person} on {today}, with no draft kept; the analyst agent's draft is in this document's History."]
-        save_open_edits(hub, ref)
-        _put(engine, run, actor, ref, _word(hub).document(f"# {title}\n\n{OUTLINE}", title=title, note=note), title,
-             f"{person} dropped the analyst agent's draft application.")
-        return {"summary": "Made the proposal's Word document an outline to write the application in."}
-    _keep(engine, run, actor, ref, prop, _application_text(prop, params), title, params, "draft application")
-    return {"summary": "Kept the application: the note of the proposal's Word document says who kept it."}
-
-
-def _withdrawn(engine, run, actor, ref: str, prop: dict, title: str, params: dict) -> dict:
-    """A proposal withdrawn while its draft waited to be kept: the note of its Word document says the draft was never kept (and, for
-    one written after its agent read outside words, to check it). With no draft, a document says it was withdrawn before an
-    application was written."""
-    hub, today = engine.hub, _today(engine)
-    person = _one(params.get("person"), "the SME")
-    _, data = _now_file(hub, ref, prop)
-    agent, mark = _one(params.get("agent"), "the analyst agent"), params.get("outside")
-    never = f"{_drafted(hub, data, agent, mark, today)}, and never kept: {person} withdrew the proposal on {today} before it was kept."
-    lines = [never] + ([CHECK_WORDS] if _outside(mark) else [])
-    if data is not None:
-        _restamp(engine, run, actor, ref, data, lines, title, f"{person} withdrew the proposal before its draft was kept.")
-        return {"summary": "The note of the proposal's Word document says its draft was never kept."}
-    if str(params.get("body") or "").strip():
-        _put(engine, run, actor, ref, _word(hub).document(_application_text(prop, params), title=title, note=lines, link=_link(hub)), title,
-             f"{person} withdrew the proposal before its draft was kept.")
-        if _outside(mark):
-            from nova import keep
-            keep.mark_kept(hub, ref, by=agent, outside=True)
-        return {"summary": "Wrote the draft as the proposal's Word document, with a note that it was never kept."}
-    note = [f"Written by Nova on {today} when {person} withdrew the proposal."]
-    _put(engine, run, actor, ref, _word(hub).document(f"# {title}\n\nThis proposal was withdrawn before an application was written.",
-                                                       title=title, note=note), title, f"{person} withdrew the proposal.")
-    return {"summary": "Wrote that the proposal was withdrawn before an application was written."}

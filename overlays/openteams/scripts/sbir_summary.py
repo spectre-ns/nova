@@ -86,12 +86,12 @@ def _review_sentence(batch: dict, ctx: dict, count: int) -> str:
 
 
 def _assigned(hub, ref: str) -> list[str]:
-    """``KEY (topic number) to Name`` for each proposal the batch made, in the order of their keys."""
+    """``KEY (topic number) to Name`` for each SBIR submission the batch made, in the order of their keys."""
     out = []
-    for p in hub.records.search("SbirProposal", limit=None):
+    for p in hub.records.search("SbirPackage", limit=None):
         if _ref(p.get("batch")) != ref:
             continue
-        key = hub.key_of(f"SbirProposal/{p['id']}") or str(p["id"])
+        key = hub.key_of(f"SbirPackage/{p['id']}") or str(p["id"])
         number = _words(p.get("topic_number"), 60)
         text = key + (f" ({number})" if number else "") + (f" to {_name(hub, p['sme'])}" if p.get("sme") else "")
         out.append((len(key), key, text))
@@ -111,8 +111,8 @@ def sentences(hub, batch: dict, how: str, params: dict, ctx: dict) -> str:
     review = _review_sentence(batch, ctx, count)
     if how == "rejected":
         why = f" the lead gave this reason: “{reason}”" if reason else ""
-        return " ".join(s for s in (review, f"{who} rejected the whole batch, so no topic became a proposal;{why}." if why
-                                    else f"{who} rejected the whole batch, so no topic became a proposal.") if s)
+        return " ".join(s for s in (review, f"{who} rejected the whole batch, so no topic became a submission;{why}." if why
+                                    else f"{who} rejected the whole batch, so no topic became a submission.") if s)
     made = _assigned(hub, f"SbirBatch/{batch['id']}")
     if not made:
         return " ".join(s for s in (review, f"{who} accepted the batch, but no topic was assigned.") if s)

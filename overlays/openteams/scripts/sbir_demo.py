@@ -1,8 +1,8 @@
-"""The SBIR demo: the agencies, the two private SBIR document spaces (SBIR Documents for each month's work, SBIR Templates with the two invented Word templates a batch's and a proposal's own file
-are made from, released by two different people), and the roles in a demo that holds none. It makes no company material: the
+"""The SBIR demo: the agencies, the two private SBIR document spaces (SBIR Documents for each month's work, SBIR Templates with the invented Word template a batch's own file
+is made from, released by two different people), and the roles in a demo that holds none. It makes no company material: the
 analyst draws on the company's own controlled documents, which a person loads, and a fresh demo has none (the analyst says so).
-The private document space the settings name ("SBIR Documents" by default; each month's folder, "December 2026", with its Topics, Proposals and Submissions, is made
-when the month's batch is opened: the batch in Topics, the proposals picked from it in Proposals, each proposal's package in
+The private document space the settings name ("SBIR Documents" by default; each month's folder, "December 2026", with its Topics and Submissions, is made
+when the month's batch is opened: the batch in Topics, each submission made from it, a package of documents, in
 Submissions). No batch is made: the lead starts the month's (the monthly workflow), and it runs as a real month does,
 collected from the stand-in. Made only where the organization says ``stand_in = true`` in ``[organization.sbir]`` (nothing
 is read from SBIR.gov then), and only for what an organization has: it reaches its people by role and returns when it cannot."""
@@ -68,9 +68,9 @@ def make(hub) -> None:
     me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Demo", "status": "active"}
     _agencies(hub, me, cfg, lead)
     maker = next(iter(_holders(hub, "document-controller")), None)
-    if maker is not None:   # the document space each batch and its package are kept in (a document controller makes a space)
+    if maker is not None:   # the document space each batch and its submissions are kept in (a document controller makes a space)
         ensure_document_space(hub, maker)
         ensure_document_space(hub, maker, "templates_space")   # the private space the SBIR templates are kept in
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"], "templates_space")   # likewise the templates' space
-    lb.sbir_templates.make_demo(hub, cfg)   # the two Word templates a batch's and a proposal's file are made from, released by two people
+    lb.sbir_templates.make_demo(hub, cfg)   # the Word template a batch's file is made from, released by two people
