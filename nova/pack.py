@@ -793,6 +793,10 @@ def access_keys(doc: dict, kind: str, at: str) -> list[str]:
                     problems.append(f"{at}: groups: 'everyone' is every person, and is named in a list, not defined")
                 if "people_only" in x and not isinstance(x["people_only"], bool):
                     problems.append(f"{at}: groups: {x['id']}: people_only is true (only a person holds it) or left out")
+                if "agents_only" in x and not isinstance(x["agents_only"], bool):
+                    problems.append(f"{at}: groups: {x['id']}: agents_only is true (only an agent or a service holds it) or left out")
+                if x.get("people_only") is True and x.get("agents_only") is True:
+                    problems.append(f"{at}: groups: {x['id']}: people_only and agents_only cannot both be true: nobody could hold it")
             elif "restricted" in x and not isinstance(x["restricted"], bool):
                 problems.append(f"{at}: schemes: {x['id']}: restricted is true or false")
     for m in doc.get("members") or []:

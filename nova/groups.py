@@ -82,7 +82,8 @@ class GroupsMixin:
             for row in self.db.roles.find({}, sort="name"):
                 gid = row["id"]
                 want = {"name": row["name"], "description": row.get("description") or "",
-                        "people_only": bool(row.get("people_only")), "retired": gid in gone}
+                        "people_only": bool(row.get("people_only")),
+                        "agents_only": bool(row.get("agents_only")), "retired": gid in gone}
                 ref = self.group_ref(gid)
                 have = self.records.read(GROUP_TYPE, gid)
                 if have is None:

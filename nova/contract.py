@@ -95,7 +95,7 @@ CORE_CONTRACT = "1.44"  # 1.1: a decimal field (exact text) and a table field (a
 # ``access`` (a scheme's view, create, edit, delete and move lists, a workflow's start and exit lists, the organization's
 # policy_owner, member_admin and break_glass lists), and the one checker ``Hub.allowed``; ``role:`` and ``data_class:``
 # tuples are ``group:`` and ``scheme:`` ones; the core base type ``Group`` (a group's record: name, what it is for, only
-# people, no longer defined), and the type ``UserGroup`` under it that Nova keeps, one record for each group; the older keys (``roles``, ``data_classes``, ``grants``, ``role_words``, ``members[].roles``, a type's or field's ``data_class``, ``trigger.starters``, a work's ``role``) are refused at load, who takes a state's work is the groups that take the exits out of it (an exit with no list uses the Move list of the record type's scheme), and Settings has no role or access class proposals
+# people, only agents, no longer defined; a group's ``agents_only`` is the other side of ``people_only``: a person is refused it), and the type ``UserGroup`` under it that Nova keeps, one record for each group; the older keys (``roles``, ``data_classes``, ``grants``, ``role_words``, ``members[].roles``, a type's or field's ``data_class``, ``trigger.starters``, a work's ``role``) are refused at load, who takes a state's work is the groups that take the exits out of it (an exit with no list uses the Move list of the record type's scheme), and Settings has no role or access class proposals
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

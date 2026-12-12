@@ -84,11 +84,12 @@ SHAPES = {
     "access_requests": ("the Tapas name", "id username email display groups at seen_at"),
     "access_invites": ("the email, lower-cased", "email roles invited_by at"),
     "demo_picks": ("the Tapas name", "id member at"),
-    # people_only: 1 when only a person may hold the role (an agent or service is refused it); made_by: the person who proposed
+    # people_only: 1 when only a person may hold the role (an agent or service is refused it); agents_only: 1 when only an agent or
+    # service may hold it (a person is refused it); made_by: the person who proposed
     # a role or data class made under Settings (approved by another): None for one a pack or module brought
     # changed_by: the person who proposed the organization's change to a role or data class its own pack brought (approved by
     # another); pack_text: what the pack said of it when that was first changed, which an upgrade of the pack is compared with
-    "roles": ("id", "id name description module people_only made_by changed_by pack_text"),
+    "roles": ("id", "id name description module people_only agents_only made_by changed_by pack_text"),
     "data_classes": ("id", "id name description module made_by changed_by pack_text"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
     # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted or internet; key says which

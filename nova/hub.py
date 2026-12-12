@@ -712,7 +712,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for r in new_roles:
                 self.db.roles.insert({"_id": r["id"], "id": r["id"], "name": r["name"],
                                       "description": r.get("description", ""), "module": "",
-                                      "people_only": 1 if r.get("people_only") else 0, "made_by": None})
+                                      "people_only": 1 if r.get("people_only") else 0,
+                                      "agents_only": 1 if r.get("agents_only") else 0, "made_by": None})
             for d in new_classes:
                 self.db.data_classes.insert({"_id": d["id"], "id": d["id"], "name": d.get("name", d["id"]),
                                              "description": d.get("description", ""), "module": "", "made_by": None})
@@ -3059,7 +3060,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"the role {r['id']} already exists")
             self.db.roles.insert({"_id": r["id"], "id": r["id"], "name": r["name"],
                                   "description": r.get("description", ""), "module": module,
-                                  "people_only": 1 if r.get("people_only") else 0, "made_by": None})
+                                  "people_only": 1 if r.get("people_only") else 0,
+                                  "agents_only": 1 if r.get("agents_only") else 0, "made_by": None})
         for dc in p.data_classes:
             had = self.db.data_classes.get(dc["id"])
             if had and module and had["module"] == module:
@@ -3553,28 +3555,46 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         row = self.db.roles.get(rid) if rid else None
         return bool(row and row.get("people_only"))
 
+    def role_agents_only(self, rid: str) -> bool:
+        """Whether only an agent or a service may hold this group: the group says ``agents_only``. A person is refused it
+        when they are given groups, and it never counts a person among its holders."""
+        row = self.db.roles.get(rid) if rid else None
+        return bool(row and row.get("agents_only"))
+
     def _sync_people_only(self, actor: dict, roles) -> None:
-        """Put a pack's or module's ``people_only`` on the roles it brings that are here already (a newer version says it
-        now, or no longer): the role's row says what its definition says. A role that becomes people only is taken from the
-        agents and services that hold it, each on the track. Roles made under Settings are changed there, never here."""
+        """Put a pack's or module's ``people_only`` and ``agents_only`` on the groups it brings that are here already (a
+        newer version says it now, or no longer): the group's row says what its definition says. A group that becomes
+        people only is taken from the agents and services that hold it; one that becomes agents only, from the people that
+        hold it; each on the track. Groups made under Settings are changed there, never here."""
         for r in roles:
             row = self.db.roles.get(r["id"])
-            want = 1 if r.get("people_only") else 0
-            if not row or row.get("made_by") or row.get("changed_by") or (row.get("people_only") or 0) == want:
+            if not row or row.get("made_by") or row.get("changed_by"):
                 continue
-            self.db.roles.set(r["id"], {"people_only": want})
-            self.track.append(actor, "role.people_only_set", f"role:{r['id']}", data={"people_only": bool(want)})
-            if want:
-                self._drop_non_people(actor, r["id"], "the role is for people only")
+            for key, why, drop in (("people_only", "the group is for people only", self._drop_non_people),
+                                   ("agents_only", "the group is for agents only", self._drop_people)):
+                want = 1 if r.get(key) else 0
+                if (row.get(key) or 0) == want:
+                    continue
+                self.db.roles.set(r["id"], {key: want})
+                self.track.append(actor, f"role.{key}_set", f"role:{r['id']}", data={key: bool(want)})
+                if want:
+                    drop(actor, r["id"], why)
 
     def _drop_non_people(self, actor: dict, rid: str, why: str) -> list[str]:
         """Take the role from every agent and service that holds it (never a person). Returns who lost it."""
+        return self._drop_holders(actor, rid, why, lambda row: row["kind"] != "person")
+
+    def _drop_people(self, actor: dict, rid: str, why: str) -> list[str]:
+        """Take the group from every person who holds it (never an agent or a service). Returns who lost it."""
+        return self._drop_holders(actor, rid, why, lambda row: row["kind"] == "person")
+
+    def _drop_holders(self, actor: dict, rid: str, why: str, which) -> list[str]:
         gone = []
         for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member"):
             if not s.startswith("member:"):
                 continue
             row = self.db.members.get(s.split(":", 1)[1])
-            if row and row["kind"] != "person":
+            if row and which(row):
                 self.authz.delete([(f"group:{rid}", "member", s)])
                 self.track.append(actor, "member.roles_changed", member_ref(row["id"]),
                                   data={"added": [], "removed": [rid], "why": why})
@@ -3586,13 +3606,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with internet access holds a role as any agent does, and what it is given is checked where the work is
         (``web_access.work_barred``). A role that is for people only has no other holder."""
         persons_only = persons_only or self.role_people_only(rid)
+        agents_only = self.role_agents_only(rid)
         out = []
         for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member"):
             try:
                 m = self.member(s.split(":", 1)[1])
             except NotFound:
                 continue
-            if m["status"] == "active" and (m["kind"] == "person" or not persons_only):
+            if m["status"] == "active" and (m["kind"] == "person" or not persons_only) and (m["kind"] != "person" or not agents_only):
                 out.append(m)
         return out
 
@@ -3935,9 +3956,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._reads_file_in(member, ref, blob, but_model=but_model)
 
     def _refuse_people_only_roles(self, target: dict, roles) -> None:
-        """A role marked for people only is held by a person: giving it to an agent or a service is refused, where it is
-        asked and where it is approved."""
+        """A group marked for people only is held by a person: giving it to an agent or a service is refused; one marked
+        for agents only is held by an agent or a service: giving it to a person is refused; where it is asked and where it
+        is approved."""
         if target.get("kind", "person") == "person":
+            alone = sorted(r for r in roles if self.role_agents_only(r))
+            if alone:
+                names = ", ".join(self._role_name(r) for r in alone)
+                raise Denied(f"{target.get('name') or target.get('id')} is a person, and {names} "
+                             f"{'is' if len(alone) == 1 else 'are'} for agents only")
             return
         bad = sorted(r for r in roles if self.role_people_only(r))
         if bad:

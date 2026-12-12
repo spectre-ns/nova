@@ -154,7 +154,7 @@ What an overlay says:
   `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
-  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it.
+  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Both together is a problem in the pack.
 - **Words for a module**: `types.<TypeId>` (below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).
@@ -322,7 +322,7 @@ a picture is read with first ([workflows.md](workflows.md#context-what-work-read
 Who may do what is written as **lists of groups**, and nowhere else. The example above holds all of it.
 
 - **Groups.** The overlay names its groups (`groups`: an `id`, a `name`, a `description`) and says who is in each
-  (`members[].groups`). A group may say `"people_only": true`: an agent or a service is refused it. `everyone` is every person
+  (`members[].groups`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (never both: nobody could hold it). `everyone` is every person
   in the organization (never an agent); it is named in a list, never defined, and it may not be given any of the
   organization's own powers. A module names no groups, because groups are the organization's own choice. Nova's group
   record (`Group`) shows a group's members and its history, and people join a group on the people page.
@@ -348,7 +348,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
 - **Extra limits stay.** A record's own rules still apply on top of the groups: its keeper and earlier authors (`edit_by`),
   `not_by` (whoever wrote a revision cannot approve it), `only_by`, `change_by`, the groups a signature names, the privacy of a
   document space, restrictions and break glass, and the rules for agents (an agent that reads words from outside writes
-  drafts only; a `people_only` group is never an agent's). A list can give an action to a group; these can take it away from
+  drafts only; a `people_only` group is never an agent's, and an `agents_only` group is never a person's). A list can give an action to a group; these can take it away from
   one person. Wherever one of them says `roles` (`only_by`, `change_by`, `edit_by`, `change_kind_by`, a signature, a view,
   a scope's `override` and `roles`), it names groups, by the group's id.
 - **Changing it.** A change to a scheme's lists, a workflow's lists or the organization's lists is proposed and approved

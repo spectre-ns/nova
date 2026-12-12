@@ -131,7 +131,7 @@ one to eight capitals and digits, the first a letter. A `number` is the pattern 
 Access is lists of groups, and the overlay writes them (`docs/overlays.md`, "Groups, schemes and access"). Ask the user who
 does what, then write:
 
-- `groups`: each group's `id`, `name` and `description` (`"people_only": true` keeps agents and services out of it), and each
+- `groups`: each group's `id`, `name` and `description` (`"people_only": true` keeps agents and services out of it; `"agents_only": true` keeps people out of it; not both), and each
   member's `groups`. `everyone` (every person, never an agent) is named in lists, never defined.
 - `access.schemes.<scheme>`: the five lists View, Create, Edit, Delete and Move, for every scheme a required module's types
   name (read the module's `schemes` and the type's `scheme`; the module's description says what each is for).
