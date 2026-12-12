@@ -1,7 +1,7 @@
 {
-  "version": "14",
+  "version": "15",
   "base": "base",
-  "requires": ["dms>=52"],
+  "requires": ["dms>=53"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -63,7 +63,6 @@
       "space": "SBIR Documents",
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
-      "proposals_folder": "Proposals",
       "submissions_folder": "Submissions"
     }
   },
@@ -90,7 +89,7 @@
           "name": "space",
           "label": "Document space",
           "kind": "text",
-          "help": "The private space that holds each month's batch, its proposals and their packages. It is made when it is not there."
+          "help": "The private space that holds each month's batch and its submissions. It is made when it is not there."
         },
         {
           "name": "templates_space",
@@ -105,28 +104,16 @@
           "help": "Holds the month's batch. Topics when left empty."
         },
         {
-          "name": "proposals_folder",
-          "label": "Name of the Proposals folder",
-          "kind": "text",
-          "help": "Holds the proposals picked from the batch. Proposals when left empty."
-        },
-        {
           "name": "submissions_folder",
           "label": "Name of the Submissions folder",
           "kind": "text",
-          "help": "Holds each proposal's package of documents. Submissions when left empty."
+          "help": "Holds each submission, the package of documents the analyst agent fills for a topic. Submissions when left empty."
         },
         {
           "name": "summary_template",
           "label": "Title of the monthly summary template",
           "kind": "text",
           "help": "The controlled Word template a batch's Word document is made from: its latest released revision. SBIR monthly summary template when left empty."
-        },
-        {
-          "name": "proposal_template",
-          "label": "Title of the proposal document template",
-          "kind": "text",
-          "help": "The controlled Word template a proposal's Word document is made from: its latest released revision. SBIR proposal document template when left empty."
         }
       ]
     }
@@ -151,25 +138,25 @@
       "id": "sbir-lead",
       "people_only": true,
       "name": "SBIR lead",
-      "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the table of the batch's Word document), and releases the batch (accepts it, or rejects it). Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document, its topics table included."
+      "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the table of the batch's Word document), and releases the batch (accepts it, or rejects it). Also submits each released submission to the agency and records the agency's answer. Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document, its topics table included."
     },
     {
       "id": "sbir-manager",
       "people_only": true,
       "name": "SBIR manager",
-      "description": "Reviews a proposal after its SME and submits it to the agency (which releases it, signed), or sends it back with a note. Reaches the private SBIR document space and everything in it. Give it to people only."
+      "description": "Reviews a submission after its SME and approves it for the agency (signed), or sends it back with a note. Reaches the private SBIR document space and everything in it. Give it to people only."
     },
     {
       "id": "sbir-sme",
       "people_only": true,
       "name": "SBIR subject-matter expert",
-      "description": "Keeps the application the analyst drafted, reviews and improves it, and records the agency's answer on the released proposal. Reaches the private SBIR document space and everything in it. Give it to people only, with document-author as well (which is what lets a person edit the proposal's Word document and prepare its package)."
+      "description": "Finishes the submission the analyst agent filled (checks and completes the documents in it) and sends it to management. Reaches the private SBIR document space and everything in it. Give it to people only, with document-author as well (which is what lets a person edit the submission's documents)."
     },
     {
       "id": "sbir-analyst",
       "agents_only": true,
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and an application. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a proposal needs, and because SBIR batches and proposals are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing: a person reads each draft and decides. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
+      "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
     },
     {
       "id": "document-controller",
@@ -185,7 +172,7 @@
   "access": {
     "remark": [
       "everyone: everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
-      "sbir-lead, sbir-manager, sbir-sme: sbir: now the agencies alone (Agency); the SBIR batches and proposals are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
+      "sbir-lead, sbir-manager, sbir-sme: sbir: now the agencies alone (Agency); the SBIR batches and submissions are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
       "sbir-analyst: documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources)"
     ],
     "schemes": {
@@ -267,34 +254,23 @@
       "openteams-sbir-monthly": {
         "start": ["sbir-lead"]
       },
-      "openteams-sbir-proposal": {
+      "openteams-sbir-submission": {
         "exits": {
-          "drafted": ["sbir-analyst"],
-          "keep": ["sbir-sme"],
-          "redraft": ["sbir-sme"],
-          "drop": ["sbir-sme"],
-          "withdraw-draft": ["sbir-sme"],
-          "redrafted": ["sbir-analyst"],
-          "keep-again": ["sbir-sme"],
-          "drop-again": ["sbir-sme"],
-          "withdraw-again": ["sbir-sme"],
+          "filled": ["sbir-analyst"],
           "to-management": ["sbir-sme"],
-          "withdraw-sme": ["sbir-sme"],
-          "submitted": ["sbir-manager"],
-          "taken": ["document-controller"],
-          "withdraw-controller": ["document-controller"],
-          "package-left": ["sbir-manager"],
-          "resend": ["sbir-sme"],
-          "withdraw-fix": ["sbir-sme"],
+          "withdraw": ["sbir-sme"],
+          "approve": ["sbir-manager"],
           "send-back": ["sbir-manager"],
-          "withdraw-mgmt": ["sbir-manager"],
-          "accept": ["sbir-sme"],
-          "reject": ["sbir-sme"],
-          "withdraw-submitted": ["sbir-sme"]
+          "withdraw-review": ["sbir-manager"],
+          "approve-release": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw-control": ["document-controller"],
+          "submitted": ["sbir-lead"],
+          "withdraw-submitted": ["sbir-lead"],
+          "accept": ["sbir-lead"],
+          "reject": ["sbir-lead"],
+          "withdraw-agency": ["sbir-lead"]
         }
-      },
-      "openteams-sbir-withdraw-late": {
-        "start": ["sbir-manager", "sbir-lead"]
       }
     },
     "organization": {
@@ -320,21 +296,21 @@
       "id": "chloe",
       "name": "Chloe Campbell",
       "title": "Engineer",
-      "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+      "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
       "groups": ["sbir-sme", "document-author"]
     },
     {
       "id": "noah",
       "name": "Noah Wilson",
       "title": "Engineer",
-      "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+      "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
       "groups": ["sbir-sme", "document-author"]
     },
     {
       "id": "hannah",
       "name": "Hannah Roy",
       "title": "Engineer",
-      "remark": "Holds document-author as well: the SME keeps the document package made for their proposal and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+      "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
       "groups": ["sbir-sme", "document-author"]
     },
     {
@@ -353,13 +329,13 @@
       "id": "sbir-analyst",
       "kind": "agent",
       "name": "SBIR analyst agent",
-      "title": "Reviews each month's new SBIR topics against what the company has done, and drafts applications",
+      "title": "Reviews each month's new SBIR topics against what the company has done, and fills the submission for each topic taken",
       "sponsor": "sophie",
       "groups": ["sbir-analyst"],
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
-        "skills": ["openteams-sbir-review", "openteams-sbir-application"],
+        "skills": ["openteams-sbir-review", "openteams-sbir-fill"],
         "thinking": "high"
       }
     }
@@ -368,7 +344,7 @@
     {
       "id": "sbir",
       "name": "SBIR agencies",
-      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and proposals are controlled documents, in the private SBIR document space."
+      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and submissions are controlled documents, in the private SBIR document space."
     }
   ]
 }

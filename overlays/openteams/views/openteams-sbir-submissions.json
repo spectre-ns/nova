@@ -1,15 +1,15 @@
 {
-  "id": "openteams-sbir-proposals",
-  "title": "SBIR proposals",
-  "summary": "The proposals picked from the month's batches, by status: a draft while the SME writes, in review for management, released once submitted (the agency's answer, selected for award or not selected, is recorded on it), or discarded when withdrawn before submission.",
+  "id": "openteams-sbir-submissions",
+  "title": "SBIR submissions",
+  "summary": "The submissions made from the month's batches, by status: drafting while the analyst agent fills them and the SME finishes them, in review for management and document control, released once approved (the lead then submits it, and the agency's answer, selected for award or not selected, is recorded on it), or withdrawn.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {
       "kind": "board",
-      "title": "Proposals by status",
-      "type": "SbirProposal",
+      "title": "Submissions by status",
+      "type": "SbirPackage",
       "group_by": "status",
-      "columns": ["title", "agency", "close_date", "sme", "fit"],
+      "columns": ["title", "status", "agency", "close_date", "sme", "fit"],
       "grid": {
         "x": 0,
         "y": 0,
@@ -25,9 +25,9 @@
     },
     {
       "kind": "count",
-      "title": "Proposals being written or reviewed",
-      "type": "SbirProposal",
-      "where": "record.status in ['draft', 'review']",
+      "title": "Submissions being filled or reviewed",
+      "type": "SbirPackage",
+      "where": "record.status in ['drafting', 'review', 'approved']",
       "grid": {
         "x": 0,
         "y": 7,
@@ -37,8 +37,8 @@
     },
     {
       "kind": "count",
-      "title": "Submitted, waiting for the agency",
-      "type": "SbirProposal",
+      "title": "Released, with the agency",
+      "type": "SbirPackage",
       "where": "record.status == 'released' and (record.result == null or record.result == '')",
       "grid": {
         "x": 4,
@@ -50,7 +50,7 @@
     {
       "kind": "count",
       "title": "Selected for award",
-      "type": "SbirProposal",
+      "type": "SbirPackage",
       "where": "record.result == 'selected'",
       "grid": {
         "x": 8,
