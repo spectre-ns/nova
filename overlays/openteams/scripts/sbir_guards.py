@@ -162,7 +162,8 @@ def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
     is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in the Assignee drop-downs of its Word
     document: the very rules the accept edge's ``dms.read-table-choices`` applies (its params, in the workflow), said before the
-    lead's decision is taken."""
+    lead's decision is taken. So is the template a submission is made from (the accept step's ``template`` param): it must be
+    there and released, or the dialog says so in words and nothing is decided."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
     if hub is None or DECISIONS.get(step) != outcome:
         return []
@@ -179,10 +180,20 @@ def decision(values, ctx, hub) -> list[str]:
     read = next((s for s in wf.steps if s.action == "dms.read-table-choices"), None)
     if read is None:
         return []
-    wt = next(m.module for m in hub.pack.modules if m.id == "dms").lib.word_tables
+    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+    wt = dms.word_tables
     spec, _ = wt.table_of(hub, batch, read.params.get("field"))
     data = wt.current_file(hub, ref, batch, read.params.get("file") or "file")
-    return [r for r in (wt.check_choices(hub, batch, data, spec, read.params)[2],) if r]
+    if (said := wt.check_choices(hub, batch, data, spec, read.params)[2]):
+        return [said]
+    make = next((s for s in wf.steps if s.action == "openteams.sbir-accept-batch"), None)
+    named = ((make.params if make is not None else {}).get("template") or "").strip() or _lb().assign.TEMPLATE
+    tpl, why = dms.folders.find_template(hub, named)
+    if tpl is not None:
+        info, why = dms.folders.released_revision(hub, None, tpl)   # who reads it is the submission's keeper's to answer, at the accept
+        why = "" if info is not None else why
+    return [f"{_lb().assign.NOT_ACCEPTED} No submission can be made without the released template “{named}”: {why.rstrip('.')}. "
+            f"Ask document control to release it, then accept the batch."] if why else []
 
 
 def guard_review(values, ctx, hub=None):
