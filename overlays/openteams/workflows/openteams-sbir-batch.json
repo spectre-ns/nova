@@ -809,7 +809,8 @@
           "action": "openteams.sbir-accept-batch",
           "after": ["read-choices"],
           "params": {
-            "template": "SBIR submission template"
+            "template": "SBIR submission template",
+            "by": "{{assign.by}}"
           },
           "on_fail": "under-review"
         },

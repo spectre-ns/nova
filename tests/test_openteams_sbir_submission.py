@@ -312,16 +312,29 @@ def test_a_field_the_analyst_could_not_fill_is_marked_for_a_person_and_its_gaps_
     assert "principal investigator was not shown" in said["gaps"]                              # the SME's task shows what the analyst said (the last chunk's)
 
 
-@pytest.mark.xfail(strict=True, reason="the analyst agent is a web agent, so Nova refuses its comment (it writes only the draft of a step a person "
-                                       "decides), and the fill action swallows that refusal ('Its gaps could not be written as a comment'): the "
-                                       "gaps of every chunk but the last are lost, since the step's output holds only the last. The comment "
-                                       "should be written by someone else, or the gaps kept another way. Drop this marker once they are.")
 def test_the_gaps_the_analyst_says_become_a_comment_on_the_submission(firm, monkeypatch):
     analyst_leaving(firm, monkeypatch, "pi_name")
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     fill_loop(firm, ref)
-    (note,) = comments_on(firm, ref)
-    assert "could not establish" in note["body"] and "principal investigator was not shown" in note["body"]
+    notes = comments_on(firm, ref)
+    assert notes and all("could not establish" in n["body"] and "principal investigator was not shown" in n["body"] for n in notes)
+    assert all(n["by"].startswith("workflow:") and n["run"] and n["outside"] for n in notes)    # the workflow writes it, not the analyst agent: it is a web agent
+
+
+def test_each_chunk_s_gaps_are_a_comment_of_their_own_and_a_later_chunk_never_replaces_an_earlier_one(firm, monkeypatch):
+    analyst_leaving(firm, monkeypatch, "pi_name")
+    inner, said = firm.pack.standins["openteams-sbir-fill"], []
+
+    def varied(ctx):
+        out = inner(ctx)
+        said.append(f"Gap number {len(said) + 1} was not shown.")
+        return {**out, "answer": {**out["answer"], "gaps": said[-1]}}
+    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", varied)
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    fill_loop(firm, ref)
+    bodies = [n["body"] for n in comments_on(firm, ref)]
+    assert len(said) > 1 and len(bodies) == len(said)                                      # a comment for every chunk
+    assert all(g in b and "could not establish" in b for g, b in zip(said, bodies))        # each its own, in the order they were said
 
 
 def test_an_analyst_that_answers_nothing_marks_every_field_and_the_loop_ends_all_the_same(firm, monkeypatch):
@@ -356,12 +369,13 @@ def test_a_fill_that_fails_goes_to_the_sme_in_drafting_and_is_not_asked_again(fi
     assert told                                                         # in words, on the SME's board
 
 
-def test_the_fill_action_raises_in_words_when_no_chunk_is_left_so_the_run_never_loops(fielded, firm):
+def test_the_fill_action_writes_nothing_and_says_so_when_no_chunk_is_left_and_raises_when_the_submission_moved_on(fielded, firm):
     ref = fielded["DEMO-C01-01"]
     run = {"id": "run-late", "workflow_id": WF, "record": ref, "started_by": "priya"}
     act = firm.pack.actions["openteams.sbir-fill-document"]
-    with pytest.raises(ValueError, match="is left to fill"):
-        act(firm.engine, run, None, {"fields": ["topic_number | x"], "gaps": ""}, firm.member(AGENT))
+    out = act(firm.engine, run, None, {"fields": ["topic_number | x"], "gaps": "Not shown."}, firm.member(AGENT))      # every field is filled: nothing to write, and the run goes on
+    assert out["written"] == 0 and out["marked"] == 0 and "is left to fill" in out["summary"]
+    assert not [c for c in comments_on(firm, ref) if "Not shown." in c["body"]]                                          # and no gaps are said of a chunk that was not shown
     to_review(firm, ref)
     with pytest.raises(ValueError, match="not drafting"):                          # a submission that moved on is left as it is
         act(firm.engine, {**run, "id": "run-late-2"}, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
@@ -404,7 +418,8 @@ def test_the_stand_in_analyst_answers_every_tag_it_was_shown_with_the_topic_s_ow
     answered = dict(line.split(" | ", 1) for line in out["answer"]["fields"])
     assert set(answered) == set(shown["tags"]) and all(v.strip() for v in answered.values())
     assert out["answer"]["gaps"] == ""
-    assert firm.pack.standins["openteams-sbir-fill"]({"context": {}})["escalate"] is True            # nothing shown: nothing to fill
+    nothing = firm.pack.standins["openteams-sbir-fill"]({"context": {}})                              # nothing shown: nothing to fill, and it says so
+    assert nothing["answer"] == {"fields": [], "gaps": ""} and not nothing.get("escalate")
 
 
 # ----------------------------------------------------------------------------------- an escalated step, in words for a person
@@ -601,27 +616,27 @@ def test_the_controller_s_signature_and_then_the_release_automation_leave_the_pa
     assert not read(firm, ref).get("returned_because")
 
 
-def test_submit_and_the_agency_s_answer_go_to_the_lead_who_accepted_the_batch(firm):
+def test_submit_and_the_agency_s_answer_go_to_the_lead_who_accepted_the_batch_not_to_its_keeper(firm):
     standin_analyst(firm)
-    firm.authz.write([("group:sbir-lead", "member", member_ref("jacob"))])           # a second lead, who accepts the batch
+    firm.authz.write([("group:sbir-lead", "member", member_ref("jacob"))])           # a second lead, who keeps the batch
     fielded_submission_template(firm)
     batch = kept(firm)
     assign_topics(firm, batch, {"DEMO-C01-01": "ethan"})
-    firm.update_record(firm.member("priya"), batch, {"keeper": "jacob"})                  # the batch is kept by Jacob (accepting it: the keeper is the lead)
-    accept(firm, batch)
+    firm.update_record(firm.member("priya"), batch, {"keeper": "jacob"})
+    accept(firm, batch, "priya")                                                       # Priya makes the accept move, Jacob keeps the batch
     (p,) = firm.records.search("SbirPackage", limit=None)
     ref = f"SbirPackage/{p['id']}"
-    assert p["lead"] == "jacob"                                                        # the batch's keeper, who accepts it for the SBIR lead
+    assert read(firm, batch)["keeper"] == "jacob" and p["lead"] == "priya"              # the person who accepted, not the batch's keeper
     fill_loop(firm, ref)
     to_stage(firm, ref, "released")
     task = open_item(firm, running(firm, ref), "submit")
-    assert task["assignee"] == "jacob" and task["persons_only"]
-    assert refused(lambda: decide(firm, "priya", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-8"), Denied)
+    assert task["assignee"] == "priya" and task["persons_only"]
+    assert refused(lambda: decide(firm, "jacob", ref, WF, "submit", "submitted", confirmation="CONF-DEMO-8"), Denied)
     submitted(firm, ref)
     task = open_item(firm, running(firm, ref), "answer")
-    assert task["assignee"] == "jacob" and task["persons_only"]
-    assert refused(lambda: decide(firm, "priya", ref, WF, "answer", "accept", result_on="2027-02-10"), Denied)
-    decide(firm, "jacob", ref, WF, "answer", "accept", result_on="2027-02-10", result_note="Selected (invented).")
+    assert task["assignee"] == "priya" and task["persons_only"]
+    assert refused(lambda: decide(firm, "jacob", ref, WF, "answer", "accept", result_on="2027-02-10"), Denied)
+    decide(firm, "priya", ref, WF, "answer", "accept", result_on="2027-02-10", result_note="Selected (invented).")
     assert read(firm, ref)["result"] == "selected"
 
 
@@ -707,9 +722,6 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_submissi
     assert "sent back" in note.lower() or "send back" in note.lower()
 
 
-@pytest.mark.xfail(strict=True, reason="a send-back starts a new pass at the analyst's step (the record is drafting again, so its type's workflow "
-                                       "starts over at filling): the SME is handed a fill step with nothing to fill, and the manager's note is "
-                                       "not on the finish task. Fix the workflow so a pass with nothing left goes to the SME's finish task, then drop this marker.")
 def test_after_a_send_back_the_sme_has_the_finish_task_at_once_with_the_manager_s_note_on_it(fielded, firm):
     ref = to_review(firm, fielded["DEMO-C01-01"])
     decide(firm, "daniel", ref, WF, "manage", "send-back", comment="Add a test step.")
@@ -718,10 +730,20 @@ def test_after_a_send_back_the_sme_has_the_finish_task_at_once_with_the_manager_
     task = open_item(firm, run, "finish")
     assert task and task["assignee"] == "ethan" and not open_item(firm, run, "fill")
     assert task["note"] == "Note from Daniel MacDonald: Add a test step."
+    assert run["steps"]["fill"]["state"] == "skipped"                  # the pass took the record up in drafting: the analyst is not asked again
 
 
-@pytest.mark.xfail(strict=True, reason="a template with no fields leaves the analyst nothing to fill, and the SME is handed its fill step: it should "
-                                       "go straight to the SME's finish task. Drop this marker once it does.")
+def test_after_a_return_the_sme_has_the_finish_task_at_once_with_the_controller_s_note_on_it(fielded, firm):
+    ref = to_stage(firm, fielded["DEMO-C01-01"], "controller")
+    decide(firm, "priya", ref, WF, "control", "return", comment="The cost table needs a rate.")
+    run_all_local(firm, log=quiet)                                    # the agents only: no person is asked to do the analyst's step
+    run = running(firm, ref)
+    task = open_item(firm, run, "finish")
+    assert task and task["assignee"] == "ethan" and not open_item(firm, run, "fill")
+    assert task["note"] == "Note from Priya Singh: The cost table needs a rate."
+    assert run["steps"]["fill"]["state"] == "skipped"
+
+
 def test_a_submission_of_a_template_with_no_fields_goes_straight_to_the_sme(firm):
     ref = accepted(firm, ("DEMO-C01-01",))["DEMO-C01-01"]
     for _ in range(4):
