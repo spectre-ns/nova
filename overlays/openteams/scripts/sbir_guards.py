@@ -1,6 +1,7 @@
-"""The hard rules on what an agent hands in (a review, an application) and on a person's decision on a draft, and the start's
-own words. A guard reads and never writes. The two skills' guards (``GUARDS["openteams-sbir-review"]``, ``["openteams-sbir-application"]``) are
-given every answer of every step that names the skill, so they tell the steps apart by the step's id."""
+"""The hard rules on what an agent hands in (the monthly review) and on a person's decision on the batch, and the start's
+own words. A guard reads and never writes. The review skill's guard (``GUARDS["openteams-sbir-review"]``) is given every answer of
+every step that names the skill, so it tells the steps apart by the step's id. The fill skill's guard (``GUARDS["openteams-sbir-fill"]``)
+is ``sbir_fill.guard_fill``."""
 
 import types
 import re
@@ -18,7 +19,6 @@ IMAGE = re.compile(r"!\[")
 # the steps of the workflows that name the skills (their ids are the module's own)
 AGENT_REVIEW = ("review", "redo")
 DECISIONS = {"load": "loaded", "assign": "accept"}
-AGENT_APPLICATION = ("draft", "redo")
 
 
 def _lb():
@@ -86,7 +86,7 @@ def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what:
 def _pages(ctx) -> list[dict]:
     """What a draft may cite as ``[[...]]``: the controlled documents it was shown a passage of in this step
     (``ctx["sources"]["read"]``, kept by the hub, never by the model), each by its key or its number, and the month's kept review a
-    proposal's step was given (by its batch's key and title)."""
+    submission's step was given (by its batch's key and title)."""
     got = ((ctx or {}).get("context") or {}).get("provider:openteams-sbir-kept-review") or {}
     read = [d for d in (((ctx or {}).get("sources") or {}).get("read") or []) if isinstance(d, dict)]
     docs = [{"key": d.get("key") or d.get("number") or "", "title": d.get("title") or ""} for d in read]
@@ -157,49 +157,6 @@ def review_draft(values, ctx, hub) -> list[str]:
     return problems
 
 
-def application_draft(values, ctx, hub) -> list[str]:
-    """What the analyst hands in for a proposal: a title and the application's text, with no address the solicitation did not
-    give, no page it was not shown, no picture or HTML, and not too long; and its answers to the package's fields, each a
-    ``TAG | value`` line with a real value (a field it cannot answer is left out, never given a placeholder), held to the same
-    rules."""
-    title, body, gaps = (str(values.get(k) or "") for k in ("title", "body", "gaps"))
-    problems = []
-    if not title.strip():
-        problems.append("give the application a title")
-    elif "\n" in title.strip() or len(title.strip()) > MAX_HEADLINE:
-        problems.append(f"the title is one line of at most {MAX_HEADLINE} characters")
-    if not body.strip():
-        problems.append("write the application: body is empty")
-    if len(gaps) > MAX_GAPS:
-        problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
-    pages = _lb().pages
-    raw = values.get("fields")
-    lines = [x for x in (raw if isinstance(raw, list) else str(raw or "").splitlines()) if str(x).strip()]
-    answers, bad, placeholders = pages.field_answers(lines)
-    if len(lines) > pages.MAX_FIELDS:
-        problems.append(f"fields has {len(lines)} lines: answer at most {pages.MAX_FIELDS} fields")
-    if bad:
-        problems.append("each line of fields is TAG | value, the tag as the list of fields gives it; these do not read: "
-                        + "; ".join(bad[:5]))
-    if placeholders:
-        problems.append("leave out of fields a field you cannot answer, instead of a placeholder (it is marked for a person): "
-                        + ", ".join(placeholders[:10]))
-    long = [t for t, v in answers.items() if len(v) > pages.MAX_FIELD]
-    if long:
-        problems.append(f"an answer in fields is at most {pages.MAX_FIELD} characters: " + ", ".join(long[:5]))
-    ref, prop = _record(hub, ctx, "SbirProposal")
-    if prop is not None:
-        from nova import schema
-        batch = schema.ref_of(prop.get("batch"))
-        b = hub.records.read(*batch.split("/", 1)) if batch and "/" in batch else None
-        allowed = _lb().collect.snapshot_links(hub, b) if b else set()
-        problems += _text_problems(title, allowed, _pages(ctx), MAX_BODY, "the title")
-        problems += _text_problems(f"{body}\n{gaps}", allowed, _pages(ctx), MAX_BODY, "the application")
-        if answers:
-            problems += _text_problems("\n".join(answers.values()), allowed, _pages(ctx), MAX_BODY, "the answers in fields")
-    return problems
-
-
 # ----------------------------------------------------------------------------------------- a person's decision
 def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
@@ -235,65 +192,7 @@ def guard_review(values, ctx, hub=None):
     return decision(values, ctx, hub)
 
 
-def manage_decision(values, ctx, hub) -> list[str]:
-    """Management's submission of a proposal (the gate ``manage``, outcome ``submitted``), before it is signed: the confirmation the
-    agency's portal gave is in its comment, and the proposal's package, when it is still a draft, has no field left to fill (the
-    ``check_package_filled``, in its words: each document by its key and title, each field by its title)."""
-    if str(values.get("outcome") or "") != "submitted":
-        return []
-    problems = []
-    if not str(values.get("comment") or "").strip():
-        problems.append("Give the confirmation the agency's portal showed, in your comment: a proposal is not submitted without it.")
-    _, prop = _record(hub, ctx, "SbirProposal")
-    if prop is not None:
-        problems += [str(p) for p in scripts.sbir_hooks.check_package_filled(prop, hub)]   # noqa: F821
-    return problems
-
-
-def fix_decision(values, ctx, hub) -> list[str]:
-    """The SME's send of a returned package (the task ``fix``, outcome ``resend``), before anything moves: the package is sent for review
-    again, so while a field of its documents is still to fill it is refused, in the words of the dms check (each document by its key
-    and title, each field by its title), and the task stays open."""
-    if str(values.get("outcome") or "") != "resend":
-        return []
-    _, prop = _record(hub, ctx, "SbirProposal")
-    if prop is None:
-        return []
-    return [str(p) for p in scripts.sbir_hooks.check_package_filled(   # noqa: F821
-        prop, hub, "The package is not sent for review again while it has fields to fill.")]
-
-
-def guard_application(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-application"]``: the agent's application (steps ``draft`` and ``redo``), and management's submission of
-    it (step ``manage``); the SME's decision on it has no rule of its own."""
-    if _step(ctx) in AGENT_APPLICATION and "outcome" not in values and hub is not None:
-        return application_draft(values, ctx, hub)
-    if _step(ctx) == "manage" and hub is not None:
-        return manage_decision(values, ctx, hub)
-    if _step(ctx) == "fix" and hub is not None:
-        return fix_decision(values, ctx, hub)
-    return []
-
-
 # --------------------------------------------------------------------------------------------------------- the start
-LATE_STOPS = ("to-controller", "package-review", "package-sorting", "package-fix")   # where a submitted proposal waits on its package
-
-
-def withdraw_late_allowed(values, ctx, hub=None) -> list[str]:
-    """The late withdrawal's start guard: a manager or the lead withdraws a proposal only while it waits on its package (with document
-    control, its package in review, or with its SME to fix and send again); a reason is needed. Said in words, nothing started."""
-    out = []
-    if not " ".join(str(values.get("reason") or "").split()):
-        out.append("Say why the proposal is withdrawn.")
-    ref = str((ctx.get("run") or {}).get("record") or "")
-    if hub is not None and "/" in ref:
-        runs = [r for r in hub.engine.runs(record=ref, limit=20) if r["workflow_id"] == "openteams-sbir-proposal" and r["status"] == "running"]
-        if not runs or (runs[0].get("at") or "") not in LATE_STOPS:
-            out.append("It is withdrawn here only once it was submitted and while its package is not released: before that, withdraw it from "
-                       "the work it is at.")
-    return out
-
-
 def start_allowed(values, ctx, hub=None) -> list[str]:
     """The monthly workflow's start guard: a person who starts it by hand is refused, in words, when this month already has its
     batch (the clock's own start does nothing in that case, and says so). A settings problem is said to everyone."""
