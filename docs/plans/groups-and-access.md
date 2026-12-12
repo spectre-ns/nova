@@ -1,6 +1,6 @@
 # Plan: groups, and access as lists of groups
 
-Status: approved by the owner 2026-12-11 ("Sounds good. Implement this"). Phase 1 is in progress. Read `AGENTS.md` first.
+Status: approved by the owner 2026-12-11 ("Sounds good. Implement this"). All five phases are built. Read `AGENTS.md` first.
 
 Line numbers were read on main f949b18d. Find code by name if they have moved.
 
